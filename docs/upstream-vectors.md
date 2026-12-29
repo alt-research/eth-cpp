@@ -38,6 +38,24 @@ The previous raw-key run failed 43 cases where one key was a prefix of another. 
 
 With `--ethereum` the adapter also reads [ethereum/tests TrieTests](https://github.com/ethereum/tests/tree/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TrieTests). All five ordered cases in `trietest.json` passed, including the branch value update. All seven maps in `trieanyorder.json` passed every insertion permutation. This gives 48 runs across 12 fixtures. The existing 68 Ethereum RLP and secure trie adapter cases still pass. The separate predecessor and successor queries in `trietestnextprev.json` remain outside the root and lookup checks.
 
+### Generated comparisons with Geth
+
+With Go 1.25 or newer and the pinned Geth checkout, run the following commands.
+
+```sh
+python3 tools/geth_trie.py build/el-vectors --checkpoints
+python3 tools/geth_trie.py build/el-vectors --case chain-000-step2
+```
+
+[The generator](../tools/geth_trie.py) uses seed `0xcea59d28312` for 2,048
+histories with 61,789 edits. The [Go helper](../tools/geth/trie/main.go)
+computes each root with Geth's trie and checks a sorted rebuild. The runner
+first verifies that C++ rejects an altered root. With `--checkpoints` it
+compares another 1,714 intermediate states across 64 histories. All 3,762
+roots matched over 87,870 replayed edits. These generated comparisons are
+counted separately from the upstream fixtures. Use `--case` to rerun an
+individual history or checkpoint and `--geth PATH` to select the checkout.
+
 ## Geth chain
 
 [The adapter](../tools/geth_chain.py) runs two independent in-memory `rpc-fixtures` processes using [Geth's devp2p test data](https://github.com/ethereum/go-ethereum/tree/3c308e7c515e72f6494fba4326a60fa1e440f7c5/cmd/devp2p/internal/ethtest/testdata). It imports `chain.rlp` in one process. The other starts from `genesis.json` and applies blocks 1 through 600 using the original `newpayload.json` requests. The genesis entry serves as a comparison against the constructed genesis. All 600 child payloads returned `VALID` with the expected latest valid hash, including 5 V2, 6 V3, 24 V4 and 565 V5 calls. The final `engine_forkchoiceUpdatedV4` returned `VALID`.
