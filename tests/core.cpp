@@ -177,6 +177,67 @@ void writeback_tests() {
             "code removal ignored");
     cleared.check();
 }
+void receipt_checkpoint_tests() {
+    // Compare every receipt against cumulative writes from the block's parent.
+    Store store, reference;
+    store.witness_only = true;
+    World world(store, EMPTY_MPT_HASH), cumulative(reference, EMPTY_MPT_HASH);
+    auto receipt = [&](const StateDiff &diff) {
+        world.apply(diff);
+        cumulative.apply(diff);
+        auto root = world.checkpoint();
+        require(root == cumulative.commit(), "intermediate receipt root");
+        return root;
+    };
+    const Address account{};
+    const bytes code{0xc0};
+    Bytes32 slot{}, first{}, second{};
+    first.bytes[31] = 1;
+    second.bytes[31] = 2;
+    StateDiff create;
+    create.modified_accounts.push_back({account, 1, 10, code, {{slot, first}}});
+    // Exceed the final-commit parallel storage threshold for witnesses.
+    for (uint8_t i = 1; i <= 32; ++i) {
+        Address other{};
+        other.bytes[19] = i;
+        create.modified_accounts.push_back({other, 0, 1, {}, {{slot, second}}});
+    }
+    auto initial = receipt(create);
+    require(store.code_writes.contains(digest(code)), "checkpoint lost code marker");
+    store.known = std::move(store.writes);
+    store.writes.clear();
+    require(world.checkpoint() == initial && store.writes.empty(), "checkpoint replayed prior edits");
+    require(world.get_storage(account, slot) == first, "witness lost generated storage");
+
+    StateDiff write;
+    write.modified_accounts.push_back({account, 1, 10, {}, {{slot, second}}});
+    auto overwritten = receipt(write);
+    require(world.get_storage(account, slot) == second, "stale slot after receipt");
+    write.modified_accounts.front().modified_storage.front().second = Bytes32{};
+    receipt(write);
+    auto cleared = world.get_account(account);
+    require(cleared && !cleared->has_storage && world.get_storage(account, slot) == Bytes32{},
+            "cleared storage after receipt");
+
+    StateDiff remove;
+    remove.deleted_accounts.push_back(account);
+    receipt(remove);
+    require(!world.get_account(account), "deleted account after receipt");
+    StateDiff recreate;
+    recreate.modified_accounts.push_back({account, 0, 7, {}, {}});
+    receipt(recreate);
+    require(world.get_account_code(account).empty() && world.get_storage(account, slot) == Bytes32{},
+            "recreated account retained old state");
+    StateDiff reward;
+    reward.modified_accounts.push_back({account, 0, 12, {}, {}});
+    world.apply(reward);
+    cumulative.apply(reward);
+    require(world.commit() == cumulative.commit(), "reward after receipt checkpoints");
+    World previous(store, overwritten);
+    require(previous.get_storage(account, slot) == second && previous.get_account_code(account) == code,
+            "earlier receipt state lost");
+    previous.check();
+}
 void history_tests() {
     auto hash_at = [](int64_t height) { return digest(rlp::encode(uint64_t(height))); };
     History history;
@@ -527,6 +588,7 @@ int main() try {
     eth::fork_filter_tests();
     eth::orbit_precompile_tests();
     eth::writeback_tests();
+    eth::receipt_checkpoint_tests();
     eth::history_tests();
     eth::analysis_tests();
     eth::ordered_tests();

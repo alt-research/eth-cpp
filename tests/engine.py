@@ -109,6 +109,41 @@ def fc(head, finalized=ZERO):
     return dict(headBlockHash=head, safeBlockHash=finalized, finalizedBlockHash=finalized)
 
 
+def check_receipt_fork(directory):
+    # Repeated writes to the same slot span the switch from intermediate
+    # state roots to status receipts. The contract returns each new value.
+    genesis = dict(config=dict(chainId=31337, byzantiumBlock=2), difficulty="0x20000",
+                   gasLimit="0x1c9c380", timestamp="0x0", nonce="0x0",
+                   alloc={SENDER: dict(balance="1000000000000000000"),
+                          TO: dict(balance="0x0", code="0x6000546001018060005560005260206000f3",
+                                   storage={"0x0": "0x2a"})})
+    spec, chain = directory / "genesis.json", directory / "empty.rlp"
+    spec.write_text(json.dumps(genesis))
+    chain.write_bytes(b"")
+    call = {"from": SENDER, "to": TO, "gas": "0x20000"}
+    plan = dict(blockStateCalls=[dict(calls=[call] * 4)] * 2, returnTrieLog=True)
+    req = dict(jsonrpc="2.0", method="eth_simulateV1", params=[plan, "latest"], id=1)
+    output = subprocess.check_output([sys.argv[1], "rpc-fixtures", spec, chain],
+                                     input=json.dumps(req) + "\n", text=True, timeout=10)
+    blocks = json.loads(output)["result"]
+    assert [int(c["returnData"], 16) for b in blocks for c in b["calls"]] == list(range(43, 51))
+    # Independently executed with pinned Geth 3c308e7c, using unsigned
+    # messages, Ethash.Finalize for block rewards and types.DeriveSha.
+    assert [int(c["gasUsed"], 16) for b in blocks for c in b["calls"]] == [26080] * 4 + [26230] * 4
+    assert [b["receiptsRoot"] for b in blocks] == [
+        "0xb3049c839893eb92b31473db7292c58abfc564888b81de858ad70d637e5cee05",
+        "0x93c44e2413047f5c7a9f843213e351f070751fa6202ed8908440bb29a1780d66",
+    ]
+    assert [b["stateRoot"] for b in blocks] == [
+        "0x3371f436e5686b0ec5f9463de3e454aafa7b4ce0edd74f2f2588fbbce92b3a78",
+        "0x05592d57e0266cb72a351eb4af8de7115ecbadb6d517605dfe7d9464c180346a",
+    ]
+    assert [b["transactionsRoot"] for b in blocks] == [
+        "0x9266268598e8f6f8c1c4f369175041da104f933ac84b53850cafeba27929fe46",
+        "0x187ca2a9bf6aaa5a12b626ef8d6659dfcf58ddc519245095d4c722405767efa3",
+    ]
+
+
 def check_terminal_genesis(directory):
     # The genesis itself reaches terminal total difficulty. Its encoded PoW
     # difficulty must survive a restart, while block 1 must be a PoS block.
@@ -636,6 +671,8 @@ def check_history(folder):
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        check_receipt_fork(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_terminal_genesis(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

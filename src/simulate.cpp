@@ -515,7 +515,7 @@ Json Node::simulate_blocks(const Json &args) {
             receipt.output = {};
             receipt.state_diff = {};
             if (h.rev < R::BYZANTIUM)
-                receipt.post_state = state.commit();
+                receipt.post_state = state.checkpoint();
             encoded.push_back(frame.empty() ? rlp_encode(receipt) : std::move(frame));
             receipts.push_back(std::move(receipt));
         };

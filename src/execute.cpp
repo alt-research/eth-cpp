@@ -342,7 +342,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         cumulative += r.gas_used;
         r.cumulative_gas_used = cumulative;
         if (h.rev < Revision::BYZANTIUM)
-            r.post_state = world.commit();
+            r.post_state = world.checkpoint();
         out.receipts.push_back(rlp_encode(r));
         receipts.push_back(std::move(r));
     }

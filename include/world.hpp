@@ -47,6 +47,8 @@ class World final : public StateView {
     }
     void apply(const StateDiff &);
     void overrides(const Json &);
+    // Commit a pre-Byzantium receipt root and use it as the next transaction's base.
+    Hash checkpoint();
     Hash commit(unsigned jobs = 1);
 };
 } // namespace eth

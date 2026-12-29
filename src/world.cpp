@@ -164,6 +164,15 @@ void World::apply(const StateDiff &d) {
         c.changed = true;
     }
 }
+Hash World::checkpoint() {
+    // Later transactions need the generated storage nodes even in witness
+    // mode. The serial commit keeps them in the block's shared Store.
+    root = commit(1);
+    // Discard the old slot cache together with dirty edits. The next read
+    // derives storage presence and account existence from the receipt root.
+    accounts.clear();
+    return root;
+}
 Hash World::commit(unsigned jobs) {
     check();
     std::vector<Edit> edits;
