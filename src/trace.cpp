@@ -3,6 +3,8 @@
 #include "bogota.hpp"
 #include <test/state/precompiles.hpp>
 #include "interpreter.hpp"
+#include "frame.hpp"
+#include "orbit_evm.hpp"
 #include <evmone/execution_state.hpp>
 #include <evmone/create_address.hpp>
 #include <evmone/delegation.hpp>
@@ -40,6 +42,29 @@ void override_block(Header &h, const Json &opts) {
             throw Invalid("unsupported block override");
     }
 }
+const char *bogota_opcode(uint8_t op) {
+    switch (op) {
+    case 0xa5:
+        return "VOUCH";
+    case 0xa7:
+        return "SETSELFDELEGATE";
+    case 0xaa:
+        return "APPROVE";
+    case 0xb0:
+        return "TXPARAM";
+    case 0xb1:
+        return "FRAMEDATALOAD";
+    case 0xb2:
+        return "FRAMEDATACOPY";
+    case 0xb3:
+        return "FRAMEPARAM";
+    case 0xb4:
+        return "HASCLAIM";
+    default:
+        return nullptr;
+    }
+}
+
 namespace {
 std::string describe(evmc_status_code status) {
     switch (status) {
@@ -78,6 +103,27 @@ void clear_logs(Json &frame) {
     if (frame.contains("calls"))
         for (auto &sub : frame.at("calls"))
             clear_logs(sub);
+}
+// LEVM records numeric event positions in the complete call tree. Filtering
+// precompiles is a display option and preserves those original positions.
+void bogota_calls(Json &tree, Revision rev, const Json &cfg) {
+    if (cfg.value("onlyTopCall", false)) {
+        tree.erase("calls");
+        if (tree.contains("logs"))
+            for (auto &log : tree.at("logs"))
+                log["position"] = 0;
+    } else if (!cfg.value("includePrecompiles", true) && tree.contains("calls")) {
+        auto &children = tree.at("calls").get_ref<Json::array_t &>();
+        std::erase_if(children, [&](const Json &child) {
+            const auto &type = str(child.at("type"));
+            return (type.ends_with("CALL") || type == "CALLCODE") &&
+                   is_precompile(rev, field<Address>(child.at("to")));
+        });
+        for (auto &child : children)
+            bogota_calls(child, rev, cfg);
+        if (children.empty())
+            tree.erase("calls");
+    }
 }
 
 // Trace a private VM. The host proxy forwards each operation to the original
@@ -122,6 +168,9 @@ class Trace final : public Tracer {
         selectors[key] = selectors.value(key, 0) + 1;
     }
     bool calls, top, logs, stack, storage, memory, returndata, include_precompiles;
+    bool bogota = false, frame_tx = false;
+    size_t step_cap = SIZE_MAX, limit = SIZE_MAX;
+    size_t saved_logs = 0, saved_children = 0, saved_index = 0;
     size_t log_index = 0, budget = 32u << 20;
     evmc_host_interface original{};
     static inline thread_local Trace *active = nullptr;
@@ -285,6 +334,12 @@ class Trace final : public Tracer {
                 return;
             }
             settle(op, gas, height ? s : nullptr);
+            if (steps.size() >= limit) {
+                op.index = SIZE_MAX;
+                return;
+            }
+            if (steps.size() >= step_cap)
+                throw RpcError(-32000, "trace exceeds step budget");
             op.opcode = byte;
             op.index = steps.size();
             op.gas = gas;
@@ -295,6 +350,9 @@ class Trace final : public Tracer {
                                        : "opcode " + qty(byte) + " not defined";
             if (byte == 0x44)
                 mnemonic = st.rev < Revision::PARIS ? "DIFFICULTY" : "PREVRANDAO";
+            if (bogota)
+                if (auto fork_name = bogota_opcode(byte))
+                    mnemonic = fork_name;
             Json row = {{"pc", pc}, {"op", mnemonic}, {"gas", gas}, {"depth", ops.size()}};
             if (stack) {
                 auto values = Json::array();
@@ -335,6 +393,9 @@ class Trace final : public Tracer {
             auto &last = ops.back();
             if (!calls) {
                 settle(last, r.gas_left);
+                if (bogota && last.index != SIZE_MAX && r.status_code == EVMC_REVERT &&
+                    last.opcode == 0xfd)
+                    steps.at(last.index)["error"] = "RevertOpcode";
                 if (last.index != SIZE_MAX && r.status_code != EVMC_SUCCESS &&
                     r.status_code != EVMC_REVERT) {
                     auto &step = steps.at(last.index);
@@ -352,7 +413,8 @@ class Trace final : public Tracer {
                 charge(r.output_size * 2);
                 frames.back().deployed.assign(r.output_data, r.output_size);
             }
-            if (calls && (!top || ops.size() == 1) && last.opcode >= 0) {
+            if (calls && (!top || ops.size() == 1) && last.opcode >= 0 &&
+                !(frame_tx && ops.size() == 1)) {
                 auto &f = frames.back().value;
                 if (r.status_code == EVMC_UNDEFINED_INSTRUCTION) {
                     auto name = instr::traits[last.opcode].name;
@@ -497,11 +559,13 @@ class Trace final : public Tracer {
                 auto keys = Json::array();
                 for (size_t i = 0; i < count; ++i)
                     keys.push_back(hex_data({topics[i].bytes, 32}));
+                const auto index = t.log_index++;
+                const auto position = f.contains("calls") ? f["calls"].size() : 0;
                 f["logs"].push_back({{"address", hex_data({addr->bytes, 20})},
                                      {"topics", std::move(keys)},
                                      {"data", hex_data({data, size})},
-                                     {"index", qty(t.log_index++)},
-                                     {"position", qty(f.contains("calls") ? f["calls"].size() : 0)}});
+                                     {"index", t.bogota ? Json(index) : Json(qty(index))},
+                                     {"position", t.bogota ? Json(position) : Json(qty(position))}});
             });
         t.original.emit_log(ctx, addr, data, size, topics, count);
     }
@@ -518,23 +582,33 @@ class Trace final : public Tracer {
 
   public:
     AccessRecorder *reads = nullptr;
-    Trace(const Transaction &tx, const Json &opts, Revision rev) : revision(rev) {
+    Trace(const Transaction &tx, const Json &opts, Revision rev, TraceExecution execution)
+        : revision(rev), bogota(execution.bogota), frame_tx(!execution.frame.empty()) {
         require(opts.is_object(), "expected trace options");
         auto tracer = opts.value("tracer", std::string{});
         if (tracer == "4byteTracer")
             watch_selectors(tx);
-        require(four || tracer.empty() || tracer == "callTracer" || tracer == "flatCallTracer",
-                "unsupported tracer");
+        if (!four && !tracer.empty() && tracer != "callTracer" && tracer != "flatCallTracer") {
+            if (bogota)
+                throw RpcError(-32000, "unsupported Bogota tracer");
+            throw Invalid("unsupported tracer");
+        }
         calls = !tracer.empty();
         auto cfg = opts.value("tracerConfig", Json::object());
         // flatCallTracer has its own filters, applied by flat_trace().
         top = four || (tracer == "callTracer" && cfg.value("onlyTopCall", false));
-        include_precompiles = tracer != "callTracer" || cfg.value("includePrecompiles", true);
+        include_precompiles = bogota || tracer != "callTracer" || cfg.value("includePrecompiles", true);
         logs = tracer == "callTracer" && cfg.value("withLog", false);
         stack = !opts.value("disableStack", false);
         storage = !opts.value("disableStorage", false);
         memory = opts.value("enableMemory", false);
         returndata = opts.value("enableReturnData", false);
+        if (bogota && !calls) {
+            step_cap = memory || returndata ? 64 : 4096;
+            const auto requested = opts.value("limit", uint64_t{0});
+            if (requested && requested <= step_cap)
+                limit = requested;
+        }
         is_create = !tx.to;
         auto hash = digest(rlp::encode_tuple(tx.sender, tx.nonce));
         contract = fixed<Address>({hash.bytes + 12, 20});
@@ -549,8 +623,9 @@ class Trace final : public Tracer {
                               to, 0});
         }
     }
-    static Trace &install(VM &vm, const Transaction &tx, const Json &opts, Revision rev) {
-        auto p = std::make_unique<Trace>(tx, opts, rev);
+    static Trace &install(VM &vm, const Transaction &tx, const Json &opts, Revision rev,
+                          TraceExecution execution) {
+        auto p = std::make_unique<Trace>(tx, opts, rev, execution);
         active = p.get();
         trace_implicit_stop = true;
         vm.execute = run;
@@ -562,6 +637,28 @@ class Trace final : public Tracer {
             std::rethrow_exception(failure);
     }
     void set_log_index(size_t base) { log_index = base; }
+    void frame_logs(bool rollback) {
+        check();
+        if (!logs)
+            return;
+        auto &root = frames.front().value;
+        if (!rollback) {
+            saved_logs = root.contains("logs") ? root.at("logs").size() : 0;
+            saved_children = root.contains("calls") ? root.at("calls").size() : 0;
+            saved_index = log_index;
+            return;
+        }
+        if (root.contains("logs")) {
+            if (saved_logs)
+                root.at("logs").get_ref<Json::array_t &>().resize(saved_logs);
+            else
+                root.erase("logs");
+        }
+        if (root.contains("calls"))
+            for (auto i = saved_children; i < root.at("calls").size(); ++i)
+                clear_logs(root.at("calls").at(i));
+        log_index = saved_index;
+    }
     void watch_selectors(const Transaction &tx) {
         four = true;
         if (tx.to)
@@ -591,10 +688,17 @@ class Trace final : public Tracer {
             auto &root = frames.front();
             if (r.status == EVMC_SUCCESS && !root.deployed.empty())
                 output = root.deployed;
-            if (r.status != EVMC_SUCCESS)
+            if (!frame_tx && r.status != EVMC_SUCCESS)
                 clear_logs(root.value);
+            if (bogota && !frame_tx) {
+                root.value["regularGasUsed"] = qty(r.block_gas_used - r.state_gas_used);
+                root.value["stateGasUsed"] = qty(r.state_gas_used);
+                root.value["gasRefund"] = qty(r.block_gas_used - r.gas_used);
+            }
+            // A failed frame may coexist with successful independent frames.
+            // The aggregate call wrapper itself neither reverts nor returns data.
             creation_error(root, r.status);
-            finish(root.value, r.gas_used, r.status, output);
+            finish(root.value, r.gas_used, frame_tx ? EVMC_SUCCESS : r.status, output);
             return std::move(root.value);
         }
         return Json{{"gas", r.gas_used},
@@ -606,12 +710,17 @@ class Trace final : public Tracer {
 } // namespace
 Json trace_tx(World &world, const Header &h, History &history, const Transaction &tx,
               const BlobParams &blobs, const Json &opts, bool apply, size_t *base, const Hash &id,
-              size_t index) {
-    auto valid = validate_transaction(world, h, tx, h.rev, h.gas_limit, h.gas_limit,
-                                      max_blob_gas_per_block(blobs));
-    world.check();
-    if (auto err = std::get_if<std::error_code>(&valid))
-        throw RpcError(-32000, err->message());
+              size_t index, TraceExecution execution) {
+    TransactionProperties props{};
+    if (execution.frame.empty()) {
+        const StateView &view = execution.call_validation ? *execution.call_validation : world;
+        auto valid = validate_transaction(view, h, tx, h.rev, h.gas_limit, h.gas_limit,
+                                          max_blob_gas_per_block(blobs));
+        world.check();
+        if (auto err = std::get_if<std::error_code>(&valid))
+            throw RpcError(-32000, err->message());
+        props = std::get<TransactionProperties>(valid);
+    }
     const auto name = opts.value("tracer", "");
     const bool mux = name == "muxTracer";
     const auto children = mux ? mux_options(opts) : Json{};
@@ -631,7 +740,7 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     }
     Interpreter exec;
     AccessRecorder reads(world);
-    auto &trace = Trace::install(exec.vm, tx, mux || prestate ? capture : opts, h.rev);
+    auto &trace = Trace::install(exec.vm, tx, mux || prestate ? capture : opts, h.rev, execution);
     if (base)
         trace.set_log_index(*base);
     if (children.contains("4byteTracer"))
@@ -653,8 +762,19 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
             if (auto authority = recover_authority(auth))
                 reads.note(*authority);
     }
-    auto r = transition(world, h, history, tx, h.rev, exec.vm, exec.context,
-                        std::get<TransactionProperties>(valid));
+    TransactionReceipt r;
+#ifndef ETHCPP_BOGOTA
+    if (!execution.frame.empty()) {
+        FrameTrace observer{exec, [&](bool rollback) { trace.frame_logs(rollback); }};
+        const StateView &view = prestate ? static_cast<const StateView &>(reads) : world;
+        r = execute_frame(view, h, OrbitHashes{history}, execution.frame, h.gas_limit, h.gas_limit,
+                          max_blob_gas_per_block(blobs), 0, &observer)
+                .receipt;
+    } else if (execution.bogota)
+        r = bogota_transition(world, h, history, tx, exec, props, execution.call_validation != nullptr);
+    else
+#endif
+        r = transition(world, h, history, tx, h.rev, exec.vm, exec.context, props);
     world.check();
     history.check();
     trace.check();
@@ -669,8 +789,12 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         out["prestateTracer"] = trace_state(reads, r.state_diff, children.at("prestateTracer"), apply);
     } else if (apply)
         world.apply(r.state_diff);
-    if (!mux)
-        return trace.result(r);
+    if (!mux) {
+        auto result = trace.result(r);
+        if (execution.bogota && name == "callTracer")
+            bogota_calls(result, h.rev, opts.value("tracerConfig", Json::object()));
+        return result;
+    }
     if (children.contains("4byteTracer"))
         out["4byteTracer"] = trace.take_selectors();
     if (children.contains("callTracer") || children.contains("flatCallTracer")) {
@@ -678,7 +802,9 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         if (children.contains("flatCallTracer"))
             out["flatCallTracer"] = flat_trace(h, id, index, tree, children.at("flatCallTracer"));
         if (children.contains("callTracer")) {
-            if (children.contains("flatCallTracer"))
+            if (execution.bogota)
+                bogota_calls(tree, h.rev, children.at("callTracer"));
+            else if (children.contains("flatCallTracer"))
                 filter_mux_calls(tree, h.rev, children.at("callTracer"));
             out["callTracer"] = std::move(tree);
         }
@@ -711,6 +837,39 @@ size_t replay_prefix(World &world, const Header &h, History &history, const Blob
     }
     return logs;
 }
+#ifndef ETHCPP_BOGOTA
+size_t replay_native_bogota(World &world, const Header &h, History &history, const BlobParams &blobs,
+                            std::span<const bytes> prefix) {
+    OrbitHashes orbit{history};
+    world.apply(bogota_system(world, h, orbit, BEACON_ROOTS_ADDRESS,
+                              {h.parent_beacon_block_root.bytes, 32}, nullptr));
+    world.apply(
+        bogota_system(world, h, orbit, HISTORY_STORAGE_ADDRESS, {h.parent_hash.bytes, 32}, nullptr));
+    size_t logs = 0;
+    const auto capacity = max_blob_gas_per_block(blobs);
+    for (auto &raw : prefix) {
+        TransactionReceipt receipt;
+        if (raw.front() == 6)
+            receipt =
+                execute_frame(world, h, orbit, raw, h.gas_limit, h.gas_limit, capacity, 0).receipt;
+        else {
+            auto tx = signed_transaction(raw, h.rev);
+            auto checked =
+                validate_transaction(world, h, tx, h.rev, h.gas_limit, h.gas_limit, capacity);
+            world.check();
+            if (auto err = std::get_if<std::error_code>(&checked))
+                throw RpcError(-32000, err->message());
+            receipt = bogota_transition(world, h, history, tx, interpreter(),
+                                        std::get<TransactionProperties>(checked));
+        }
+        history.check();
+        world.check();
+        logs += receipt.logs.size();
+        world.apply(receipt.state_diff);
+    }
+    return logs;
+}
+#endif
 
 Json Node::trace_past(std::string_view method, const Json &params) {
     require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
@@ -744,6 +903,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     if (one)
         while (start < block.txs.size() && transaction_id(block.txs[start]) != wanted_tx)
             ++start;
+    size_t prior_logs = 0;
+    const auto prefix = std::span{block.txs}.first(start);
     if (rules.bogota) {
 #ifdef ETHCPP_BOGOTA
         if (one && start == block.txs.size())
@@ -751,17 +912,26 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         return trace_bogota(store, history, parent.state_root, block, rules.blob, opts, nullptr,
                             one ? std::optional{start} : std::nullopt);
 #else
-        throw RpcError(-32000, "Bogota tracing unavailable");
+        prior_logs = replay_native_bogota(world, h, history, rules.blob, prefix);
 #endif
-    }
-    auto prior_logs = replay_prefix(world, h, history, rules.blob, std::span{block.txs}.first(start));
+    } else
+        prior_logs = replay_prefix(world, h, history, rules.blob, prefix);
     auto results = Json::array();
     size_t budget = 32u << 20;
     for (size_t i = start; i < block.txs.size(); ++i) {
         auto &raw = block.txs[i];
         auto hash = transaction_id(raw);
-        auto tx = signed_transaction(raw, h.rev);
-        auto item = trace_tx(world, h, history, tx, rules.blob, opts, !one, &prior_logs, hash, i);
+        Transaction tx{};
+        TraceExecution execution{.bogota = rules.bogota};
+        if (rules.bogota && raw.front() == 6) {
+            auto info = frame_info(raw, &h);
+            tx.to = tx.sender = info.sender;
+            tx.gas_limit = int64_t(info.gas);
+            execution.frame = raw;
+        } else
+            tx = signed_transaction(raw, h.rev);
+        auto item =
+            trace_tx(world, h, history, tx, rules.blob, opts, !one, &prior_logs, hash, i, execution);
         if (opts.value("tracer", "") == "flatCallTracer")
             item = flat_trace(h, hash, i, item, opts.value("tracerConfig", Json::object()));
         if (one)

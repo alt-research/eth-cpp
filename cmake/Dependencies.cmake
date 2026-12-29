@@ -74,14 +74,17 @@ patch_evmone(".block_base_fee = uint256be{m_block.base_fee}"
     ".block_base_fee = uint256be{eth::simulation_map == &m_block_hashes ? eth::simulation_map->base_fee : m_block.base_fee}"
     host_source "${host_source}")
 patch_evmone("${dispatch}" [=[{
+            if (target == 0x0000000000000000000000000000000000000001_address &&
+                dynamic_cast<const eth::OrbitHashes*>(&m_block_hashes)) {
+                auto recovery = msg;
+                recovery.code_address = to_evmc_address(target);
+                return eth::orbit_recover(m_state, m_rev, recovery, m_vm_ctx.precompile_output);
+            }
             if (target != code_address) {
                 auto relocated=msg;
                 relocated.code_address=to_evmc_address(target);
                 return call_precompile(m_rev, relocated, m_vm_ctx.precompile_output);
             }
-            if (code_address == 0x0000000000000000000000000000000000000001_address &&
-                dynamic_cast<const eth::OrbitHashes*>(&m_block_hashes))
-                return eth::orbit_recover(m_state, m_rev, msg, m_vm_ctx.precompile_output);
             return call_precompile(m_rev, msg, m_vm_ctx.precompile_output);
         }]=] host_source "${host_source}")
 # EIP-4758 extends the EIP-6780 transfer-only branch to freshly created
@@ -190,8 +193,13 @@ patch_evmone("const auto op = *position.code_it;"
 patch_evmone("if (INTX_UNLIKELY(tracer != nullptr))\n    {"
     [=[if (const auto frames = eth::Vouches::context(); frames && (frames->pure || frames->validating))
     {
-        tracer = nullptr;
-        gas = dispatch<false, true>(cost_table, state, gas, code_begin);
+        if (INTX_UNLIKELY(tracer != nullptr))
+        {
+            tracer->notify_execution_start(state.rev, *state.msg, code);
+            gas = dispatch<true, true>(cost_table, state, gas, code_begin, tracer);
+        }
+        else
+            gas = dispatch<false, true>(cost_table, state, gas, code_begin);
     }
     else if (INTX_UNLIKELY(tracer != nullptr))
     {]=] dispatch_source "${dispatch_source}")

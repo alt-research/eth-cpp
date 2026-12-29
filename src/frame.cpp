@@ -217,6 +217,7 @@ class Execution final : public FrameContext {
     const OrbitHashes &hashes;
     State state;
     Vouches vouches;
+    FrameTrace *trace;
     Transaction context{};
     Approval approval;
     std::vector<FrameReceipt> receipts;
@@ -454,7 +455,7 @@ class Execution final : public FrameContext {
         }
     }
     bool pure_call(const uint256 &word) const noexcept override {
-        auto target = intx::be::trunc<Address>(word);
+        auto target = precompile_target(hashes, intx::be::trunc<Address>(word));
         // EIP-8151 changed ECRECOVER to read account state.
         return target != 0x01_address && is_precompile(rev, target);
     }
@@ -609,12 +610,13 @@ class Execution final : public FrameContext {
     }
 
     void contract_proof(const Frame &f) {
-        require(f.gas >= 3000 && !is_precompile(rev, f.target), "invalid proof target");
+        require(f.gas >= 3000 && !is_precompile(rev, precompile_target(hashes, f.target)),
+                "invalid proof target");
         auto code = state.get_code(f.target);
         require(!code.empty() &&
                     !(code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] <= 1),
                 "empty or delegated proof verifier");
-        auto &[vm, ctx] = interpreter();
+        auto &[vm, ctx] = trace ? trace->engine : interpreter();
         context.sender = entry;
         Host host{rev, vm, ctx, state, block, hashes, context};
         evmc_message msg{};
@@ -649,7 +651,7 @@ class Execution final : public FrameContext {
             return r;
         }
         require(f.mode != sender_mode || approval.execution, "sender frame without authorization");
-        auto &[vm, ctx] = interpreter();
+        auto &[vm, ctx] = trace ? trace->engine : interpreter();
         context.sender = f.mode == sender_mode ? tx.info.sender : entry;
         Host host{rev, vm, ctx, state, block, hashes, context};
         const auto recipient = to_evmc_address(f.target);
@@ -665,8 +667,9 @@ class Execution final : public FrameContext {
         }
         const bool keyed = code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] == 1 &&
                            code.substr(3) == View{default_account.bytes, 20};
-        const bool defaults =
-            (code.empty() || keyed) && !verifier(f.target) && !is_precompile(rev, f.target);
+        const bool reserved =
+            verifier(f.target) || is_precompile(rev, precompile_target(hashes, f.target));
+        const bool defaults = (code.empty() || keyed) && !reserved;
         if (f.value && state.get(context.sender).balance < f.value)
             return {.gas = access};
         if (defaults && (f.mode == verify || (f.mode == sender_mode && f.target == tx.info.sender &&
@@ -703,8 +706,7 @@ class Execution final : public FrameContext {
         msg.value = intx::be::store<evmc::uint256be>(f.value);
         if (f.mode == verify)
             msg.flags = EVMC_STATIC;
-        if (!verifier(f.target) && !is_precompile(rev, f.target) && code.size() == 23 &&
-            code[0] == 0xef && code[1] == 1 && code[2] <= 1) {
+        if (!reserved && code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] <= 1) {
             msg.flags |= EVMC_DELEGATED;
             std::copy_n(code.data() + 3, 20, msg.code_address.bytes);
             msg.gas -= host.access_account(msg.code_address) == EVMC_ACCESS_WARM ? 100 : 3000;
@@ -727,8 +729,9 @@ class Execution final : public FrameContext {
     }
 
   public:
-    Execution(const StateView &world, const BlockInfo &h, const OrbitHashes &history, const FrameTx &t)
-        : tx{t}, block{h}, hashes{history}, state{world} {
+    Execution(const StateView &world, const BlockInfo &h, const OrbitHashes &history, const FrameTx &t,
+              FrameTrace *observer = nullptr)
+        : tx{t}, block{h}, hashes{history}, state{world}, trace{observer} {
         vouches.frames = this;
         require(t.info.chain == h.chain_id, "frame chain id");
         context.max_gas_price = context.max_priority_gas_price = intx::be::load<uint256>(t.info.price);
@@ -760,6 +763,8 @@ class Execution final : public FrameContext {
                 std::fill_n(slot, 32, 0);
             transient.clear();
             auto before = snapshot();
+            if (trace && !batch)
+                trace->logs(false);
             if (more && !batch) {
                 first = i;
                 batch = before;
@@ -772,6 +777,8 @@ class Execution final : public FrameContext {
             } else {
                 require(f.mode != verify, "verification frame failed");
                 rollback(batch.value_or(before));
+                if (trace)
+                    trace->logs(true);
                 if (batch) {
                     for (size_t j = first; j < i; ++j) {
                         receipts[j].logs.clear();
@@ -828,14 +835,29 @@ FrameInfo frame_info(View raw, const Header *h, bool admission) {
         tx.prefix();
     return tx.info;
 }
+TransactionReceipt bogota_transition(const StateView &state, const Header &h, History &history,
+                                     const Transaction &tx, Interpreter &engine,
+                                     TransactionProperties props, bool lift_cap) {
+    // Ordinary calls and call traces can spend all gas on execution. Gas
+    // estimates and historical traces retain the two transaction gas limits.
+    if (lift_cap) {
+        props.execution_gas_limit += props.state_gas_limit;
+        props.state_gas_limit = 0;
+    }
+    Vouches vouches;
+    auto result =
+        transition(state, h, OrbitHashes{history}, tx, h.rev, engine.vm, engine.context, props);
+    vouches.apply(result.state_diff);
+    return result;
+}
 FrameTransition execute_frame(const StateView &world, const BlockInfo &h, const OrbitHashes &history,
                               View raw, int64_t regular, int64_t state_left, int64_t blobs,
-                              int64_t cumulative) {
+                              int64_t cumulative, FrameTrace *trace) {
     auto tx = decode_frame(raw, &h);
     require(int64_t(tx.info.gas - tx.state) <= regular && int64_t(tx.state) <= state_left &&
                 int64_t(tx.blobs.size() * GAS_PER_BLOB) <= blobs,
             "frame block gas capacity");
-    Execution execution{world, h, history, tx};
+    Execution execution{world, h, history, tx, trace};
     execution.execute(false);
     return execution.settle(cumulative);
 }

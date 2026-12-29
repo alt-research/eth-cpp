@@ -2,6 +2,10 @@
 #include "trace.hpp"
 #include "bogota.hpp"
 #include "interpreter.hpp"
+#ifndef ETHCPP_BOGOTA
+#include "frame.hpp"
+#include "orbit_evm.hpp"
+#endif
 #include <test/state/precompiles.hpp>
 #include <set>
 namespace eth {
@@ -109,6 +113,118 @@ Address created(const Transaction &tx) {
     return fixed<Address>({hash.bytes + 12, 20});
 }
 } // namespace
+#ifndef ETHCPP_BOGOTA
+// A type-6 call carries its own approval program. Preserve every signed
+// field, run normal proof verification, and discard the resulting state.
+bytes frame_envelope(const Json &call, Header &h, World &state, bool strict) {
+    auto amount = [&](const char *key) {
+        return call.contains(key) ? quantity(call.at(key)) : uint256{};
+    };
+    if ((call.contains("to") && !call.at("to").is_null()) || amount("value") || amount("gasPrice") ||
+        call.contains("maxFeePerGas") || call.contains("maxFeePerBlobGas") ||
+        call.contains("authorizationList"))
+        throw RpcError(-32000, "incompatible frame transaction fields");
+    for (auto name : {"input", "data"})
+        if (call.contains(name) && !data_of(call.at(name)).empty())
+            throw RpcError(-32000, "frame input belongs in each frame");
+    for (auto name : {"nonceKeys", "accessList"})
+        if (call.contains(name) && (!call.at(name).is_array() || !call.at(name).empty()))
+            throw RpcError(-32000, "frame transaction requires empty nonce keys and access list");
+    if (!call.contains("frames") || !call.at("frames").is_array() || call.at("frames").empty() ||
+        call.at("frames").size() > 64)
+        throw RpcError(-32000, "invalid frame count");
+
+    const auto sender = call.contains("from") ? field<Address>(call.at("from")) : Address{};
+    const auto nonce = call.contains("nonce")
+                           ? u64(call.at("nonce"))
+                           : state.get_account(sender).value_or(StateView::Account{}).nonce;
+    state.check();
+    const auto fee = amount("maxFee");
+    if (!strict && !fee) {
+        h.base_fee = 0;
+        h.blob_base_fee = 0;
+    }
+    bytes frames, hashes;
+    for (auto &f : call.at("frames")) {
+        bytes target;
+        if (f.contains("target") && !f.at("target").is_null()) {
+            const auto address = field<Address>(f.at("target"));
+            target.assign(address.bytes, 20);
+        }
+        auto fields = rlp::encode(u64(f.at("mode"))) + rlp::encode(u64(f.at("flags"))) +
+                      rlp::encode(target) +
+                      rlp::encode_tuple(u64(f.at("executionGas")), u64(f.at("stateGas"))) +
+                      rlp::encode(quantity(f.at("value"))) + rlp::encode(data_of(f.at("data")));
+        frames += list(fields);
+    }
+    if (call.contains("blobVersionedHashes")) {
+        auto &items = call.at("blobVersionedHashes");
+        require(items.is_array() && items.size() <= 6, "invalid frame blob hashes");
+        for (const auto &item : items)
+            hashes += rlp::encode(field<Hash>(item));
+    }
+    return bytes{6} +
+           list(rlp::encode(h.chain_id) + list({}) + rlp::encode(nonce) + rlp::encode(sender) +
+                list(frames) + rlp::encode_tuple(fee, amount("maxPriorityFeePerGas")) + list(hashes));
+}
+namespace {
+Json frame_call(const Json &call, Header &h, World &state, History &history, const BlobParams &blob,
+                uint64_t limit, bool estimate, bool access, const Json *trace) {
+    const auto raw = frame_envelope(call, h, state, false);
+    AccessRecorder reads(state);
+    const StateView &view = access ? static_cast<const StateView &>(reads) : state;
+    FrameTransition result;
+    FrameInfo info{};
+    try {
+        info = frame_info(raw, &h);
+        require(info.gas <= limit, "frame budgets exceed call gas limit");
+        if (trace) {
+            Transaction root{};
+            root.to = root.sender = info.sender;
+            root.gas_limit = int64_t(info.gas);
+            auto item = trace_tx(state, h, history, root, blob, *trace, false, nullptr, {}, 0,
+                                 {.bogota = true, .frame = raw});
+            if (trace->value("tracer", "") == "flatCallTracer")
+                return flat_trace(h, {}, 0, item, trace->value("tracerConfig", Json::object()));
+            return item;
+        }
+        result = execute_frame(view, h, OrbitHashes{history}, raw, h.gas_limit, h.gas_limit,
+                               max_blob_gas_per_block(blob), 0);
+    } catch (const Invalid &error) {
+        state.check();
+        history.check();
+        throw RpcError(-32000, error.what());
+    }
+    state.check();
+    history.check();
+    if (reads.failure)
+        std::rethrow_exception(reads.failure);
+    const auto failed = result.receipt.status != EVMC_SUCCESS;
+    if (access) {
+        // A frame transaction has no EIP-2930 field. Report storage reads
+        // from the one execution without inserting them into the envelope.
+        auto entries = Json::array();
+        for (auto &[addr, slots] : reads.touched) {
+            if (slots.empty())
+                continue;
+            auto keys = Json::array();
+            for (auto &key : slots)
+                keys.push_back(hex_data(key));
+            entries.push_back({{"address", hex_data(addr)}, {"storageKeys", std::move(keys)}});
+        }
+        Json out{{"accessList", std::move(entries)}, {"gasUsed", qty(result.receipt.gas_used)}};
+        if (failed)
+            out["error"] = "Transaction Reverted";
+        return out;
+    }
+    if (failed)
+        throw RpcError(3, "execution reverted", "0x");
+    // The maximum gas is fixed by the signed budgets. No binary search
+    // can reduce that limit without invalidating the authorization.
+    return estimate ? qty(info.gas) : "0x";
+}
+} // namespace
+#endif
 
 Transaction parse_call(const Json &call, Header &h, World &state, bool access_list,
                        std::map<size_t, Address> *simulated_authorities) {
@@ -219,12 +335,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     auto h = db.header(hash);
     const auto rules = db.chain.at(h.timestamp);
     for (auto &[k, v] : call.items()) {
-#ifdef ETHCPP_BOGOTA
-        if (rules.bogota &&
-            (k == "frames" || k == "maxFee" || k == "type" || k == "nonceKeys" ||
-             k == "authorizationList" || k == "blobVersionedHashes" || k == "maxFeePerBlobGas"))
+        if (rules.bogota && (k == "frames" || k == "maxFee" || k == "nonceKeys"))
             continue;
-#endif
         require(k == "from" || k == "to" || k == "gas" || k == "value" || k == "input" || k == "data" ||
                     k == "nonce" || k == "chainId" || k == "gasPrice" || k == "maxFeePerGas" ||
                     k == "maxPriorityFeePerGas" || k == "accessList" || k == "type" ||
@@ -250,6 +362,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         auto gas = std::min<uint64_t>(h.gas_limit, rpc_gas_budget());
         return call.contains("gas") ? std::min(gas, u64(call.at("gas"))) : gas;
     };
+    if (rules.bogota && call.contains("chainId") && u64(call.at("chainId")) != h.chain_id)
+        throw RpcError(-32000, "wrong chain id");
 #ifdef ETHCPP_BOGOTA
     auto bogota_input = [&](uint64_t gas) {
         Json input = call;
@@ -260,13 +374,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             require(input.at("input") == input.at("data"), "ambiguous call input");
             input.erase("data");
         }
-        if (input.contains("chainId") && u64(input.at("chainId")) != h.chain_id)
-            throw RpcError(-32000, "wrong chain id");
         return input;
     };
-#else
-    if (rules.bogota)
-        throw RpcError(-32000, "Bogota execution unavailable");
 #endif
     if (trace || args.size() > 2) {
         require(!trace || trace->is_object(), "expected trace options");
@@ -285,11 +394,13 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 throw RpcError(-32000, "transaction index out of range");
             if (h.rev < Revision::PARIS)
                 h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
+            if (rules.bogota) {
 #ifdef ETHCPP_BOGOTA
-            if (rules.bogota)
                 replay_bogota_prefix(store, root, state, history, block, index, rules.blob);
-            else
+#else
+                replay_native_bogota(state, h, history, rules.blob, std::span{block.txs}.first(index));
 #endif
+            } else
                 replay_prefix(state, h, history, rules.blob, std::span{block.txs}.first(index));
         }
         if (auto overrides = option(2, "stateOverrides")) {
@@ -300,10 +411,12 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                         opts.contains("movePrecompileToAddress"))
                         throw RpcError(-32000, "precompile override unavailable");
             state.overrides(*overrides);
+#ifdef ETHCPP_BOGOTA
             // LEVM reads through the root instead of World. Commit only
             // to this request's scratch store, once for all gas trials.
             if (rules.bogota && !trace)
                 h.state_root = state.commit();
+#endif
         }
         if (auto opts = option(3, "blockOverrides")) {
             const auto &overrides = *opts;
@@ -338,18 +451,27 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
     auto limit = gas_limit();
     const bool frame = rules.bogota && (call.contains("frames") || call.contains("maxFee") ||
-                                        call.contains("nonceKeys") ||
+                                        (call.contains("nonceKeys") && !call.at("nonceKeys").empty()) ||
                                         (call.contains("type") && u64(call.at("type")) == 6));
+#ifndef ETHCPP_BOGOTA
+    if (frame) {
+        if (db.chain.legacy_queues)
+            throw RpcError(-32000, "frames require Hegota devnet 1");
+        return frame_call(call, h, state, history, rules.blob, limit, estimate, access_list, trace);
+    }
+#endif
     auto tx = frame ? Transaction{} : parse_call(call, h, state, access_list);
     auto account = state.get_account(tx.sender);
     state.check();
     const CallValidation validation(state, tx.sender);
+    // LEVM handles disabled fees in its own call environment.
+    bool zero_price = !tx.max_gas_price && !tx.max_priority_gas_price;
 #ifdef ETHCPP_BOGOTA
     if (rules.bogota && access_list)
         return access_bogota(store, history, h, rules.blob, bogota_input(limit));
+    zero_price = zero_price && !rules.bogota;
 #endif
-    // A zero-price simulation does not debit the sender for gas.
-    if (!rules.bogota && !tx.max_gas_price && !tx.max_priority_gas_price)
+    if (zero_price)
         h.base_fee = 0;
     if (h.rev == Revision::OSAKA)
         limit = std::min<uint64_t>(limit, MAX_TX_GAS_LIMIT);
@@ -361,11 +483,21 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     auto &[vm, context] = interpreter();
     if (trace) {
         tx.gas_limit = limit;
-        auto result = trace_tx(state, h, history, tx, rules.blob, *trace, false);
+        auto result =
+            trace_tx(state, h, history, tx, rules.blob, *trace, false, nullptr, {}, 0,
+                     {.bogota = rules.bogota, .call_validation = rules.bogota ? &validation : nullptr});
         if (trace->value("tracer", "") == "flatCallTracer")
             return flat_trace(h, {}, 0, result, trace->value("tracerConfig", Json::object()));
         return result;
     }
+    auto run = [&](const StateView &view, TransactionProperties props) {
+#ifndef ETHCPP_BOGOTA
+        if (rules.bogota)
+            return bogota_transition(view, h, history, tx, interpreter(), props,
+                                     !estimate && !access_list);
+#endif
+        return transition(view, h, history, tx, h.rev, vm, context, props);
+    };
     if (access_list) {
         AccessRecorder trace(state);
         auto to = tx.to.value_or(created(tx));
@@ -378,8 +510,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             state.check();
             if (auto e = std::get_if<std::error_code>(&valid))
                 throw RpcError(-32000, e->message());
-            auto result = transition(trace, h, history, tx, h.rev, vm, context,
-                                     std::get<TransactionProperties>(valid));
+            auto result = run(trace, std::get<TransactionProperties>(valid));
             state.check();
             history.check();
             if (trace.failure)
@@ -429,8 +560,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 throw RpcError(-32000, e->message());
             return {};
         }
-        auto result = transition(state, h, history, tx, h.rev, vm, context,
-                                 std::get<TransactionProperties>(check));
+        auto result = run(state, std::get<TransactionProperties>(check));
         state.check();
         history.check();
         if (result.status == EVMC_SUCCESS) {

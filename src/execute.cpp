@@ -44,6 +44,7 @@ Address sender(const Transaction &tx, View raw, Revision rev) {
     auto key_hash = keccak256(pub);
     return fixed<Address>({key_hash.bytes + 12, 20});
 }
+} // namespace
 // EIP-7851 and EIP-8565 give each system call an independent transaction
 // lifetime. Store its writes immediately, including deferred delegations, but
 // keep the phase's common BAL index. No warmth or vouches cross the boundary.
@@ -87,6 +88,15 @@ StateDiff bogota_system(World &world, const Header &h, const OrbitHashes &hashes
     vouches.apply(diff);
     return diff;
 }
+std::array<Address, 6> bogota_requests(const Chain &c) {
+    const auto validator = c.legacy_queues ? 0x0000a087e18201adfab5f03b33cb571f7e158344_address
+                                           : 0x8874c93c00294137fc7f76089058d1cdf40a8483_address;
+    const auto builder = c.legacy_queues ? 0x00001d225e8c1148b8f9c412a514727f9808ee20_address
+                                         : 0xb02e5e352e1abbd14ebb6968110cac90270b8483_address;
+    return {WITHDRAWAL_REQUEST_ADDRESS, CONSOLIDATION_REQUEST_ADDRESS,
+            BUILDER_DEPOSIT_CONTRACT_ADDRESS, BUILDER_EXIT_CONTRACT_ADDRESS, validator, builder};
+}
+namespace {
 void verify_hash(const Hash &actual, const Hash &expected, const char *name) {
     if (actual != expected)
         throw Invalid(std::string(name) + " computed " + hex_data(actual) + " expected " +
@@ -376,13 +386,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         require(deposits.has_value(), "malformed deposit");
         out.requests.push_back(std::move(*deposits));
         if (bogota) {
-            const auto validator = c.legacy_queues ? 0x0000a087e18201adfab5f03b33cb571f7e158344_address
-                                                   : 0x8874c93c00294137fc7f76089058d1cdf40a8483_address;
-            const auto builder = c.legacy_queues ? 0x00001d225e8c1148b8f9c412a514727f9808ee20_address
-                                                 : 0xb02e5e352e1abbd14ebb6968110cac90270b8483_address;
-            for (const auto &address : {WITHDRAWAL_REQUEST_ADDRESS, CONSOLIDATION_REQUEST_ADDRESS,
-                                        BUILDER_DEPOSIT_CONTRACT_ADDRESS, BUILDER_EXIT_CONTRACT_ADDRESS,
-                                        validator, builder})
+            for (const auto &address : bogota_requests(c))
                 apply(end, bogota_system(world, h, orbit, address, {}, &out.requests));
         } else {
             auto result = system_call_block_end(world, h, history, h.rev, vm, context);

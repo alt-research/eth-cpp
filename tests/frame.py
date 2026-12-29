@@ -9,7 +9,7 @@ import tempfile
 
 from blobs import data, encode, group
 from bogota_tracing import install
-from engine import SENDER, ZERO, fc, start
+from engine import SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
 
 # Deterministic compact signatures produced by libsecp256k1 for the local
@@ -60,6 +60,82 @@ def signed(nonce, *, flags=3, bad=False, chain=31337):
     return "0x" + packet(0, sig).hex(), "0x" + digest.hex()
 
 
+def calls(rpc):
+    # Geth's ValidKey ecRecover vector, also exercised in tests/core.cpp.
+    signature = ("0x18c547e4f7b0f325ad1e56f57e26c745b09a3e503d86e00e5255ff7f715d3d1c"
+                 "000000000000000000000000000000000000000000000000000000000000001c"
+                 "73b1693892219d736caba55bdb67216e485557ea6b6af75f37096c9aa6a5a75f"
+                 "eeb940b1d03b21e36b0e47e79769f095fe2ab855bd91e3a38756b7d75a9c4549")
+    owner = "0xa94f5374fce5edbc8e2a8697c15331677e6ebf0b"
+    expected = "0x" + owner[2:].rjust(64, "0")
+    recover = dict(to="0x" + "00" * 19 + "01", input=signature)
+    with_code = {owner: {"code": "0x00"}}
+    assert rpc("eth_call", recover, "earliest", with_code) == expected
+    assert rpc("eth_call", recover, "latest", with_code) == "0x"
+    assert rpc("eth_call", recover, "latest") == expected
+    # VOUCH(keccak256(calldata), 1), then STATICCALL ecRecover over that data.
+    program = "0x365f5f376001365f20a560205f365f60015afa503d5ff3"
+    voucher = {owner: {"code": program}}
+    call = dict(to=owner, input=signature)
+    gas = rpc("eth_estimateGas", call, "latest", voucher)
+    assert rpc("eth_call", dict(call, gas=gas), "latest", voucher) == expected
+    steps = rpc("debug_traceCall", call, "latest", dict(stateOverrides=voucher))
+    assert steps["returnValue"] == expected and any(op["op"] == "VOUCH" for op in steps["structLogs"])
+    # Relocation must preserve the EIP-8151 code check at the destination.
+    elsewhere = "0x" + "e1" * 20
+    relocated = {recover["to"]: {"movePrecompileToAddress": elsewhere}}
+    moved = dict(recover, to=elsewhere)
+    test = dict(blockStateCalls=[dict(calls=[moved], stateOverrides=relocated),
+                                 dict(calls=[moved], stateOverrides={**relocated, **with_code})])
+    one, two = rpc("eth_simulateV1", test, "latest")
+    assert one["calls"][0]["returnData"] == expected
+    assert two["calls"][0]["returnData"] == "0x"
+    assert rpc("eth_call", recover, "latest", with_code) == "0x"
+    assert rpc("eth_getCode", owner, "latest") == "0x"
+    rpc("eth_call", call, "earliest", voucher, error=-32000)
+    rpc("eth_call", dict(to="0x" + SECP.hex()), "latest", error=-32000)
+    # eth_call may use the full allowance. Estimates retain the block cap.
+    block = rpc("eth_getBlockByNumber", "latest", False)
+    ordinary = {"from": SENDER, "to": TO}
+    remaining = rpc("eth_call", ordinary, "latest", {TO: {"code": "0x5a5f5260205ff3"}})
+    assert int(remaining, 16) == int(block["gasLimit"], 16) - 15002
+    overrides = {TO: {"code": "0x60015f555f545f5260205ff3"}}
+    gas = rpc("eth_estimateGas", ordinary, "latest", overrides)
+    assert int(rpc("eth_call", dict(ordinary, gas=gas), "latest", overrides), 16) == 1
+    access = rpc("eth_createAccessList", ordinary, "latest", overrides)
+    assert access["accessList"] == [{"address": TO, "storageKeys": [ZERO]}]
+    assert rpc("eth_getStorageAt", TO, "0x0", "latest") == ZERO
+
+
+def frame_call(rpc, receipt, block, reverted=False):
+    tx = rpc("eth_getTransactionByHash", receipt["transactionHash"])
+    call = {k: tx[k] for k in
+            ("from", "type", "gas", "nonce", "frames", "maxFee", "maxPriorityFeePerGas")}
+    access = rpc("eth_createAccessList", call, block)
+    assert access["gasUsed"] == receipt["gasUsed"], access
+    for opts in ({}, {"tracer": "callTracer", "tracerConfig": {"withLog": True}},
+                 {"tracer": "prestateTracer", "tracerConfig": {"diffMode": True}}):
+        trace = rpc("debug_traceTransaction", receipt["transactionHash"], opts)
+        replay = dict(opts, txIndex=receipt["transactionIndex"])
+        assert trace == rpc("debug_traceCall", call, receipt["blockNumber"], replay)
+        if not opts:
+            assert trace["failed"] == reverted
+            assert trace["gas"] == int(receipt["gasUsed"], 16)
+    if reverted:
+        assert access["error"]
+        for method in ("eth_call", "eth_estimateGas"):
+            assert rpc(method, call, block, error=3)["data"] == "0x"
+    else:
+        assert rpc("eth_call", call, block) == "0x"
+        assert rpc("eth_estimateGas", call, block) == tx["gas"]
+    for method in ("eth_call", "eth_estimateGas", "eth_createAccessList"):
+        rpc(method, dict(call, gas=hex(int(tx["gas"], 16) - 1)), block, error=-32000)
+    proof = call["frames"][0]["data"]
+    call["frames"][0]["data"] = proof[:-2] + f"{int(proof[-2:], 16) ^ 1:02x}"
+    rpc("eth_call", call, block, error=-32000)
+    return access["accessList"]
+
+
 def integration(root, client):
     with start(root, client, genesis()) as rpc:
         raw, txid = signed(0)
@@ -69,6 +145,7 @@ def integration(root, client):
         reject(raw)  # before activation
         head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         head = install(rpc, head, attrs(1, []))["hash"]
+        calls(rpc)
         corrupt, same = signed(0, bad=True)
         assert txid == same and corrupt != raw
         for wire in (corrupt, signed(0, flags=1)[0], signed(0, chain=1)[0], raw + "00"):
@@ -77,6 +154,7 @@ def integration(root, client):
         block = install(rpc, head, attrs(2, []))
         assert block["transactions"] == [txid]
         receipt = rpc("eth_getTransactionReceipt", txid)
+        frame_call(rpc, receipt, "0x1", reverted=True)
         assert receipt["payer"] == SENDER
         frames = receipt["frameReceipts"]
         assert [int(row["status"], 16) for row in frames] == [1, 1, 1, 0, 2, 1], frames
@@ -89,6 +167,7 @@ def integration(root, client):
         assert rpc("eth_sendRawTransaction", raw) == txid
         block = install(rpc, block["hash"], attrs(3, []))
         receipt = rpc("eth_getTransactionReceipt", txid)
+        frame_call(rpc, receipt, "0x2")
         assert all(row["status"] == "0x1" for row in receipt["frameReceipts"]), receipt
         assert rpc("eth_getCode", SENDER, "latest") == "0xef0101" + DEST.hex()
         print("Signed frame execution, rollback, key rotation and delegation", block["hash"])
@@ -138,6 +217,27 @@ def policy(root, client):
                 rpc("eth_sendRawTransaction", wire, error=-32602)
         block = install(rpc, head, attrs(2, []))
         assert set(block["transactions"]) == accepted, block["transactions"]
+        traces = rpc("debug_traceBlockByHash", block["hash"], {})
+        assert [row["txHash"] for row in traces] == block["transactions"]
+        for row in traces:
+            assert row["result"]["structLogs"][-1]["op"] == "APPROVE"
+            assert rpc("debug_traceTransaction", row["txHash"], {}) == row["result"]
+
+        # A contract proof executes in the restricted interpreter even while
+        # tracing. The allowed code is visible, but SLOAD must reject the proof.
+        verifier = "0x" + "55" * 20
+        approval = dict(mode="0x1", flags="0x3", target=None, executionGas="0x4e20",
+                        stateGas="0x0", value="0x0", data="0x")
+        proof = dict(approval, mode="0x3", flags="0x0", target=verifier,
+                     data="0x2020" + "11" * 64)
+        request = {"type": "0x6", "from": "0x" + "40" * 20, "frames": [proof, approval],
+                   "maxFee": hex(10**16), "maxPriorityFeePerGas": hex(10**9)}
+        opts = dict(stateOverrides={verifier: {"code": "0x5f5000"}})
+        trace = rpc("debug_traceCall", request, "latest", opts)
+        assert [s["op"] for s in trace["structLogs"]] == [
+            "PUSH0", "POP", "STOP", "PUSH1", "PUSH0", "PUSH0", "APPROVE"]
+        opts["stateOverrides"][verifier]["code"] = "0x6001545000"
+        rpc("debug_traceCall", request, "latest", opts, error=-32000)
         print("Custom VERIFY contracts and expiry", block["hash"])
 
 
@@ -177,6 +277,9 @@ def key_request(root, client, source):
                 else:
                     head = install(rpc, head, a)["hash"]
         receipt = rpc("eth_getTransactionReceipt", txid)
+        access = frame_call(rpc, receipt, "0x3")
+        assert any(item["address"] == "0x8874c93c00294137fc7f76089058d1cdf40a8483"
+                   and item["storageKeys"] for item in access), access
         assert receipt["gasUsed"] == "0xafc45" and receipt["blockHash"] == head
         assert head == "0x9249a60b320314ca5c0102521b8df36b654568d9a47591033c38c30bbb9fe37f"
         print("eth-rattle KEY_REQUEST", txid, head)

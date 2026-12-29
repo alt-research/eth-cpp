@@ -29,20 +29,25 @@ simulation_authority(const evmone::state::Authorization &auth) noexcept {
     }
     return evmone::state::recover_authority(auth);
 }
-inline evmone::Address precompile_target(const evmone::state::BlockHashes &hashes,
-                                         const evmone::Address &addr) noexcept {
-    if (simulation_map && simulation_map == &hashes) {
-        if (auto it = simulation_map->overrides.find(addr); it != simulation_map->overrides.end())
-            return it->second;
-    }
-    return addr;
-}
 /// Explicit opt-in carried through nested EVM calls, independent of the chain ID.
 struct OrbitHashes final : evmone::state::BlockHashes {
     const BlockHashes &source;
     explicit OrbitHashes(const BlockHashes &history) : source(history) {}
     evmone::Hash get_block_hash(int64_t n) const noexcept override { return source.get_block_hash(n); }
 };
+inline evmone::Address precompile_target(const evmone::state::BlockHashes &hashes,
+                                         const evmone::Address &addr) noexcept {
+    if (simulation_map) {
+        // A Bogota simulation wraps the same request-local mapping in the
+        // fork marker. Ordinary block execution never consults the mapping.
+        auto orbit = dynamic_cast<const OrbitHashes *>(&hashes);
+        if (simulation_map == (orbit ? &orbit->source : &hashes)) {
+            if (auto it = simulation_map->overrides.find(addr); it != simulation_map->overrides.end())
+                return it->second;
+        }
+    }
+    return addr;
+}
 
 inline evmc::Result orbit_recover(evmone::state::State &state, evmone::Revision rev,
                                   const evmc_message &msg, evmc::bytes &output) noexcept {

@@ -2,6 +2,7 @@
 #include "node.hpp"
 #include "trace.hpp"
 #include <bit>
+#include <charconv>
 #include <test/state/precompiles.hpp>
 #include <test/state/state_diff.hpp>
 
@@ -549,9 +550,23 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
             visit_calls(item, block.h.rev, nullptr);
         else if (tracer == "flatCallTracer")
             item = flat_trace(block.h, id, index.value_or(i), item, config);
-        if (tracer.empty() && opts.value("disableStack", false))
-            for (auto &step : item.at("structLogs"))
-                step.erase("stack");
+        if (tracer.empty()) {
+            const bool hide_stack = opts.value("disableStack", false);
+            for (auto &step : item.at("structLogs")) {
+                if (hide_stack)
+                    step.erase("stack");
+                // Pinned LEVM executes the frame instructions, but its JSON
+                // logger lacks names for some of the Bogota opcodes.
+                auto &op = step.at("op").get_ref<std::string &>();
+                if (op.starts_with("opcode 0x") && op.ends_with(" not defined")) {
+                    uint8_t byte = 0;
+                    auto [end, err] = std::from_chars(op.data() + 9, op.data() + op.size(), byte, 16);
+                    if (err == std::errc{} && end == op.data() + 11)
+                        if (auto name = bogota_opcode(byte))
+                            op = name;
+                }
+            }
+        }
         if (tracer == "prestateTracer") {
             auto filter = [&](Json &map) {
                 for (auto &account : map) {

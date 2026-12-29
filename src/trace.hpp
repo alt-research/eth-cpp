@@ -44,6 +44,17 @@ Transaction parse_call(const Json &, Header &, World &, bool,
 void override_block(Header &, const Json &);
 std::string revert_reason(View);
 size_t replay_prefix(World &, const Header &, History &, const BlobParams &, std::span<const bytes>);
+const char *bogota_opcode(uint8_t);
+struct TraceExecution {
+    bool bogota = false;
+    View frame{};
+    const StateView *call_validation = nullptr;
+};
+#ifndef ETHCPP_BOGOTA
+size_t replay_native_bogota(World &, const Header &, History &, const BlobParams &,
+                            std::span<const bytes>);
+#endif
 Json trace_tx(World &, const Header &, History &, const Transaction &, const BlobParams &, const Json &,
-              bool, size_t *base = nullptr, const Hash &id = {}, size_t index = 0);
+              bool, size_t *base = nullptr, const Hash &id = {}, size_t index = 0,
+              TraceExecution execution = {});
 } // namespace eth

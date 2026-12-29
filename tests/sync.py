@@ -65,17 +65,32 @@ def main():
             assert top["hash"] == HEAD
             assert call("eth_syncing") is False
             identity = {"to": "0x" + "00" * 19 + "04", "data": "0xabcd"}
+            assert call("eth_call", identity, "latest") == "0xabcd"
+            estimate = call("eth_estimateGas", identity, "latest")
+            assert 12000 < int(estimate, 16) < 21000, estimate
+            assert call("eth_call", dict(identity, gas=estimate)) == "0xabcd"
+            assert call("eth_createAccessList", identity, "latest") == dict(accessList=[], gasUsed=estimate)
             if args.native:
-                for method in ("eth_call", "eth_estimateGas", "eth_createAccessList", "debug_traceCall"):
-                    call(method, identity, "latest", error=-32000)
-                call("debug_traceBlockByNumber", "latest", {}, error=-32000)
-                call("eth_simulateV1", {"blockStateCalls": [{"calls": [identity]}]}, "latest",
-                     error=-32000)
-            else:
-                assert call("eth_call", identity, "latest") == "0xabcd"
-                estimate = call("eth_estimateGas", identity, "latest")
-                assert 12000 < int(estimate, 16) < 21000, estimate
-                assert call("eth_call", dict(identity, gas=estimate)) == "0xabcd"
+                # The native recorder captures accesses to cold accounts,
+                # including a BALANCE read without a corresponding storage key.
+                target, other = "0x" + "66" * 20, "0x" + "77" * 20
+                code = "0x73" + other[2:] + "315f5260205ff3"
+                access = call("eth_createAccessList", {"to": target}, "latest", {target: {"code": code}})
+                assert access["accessList"] == [dict(address=other, storageKeys=[])], access
+                opts = {"tracer": "callTracer"}
+                traced = call("debug_traceCall", identity, "latest", opts)
+                assert traced["output"] == identity["data"] and traced["gasUsed"] == estimate
+                block = call("eth_getBlockByNumber", "0x1", False)
+                traces = call("debug_traceBlockByNumber", "0x1", opts)
+                assert traces == call("debug_traceBlockByHash", block["hash"], opts)
+                assert [row["txHash"] for row in traces] == block["transactions"]
+                if traces:
+                    tx = block["transactions"][-1]
+                    assert traces[-1]["result"] == call("debug_traceTransaction", tx, opts)
+                simulated, = call("eth_simulateV1", {"blockStateCalls": [{"calls": [identity]}]},
+                                  "latest")
+                assert simulated["parentHash"] == HEAD
+                assert simulated["calls"][0]["returnData"] == identity["data"]
             receipts = call("eth_getBlockReceipts", "latest")
             assert len(receipts) == len(top["transactions"]) > 0
             # The two-dimensional block gas total differs from cumulative

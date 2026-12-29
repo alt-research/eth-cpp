@@ -1,4 +1,4 @@
-"""Trace an Engine-imported Bogota block using the pinned LEVM backend."""
+"""Trace and simulate Engine-imported Bogota blocks on either execution backend."""
 import argparse
 import json
 from pathlib import Path

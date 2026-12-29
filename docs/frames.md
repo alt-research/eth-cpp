@@ -2,7 +2,7 @@
 
 The client has two execution paths for type 6. A build with `-DBOGOTA=ON` uses [Ethrex LEVM](https://github.com/lambdaclass/ethrex/tree/4ee3793b10c305a519d10958c0822286b0fba4cd) through the [Bogota interface](../bogota/src/lib.rs). A build with `-DBOGOTA=OFF` uses the [C++ transition](../src/frame.cpp) and evmone. Both target the [Bogota revision in execution-specs](https://github.com/ethereum/execution-specs/tree/2f3393a821974b33256dd86a33f144fcff74c25c/src/ethereum/forks/bogota). Later drafts can change transaction encoding, gas prices and verifier rules.
 
-The C++ path is experimental. The fixture driver selects its rules from each fixture. Set `ETHCPP_NATIVE_BOGOTA=1` to serve the [Orbit network](orbit.md) or a local post-Merge genesis with a configured `bogotaTime`. The server checks the Orbit genesis allocation and activates Bogota at genesis. On other chains activation follows the configured timestamp. Native frame transactions require the devnet 1 request queues. Bogota `eth_call`, gas estimation, access list generation, tracing and simulation still require the LEVM build.
+The C++ path is experimental. The fixture driver selects its rules from each fixture. Set `ETHCPP_NATIVE_BOGOTA=1` to serve the [Orbit network](orbit.md) or a local post-Merge genesis with a configured `bogotaTime`. The server checks the Orbit genesis allocation and activates Bogota at genesis. On other chains activation follows the configured timestamp. Native frame transactions require the devnet 1 request queues. Bogota debug tracing and `eth_simulateV1` still require the LEVM build.
 
 ## Execution and pool policy
 
@@ -10,6 +10,14 @@ The C++ path is experimental. The fixture driver selects its rules from each fix
 * Native verification supports the protocol secp256k1 and [leanSPHINCS 160-v1](../src/frame_sphincs.cpp) verifiers and contract proofs in a restricted static context. Frame execution covers approval, sender nonce and payer escrow, per-frame execution and state gas, introspection, transient storage, rollback of atomic batches, default account keys, delegation and vouches. Receipts expose the payer and per-frame status, gas and logs.
 * The [public pool](../src/blobs.cpp) requires explicit protocol verifiers in the leading proof frames, an optional canonical expiry verifier and one sender verification approving both execution and payment. The prefix may declare at most 100,000 execution gas and 500,000 state gas. The sender must fund the fee budget. Sender contracts may read their own storage and issue static calls to state-independent precompiles. The [validation observer](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/vm/levm/src/vm.rs#L5511) also restricts block context, gas introspection and external account reads. Block execution permits a separate payer and other consensus-valid arrangements.
 * The pool checks the prefix against the current head. It does not maintain a dependency index of every storage slot read by a pending sender. The builder re-executes selected transactions against the candidate block.
+
+## Calls, estimates and access lists
+
+The [native RPC implementation](../src/query.cpp) supports `eth_call`, `eth_estimateGas` and `eth_createAccessList` for ordinary and type-6 transactions. Each trial executes against the selected state with an isolated delegation and vouch journal. Ordinary calls may use the entire RPC gas allowance for execution. Estimates and access list generation apply the execution and state gas limits used by block validation.
+
+Frame calls follow [Ethrex's conversion rules](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/common/types/transaction.rs#L6281). An omitted nonce defaults to the sender's nonce. A zero fee budget disables the base fees. The client reproduces the envelope and verifies its proofs and approvals. Successful calls return empty data. An estimate returns the maximum gas declared by the transaction because changing the frame budgets would change the signed message. Type 6 has no access list field, so the RPC reports touched storage and actual gas from a single execution.
+
+Native access lists can differ from [LEVM's warm slot list](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/vm/levm/src/vm.rs#L6909). The native recorder retains reads from reverted calls. For ordinary transactions it also includes cold accounts read without touching storage, such as the target of a `BALANCE` instruction. Re-execution with these extra entries can change `gasUsed`.
 
 ## Reproduction
 
