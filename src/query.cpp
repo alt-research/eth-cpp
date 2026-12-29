@@ -607,7 +607,16 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (h.rev == Revision::OSAKA)
         limit = std::min<uint64_t>(limit, MAX_TX_GAS_LIMIT);
     if (estimate && tx.max_gas_price != 0 && account && account->balance >= tx.value) {
-        auto affordable = (account->balance - tx.value) / tx.max_gas_price;
+        auto available = account->balance - tx.value;
+        if (!tx.blob_hashes.empty()) {
+            // Reserve the full EIP-4844 fee cap, as validation does. A cap
+            // times blob gas can exceed 256 bits even on a funded account.
+            auto cost = intx::umul(uint256{tx.blob_gas_used()}, tx.max_blob_gas_price);
+            if (cost >= available)
+                throw RpcError(-32000, "insufficient funds for blob and execution gas");
+            available -= uint256{cost};
+        }
+        auto affordable = available / tx.max_gas_price;
         if (affordable < limit)
             limit = uint64_t(affordable);
     }
@@ -692,11 +701,12 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     }
     // Every trial starts at the identical root. Never apply the resulting diff.
     bool needs_deployment = false;
+    uint64_t measured = 0;
     auto trial = [&](int64_t gas, bool mandatory) -> std::optional<bytes> {
 #ifdef ETHCPP_BOGOTA
         if (rules.bogota)
-            return simulate_bogota(store, history, h, rules.blob, bogota_input(gas), estimate,
-                                   mandatory);
+            return simulate_bogota(store, history, h, rules.blob, bogota_input(gas),
+                                   estimate ? &measured : nullptr, mandatory);
 #endif
         tx.gas_limit = gas;
         auto check = validate_transaction(validation, h, tx, h.rev, h.gas_limit, h.gas_limit,
@@ -711,6 +721,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         state.check();
         history.check();
         if (result.status == EVMC_SUCCESS) {
+            measured = result.block_gas_used;
             if (!tx.to && (!estimate || h.rev == Revision::FRONTIER)) {
                 // Frontier can report success after unaffordable code deposit
                 // and leave the new account empty. Do not quote that lower
@@ -739,7 +750,28 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     auto result = trial(limit, true);
     if (!estimate)
         return hex_data(*result);
+#ifdef ETHCPP_BOGOTA
+    // LEVM has executed the signed frames and checked the caller's limit.
+    // Lowering the RPC allowance cannot change the signed reservation.
+    if (frame && call.contains("frames") && call.at("frames").is_array()) {
+        if (!measured || measured > limit)
+            throw Missing("invalid LEVM frame reservation");
+        return qty(measured);
+    }
+#endif
     int64_t lo = h.rev >= Revision::AMSTERDAM ? 11999 : 20999, hi = limit;
+    // A transfer to an account without code has no GAS-dependent branch
+    // or refund. Confirm the measured cost at that exact gas limit. This
+    // also handles Amsterdam's distinct self, value and new-account costs.
+    if (tx.to && tx.authorization_list.empty() && measured > uint64_t(lo) && measured <= limit &&
+        !is_precompile(h.rev, precompile_target(history, *tx.to)) && (!moves || moves->empty())) {
+        auto recipient = state.get_account(*tx.to);
+        state.check();
+        const auto candidate = measured;
+        if ((!recipient || recipient->code_hash == evmone::state::Account::EMPTY_CODE_HASH) &&
+            (candidate == limit || trial(candidate, false)))
+            return qty(candidate);
+    }
     while (hi - lo > 1) {
         auto mid = lo + (hi - lo) / 2;
         if (trial(mid, false))

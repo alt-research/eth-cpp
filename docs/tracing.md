@@ -237,6 +237,27 @@ withdrawals, extract execution requests and record a block access list.
 The C++ caller computes the resulting roots and makes them available to
 subsequent simulated blocks. The canonical database stays unchanged.
 
+## Estimating gas
+
+For a nonzero execution fee cap, `eth_estimateGas` subtracts the transfer
+value and maximum blob fees from the sender's available balance before
+calculating how much execution gas it can afford. It reads the balance
+after state overrides. This follows
+[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasestimator/gasestimator.go#L77-L114)
+and [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L370-L391).
+
+Both backends first execute at the allowed ceiling. For a transfer to an
+account without code, they can then verify the measured cost by executing
+at that exact limit. The client checks the recipient after overrides and
+keeps the binary search for contracts, precompiles and authorizations.
+Each trial starts from the same state. The result can differ from clients
+that stop searching within a percentage of their upper bound.
+
+For a signed EIP-8141 frame transaction the client executes once and
+returns the [declared reservation](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/common/types/transaction.rs#L4490-L4508)
+on success. A caller-supplied gas limit below that reservation fails.
+Changing the frame budgets would change the signed message.
+
 ## Creating access lists
 
 For ordinary calls, `eth_createAccessList` starts with the requested addresses

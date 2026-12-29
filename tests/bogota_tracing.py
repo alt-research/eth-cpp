@@ -229,6 +229,54 @@ def test_simulation(rpc):
     invalid(dict(call, authorizationList=[dict(authority=SENDER)]), -32602)
 
 
+def test_estimates(rpc):
+    # Genesis is Amsterdam. The imported block is Bogota.
+    for tag in ("0x0", "latest"):
+        def quote(call, state):
+            gas = rpc("eth_estimateGas", call, tag, state)
+            assert rpc("eth_call", dict(call, gas=gas), tag, state) == "0x"
+            return int(gas, 16)
+
+        call = {"from": SENDER, "to": TO}
+        transfer = dict(call, value="0x1")
+        assert quote(dict(transfer, to=SENDER), {}) == 12000
+        assert quote(call, {}) == 15000
+        assert quote(transfer, {TO: {"balance": "0x1"}}) == 21000
+        fresh = "0x" + "d3" * 20
+        assert quote(dict(transfer, to=fresh), {}) > 21000  # New account state gas.
+        rpc("eth_estimateGas", dict(call, gas=hex(14999)), tag, error=-32000)
+
+        # The recipient only has code in the overlay. Its second SLOAD
+        # depends on GAS, so the high trial's cost is insufficient.
+        branch = {TO: {"code": "0x5f545061b0005a10600c57005b60015400"}}
+        gas = quote(dict(call, gas="0x10000"), branch)
+        rpc("eth_call", dict(call, gas=hex(gas - 1)), tag, branch, error=-32000)
+        assert gas > 15000
+
+        # Reserve the maximum blob price before the execution budget.
+        # Replay a variation of Ethrex's 0.01 ETH funded calldata case.
+        price, blob_price = 10**9, 45 * 10**9
+        hashes = ["0x01" + "00" * 30 + f"{i:02x}" for i in range(1, 4)]
+        blob = dict(call, maxFeePerGas=hex(price), maxPriorityFeePerGas="0x0",
+                    maxFeePerBlobGas=hex(blob_price), blobVersionedHashes=hashes[:1])
+        data = dict(blob, to=SENDER, value="0x1", input="0x0102030405060708")
+        assert quote(data, {SENDER: {"balance": hex(10**16)}}) == 12000 + 8 * 64
+
+        # The ceiling includes value. Even one wei less cannot pay for
+        # this transfer. Access-list generation sees the same funded state.
+        blob.update(value="0x1", blobVersionedHashes=hashes)
+        needed = 1 + 21000 * price + 3 * 131072 * blob_price
+        state = {SENDER: {"balance": hex(needed)}, TO: {"balance": "0x1"}}
+        assert quote(blob, state) == 21000
+        result = rpc("eth_createAccessList", dict(blob, gas=hex(21000)), tag, state)
+        assert result == {"gasUsed": hex(21000), "accessList": []}
+        state[SENDER]["balance"] = hex(needed - 1)
+        rpc("eth_estimateGas", blob, tag, state, error=-32000)
+        # A fee product wider than uint256 cannot be paid from any balance.
+        state[SENDER]["balance"] = hex(2**256 - 1)
+        rpc("eth_estimateGas", dict(blob, maxFeePerBlobGas=hex(2**255)), tag, state, error=-32000)
+
+
 def test_access_list(rpc):
     call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x10000"}
     one = "0x" + "00" * 31 + "01"
@@ -582,6 +630,16 @@ def test_frame(root, binary, source):
                 assert trace["gas"] == int(receipt["gasUsed"], 16)
         assert rpc("eth_call", call, "0x3") == "0x"
         assert rpc("eth_estimateGas", call, "0x3") == tx["gas"]
+        # A cap higher than the signed budgets leaves the estimate unchanged.
+        # An omitted nonce must resolve against the original parent state.
+        limit = int(tx["gas"], 16)
+        loose = dict(call, gas=hex(2 * limit))
+        defaults = {k: v for k, v in call.items() if k not in ("gas", "nonce")}
+        for request in (loose, defaults):
+            assert rpc("eth_estimateGas", request, "0x3") == tx["gas"]
+        rpc("eth_estimateGas", dict(call, gas=hex(limit - 1)), "0x3", error=-32000)
+        rpc("eth_estimateGas", dict(call, nonce=hex(int(tx["nonce"], 16) + 1)),
+            "0x3", error=-32000)
         access = rpc("eth_createAccessList", call, "0x3")
         assert any(entry["address"] == "0x8874c93c00294137fc7f76089058d1cdf40a8483"
                    and entry["storageKeys"] for entry in access["accessList"])
@@ -620,6 +678,8 @@ if __name__ == "__main__":
             print("Bogota simulation defaults, strict contract senders and validation errors passed")
             test_simulation(rpc)
             print("Bogota fork boundary, access lists and multi-block simulations passed")
+            test_estimates(rpc)
+            print("Amsterdam and Bogota transfer, branch and blob estimates passed")
             test_access_list(rpc)
             print("Bogota access-list convergence, reverted reads, refunds and bounds passed")
             test_simulated_prices(rpc)

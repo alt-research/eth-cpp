@@ -195,8 +195,31 @@ impl Call {
             } else {
                 ExecutionGasCap::Enforced
             };
-            let tx = serde_json::from_value(self.rpc_args(&mut vm)?["call"].take())?;
+            let tx: ethrex_common::types::GenericTransaction =
+                serde_json::from_value(self.rpc_args(&mut vm)?["call"].take())?;
+            // Resolve an omitted frame nonce against the pre-execution state.
+            let frame_nonce = if self.mode == 4 && tx.is_frame() {
+                Some(match tx.nonce {
+                    Some(n) => n,
+                    None => vm.get_account_nonce(tx.from)?,
+                })
+            } else {
+                None
+            };
             match vm.simulate_tx_from_generic(&tx, &block.header, cap)? {
+                // Estimation needs the measured gas, never the success data.
+                // Keep revert data intact for the caller's first trial.
+                ExecutionResult::Success { gas_used, .. } if self.mode == 4 => {
+                    // A successful frame call needs the signed reservation,
+                    // regardless of the amount the frames ended up spending.
+                    let estimate = match frame_nonce {
+                        Some(nonce) => tx
+                            .to_frame_transaction(self.chain, nonce, U256::zero())?
+                            .max_gas(),
+                        None => gas_used,
+                    };
+                    self.send(19, &estimate.to_be_bytes())
+                }
                 ExecutionResult::Success { output, .. } => self.send(12, &output),
                 ExecutionResult::Revert { output, .. } => self.send(13, &output),
                 ExecutionResult::Halt { reason, .. } => return Err(reason.into()),

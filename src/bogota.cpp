@@ -233,6 +233,11 @@ struct Context {
             require(simulation && data.size() == 4, "LEVM simulation error code");
             rpc_code = std::bit_cast<int32_t>(intx::be::unsafe::load<uint32_t>(data.data()));
             break;
+        case 19:
+            require(data.size() == 8, "LEVM estimate gas width");
+            gas = intx::be::unsafe::load<uint64_t>(data.data());
+            output.emplace();
+            break;
         default:
             throw Missing("unknown LEVM output");
         }
@@ -365,13 +370,13 @@ Json access_bogota(Store &store, History &history, const Header &h, const BlobPa
     return std::move(result);
 }
 std::optional<bytes> simulate_bogota(Store &store, History &history, const Header &h,
-                                     const BlobParams &bp, const Json &call, bool estimate,
+                                     const BlobParams &bp, const Json &call, uint64_t *estimate_gas,
                                      bool mandatory) {
     Block b;
     b.h = h;
     Context ctx(store, history, h.state_root);
     try {
-        ctx.run(b, bp, estimate ? Mode::Estimate : Mode::Call, call.dump());
+        ctx.run(b, bp, estimate_gas ? Mode::Estimate : Mode::Call, call.dump());
     } catch (const Invalid &e) {
         history.check();
         if (mandatory)
@@ -386,6 +391,8 @@ std::optional<bytes> simulate_bogota(Store &store, History &history, const Heade
             throw RpcError(3, revert_reason(*ctx.output), hex_data(*ctx.output));
         return {};
     }
+    if (estimate_gas)
+        *estimate_gas = ctx.gas;
     return std::move(ctx.output);
 }
 std::pair<bytes, Json> simulate_bogota_block(Store &store, History &history, const Hash &root,
