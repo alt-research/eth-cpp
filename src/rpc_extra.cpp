@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "pool_rpc.hpp"
 #include "trace.hpp"
 #include <test/state/errors.hpp>
 #include <filesystem>
@@ -122,6 +123,106 @@ std::string inspect_transaction(const Json &tx) {
     auto decimal = [&](const char *name) { return intx::to_string(quantity(tx.at(name))); };
     return target + ": " + decimal("value") + " wei + " + decimal("gas") + " gas × " +
            decimal("gasPrice") + " wei";
+}
+
+namespace {
+struct PoolFilter {
+    enum class Op { Any, Equal, Less, Greater };
+    struct Number {
+        Op op = Op::Any;
+        uint256 bound{};
+        bool accepts(uint256 n) const {
+            return op == Op::Any || (op == Op::Equal && n == bound) || (op == Op::Less && n < bound) ||
+                   (op == Op::Greater && n > bound);
+        }
+    };
+    Number gas, price, nonce, value;
+    std::optional<Address> from, to;
+    bool creation = false;
+
+    void parse(const Json &filters) {
+        require(filters.is_object(), "expected pending transaction filters");
+        for (auto &[field_name, clause] : filters.items()) {
+            auto *number = field_name == "gas"        ? &gas
+                           : field_name == "gasPrice" ? &price
+                           : field_name == "value"    ? &value
+                           : field_name == "nonce"    ? &nonce
+                                                      : nullptr;
+            // Besu ignores unrecognized properties and empty filter maps.
+            if ((!number && field_name != "from" && field_name != "to") || clause.is_null())
+                continue;
+            require(clause.is_object() && clause.size() <= 1, "expected one operator per filter");
+            if (clause.empty())
+                continue;
+            auto op = clause.begin().key();
+            for (auto &c : op)
+                if ('A' <= c && c <= 'Z')
+                    c += 'a' - 'A';
+            const auto &target = *clause.begin();
+            if (number) {
+                require(op == "eq" || op == "lt" || op == "gt", "invalid numeric pool operator");
+                number->op = op == "eq" ? Op::Equal : op == "lt" ? Op::Less : Op::Greater;
+                number->bound = number == &nonce ? uint256{u64(target)} : quantity(target);
+            } else if (field_name == "to" && op == "action") {
+                require(target.is_string(), "expected creation action");
+                creation = true;
+            } else {
+                require(op == "eq", "invalid address pool operator");
+                (field_name == "from" ? from : to) = field<Address>(target);
+            }
+        }
+    }
+};
+} // namespace
+
+Json besu_pending_transactions(const std::deque<PoolTx> &pool, const Json &params) {
+    require(params.size() <= 2, "expected optional limit and filters");
+    size_t limit = pool.size();
+    if (!params.empty() && !params[0].is_null()) {
+        require(params[0].is_number_unsigned() && u64(params[0]) <= INT32_MAX, "invalid pool limit");
+        limit = u64(params[0]);
+    }
+    PoolFilter filter;
+    if (params.size() == 2 && !params[1].is_null())
+        filter.parse(params[1]);
+
+    auto rows = Json::array();
+    size_t remaining = 16 * 1024 * 1024 - 2; // Count brackets, separators and encoded sidecars.
+    for (auto &entry : pool) {
+        if (rows.size() == limit)
+            break;
+        if ((filter.from && entry.sender != filter.from) || !filter.nonce.accepts(entry.nonce) ||
+            !filter.price.accepts(entry.fee_cap))
+            continue;
+
+        Json row;
+        if (entry.raw.front() == 6) {
+            // A frame does not have a single creation target or signer.
+            if (filter.to || filter.creation || !filter.value.accepts(0))
+                continue;
+            row = tx_json(entry.raw);
+            if (!filter.gas.accepts(quantity(row.at("gas"))))
+                continue;
+        } else {
+            auto tx = decode_transaction(entry.raw);
+            if (!tx || !entry.sender)
+                throw Missing("invalid pooled transaction");
+            if ((filter.to && tx->to != filter.to) || (filter.creation && tx->to) ||
+                !filter.gas.accepts(uint64_t(tx->gas_limit)) || !filter.value.accepts(tx->value))
+                continue;
+            tx->sender = *entry.sender;
+            row = transaction_json(entry.raw, *tx);
+            row["blockTimestamp"] = nullptr;
+            row["publicKey"] = hex_data(pending_public_key(*tx, entry.raw));
+        }
+        row["raw"] = hex_data(entry.network());
+        const auto size = row.dump().size() + !rows.empty();
+        if (size > remaining)
+            throw RpcError(-32005, "pending result too large, reduce limit or narrow filters");
+        remaining -= size;
+        rows.push_back(std::move(row));
+    }
+    return rows;
 }
 
 Transaction Node::prepare_transaction(const Json &params) {

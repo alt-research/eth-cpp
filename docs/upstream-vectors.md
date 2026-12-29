@@ -181,6 +181,16 @@ commitments and 132 proofs. The ten altered-hash controls still passed.
 The command exits nonzero for the remaining 14 differences in error
 details, blob rejection code and the pool size limit.
 
+## Besu pending transactions
+
+```sh
+python3 tools/besu_pending.py build/eth-cpp --besu .cache/refs/besu
+```
+
+The [offline adapter](../tools/besu_pending.py) takes the seven signed Cancun blob submissions and three Prague submissions from the [pinned Engine suite](https://github.com/besu-eth/besu/tree/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/tests/src/acceptanceTest/resources/jsonrpc/engine). It runs them at each suite's genesis without the intervening block production so the pool retains all entries. Both macOS arm64 builds matched all ten original submission responses and returned every pooled byte, including the blob sidecars.
+
+Besu's [Java tests](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/test/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/methods/TxPoolBesuPendingTransactionsTest.java) generate their pool at runtime. The adapter applies their limit, sender, fee cap and invalid predicate checks to the ten signed inputs. It cross-checks each public key against the sender and each pending object against `eth_getTransactionByHash`. These [filter checks](rpc.md#filtered-pending-transactions) have no upstream JSON snapshots. The ten submissions overlap the Engine suite.
+
 ## Besu block access lists
 
 The [offline comparison](../tools/besu_bal.py) reads the two pinned JSON-RPC suites for `eth_getBlockAccessList` and `debug_getRawBlockAccessList`. Run it from the repository root.

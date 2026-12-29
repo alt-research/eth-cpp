@@ -91,6 +91,22 @@ RPC submissions count as local. Transactions received from peers count as remote
 
 Pending entries keep their source on restart. Older journals have no source markers and load as local. Recovery and reorgs record fresh admission times. For detached blocks the client remembers up to 4,096 recently mined local hashes in memory, alongside its bounded sidecar cache. A transaction with no retained origin counts as remote when restored from a block.
 
+## Filtered pending transactions
+
+[`txpool_besuPendingTransactions`](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/methods/TxPoolBesuPendingTransactions.java) lists pending and queued entries in admission order. It works on the authenticated and application listeners. The read-only mainnet archive has no `txpool_` namespace.
+
+The first argument limits the number of matches. Omit it or pass `null` for all matches. Otherwise supply an integer from 0 to 2,147,483,647. The optional second argument combines [filters](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/transaction/pool/PendingTransactionFilter.java) with logical AND. For example, this request returns up to ten transactions with positive value and a gas price below 4 gwei.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"txpool_besuPendingTransactions","params":[10,{"value":{"gt":"0x0"},"gasPrice":{"lt":"0xee6b2800"}}]}
+```
+
+* Use `eq` with a 20-byte address for `from` or `to`. Use `{"to":{"action":"contract_creation"}}` to select contract creation. As in Besu, the action operand is ignored.
+* Use `eq`, `lt` or `gt` with hex quantities for `gas`, `gasPrice`, `nonce` and `value`. For dynamic fees, `gasPrice` is the pending transaction's fee cap.
+* Use at most one operator per field. Unknown fields and empty predicates are ignored. Invalid limits or operators return `-32602`.
+
+Each entry adds the pooled `raw` bytes, including any blob sidecar, to the pending transaction fields. Ordinary transactions include the 64-byte `publicKey`. Type 6 frames have no single signing key or destination. They omit `publicKey` and never match a `to` filter. Results over 16 MiB of encoded JSON return `-32005`. Reduce the limit or narrow the filters to retrieve smaller results.
+
 ## Fee history and estimates
 
 `eth_feeHistory` returns up to 1,024 blocks of header data, or up to 128 blocks with reward percentiles. Both fee arrays include one extra value for the next block.

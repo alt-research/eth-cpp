@@ -3,6 +3,7 @@
 #include "frame.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
+#include "pool_rpc.hpp"
 #include <atomic>
 #include <future>
 #include <evmone/constants.hpp>
@@ -14,7 +15,7 @@
 namespace eth {
 namespace {
 // EIP-155 and EIP-2718. Keep the signed fields in their original canonical RLP.
-Address sender(const Transaction &tx, View raw, Revision rev) {
+Address sender(const Transaction &tx, View raw, Revision rev, bytes *public_key = nullptr) {
     using namespace intx;
     constexpr auto half_order = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0_u256;
     require(rev == Revision::FRONTIER || tx.s <= half_order, "high s");
@@ -41,6 +42,8 @@ Address sender(const Transaction &tx, View raw, Revision rev) {
     intx::be::unsafe::store(sig + 32, tx.s);
     require(ecrecover_libsecp256k1(pub, hash.bytes, sig, typed ? tx.v == 1 : tx.v % 2 == 0),
             "bad transaction signature");
+    if (public_key)
+        public_key->assign(pub, sizeof(pub));
     auto key_hash = keccak256(pub);
     return fixed<Address>({key_hash.bytes + 12, 20});
 }
@@ -159,6 +162,14 @@ int64_t inspect_envelope(View raw, Revision rev, const BlobParams &blob, Address
     auto &gas = std::get<TransactionProperties>(check);
     return tx->gas_limit - gas.execution_gas_limit - gas.state_gas_limit;
 }
+// Besu's pending RPC returns the same uncompressed 64 bytes used by the
+// normal sender check. Recover only selected rows and never retain the key.
+bytes pending_public_key(const Transaction &tx, View raw) {
+    bytes key;
+    require(sender(tx, raw, Revision::PARIS, &key) == tx.sender, "inconsistent pooled sender");
+    return key;
+}
+
 Transaction signed_transaction(View raw, Revision rev) {
     auto tx = decode_transaction(raw);
     require(tx.has_value(), "invalid transaction encoding");

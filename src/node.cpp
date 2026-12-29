@@ -3,6 +3,7 @@
 #include "cells.hpp"
 #include "inclusion.hpp"
 #include "payload_reader.hpp"
+#include "pool_rpc.hpp"
 #include "filters.hpp"
 #include "graphql.hpp"
 #include "trace.hpp"
@@ -1112,6 +1113,8 @@ Json Node::request(const std::string &method, const Json &params) {
         require(params.size() == 1, "expected one transaction");
         return hex_data(admit(data_of(params.at(0))));
     }
+    if (method == "txpool_besuPendingTransactions")
+        return besu_pending_transactions(pool, params);
     if (method == "txpool_status" || method == "txpool_content" || method == "txpool_contentFrom" ||
         method == "txpool_inspect" || method == "txpool_besuStatistics" ||
         method == "txpool_besuTransactions" || method == "eth_pendingTransactions")

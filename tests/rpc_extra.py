@@ -54,6 +54,62 @@ def blob_fill_limits(directory):
     print("Fork-specific blob limits with and without explicit gas passed")
 
 
+def besu_pending(directory):
+    directory.mkdir()
+    method = "txpool_besuPendingTransactions"
+    with start(directory, genesis=extended_genesis(), keep_alive=True) as rpc:
+        assert rpc(method) == []
+        other, log_raw = LOG_CALLS[1]
+        hashes = [rpc("eth_sendRawTransaction", raw) for raw in (RAW, log_raw)]
+        before = rpc("txpool_content")
+        rows = rpc(method)
+        assert [row["hash"] for row in rows] == hashes
+        for row, raw, sender in zip(rows, (RAW, log_raw), (SENDER, other)):
+            pending = rpc("eth_getTransactionByHash", row["hash"])
+            assert row == dict(pending, raw=raw, publicKey=row["publicKey"])
+            assert len(row["publicKey"]) == 130 and row["from"] == sender
+            assert rpc("web3_sha3", row["publicKey"])[-40:] == sender[2:]
+        # The first fixture's public point, without the uncompressed 04 prefix.
+        assert rows[0]["publicKey"] == (
+            "0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+            "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8")
+        assert rpc(method, 0) == []
+        assert rpc(method, 1) == rows[:1]
+        assert rpc(method, None, None) == rows
+        assert rpc(method, 10, {"unknown": {}, "nonce": {}}) == rows
+        assert rpc(method, None, {"from": {"eq": SENDER}}) == rows[:1]
+        assert rpc(method, 1, {"from": {"eq": other}, "to": {"eq": LOG_CONTRACT},
+                               "gas": {"GT": "0x5208"}, "nonce": {"eq": "0x0"},
+                               "gasPrice": {"lt": "0x100000000"}, "value": {"eq": "0x0"}}) == rows[1:]
+        assert rpc(method, 1, {"value": {"gt": "0x0"}, "gas": {"lt": "0xea60"}}) == rows[:1]
+        assert rpc(method, None, {"to": {"action": "contract_creation"}}) == []
+        assert rpc(method, None, {"nonce": {"gt": "0x0"}}) == []
+        assert rpc(method, None, {"gasPrice": {"lt": "0x77359400"}}) == []
+        for params in ((-1,), (2**31,), (1.5,), ("1",), (True,), (0, {}, {}), (1, []),
+                       (None, {"from": {"eq": SENDER, "lt": SENDER}}),
+                       (None, {"from": {"invalid": SENDER}}), (None, {"from": {"lt": SENDER}}),
+                       (None, {"to": {"lt": TO}}), (None, {"to": {"eq": "0x01"}}),
+                       (None, {"nonce": {"eq": -1}}), (None, {"gas": {"action": "0x1"}})):
+            rpc(method, *params, error=-32602)
+        assert rpc("txpool_content") == before and rpc(method) == rows
+    # A multi-frame transaction has no single public key or creation destination.
+    from unittest.mock import patch
+    from frame import signed
+    from bogota_tracing import install
+    from inclusion import attrs
+    frames = directory / "frames"
+    frames.mkdir()
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), start(
+            frames, genesis=fork_genesis(), keep_alive=True) as rpc:
+        install(rpc, rpc("eth_getBlockByNumber", "latest", False)["hash"], attrs(1, []))
+        raw, digest = signed(0)
+        assert rpc("eth_sendRawTransaction", raw) == digest
+        pending = rpc("eth_getTransactionByHash", digest)
+        assert rpc(method, None, {"from": {"eq": SENDER}}) == [dict(pending, raw=raw)]
+        assert rpc(method, None, {"to": {"action": "contract_creation"}}) == []
+    print("Besu pending filters, exact signed bytes, public keys and invalid parameters passed")
+
+
 def fee_forks(directory):
     directory.mkdir()
     genesis, blocks = directory / "genesis.json", directory / "empty.rlp"
@@ -198,8 +254,10 @@ def pool_origins(directory):
         assert rpc("eth_sendRawTransaction", RAW) == digest
         assert rpc(entries) == [entry] and rpc(stats) == dict(empty, localCount=1)
         set_head(rpc, submit(rpc, proposal(rpc, origin, 1)))
-        assert rpc(stats) == empty
+        assert rpc(stats) == empty and rpc("txpool_besuPendingTransactions") == []
         set_head(rpc, origin)
+        [restored] = rpc("txpool_besuPendingTransactions")
+        assert restored["raw"] == RAW
         assert rpc(stats) == dict(empty, localCount=1)
 
     # A database from before origin tracking has only the original journal.
@@ -208,6 +266,7 @@ def pool_origins(directory):
         db.execute("DROP TABLE pending_remote")
     with start(directory) as rpc:
         assert rpc(entries)[0]["hash"] == digest
+        assert rpc("txpool_besuPendingTransactions") == [restored]
         assert rpc(stats) == dict(empty, localCount=1)
     print("Pool admission, duplicates, rollback and older journal recovery passed")
 
@@ -526,7 +585,8 @@ def websocket_checks(directory):
             assert clients[0]("eth_subscribe", "unknown")["error"]["code"] == -32602
             assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
-            for method in ("txpool_besuStatistics", "txpool_besuTransactions"):
+            for method in ("txpool_besuStatistics", "txpool_besuTransactions",
+                           "txpool_besuPendingTransactions"):
                 assert clients[0](method)["result"] == engine(method)
             sub = clients[0]("eth_subscribe", "newHeads")["result"]
             assert not clients[1]("eth_unsubscribe", sub)["result"]
@@ -587,6 +647,7 @@ if __name__ == "__main__":
         fee_retention(Path(folder) / "fee-retention")
         log_reorg(Path(folder) / "log-reorg")
         pool_origins(Path(folder) / "origins")
+        besu_pending(Path(folder) / "besu-pending")
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
         websocket_checks(Path(folder) / "ws")
