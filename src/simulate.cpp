@@ -5,6 +5,7 @@
 #include "interpreter.hpp"
 #include <test/state/system_contracts.hpp>
 #include <test/state/bal.hpp>
+#include <test/state/errors.hpp>
 #include <test/state/precompiles.hpp>
 #include <evmone/create_address.hpp>
 #include <cstdlib>
@@ -230,8 +231,8 @@ bytes bonsai_log(Store &store, const Header &parent, const Header &h, AccessReco
     }
     return list(body);
 }
-// A relaxed simulation permits an existing contract as the sender. Preserve
-// its actual bytecode and storage in the execution view.
+// eth_simulateV1 skips the EOA check even with validation enabled. Only
+// validation sees a sender without code. The EVM uses the unmodified view.
 class CallView final : public StateView {
     World &base;
     Address sender;
@@ -251,22 +252,36 @@ class CallView final : public StateView {
         return base.get_storage(a, k);
     }
 };
-void simulation_error(const std::error_code &error) {
-    auto msg = error.message();
-    auto code = -32000;
-    if (msg.find("FUNDS") != std::string::npos)
-        code = -38014;
-    else if (msg.find("INTRINSIC") != std::string::npos || msg.find("GAS_TOO_LOW") != std::string::npos)
-        code = -38013;
-    else if (msg.find("FEE") != std::string::npos)
-        code = -38012;
-    else if (msg.find("NONCE") != std::string::npos)
-        code = -32603;
-    throw RpcError(code, msg);
+int simulation_error_code(const std::error_code &error) {
+    using namespace evmone::state;
+    if (error.category() != evmone_category())
+        return -32000;
+    switch (error.value()) {
+    case NONCE_TOO_LOW:
+        return -38010;
+    case NONCE_TOO_HIGH:
+        return -38011;
+    case NONCE_IS_MAX:
+        return -32603;
+    case INSUFFICIENT_MAX_FEE_PER_GAS:
+    case INSUFFICIENT_MAX_FEE_PER_BLOB_GAS:
+        return -38012;
+    case INTRINSIC_GAS_TOO_LOW:
+        return -38013;
+    case INSUFFICIENT_ACCOUNT_FUNDS:
+        return -38014;
+    case GAS_ALLOWANCE_EXCEEDED:
+        return -38015;
+    case INITCODE_SIZE_EXCEEDED:
+        return -38025;
+    default:
+        return -32000;
+    }
 }
 } // namespace
 Json Node::simulate_blocks(const Json &args) {
-    require(args.size() == 2 && args.at(0).is_object(), "expected options and block tag");
+    require(!args.empty() && args.size() <= 2 && args.at(0).is_object(),
+            "expected options and an optional block tag");
     const auto &options = args.at(0);
     const auto &blocks = options.at("blockStateCalls");
     require(blocks.is_array() && !blocks.empty(), "empty input");
@@ -274,7 +289,7 @@ Json Node::simulate_blocks(const Json &args) {
     const bool full = options.value("returnFullTransactions", false);
     const bool trace_transfers = options.value("traceTransfers", false);
     const bool trie_log = options.value("returnTrieLog", false);
-    auto id = resolve_tag(args.at(1));
+    auto id = args.size() == 1 || args.at(1).is_null() ? db.tag("latest") : resolve_tag(args.at(1));
     if (!db.has(id))
         throw RpcError(-32000, "header not found");
     auto parent = db.header(id);
@@ -604,18 +619,16 @@ Json Node::simulate_blocks(const Json &args) {
                 wire.nonce = u64(call.at("nonce"));
             block.txs.push_back(rlp_encode(wire));
             senders.append(tx.sender.bytes, 20);
-            CallView relaxed(state, tx.sender);
-            auto &view = strict && !rules.bogota ? static_cast<StateView &>(state)
-                                                 : static_cast<StateView &>(relaxed);
+            CallView view(state, tx.sender);
             auto checked = validate_transaction(view, env, tx, h.rev, regular, state_left,
                                                 max_blob_gas_per_block(rules.blob));
             state.check();
             if (auto e = std::get_if<std::error_code>(&checked)) {
-                if (e->message().find("INVALID_CHAINID") != std::string::npos)
+                if (*e == make_error_code(evmone::state::INVALID_CHAIN_ID))
                     throw RpcError(-32000, "transaction was meant for chain id " +
                                                std::to_string(tx.chain_id) + " and not this chain id " +
                                                std::to_string(h.chain_id));
-                simulation_error(*e);
+                throw RpcError(simulation_error_code(*e), e->message());
             }
             auto props = std::get<TransactionProperties>(checked);
             if (!strict && h.rev >= R::AMSTERDAM) {

@@ -67,13 +67,23 @@ impl Call {
         call.nonce = Some(nonce);
         call.chain_id = Some(self.chain);
         call.gas = Some(gas);
+        // Blob and set-code calls keep their typed envelope. A supplied
+        // gasPrice sets both caps, as in eth-rattle and geth's ToMessage.
+        // LEVM's generic conversion only defaults the fee cap to gasPrice.
+        let blob = !call.blob_versioned_hashes.is_empty();
+        if priced && (blob || call.authorization_list.is_some()) {
+            let price = u64::try_from(call.gas_price)
+                .map_err(|_| self.rpc_error(-32602, "typed gasPrice exceeds uint64"))?;
+            call.max_fee_per_gas = Some(price);
+            call.max_priority_fee_per_gas = Some(price);
+        }
         if call.authorization_list.is_some() {
-            if !call.blob_versioned_hashes.is_empty() {
+            if blob {
                 return Err(self.rpc_error(-32602, "authorization list with blobs"));
             }
             call.r#type = TxType::EIP7702;
             Ok(Transaction::EIP7702Transaction(call.try_into()?))
-        } else if !call.blob_versioned_hashes.is_empty() || call.max_fee_per_blob_gas.is_some() {
+        } else if blob {
             if matches!(call.to, TxKind::Create) {
                 return Err(self.rpc_error(-32602, "blob transaction without recipient"));
             }
@@ -155,6 +165,15 @@ impl Call {
             if call.chain_id.is_some_and(|id| id != self.chain) {
                 return Err(self.rpc_error(-32000, "wrong chain id"));
             }
+            // GenericTransaction defaults a missing blob list to []. Keep
+            // an explicit empty list from silently becoming a non-blob call.
+            if !call.is_frame()
+                && call.blob_versioned_hashes.is_empty()
+                && (input.get("blobVersionedHashes").is_some()
+                    || call.max_fee_per_blob_gas.is_some())
+            {
+                return Err(self.rpc_error(-32000, "invalid blob fields"));
+            }
             let sender = call.from;
             let nonce = match call.nonce {
                 Some(n) => n,
@@ -220,7 +239,10 @@ impl Call {
                         Invalid::IntrinsicGasTooLow | Invalid::IntrinsicGasBelowFloorGasCost => {
                             -38013
                         }
-                        Invalid::NonceIsMax | Invalid::NonceMismatch { .. } => -32603,
+                        Invalid::NonceMismatch { expected, actual } if actual < expected => -38010,
+                        Invalid::NonceMismatch { .. } => -38011,
+                        Invalid::NonceIsMax => -32603,
+                        Invalid::InitcodeSizeExceeded { .. } => -38025,
                         Invalid::GasAllowanceExceeded { .. } => -38015,
                         _ => -32000,
                     };

@@ -294,6 +294,45 @@ def check_transfers(rpc):
     assert plain == simulate() and rpc("eth_getCode", CONTRACT, "latest") == "0x"
 
 
+def check_simulation_validation(rpc, *, bogota=False):
+    head = rpc("eth_getBlockByNumber", "latest", False)
+    nonce = rpc("eth_getTransactionCount", SENDER, "latest")
+    sender = {"code": "0x60545f5260205ff3", "nonce": "0x5"}
+    # The callee returns EXTCODESIZE(CALLER) and PREVRANDAO. The sender's
+    # own code must remain executable in this block and in the next one.
+    randao = "0x" + "ab" * 32
+    state = {SENDER: sender, LOG_CONTRACT: {"code": "0x333b5f524460205260405ff3"}}
+    call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x20000"}
+    own = dict(call, to=SENDER)
+    env = dict(prevRandao=randao, baseFeePerGas="0x0")
+    first = dict(blockOverrides=env, stateOverrides=state, calls=[call, own])
+    second = dict(blockOverrides=env, calls=[own])
+    plan = dict(validation=True, returnFullTransactions=True, blockStateCalls=[first, second])
+    method = "eth_simulateV1"
+    blocks = rpc(method, plan)
+    assert blocks == rpc(method, plan, None) == rpc(method, plan, "latest")
+    assert blocks[0]["parentHash"] == head["hash"] and blocks[1]["parentHash"] == blocks[0]["hash"]
+    assert [tx["nonce"] for b in blocks for tx in b["transactions"]] == ["0x5", "0x6", "0x7"]
+    results = [result for b in blocks for result in b["calls"]]
+    assert all(result["status"] == "0x1" for result in results)
+    assert results[0]["returnData"] == "0x" + f"{8:064x}" + randao[2:]
+    assert all(int(result["returnData"], 16) == 0x54 for result in results[1:])
+
+    # Strict simulation still checks the evolving state, funds and fork limits.
+    for bad_nonce, code in [("0x6", -38010), ("0x8", -38011)]:
+        bad = dict(second, calls=[dict(own, nonce=bad_nonce)])
+        rpc(method, dict(plan, blockStateCalls=[first, bad]), error=code)
+    for values, code in [({"balance": "0x0"}, -38014), ({"nonce": "0xffffffffffffffff"}, -32603)]:
+        bad = dict(first, calls=[dict(call, value="0x1")], stateOverrides={SENDER: dict(sender, **values)})
+        rpc(method, dict(plan, blockStateCalls=[bad]), error=code)
+    limit = 0x20000 if bogota else 0xc000
+    creation = {"from": SENDER, "gas": "0x1000000", "input": "0x" + "00" * (limit + 1)}
+    rpc(method, dict(plan, blockStateCalls=[dict(first, calls=[creation])]), error=-38025)
+    rpc(method, plan, "latest", {}, error=-32602)
+    assert rpc("eth_getTransactionCount", SENDER, "latest") == nonce
+    assert rpc("eth_getCode", SENDER, "latest") == "0x"
+
+
 def check_delegation(rpc):
     auth = {"address": CONTRACT, "nonce": "0x0", "chainId": "0x0", "authority": EMPTY}
     code = "0x602a5f5260205ff3"
@@ -393,6 +432,7 @@ if __name__ == "__main__":
         check_keccak(rpc)
         check_mux(rpc)
         check_transfers(rpc)
+        check_simulation_validation(rpc)
         check_delegation(rpc)
     with tempfile.TemporaryDirectory() as folder:
         check_keccak_block(Path(folder))

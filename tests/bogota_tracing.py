@@ -7,7 +7,7 @@ import tempfile
 
 from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
-from tracing import PREIMAGE, check_budgets, check_mux, check_response_budget
+from tracing import PREIMAGE, check_budgets, check_mux, check_response_budget, check_simulation_validation
 
 
 def install(rpc, parent, attributes):
@@ -275,6 +275,42 @@ def test_access_list(rpc):
     assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x0", "latest") == original
 
 
+def test_typed_gas_price(rpc):
+    # The first call carries a blob hash. The second delegates to the same
+    # code. Both return GASPRICE and the fee recipient's current balance.
+    authority = "0x" + "c3" * 20
+    probe = {LOG_CONTRACT: {"code": "0x3a5f52413160205260405ff3"}, TO: {"balance": "0x0"}}
+    env = dict(baseFeePerGas="0x2", feeRecipient=TO)
+    call = {"from": SENDER, "gas": "0x50000"}
+    blob = dict(call, to=LOG_CONTRACT, blobVersionedHashes=["0x01" + "00" * 31], maxFeePerBlobGas="0x2")
+    auth = dict(address=LOG_CONTRACT, nonce="0x0", chainId="0x0", authority=authority)
+    delegate = dict(call, to=authority, authorizationList=[auth])
+
+    def run(fees, strict, **opts):
+        calls = [dict(tx, **fees) for tx in (blob, delegate)]
+        row = dict(calls=calls, stateOverrides=probe, blockOverrides=env)
+        plan = dict(blockStateCalls=[row], returnFullTransactions=True, validation=strict)
+        return rpc("eth_simulateV1", plan, "latest", **opts)
+
+    for strict in (False, True):
+        fixed = run(dict(gasPrice="0x7"), strict)
+        assert fixed == run(dict(maxFeePerGas="0x7", maxPriorityFeePerGas="0x7"), strict)
+        block, = fixed
+        assert [tx["type"] for tx in block["transactions"]] == ["0x3", "0x4"]
+        first, second = block["calls"]
+        assert first["status"] == second["status"] == "0x1"
+        assert first["returnData"] == "0x" + f"{7:064x}{0:064x}"
+        tip = (7 - 2) * int(first["gasUsed"], 16)
+        assert second["returnData"] == "0x" + f"{7:064x}{tip:064x}"
+        run(dict(gasPrice="0x7", maxFeePerGas="0x7"), strict, error=-32602)
+
+        # An explicit empty blob list must not be downgraded to a type-2 call.
+        for fields in [dict(blobVersionedHashes=[]), dict(maxFeePerBlobGas="0x2")]:
+            bad = dict(call, to=LOG_CONTRACT, **fields)
+            row = dict(calls=[bad], blockOverrides={"baseFeePerGas": "0x0"})
+            rpc("eth_simulateV1", dict(blockStateCalls=[row], validation=strict), error=-32000)
+
+
 def test_blob_overrides(rpc):
     head = rpc("eth_getBlockByNumber", "latest", False)
     call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x186a0", "gasPrice": "0x77359400"}
@@ -521,10 +557,14 @@ if __name__ == "__main__":
             print("Bogota block, transaction, call, overrides and transaction index passed")
             test_revert_reasons(rpc)
             print("Bogota call, estimate, simulation and nested trace revert reasons passed")
+            check_simulation_validation(rpc, bogota=True)
+            print("Bogota simulation defaults, strict contract senders and validation errors passed")
             test_simulation(rpc)
             print("Bogota fork boundary, access lists and multi-block simulations passed")
             test_access_list(rpc)
             print("Bogota access-list convergence, reverted reads, refunds and bounds passed")
+            test_typed_gas_price(rpc)
+            print("Bogota blob and delegation prices, tips and commitments passed")
             test_blob_overrides(rpc)
             print("Bogota full-width blob fee overrides, fee caps and header isolation passed")
             test_precompile_dispatch(rpc)

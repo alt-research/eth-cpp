@@ -152,6 +152,22 @@ empty objects or `null` to use defaults.
 
 ## Simulation behavior
 
+* `eth_simulateV1` starts after the selected block. Omitting the second
+  argument or passing `null` selects `latest`, as in
+  [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L922-L926).
+* With `validation: true`, ordinary calls still allow a contract sender.
+  The EVM sees its code. Nonces, funds and gas remain subject to validation.
+  A nonce below or above the current simulated nonce gives `-38010` or
+  `-38011` respectively. An exhausted account nonce gives `-32603`.
+  Oversized creation code gives `-38025`. See the
+  [execution API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L194-L244).
+* For blob and set-code calls, `gasPrice` sets both `maxFeePerGas` and
+  `maxPriorityFeePerGas`, as in
+  [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L141-L157).
+  Combining `gasPrice` with either explicit cap is invalid. The pinned
+  Bogota LEVM adapter accepts these caps up to the unsigned 64-bit maximum.
+  `maxFeePerBlobGas` remains separate. For ordinary Bogota calls, supplying
+  it or `blobVersionedHashes` requires at least one versioned hash.
 * Before Amsterdam, `traceTransfers: true` interleaves synthetic ETH transfer
   events at `0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` with contract logs.
   Reverted frames lose both kinds of events. Synthetic events leave receipt
