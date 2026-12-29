@@ -1169,12 +1169,12 @@
     }
   },
   "mainnetHistory": {
-    "number": 761855,
-    "hash": "0xd5a10a455209d3e1761f3c7154fc39b426736e18d3ebcafa80227abce3e9ab37",
-    "stateRoot": "0x8778847c286c586453d480aec85fb24eb5913989efa4d7c4f823f84432fd0697",
-    "totalDifficulty": "0x42ab36c8b60ebb69",
-    "transactions": 998451,
-    "ommers": 61864,
+    "number": 794623,
+    "hash": "0x8487d210df5ef170025d5ef76a3bd09885a089a5b4d6971c9ec2d8d1c1e8ff44",
+    "stateRoot": "0xba485fa5efceee0f771bb2e4aa65fe983f920aa5f83a21012fc4403411b6488a",
+    "totalDifficulty": "0x4682c374d066493c",
+    "transactions": 1074002,
+    "ommers": 64897,
     "linuxAndMacMatched": true,
     "linuxAlreadyPresentOnRestart": 98304,
     "linuxRestartTestHeight": 204799
@@ -1247,17 +1247,17 @@
     }
   },
   "linuxBackendRetest": {
-    "source": "9f8422dcfe76b37abce916fca060e389d4319280",
+    "source": "ecd78ea92b765754d58d965c54db20e4a659493d",
     "platform": "Linux x86-64",
     "levm": {
-      "linuxBinarySHA256": "060704db16c4f0209a157966588d0b337b2c5e41982bfd1e24e1770bb0f88787",
+      "linuxBinarySHA256": "3fa50b3db9f48f99031f7fb5a24bf9501adcfea39975e0aae74177e2556d848f",
       "ctestsPassed": 19,
       "executionSpecRuns": 925991,
       "failed": 0,
       "skipped": 0
     },
     "native": {
-      "linuxBinarySHA256": "2e18ec18a58a27fd9494be0c278819723e00581e7649214d0a80b63b5c714990",
+      "linuxBinarySHA256": "600a979dc965f7a8874740ab5194c12457b093496e54177028811496a03dbca3",
       "ctestsPassed": 19,
       "executionSpecRuns": 925991,
       "failed": 0,
@@ -1335,5 +1335,37 @@
         "sync nethermind from besu"
       ]
     }
+  },
+  "linuxNativePeerSync": {
+    "observed": "2026-12-29T19:38:14.917161+00:00",
+    "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+    "finalized": {
+      "hash": "0xece68a6981e704e23f8fc1ae7d1e3ee0754f186a8c3745f5c400caf328d5f5dd",
+      "number": "0x209c",
+      "slotNumber": "0x225f",
+      "stateRoot": "0x273adf2073a4ae47512648103f3579db7a8bc1a0efa17c29923795510f1088e2"
+    },
+    "safe": {
+      "hash": "0xa846c5f9e03dfb652985f7ec74bbe0c0edcb00a62e81a1247eedcafbb7838bd8",
+      "number": "0x20bc",
+      "slotNumber": "0x227f",
+      "stateRoot": "0x7461e764bcf81bd13b3fa28bea7da9357f6c59c5f1ca86a59a2cc8707a55268f"
+    },
+    "latest": {
+      "hash": "0xb8a4ffbe45c0c894cc46203049f173928e0bac8d0b78e6e165778bb4c04f84d8",
+      "number": "0x20f1",
+      "slotNumber": "0x22b6",
+      "stateRoot": "0x58112422c48e13a220d0ea7ad7150926f1f0e494422deced388aeecd8df643b9"
+    },
+    "rechecked": "2026-12-29T19:38:17.741236+00:00",
+    "blocksAfterGenesis": 8433,
+    "chainId": 708091751,
+    "gasUsed": 154872702611,
+    "keccak256OfOrderedBlockHashes": "0x282c78f09255219e335a85e740f431a9e0333459fb79e17cf27ddcacdd7201a3",
+    "transactions": 2553616,
+    "matchingImportRowsSha256": "b03e38ba58eb47dd7d2d3064eb4804c89773d136a7088b59a7725d59270be240",
+    "linuxBinarySHA256": "7d9f821b6b4f78a5e7f21e6ace0e3111485b36018d000054d9ee84fe2aa97062",
+    "source": "2ae4356",
+    "backend": "standalone C++ evmone"
   }
 }

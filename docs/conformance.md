@@ -18,7 +18,7 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-Both Linux builds at [9f8422d](https://github.com/jiayaoqijia/eth-cpp/commit/9f8422dcfe76b37abce916fca060e389d4319280) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 19 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
+Both Linux builds at [ecd78ea](https://github.com/jiayaoqijia/eth-cpp/commit/ecd78ea92b765754d58d965c54db20e4a659493d) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 19 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
 
 [The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are outside this replay path, as described in the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
 
