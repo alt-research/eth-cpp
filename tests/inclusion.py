@@ -1,4 +1,6 @@
 """Bogota Engine version gates and independent EIP-7805 outcomes on a disposable chain."""
+from contextlib import closing
+import sqlite3
 import tempfile
 from pathlib import Path
 from engine import SENDER, TO, ZERO, HASH_CALL, extended_genesis, fc, start
@@ -102,6 +104,57 @@ def check(root):
         assert choice["payloadStatus"]["inclusionListSatisfied"] is False, choice
 
 
+def restart(root):
+    def choose(rpc, head, expected):
+        status = rpc("engine_forkchoiceUpdatedV5", fc(head), None)["payloadStatus"]
+        assert status["status"] == "VALID" and status["inclusionListSatisfied"] is expected, status
+
+    with start(root, genesis=genesis()) as rpc:
+        first = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        # Distinct siblings intentionally have different outcomes at the same height.
+        skipped = build(rpc, first, attrs(1, []))
+        included = build(rpc, first, attrs(2, [HASH_CALL]))
+        left = skipped["executionPayload"]["blockHash"]
+        right = included["executionPayload"]["blockHash"]
+        assert left != right
+        assert payload(rpc, skipped, [HASH_CALL])["inclusionListSatisfied"] is False
+        assert payload(rpc, included, [HASH_CALL])["inclusionListSatisfied"] is True
+        choose(rpc, right, True)
+        child = build(rpc, right, attrs(3, []))
+    # Abort only the last write of a new V6 import and a replacement outcome.
+    # Neither the new header nor the updated result may become visible.
+    with closing(sqlite3.connect(root / "chain.sqlite")) as db:
+        db.execute("""CREATE TRIGGER fail_list BEFORE INSERT ON kv
+                      WHEN length(NEW.k)=33 AND substr(NEW.k,1,1)=x'69'
+                      BEGIN SELECT RAISE(ABORT, 'inclusion failure'); END""")
+    with start(root, genesis=genesis()) as rpc:
+        for block in (child, skipped):
+            rpc("engine_newPayloadV6", block["executionPayload"], [], ZERO,
+                block["executionRequests"], [], error=-32603)
+        assert rpc("eth_getBlockByHash", child["executionPayload"]["blockHash"], False) is None
+        choose(rpc, left, False)
+    with closing(sqlite3.connect(root / "chain.sqlite")) as db:
+        db.execute("DROP TRIGGER fail_list")
+    with start(root, genesis=genesis()) as rpc:
+        assert rpc("eth_getBlockByHash", child["executionPayload"]["blockHash"], False) is None
+        assert payload(rpc, child, [])["inclusionListSatisfied"] is True
+        choose(rpc, left, False)
+        choose(rpc, right, True)
+        # An invalid envelope for the same hash must not replace the valid result.
+        broken = dict(skipped, executionPayload=dict(skipped["executionPayload"], stateRoot=ZERO))
+        assert payload(rpc, broken, [])["status"] == "INVALID"
+        choose(rpc, left, False)
+        assert payload(rpc, skipped, [])["inclusionListSatisfied"] is True
+    with start(root, genesis=genesis()) as rpc:
+        choose(rpc, left, True)
+        choose(rpc, right, True)
+        # A valid pre-Bogota parent has no list constraints.
+        choose(rpc, first, True)
+        unknown = rpc("engine_forkchoiceUpdatedV5", fc("0x" + "f2" * 32), None)
+        status = unknown["payloadStatus"]
+        assert status["status"] == "SYNCING" and status["inclusionListSatisfied"] is None, status
+
+
 def withdrawals(root):
     with start(root, genesis=genesis(False)) as rpc:
         first = rpc("eth_getBlockByNumber", "latest", False)["hash"]
@@ -115,6 +168,6 @@ def withdrawals(root):
 
 
 if __name__ == "__main__":
-    for test in [check, withdrawals]:
+    for test in [check, withdrawals, restart]:
         with tempfile.TemporaryDirectory() as path:
             test(Path(path))

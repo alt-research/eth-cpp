@@ -96,7 +96,9 @@ class Database {
     History history(const Header &parent);
     // One durable boundary per verified group during bulk sync.
     void import_group(const std::function<void()> &);
-    void save(const Block &b, const Result &result, const Store &s, Hash config = {});
+    void save(const Block &b, const Result &result, const Store &s, Hash config = {},
+              std::optional<bool> inclusion = {});
+    bool inclusion_satisfied(const Hash &id);
     void save_pending(const Hash &, View, PoolOrigin = PoolOrigin::Local);
     std::vector<JournalTx> pending_txs();
     Hash tag(const std::string &name);
@@ -144,8 +146,6 @@ class Node {
     bool pruning = false;
     std::string prune_error;
     Json prune_status();
-    std::deque<std::pair<Hash, bool>> inclusion_status;
-    Json satisfaction(const Hash &) const;
     Json inclusion_list();
     // A missing head comes only from a consensus forkchoice request.
     Json wanted;

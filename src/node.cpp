@@ -276,8 +276,8 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
         return error;
     }
     auto result = process_payload(b, listed, raw_witness);
-    if (listed)
-        result["inclusionListSatisfied"] = result.at("status") == "VALID" ? satisfaction(b.h.hash) : Json(nullptr);
+    if (listed && result.at("status") != "VALID")
+        result["inclusionListSatisfied"] = nullptr;
     if (result.at("status") == "SYNCING") {
         constexpr size_t cap = 32 * 1024 * 1024;
         auto size = b.encode().size() + (b.expected_blobs ? b.expected_blobs->size() * 32 : 0);
@@ -350,21 +350,22 @@ Json Node::process_payload(Block &b, const std::optional<std::vector<bytes>> &li
     }
     if (raw_witness)
         *raw_witness = encode_witness(store, history, programs);
-    db.save(b, result, store);
+    std::optional<bool> satisfied;
+    if (listed) {
+        // Separate reads keep inclusion-only accounts out of execution witnesses.
+        auto snapshot = db.state();
+        satisfied = appendable(snapshot, p, b, result, *listed, false).empty();
+    }
+    db.save(b, result, store, {}, satisfied);
     auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     ++valid_blocks;
     block_seconds += elapsed;
     for (size_t i = 0; i < buckets.size(); ++i)
         bucket_count[i] += elapsed <= buckets[i];
-    if (listed) {
-        // Separate reads keep inclusion-only accounts out of execution witnesses.
-        auto snapshot = db.state();
-        bool satisfied = appendable(snapshot, p, b, result, *listed, false).empty();
-        if (inclusion_status.size() == 1024)
-            inclusion_status.pop_front();
-        inclusion_status.emplace_back(b.h.hash, satisfied);
-    }
-    return status("VALID", hex_data(b.h.hash));
+    auto response = status("VALID", hex_data(b.h.hash));
+    if (satisfied)
+        response["inclusionListSatisfied"] = *satisfied;
+    return response;
 }
 void Node::resume_payloads() {
     while (!waiting.empty()) {
@@ -1005,8 +1006,10 @@ Json Node::request(const std::string &method, const Json &params) {
         auto response = choose(params, v);
         if (v == 5) {
             auto &s = response.at("payloadStatus");
-            s["inclusionListSatisfied"] = s.at("status") == "VALID"
-                ? satisfaction(field<Hash>(params.at(0).at("headBlockHash"))) : Json(nullptr);
+            s["inclusionListSatisfied"] = nullptr;
+            if (s.at("status") == "VALID")
+                s["inclusionListSatisfied"] =
+                    db.inclusion_satisfied(field<Hash>(params.at(0).at("headBlockHash")));
         }
         return response;
     }

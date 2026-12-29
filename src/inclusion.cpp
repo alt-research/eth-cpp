@@ -150,13 +150,6 @@ std::vector<bytes> appendable(Store &store, const Header &parent, const Block &b
     return add;
 }
 
-Json Node::satisfaction(const Hash &id) const {
-    for (auto it = inclusion_status.rbegin(); it != inclusion_status.rend(); ++it)
-        if (it->first == id)
-            return it->second;
-    return nullptr;
-}
-
 Json Node::inclusion_list() {
     auto out = Json::array();
     size_t left = max_list_bytes;

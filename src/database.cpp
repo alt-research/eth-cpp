@@ -575,7 +575,17 @@ void Database::import_group(const std::function<void()> &write_blocks) {
         throw;
     }
 }
-void Database::save(const Block &b, const Result &result, const Store &s, Hash config) {
+bool Database::inclusion_satisfied(const Hash &id) {
+    auto row = get(key('i', id));
+    // A known valid head without an Engine list has no inclusion constraints.
+    if (!row)
+        return true;
+    if (row->size() != 1 || row->front() > 1)
+        throw Missing("damaged inclusion result");
+    return row->front() != 0;
+}
+void Database::save(const Block &b, const Result &result, const Store &s, Hash config,
+                    std::optional<bool> inclusion) {
     const auto &h = b.h;
     // Automatic pruning yields the node lock while marking. Record even
     // side-branch additions before a write, so the sweep cannot miss a root.
@@ -586,6 +596,10 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
         execution_rows(b, result, s, [&](const auto &k, View v) { put(k, v); });
         put(key('h', h.hash), h.encode());
         put(key('b', h.hash), b.encode());
+        // Keep the last validated V6 outcome with its block across reorgs.
+        // Sync imports without an inclusion list preserve any existing result.
+        if (inclusion)
+            put(key('i', h.hash), bytes{uint8_t(*inclusion)});
         if (h.number == 0) {
             mark("config", config);
             mark(height(0), h.hash);

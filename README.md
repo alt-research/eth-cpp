@@ -52,6 +52,8 @@ Enable `-DBOGOTA=ON` for the pinned Hegotá devnet rules. At the configured Bogo
 
 A valid block can return `inclusionListSatisfied: false`. The [inclusion check](src/inclusion.cpp) uses pre-withdrawal state, both remaining gas dimensions and encoded payload size. See the [Bogota Engine API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/bogota.md) and [EIP-7805](https://eips.ethereum.org/EIPS/eip-7805). Use `--legacy-engine` only to interoperate with earlier devnet controllers that still submit V5 payloads or V4 build attributes. It also tolerates their empty-string inclusion entry. Strict version checks are the default.
 
+The node saves the latest valid V6 inclusion result with the block in one SQLite transaction. A fork choice after a restart or reorganization returns the result for that exact block hash. Following [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/node.rs#L1200-L1214), a valid head without a recorded list has no inclusion constraints. This includes heads imported before persistent results were available. Resubmit the original V6 request to check an earlier list. Invalid and syncing responses return `null`.
+
 ## Verify existing blocks
 
 ```sh
