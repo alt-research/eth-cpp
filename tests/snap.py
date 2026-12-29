@@ -34,7 +34,8 @@ CREATED = "0xf2e246bb76df876cef8b38ae84130f4f55de395b"
 FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof", "code",
           "code-order", "code-duplicate", "code-placeholder", "storage")
 MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state",
-         "snap-one", "no-state", "no-code", "sibling", "split", "repair", "sparse-bal", "empty-bal")
+         "snap-one", "no-state", "no-code", "sibling", "split", "repair", "sparse-bal", "empty-bal",
+         "sparse-code", "short-code", "v1-code", "sparse-both")
 
 
 def packet(sock):
@@ -74,7 +75,7 @@ def inject(code, response, mode):
     request_id, _, fields = take(fields)
     raw, entries, proof = take(fields)
     if code == 8:
-        if mode == "sparse-bal":
+        if mode in ("sparse-bal", "sparse-both"):
             token, rows = code_rows(response)
             assert len(rows) == 32
             for index in (0, 12, 31):
@@ -106,6 +107,14 @@ def inject(code, response, mode):
         root, _, rest = take(nodes)
         damaged = root[:-1] + bytes([root[-1] ^ 1])
         return group(request_id, raw, group(damaged, rest))
+    if mode in ("sparse-code", "sparse-both") and code == 4:
+        # Withhold the first, middle and last codes. The exact retry
+        # contains at most three entries, so the same rule declines it.
+        token, rows = code_rows(response)
+        holes = (0, len(rows) // 2, len(rows) - 1)
+        return group(token, group(*(row for i, row in enumerate(rows) if i not in holes)))
+    if mode == "short-code" and code == 4:
+        return group(request_id, group(take(entries)[0]))
     if mode == "code" and code == 4:
         return response[:-1] + bytes([response[-1] ^ 1])
     if mode in ("code-order", "code-duplicate") and code == 4:
@@ -137,7 +146,7 @@ def proxy(directory, helper):
     index = int(parse_qs(urlsplit(url).query)["discport"][0]) - 30000
     mode = MODES[index]
     assert flags == ("--mux-one" if mode == "snap-one" else "--mux")
-    if mode == "legacy":
+    if mode in ("legacy", "v1-code"):
         flags = "--mux-one"
     if mode == "repair":
         with (directory / "repair-sessions").open("a") as sessions:
@@ -190,7 +199,7 @@ def proxy(directory, helper):
                                 node.recv(1)
                                 return
                         if code == 0x28:
-                            assert mode not in ("legacy", "snap-one", "before")
+                            assert mode not in ("legacy", "snap-one", "before", "v1-code")
                         if code in (0x20, 0x22, 0x24, 0x28):
                             pending[code + 1] = original
                         send(parent, code, raw)
@@ -204,7 +213,7 @@ def proxy(directory, helper):
                                 assert time.monotonic() < deadline, "waiting for updated fork choice"
                                 time.sleep(0.01)
                     if code == 254:
-                        assert raw[1] == (1 if mode in ("legacy", "snap-one") else 2)
+                        assert raw[1] == (1 if mode in ("legacy", "snap-one", "v1-code") else 2)
                     if code in pending:
                         request = pending.pop(code)
                         kind = code - 0x21
@@ -730,7 +739,7 @@ def pivot_reorg(source, root, client, genesis, helper, peers, staged, trimmed, o
     print("Snap pivot rewind, publication rollback, restart, finalized protection and peer fork passed")
 
 
-def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False):
+def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, codes=False):
     """Advance by 224 blocks after the source has stopped serving the base."""
     genesis["config"]["amsterdamTime"] = 0
     folder = root / "replica"
@@ -786,7 +795,8 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False):
             waiting.unlink(missing_ok=True)
             gate.touch()
         then = time.monotonic()
-        with start(directory, client, genesis, [*options, "--connections", str(connections)]) as target:
+        flags = [*options, "--connections", str(connections)]
+        with start(directory, client, genesis, flags, keep_alive=True) as target:
             target("engine_forkchoiceUpdatedV4", fc(blocks[height]["hash"]), None)
             while not (waiting.exists() if pause else target("eth_blockNumber") == hex(height)):
                 assert time.monotonic() < then + 30, "moving Snap/2 pivot stalled"
@@ -817,6 +827,80 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False):
             assert 0 < len(batch) <= 32
             hashes.extend(batch)
         assert hashes == [encode(data(blocks[n]["hash"])) for n in range(start, end + 1)]
+
+    def check_codes():
+        def requests(rows):
+            return [(r["mode"], code_rows(b64decode(r["request"]))[1]) for r in rows if r["code"] == 4]
+
+        def holes(batch):
+            return [batch[0], batch[len(batch) // 2], batch[-1]]
+
+        def damaged_copy(case, rows):
+            copy = root / "damaged-code"
+            shutil.copytree(case, copy)
+            # Damage a complete ordered reply with a valid leading code.
+            row = next(r for r in rows if r["code"] == 4 and r["mode"] == "clean")
+            _, envelope, _ = take(b64decode(row["response"]))
+            _, _, cached = take(envelope)
+            entry, = [p for p in (copy / "snap").glob("*/4-*") if p.read_bytes() == cached]
+            entry.write_bytes(cached[:-1] + bytes([cached[-1] ^ 1]))
+            return copy, code_rows(b64decode(row["request"]))[1]
+
+        for name, primary, alternates in (
+            ("short", "sparse-code", ["short-code"]),
+            ("order", "sparse-code", ["code-order", "code-placeholder", "clean"]),
+            ("legacy", "sparse-code", ["no-code", "v1-code"]),
+            ("partial", "sparse-code", ["code-duplicate", "code", "clean"]),
+            # The second spare fills BALs but corrupts its last bytecode.
+            ("shared", "sparse-both", ["wrong-bal", "code", "clean", "repair"]),
+        ):
+            case = root / name
+            case.mkdir()
+            provider(primary, *alternates)
+            rows = sync(case, first, pause=name == "partial")
+            assert not (root / "repair-sessions").exists(), "opened an extra session"
+            assert all(r["mode"] == primary for r in rows if r["code"] in (0, 2))
+            actual = requests(rows)
+            batch = actual[0][1]
+            assert len(batch) >= 5
+            gaps = holes(batch)
+            expected = [(primary, batch), (primary, gaps)]
+            if name == "short":
+                expected += [("short-code", gaps[i:]) for i in range(len(gaps))]
+            else:
+                providers = ["code", "clean"] if name == "shared" else alternates
+                expected += [(mode, gaps) for mode in providers]
+            assert actual[:len(expected)] == expected, name
+            if name == "partial":
+                damaged, missing = damaged_copy(case, rows)
+                aged = root / "aged-code"
+                shutil.copytree(damaged, aged)
+                provider("clean")
+                assert not sync(case, first), "re-downloaded staged state"
+                repaired = sync(damaged, first)
+                assert requests(repaired) == [("clean", missing)] and len(repaired) == 1
+            with start(case, client, genesis, keep_alive=True) as reopened:
+                for address, info in genesis["alloc"].items():
+                    if info.get("code"):
+                        assert reopened("eth_getCode", address, hex(initial)) == info["code"]
+                assert reopened("debug_getRawBlockAccessList", hex(initial)) == lists[initial]
+
+        # The old state is outside the provider's serving window. Its
+        # verified account proof permits fetching code by hash. Drop the
+        # Snap/1 code helper before filling subsequent Snap/2 BAL gaps.
+        select_head(last)
+        provider("sparse-both", "v1-code", "clean")
+        rows = sync(aged, last)
+        assert requests(rows) == [("sparse-both", missing), ("v1-code", missing)]
+        extension([r for r in rows if r["mode"] == "sparse-both" and r["code"] != 4], initial + 1, pivot)
+        assert all(r["code"] in (4, 8) for r in rows)
+        repaired = [r for r in rows if r["mode"] == "clean"]
+        assert len(repaired) == 7
+        for i, r in enumerate(repaired):
+            start_height = initial + 1 + 32 * i
+            assert code_rows(b64decode(r["request"]))[1] == [
+                encode(data(blocks[start_height + j]["hash"])) for j in (0, 12, 31)]
+        print("Sparse bytecode repair, invalid alternatives, mixed Snap versions and expired base passed")
 
     def check_sparse():
         whole = list(range(base + 1, initial + 1))
@@ -884,6 +968,8 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False):
         enode = source("admin_nodeInfo")["enode"]
         if sparse:
             return check_sparse()
+        if codes:
+            return check_codes()
         provider("wrong-bal", "shifted-bal", "extra-bal", "clean")
         original = sync(folder, first, pause=True)
         assert sum(r["invalid"] for r in original) >= 3
@@ -914,12 +1000,17 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False):
         # Incomplete or damaged proofs trigger an ordinary fresh BAL window.
         # No request may target the aged base or penalize a healthy peer.
         provider("repair")
-        for mode in ("bal", "missing", "damaged", "limit"):
+        for mode in ("bal", "code", "missing", "damaged", "limit"):
             case = root / mode
             shutil.copytree(staged, case)
             height = last
             if mode == "missing":
                 next((case / "snap").glob("*/2-*")).unlink()
+            elif mode == "code":
+                # Drop an entire code packet while keeping the proofs.
+                entry = max((case / "snap").glob("*/4-*"), key=lambda p: p.stat().st_size)
+                wanted = entry.read_bytes()
+                entry.unlink()
             elif mode in ("bal", "damaged"):
                 entry = next((case / "snap").glob("*/8-*" if mode == "bal" else "*/0-*"))
                 raw = entry.read_bytes()
@@ -931,6 +1022,14 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False):
             sessions.unlink(missing_ok=True)
             rows = sync(case, height)
             assert len(sessions.read_text().splitlines()) == 1
+            if mode == "code":
+                # The first request repairs only the missing contract
+                # hashes. Neither account nor storage proofs are fetched.
+                assert rows[0]["code"] == 4
+                _, envelope, _ = take(b64decode(rows[0]["response"]))
+                assert take(envelope)[2] == wanted
+                extension(rows[1:], initial + 1, pivot)
+                continue
             if mode == "bal":
                 # A corrupt local BAL can be repaired by hash even for an expired base.
                 extension(rows, base + 1, pivot)
@@ -946,7 +1045,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False):
     print("Long Snap/2 restart, retained prefix, stale proof fallback and window limit passed")
 
 
-def check(client, helper, oracle, root, wide=False, sparse=False):
+def check(client, helper, oracle, root, wide=False, sparse=False, codes=False):
     genesis = extended_genesis()
     genesis["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0,
                              amsterdamTime=12 * ACTIVATION)
@@ -973,8 +1072,8 @@ from snap import proxy
 proxy(Path({str(root)!r}), {str(helper)!r})
 """)
     wrapper.chmod(0o700)
-    if wide or sparse:
-        return long_resume(client, helper, oracle, root, genesis, wrapper, sparse)
+    if wide or sparse or codes:
+        return long_resume(client, helper, oracle, root, genesis, wrapper, sparse, codes)
     key = maker / "wallet"
     key.write_text(DEV_FILE)
     key.chmod(0o600)
@@ -1123,6 +1222,7 @@ if __name__ == "__main__":
     parser.add_argument("--geth", type=Path, default=Path(".cache/refs/go-ethereum"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--long-resume", action="store_true", help="test an expired snapshot base")
+    mode.add_argument("--sparse-code", action="store_true", help="test bytecode recovery across Snap peers")
     mode.add_argument("--sparse-bal", action="store_true", help="test recovery from other Snap/2 peers")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
@@ -1136,4 +1236,4 @@ if __name__ == "__main__":
         oracle = root / "snap-check"
         source = Path(__file__).resolve().parents[1] / "tools/geth/snap/main.go"
         subprocess.run(["go", "build", "-mod=readonly", "-o", oracle, source], cwd=args.geth, check=True)
-        check(args.client.resolve(), args.helper.resolve(), oracle, root, args.long_resume, args.sparse_bal)
+        check(args.client.resolve(), args.helper.resolve(), oracle, root, args.long_resume, args.sparse_bal, args.sparse_code)

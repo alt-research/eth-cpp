@@ -26,6 +26,9 @@ from snap import code_rows, packet
 FIRST, LAST, TAIL = 376, 600, 64
 INITIAL, PIVOT = FIRST - TAIL, LAST - TAIL
 BASE = INITIAL - 32
+# The deterministic deployer is present at genesis and remains outside
+# Geth's execution cache after the first import of this pinned corpus.
+DEPLOYER = "0x4e59b44847b379578588920ca78fbf26c0b4956c"
 GAPS = {FIRST: [282, 308], LAST: [314, 341, 455, 523, 536]}
 
 
@@ -61,7 +64,7 @@ def observe(root, helper):
             peer.terminate()
 
 
-def sync(client, helper, providers, root, genesis, payloads):
+def sync(client, helper, providers, root, genesis, payloads, codes, missing):
     folder = root / "replica"
     folder.mkdir()
     transport = root / "record"
@@ -79,9 +82,10 @@ observe(Path({str(root)!r}), {str(helper)!r})
     reports = []
     for height in (FIRST, LAST):
         holes = GAPS[height] if len(providers) > 1 else []
+        gap = missing if height == FIRST else None
         urls = []
         for i, geth in enumerate(providers):
-            command = dict(Height=height, Missing=[] if i else holes)
+            command = dict(Height=height, Missing=[] if i else holes, MissingCode=None if i else gap)
             print(json.dumps(command), file=geth.stdin, flush=True)
             if not select.select([geth.stdout], [], [], 45)[0]:
                 raise RuntimeError("Geth import stalled")
@@ -119,11 +123,11 @@ observe(Path({str(root)!r}), {str(helper)!r})
                 raise ValueError("no request to alternate Snap/2 provider")
             frames = [(code, bytes.fromhex(raw)) for code, raw in map(json.loads, path.read_text().splitlines())]
             path.unlink()
-            reports.append(wire(frames, payloads, reference, height, holes, bool(i)))
+            reports.append(wire(frames, payloads, reference, height, holes, bool(i), codes, gap))
     return folder, reference, reports
 
 
-def wire(frames, payloads, reference, height, holes, alternate):
+def wire(frames, payloads, reference, height, holes, alternate, codes, gap):
     """Correlate actual requests, BAL bytes and base roots with the replay."""
     if len(frames) < 3 or len(frames) % 2 == 0:
         raise ValueError("incomplete Snap exchange")
@@ -133,12 +137,15 @@ def wire(frames, payloads, reference, height, holes, alternate):
     first = height == FIRST
     begin = BASE + 1 if first else INITIAL + 1
     wanted = holes if alternate else range(begin, height - TAIL + 1)
+    code_requests = []
+    missing = encode(data(gap)) if gap else None
     n = 0
     for index in range(1, len(frames), 2):
         kind, request = frames[index]
         response_kind, response = frames[index + 1]
         check("response kind", response_kind, kind + 1)
-        if kind != 0x28 and (not first or alternate):
+        code_repair = missing and kind == 0x24
+        if kind != 0x28 and (not first or (alternate and not code_repair)):
             raise ValueError("unexpected state request during BAL recovery")
         _, fields, _ = take(request)
         token, _, fields = take(fields)
@@ -146,7 +153,7 @@ def wire(frames, payloads, reference, height, holes, alternate):
         reply_id, _, body = take(body)
         check("request ID", reply_id, token)
         _, records, proof = take(body)
-        if not records:
+        if not records and kind != 0x24:
             raise ValueError("empty Snap reply")
         counts["responseBytes"] += len(response)
         counts["responses"] += 1
@@ -161,6 +168,10 @@ def wire(frames, payloads, reference, height, holes, alternate):
             else:
                 counts["storageRanges"] += len(rows)
         elif kind == 0x24:
+            hashes = code_rows(request)[1]
+            code_requests.append(hashes)
+            expected = [codes[h] for h in hashes if alternate or h != missing]
+            check("ordered bytecodes", rows, expected)
             counts["codes"] += len(rows)
         elif kind == 0x28:
             hashes = code_rows(request)[1]
@@ -177,13 +188,24 @@ def wire(frames, payloads, reference, height, holes, alternate):
         else:
             raise ValueError(f"unexpected frame {kind}")
     check("requested BAL count", n, len(wanted))
+    if first:
+        expected = [] if alternate else [sorted(codes)]
+        if missing:
+            expected.append([missing])
+        check("bytecode requests by hash", code_requests, expected)
     if alternate:
-        return dict(eth=caps[0], snap=caps[1], filled=holes, **counts)
+        report = dict(eth=caps[0], snap=caps[1], filled=holes, **counts)
+        if gap:
+            report["filledCodeHash"] = gap
+        return report
     if counts["largestBatch"] < 2:
         raise ValueError("expected a multi-block BAL reply")
     if first and not all(counts[k] for k in ("provedAccounts", "storageRanges", "codes")):
         raise ValueError(f"missing ranges {counts}")
-    return dict(eth=caps[0], snap=caps[1], firstBAL=begin, lastBAL=height - TAIL, **counts)
+    report = dict(eth=caps[0], snap=caps[1], firstBAL=begin, lastBAL=height - TAIL, **counts)
+    if gap:
+        report["omittedCodeHash"] = gap
+    return report
 
 
 def check_replica(client, folder, genesis, reference, state, head):
@@ -235,7 +257,7 @@ def reverse(root, client, helper, geth, genesis, reference, env):
     return report
 
 
-def run(root, repo, pin, client, helper, geth, env, sparse):
+def run(root, repo, pin, client, helper, geth, env, sparse, sparse_code):
     def load(name):
         return read_blob(repo, pin, SOURCE + "/" + name, text=False)
 
@@ -244,17 +266,20 @@ def run(root, repo, pin, client, helper, geth, env, sparse):
     (root / "genesis.json").write_bytes(load("genesis.json"))
     genesis = json.loads((root / "genesis.json").read_bytes())
     state, head = json.loads(load("headstate.json")), json.loads(load("headblock.json"))
+    contracts = {k.lower(): v for k, v in state["accounts"].items() if v.get("code")}
+    codes = {encode(data(v["codeHash"])): encode(data(v["code"])) for v in contracts.values()}
+    missing = contracts[DEPLOYER]["codeHash"] if sparse_code else None
     payloads = [msg["params"][0] for msg in json.loads(load("newpayload.json"))]
     check("fixture length", len(payloads), LAST + 1)
     check("fixture head root", "0x" + state["root"], head["stateRoot"])
     with ExitStack() as stack:
         providers = []
         try:
-            for _ in range(2 if sparse else 1):
+            for _ in range(2 if sparse or sparse_code else 1):
                 peer = subprocess.Popen([geth, "serve", root], text=True, env=env,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 providers.append(stack.enter_context(peer))
-            folder, ref, packets = sync(client, helper, providers, root, genesis, payloads)
+            folder, ref, packets = sync(client, helper, providers, root, genesis, payloads, codes, missing)
             for server in providers:
                 server.stdin.close()
                 check("Geth provider exit", server.wait(timeout=10), 0)
@@ -282,6 +307,7 @@ def main():
     parser.add_argument("client", type=Path)
     parser.add_argument("--geth", type=Path, default=ROOT / ".cache/refs/go-ethereum")
     parser.add_argument("--sparse", action="store_true", help="fill missing BALs from a second Geth node")
+    parser.add_argument("--sparse-code", action="store_true", help="also omit a contract on the first provider")
     args = parser.parse_args()
     repo = args.geth.resolve()
     pin = reference_pins()["ethereum/go-ethereum"]
@@ -300,7 +326,8 @@ def main():
             sources = sorted((ROOT / "tools" / "geth" / name).glob("*.go"))
             subprocess.run(["go", "build", "-mod=readonly", "-p", "3", "-o", exe, *sources],
                            cwd=repo, env=env, check=True)
-        print(json.dumps(run(root, repo, pin, args.client.resolve(), helper, geth, env, args.sparse), indent=2))
+        print(json.dumps(run(root, repo, pin, args.client.resolve(), helper, geth, env,
+                             args.sparse, args.sparse_code), indent=2))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 #include "snap_sync.hpp"
+#include "snap_batch.hpp"
 #include "trie_node.hpp"
 #include "access_list.hpp"
 #include <fstream>
@@ -186,19 +187,21 @@ void advance(Store &objects, const Header &parent, const Header &child, View bal
             "snapshot access list state root mismatch");
 }
 
-// An honest peer can lack an older snapshot or a BAL in the requested
-// window. That is distinct from serving data that fails verification.
-struct Unavailable {};
+using snap::Batch;
+using snap::read_batch;
+using snap::Unavailable;
 
 class DownloadState {
     wire::Peer &peer;
     const NextSnapPeer &next_peer;
+    // One spare session and one candidate budget for BALs and bytecodes.
+    std::unique_ptr<wire::Peer> alternate;
     Hash root{};
     fs::path directory;
     std::stop_token stop;
     const std::function<void(const Store &)> &persist;
     Store objects;
-    bool cached_only = false;
+    bool only_cached_ranges = false;
     void check() {
         if (stop.stop_requested())
             throw Missing("snapshot download interrupted");
@@ -222,7 +225,8 @@ class DownloadState {
     }
     // Cache only verified responses. On restart replay their proofs against
     // this exact root and origin, including all code/storage dependencies.
-    template <class Verify> void request(uint8_t code, const bytes &fields, Verify verify) {
+    template <class Verify>
+    void request(uint8_t code, const bytes &fields, Verify verify, wire::Peer *provider = nullptr) {
         check();
         auto file = cache_file(directory, code, fields);
         if (fs::exists(file)) {
@@ -235,12 +239,12 @@ class DownloadState {
                         verify(data, true);
                         return;
                     } catch (const Invalid &) {
-                        // Only the BAL verifier stages the entire packet before
+                        // BAL and code verifiers stage the entire packet before
                         // changing progress. Retry a damaged local copy on this
-                        // session. Fresh peer replies still fail validation below.
-                        if (code != 8) {
+                        // session. Fresh replies must still pass verification.
+                        if (code != 4 && code != 8) {
                             fs::remove(file);
-                            if (cached_only)
+                            if (only_cached_ranges)
                                 throw Unavailable{};
                             throw;
                         }
@@ -252,9 +256,11 @@ class DownloadState {
             }
             fs::remove(file);
         }
-        if (cached_only)
+        // Old state roots need local proofs, but code is requested by
+        // content hash from an already verified account, never by root.
+        if (only_cached_ranges && code != 4)
             throw Unavailable{};
-        auto reply = peer.snap_query(code, fields);
+        auto reply = (provider ? *provider : peer).snap_query(code, fields);
         verify(reply, false);
         // A batch filled from multiple replies need not fit one cache packet.
         if (reply.empty() || reply.size() > wire::max_message)
@@ -272,36 +278,63 @@ class DownloadState {
         persist(objects);
         objects = {};
     }
+    // Snap omits unavailable codes. A short reply can also be a size
+    // limit. Check the ordered subsequence before accepting any entry.
+    void read_codes(View fields, bool cached, std::vector<Hash> &pending) {
+        auto rows = single_list(fields);
+        if (rows.empty()) {
+            require(!cached, "empty cached bytecode reply");
+            throw Unavailable{};
+        }
+        Store staged;
+        std::vector<Hash> missing;
+        auto next = pending.begin();
+        while (!rows.empty()) {
+            auto item = take(rows);
+            require(!item.is_list && !item.payload.empty(), "wrong snapshot bytecode");
+            auto hash = staged.save_code(bytes(item.payload));
+            while (next != pending.end() && *next != hash)
+                missing.push_back(*next++);
+            require(next != pending.end(), "wrong snapshot bytecode");
+            ++next;
+        }
+        missing.insert(missing.end(), next, pending.end());
+        objects.writes.merge(staged.writes);
+        objects.code_writes.merge(staged.code_writes);
+        pending.swap(missing);
+    }
     void programs(std::vector<Hash> &codes) {
         std::sort(codes.begin(), codes.end());
         codes.erase(std::unique(codes.begin(), codes.end()), codes.end());
         for (size_t offset = 0; offset < codes.size(); offset += 256) {
             const auto end = std::min(offset + 256, codes.size());
             std::vector<Hash> pending(codes.begin() + offset, codes.begin() + end);
+            // Only an empty reply declines every remaining hash. Switch
+            // just this batch, keeping the original session for ranges.
+            bool use_spare = false;
             while (!pending.empty()) {
                 bytes hashes;
                 for (const auto &id : pending)
                     hashes += rlp::encode(id);
-                request(4, list(hashes) + rlp::encode(uint64_t{2 << 20}), [&](View fields, bool) {
-                    auto rows = single_list(fields);
-                    if (rows.empty())
-                        throw Unavailable{};
-                    // Snap ByteCodes omits unavailable entries. Match each digest
-                    // once in request order, preserving gaps and the unserved tail.
-                    std::vector<Hash> missing;
-                    auto next = pending.begin();
-                    while (!rows.empty()) {
-                        auto item = take(rows);
-                        require(!item.is_list && !item.payload.empty(), "wrong snapshot bytecode");
-                        auto hash = objects.save_code(bytes(item.payload));
-                        while (next != pending.end() && *next != hash)
-                            missing.push_back(*next++);
-                        require(next != pending.end(), "wrong snapshot bytecode");
-                        ++next;
-                    }
-                    missing.insert(missing.end(), next, pending.end());
-                    pending.swap(missing);
-                });
+                auto verify = [&](View fields, bool cached) { read_codes(fields, cached, pending); };
+                try {
+                    request(4, list(hashes) + rlp::encode(uint64_t{2 << 20}), verify,
+                            use_spare ? alternate.get() : nullptr);
+                    continue;
+                } catch (const Unavailable &) {
+                    // No code in this batch is available from this peer.
+                } catch (const Invalid &err) {
+                    if (!use_spare)
+                        throw;
+                    std::cerr << "switching bytecode peer (" << err.what() << ")\n";
+                }
+                if (use_spare)
+                    alternate.reset();
+                if (!alternate)
+                    alternate = next_peer(1);
+                if (!alternate)
+                    throw Unavailable{};
+                use_spare = true;
             }
         }
     }
@@ -376,18 +409,18 @@ class DownloadState {
         flush();
     }
 
-    // A base outside the Snap serving window is usable only with a
-    // complete local proof set. Reconstruct it before requesting new BALs.
+    // Outside the Snap serving window, all account and storage
+    // proofs must be available locally. Only missing code can be fetched.
     bool replay_ranges(const Hash &state_root) {
-        cached_only = true;
+        only_cached_ranges = true;
         try {
             ranges(state_root);
         } catch (const Unavailable &) {
             objects = {};
-            cached_only = false;
+            only_cached_ranges = false;
             return false;
         }
-        cached_only = false;
+        only_cached_ranges = false;
         return true;
     }
 
@@ -442,61 +475,17 @@ class DownloadState {
         return headers;
     }
 
-    // Stage each reply until all its commitments and the cumulative byte
-    // limit have been checked. Store the 0x80 placeholder as an absent
-    // entry. An empty BAL is a real one-byte list (0xc0).
-    struct Batch {
-        std::vector<bytes> entries;
-        size_t encoded_size = 0;
-        std::vector<size_t> gaps() const {
-            std::vector<size_t> result;
-            for (size_t i = 0; i < entries.size(); ++i)
-                if (entries[i].empty())
-                    result.push_back(i);
-            return result;
-        }
-        bytes packet() const {
-            if (encoded_size > wire::max_message)
-                return {};
-            bytes body;
-            body.reserve(encoded_size);
-            for (const auto &value : entries)
-                body += value;
-            return list(body);
-        }
-    };
-    static Batch read_batch(View reply, std::span<const Header> headers, size_t budget,
-                            std::span<const size_t> indices = {}) {
-        Batch batch;
-        const auto count = indices.empty() ? headers.size() : indices.size();
-        batch.entries.reserve(count);
-        auto rows = single_list(reply);
-        while (!rows.empty()) {
-            size_t i = batch.entries.size();
-            require(i < count, "extra snapshot access list");
-            auto item = take(rows);
-            if (!item.is_list && item.payload.empty()) {
-                batch.entries.emplace_back();
-                continue;
-            }
-            auto &h = headers[indices.empty() ? i : indices[i]];
-            require(item.is_list && digest(item.raw) == h.bal, "wrong snapshot access list");
-            batch.encoded_size += item.raw.size();
-            batch.entries.emplace_back(batch.encoded_size <= budget ? item.raw : View{});
-        }
-        if (batch.encoded_size > budget)
-            throw Unavailable{};
-        return batch;
-    }
-
     // Ask each alternative only for unfilled positions. A short response
     // can continue on that peer, but never repeat a hash it declined.
     void fill_gaps(Batch &batch, std::vector<size_t> gaps, std::span<const Header> headers,
-                   size_t budget, std::unique_ptr<wire::Peer> &alternate) {
+                   size_t budget) {
+        // An expired base can require code before its BAL extension.
+        if (alternate && alternate->snapshot != 2)
+            alternate.reset();
         while (!gaps.empty()) {
             check();
             if (!alternate)
-                alternate = next_peer();
+                alternate = next_peer(2);
             if (!alternate)
                 throw Unavailable{};
             try {
@@ -524,8 +513,7 @@ class DownloadState {
     std::vector<bytes> access_lists(std::span<const Header> headers, size_t prefix) {
         std::vector<bytes> result;
         result.reserve(headers.size());
-        size_t budget = 32 << 20;
-        std::unique_ptr<wire::Peer> alternate;
+        size_t budget = snap::window_bytes;
         while (result.size() < headers.size()) {
             auto remaining = headers.subspan(result.size());
             // Keep the old request boundaries, including any short replies.
@@ -542,7 +530,7 @@ class DownloadState {
                     // The cache only contains completed batches. A missing
                     // entry here is local damage, not a refusal by this peer.
                     require(!cached, "incomplete cached access list reply");
-                    fill_gaps(batch, std::move(gaps), remaining, budget, alternate);
+                    fill_gaps(batch, std::move(gaps), remaining, budget);
                     // Preserve the original request boundary for future
                     // restarts, including a short prefix of that request.
                     reply = batch.packet();
@@ -586,6 +574,7 @@ class DownloadState {
                 auto lists = access_lists(window.subspan(1), prefix);
                 if (!replayed)
                     ranges(window.front().state_root);
+                alternate.reset();
                 for (size_t i = 0; i < lists.size(); ++i) {
                     check();
                     Store delta;

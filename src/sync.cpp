@@ -48,12 +48,12 @@ struct Download {
         return std::make_unique<Peer>(binary, url, genesis, db.chain.id, nullptr, -1, View{}, forks,
                                       snap_bootstrap.value_or(2));
     }
-    // A missing BAL is local to its provider. Keep the range session and
+    // BAL and code gaps can be provider-specific. Keep the range session and
     // normal failover order. Allow one extra connection, trying at most
     // three subsequent candidates across this snapshot attempt.
-    NextSnapPeer bal_peers(bool spare) const {
+    NextSnapPeer snap_peers(bool spare) const {
         auto limit = spare ? std::min(next + 3, peers.size()) : next;
-        return [this, cursor = next, limit]() mutable -> std::unique_ptr<Peer> {
+        return [this, cursor = next, limit](unsigned min_version) mutable -> std::unique_ptr<Peer> {
             while (cursor < limit) {
                 if (stop.stop_requested())
                     throw Missing("sync stopped");
@@ -62,10 +62,10 @@ struct Download {
                     continue;
                 try {
                     auto candidate = connect_peer(url);
-                    if (candidate->snapshot == 2)
+                    if (candidate->snapshot >= min_version)
                         return candidate;
                 } catch (const Invalid &err) {
-                    std::cerr << "unavailable BAL peer (" << err.what() << ")\n";
+                    std::cerr << "unavailable Snap peer (" << err.what() << ")\n";
                 }
             }
             return {};
@@ -568,7 +568,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
                 try {
                     const bool spare = connections > (full ? 2u : 1u);
                     snapshot = fetch_snapshot(peer, std::span(path).first(pivot), pages, stop, load,
-                                              save, dl.bal_peers(spare));
+                                              save, dl.snap_peers(spare));
                 } catch (const SnapshotUnavailable &) {
                     if (!full && path.size() <= 8192 && peer.first <= 1)
                         full = std::move(dl.current);

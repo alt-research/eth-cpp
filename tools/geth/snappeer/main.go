@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core"
 	"github.com/ethereum/go-ethereum/core/rawdb"
@@ -83,10 +84,13 @@ func serve(stack *node.Node, backend *eth.Ethereum, dir string) {
 	defer file.Close()
 	blocks := rlp.NewStream(file, 0)
 	in, out := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
+	var gap common.Hash
+	var code []byte
 	for {
 		var request struct {
-			Height  uint64
-			Missing []uint64
+			Height      uint64
+			Missing     []uint64
+			MissingCode *common.Hash
 		}
 		if err := in.Decode(&request); err == io.EOF {
 			return
@@ -105,6 +109,11 @@ func serve(stack *node.Node, backend *eth.Ethereum, dir string) {
 				panic("unexpected precomputed BAL")
 			}
 		}
+		// Restore any omitted contract before executing more blocks.
+		if len(code) != 0 {
+			rawdb.WriteCode(backend.ChainDb(), gap, code)
+			code = nil
+		}
 		_, err := chain.InsertChain(batch)
 		check(err)
 		if chain.CurrentBlock().Hash() != batch[len(batch)-1].Hash() {
@@ -114,6 +123,14 @@ func serve(stack *node.Node, backend *eth.Ethereum, dir string) {
 		// Capture the full replay first. The ordinary Snap handler serves
 		// all replies, including its own positional missing entries.
 		rows := canonical(chain, start)
+		if request.MissingCode != nil {
+			gap = *request.MissingCode
+			code = rawdb.ReadCodeWithPrefix(backend.ChainDb(), gap)
+			rawdb.DeleteCode(backend.ChainDb(), gap)
+			if len(code) == 0 || len(chain.ContractCodeWithPrefix(gap)) != 0 {
+				panic("expected an uncached contract in the provider database")
+			}
+		}
 		for _, n := range request.Missing {
 			if n == 0 || n > height {
 				panic("invalid retention gap")

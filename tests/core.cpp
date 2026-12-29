@@ -1,4 +1,6 @@
 #include "node.hpp"
+#include "../src/snap_batch.hpp"
+#include "../src/access_list.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
 #include <test/state/host.hpp>
@@ -776,6 +778,79 @@ void hex_tests() {
         }
     }
 }
+void snap_batch_tests() {
+    // Exercise the Snap packet layer with structurally valid BALs of
+    // exact RLP lengths. The four-byte outer list prefix counts for a
+    // cache packet, but only raw BAL bytes count toward window usage.
+    auto make_bal = [](size_t size) {
+        Address address{};
+        auto row = [&](size_t length) {
+            if (++address.bytes[19] == 0)
+                ++address.bytes[18];
+            auto code = list(rlp::encode_tuple(uint64_t{1}, bytes(length, 0)));
+            return list(rlp::encode(address) + bytes(4, 0xc0) + code);
+        };
+        constexpr size_t chunk = 12 << 10;
+        auto overhead = row(chunk).size() - chunk;
+        bytes rows;
+        while (size - 4 - rows.size() > (20 << 10))
+            rows += row(chunk);
+        rows += row(size - 4 - rows.size() - overhead);
+        auto encoded = list(rows);
+        require(encoded.size() == size, "BAL test size");
+        bal::validate(encoded);
+        return encoded;
+    };
+    constexpr size_t mib = 1 << 20;
+    std::array<Header, 2> headers{};
+    auto first = make_bal(5 * mib);
+    headers[0].bal = digest(first);
+    for (size_t size : {10 * mib - 1, 10 * mib, 10 * mib + 1}) {
+        auto second = make_bal(size - 4 - first.size());
+        headers[1].bal = digest(second);
+        auto batch = snap::read_batch(list(first + uint8_t{0x80}), headers, snap::window_bytes);
+        auto gaps = batch.gaps();
+        require(gaps == std::vector<size_t>{1} && batch.encoded_size == first.size(), "BAL gap");
+        auto extra =
+            snap::read_batch(list(second), headers, snap::window_bytes - batch.encoded_size, gaps);
+        batch.entries[1] = std::move(extra.entries[0]);
+        batch.encoded_size += extra.encoded_size;
+        auto packet = batch.packet();
+        if (size <= 10 * mib) {
+            require(packet.size() == size && packet == list(first + second), "BAL cache boundary");
+            auto replayed = snap::read_batch(packet, headers, snap::window_bytes);
+            require(replayed.entries == batch.entries, "cached BAL packet changed");
+        } else {
+            require(packet.empty(), "cached oversized merged BAL reply");
+            try {
+                snap::read_batch(list(first + second), headers, snap::window_bytes);
+            } catch (const Invalid &) {
+                continue;
+            }
+            throw Invalid("accepted oversized BAL reply");
+        }
+    }
+
+    size_t budget = snap::window_bytes;
+    auto consume = [&](const bytes &value) {
+        headers[0].bal = digest(value);
+        auto batch = snap::read_batch(list(value), headers, budget);
+        budget -= batch.encoded_size;
+    };
+    auto large = make_bal(8 * mib);
+    for (unsigned i = 0; i < 3; ++i)
+        consume(large);
+    consume(make_bal(8 * mib - 1));
+    require(budget == 1, "BAL window below 32 MiB");
+    consume(list({}));
+    require(budget == 0, "BAL window at 32 MiB");
+    try {
+        consume(list({}));
+    } catch (const snap::Unavailable &) {
+        return;
+    }
+    throw Invalid("accepted BAL window above 32 MiB");
+}
 void invalid_encodings() {
     for (auto input : {"0x8101", "0xb800", "0xf80180", "0x8301", "0xff0000000000000000"}) {
         auto raw = unhex(input);
@@ -808,6 +883,7 @@ int main() try {
     eth::raw_neighbor_tests();
     eth::trie_tests();
     eth::parallel_trie_tests();
+    eth::snap_batch_tests();
     eth::invalid_encodings();
     eth::hex_tests();
     std::cout << "ok\n";
