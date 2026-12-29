@@ -15,6 +15,12 @@ The [pool](../src/blobs.cpp) journals up to 4,096 signed transactions or 48 MiB 
 
 The approach follows Geth's [pending transaction announcements](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/sync.go#L26) and [removal of spent nonces](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L1508). Pool limits and pricing are local policy.
 
+## Short replies on ETH/69–72
+
+A [pooled transaction response](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L550-L581) may skip unavailable transactions or stop early when the peer reaches a serving limit. As in [Geth's fetcher](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/fetcher/tx_fetcher.go#L933-L970), only hashes after the last returned transaction remain eligible for another request to that peer. Earlier gaps and an empty response release the hashes for other providers. A concurrent broadcast can satisfy an outstanding request.
+
+Each session tracks at most 4,096 queued and in-flight offers combined. It requests up to 128 hashes at once with a 2 MiB soft target. A continuation uses a fresh request ID and checks the original transaction type and size. When Osaka changes the proof format, older ETH/69–71 wrapper sizes expire and the peer can announce the updated blob transaction again.
+
 ## ETH/72 blob relay
 
 The [cell handler](../src/cells.cpp) implements full-provider relay for Osaka type-3 transactions following [EIP-8070](https://eips.ethereum.org/EIPS/eip-8070) and the pinned [Geth wire types](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/protocol.go). On ETH/72 the announcement carries a 16-byte little-endian mask. All 128 columns are offered for a transaction with verified cell proofs. The announced size is the length of the typed envelope with an empty blob list. `PooledTransactions` carries the signed transaction, version, empty list, commitments and proofs. ETH/69–71 keep the full wrapper. Pre-Osaka wrappers without cell proofs are omitted on ETH/72.

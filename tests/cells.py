@@ -116,6 +116,64 @@ def fork_boundary(root, client):
         assert rpc("engine_getBlobsV2", marker)[0]["proofs"] == FIXTURE["proofs"]
     print("ETH/71 same-hash proof change, Osaka rewind and journal restart passed")
 
+    # A short response can straddle activation. Re-request the regular tail
+    # but wait for a fresh announcement of the same hash with its new size.
+    with connected(root.parent / "crossing", client, 71, spec=spec) as (rpc, peer):
+        assert rpc("engine_newPayloadV4", block, [], ZERO, built["executionRequests"])["status"] == "VALID"
+        first, last = (data(raw) for _, raw in LOG_CALLS)
+        a, b = (encode(data(rpc("web3_sha3", raw))) for _, raw in LOG_CALLS)
+        sizes = group(integer(len(first)), integer(len(before)), integer(len(last)))
+        send(peer, 8, group(encode(bytes([0, 3, 0])), sizes, group(a, HASH, b)))
+        _, fields, _ = take(receive(peer, 9))
+        token, _, hashes = take(fields)
+        assert hashes == group(a, HASH, b)
+        assert rpc(method, fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+        send(peer, 10, group(token, group(first)))
+        _, fields, _ = take(receive(peer, 9))
+        tail, _, hashes = take(fields)
+        assert token != tail and hashes == group(b)
+        send(peer, 10, group(tail, group(last)))
+        send(peer, 8, group(b"\x03", group(integer(len(after))), group(HASH)))
+        _, fields, _ = take(receive(peer, 9))
+        request, _, hashes = take(fields)
+        assert request != tail and hashes == group(HASH)
+        send(peer, 10, group(request, group(encode(after))))
+        await_value(lambda: rpc("txpool_status")["pending"], "0x3")
+        assert rpc("engine_getBlobsV2", marker)[0]["proofs"] == FIXTURE["proofs"]
+    print("ETH/71 short reply spanning Osaka discarded stale proof metadata and retained regular tail")
+
+
+def limited_blobs(root, client):
+    # Ethrex's ETH/71 provider stops before the transaction that would
+    # cross 2 MiB. Three six-blob wrappers cross it, but two fit.
+    with connected(root / "limited", client, 71, wallet=True) as (rpc, peer):
+        hashes, bodies = [], []
+        for i in range(3):
+            tx = dict(DYNAMIC, nonce=hex(i), maxFeePerBlobGas="0x3e8",
+                      blobVersionedHashes=[FIXTURE["blobHash"]] * 6)
+            signed = rpc("eth_signTransaction", tx)
+            hashes.append(encode(data(signed["tx"]["hash"])))
+            bodies.append(wrapper(False, signed["raw"], 6))
+
+        sizes = group(*(integer(len(body)) for body in bodies))
+        assert sum(map(len, bodies[:2])) < (2 << 20) < sum(map(len, bodies))
+        send(peer, 8, group(encode(bytes([3] * 3)), sizes, group(*hashes)))
+        _, fields, _ = take(receive(peer, 9))
+        token, _, query = take(fields)
+        assert query == group(*hashes)
+        send(peer, 10, group(token, group(encode(bodies[0]), encode(bodies[1]))))
+        # The barrier distinguishes a continuation from losing the last offer.
+        send(peer, 9, group(integer(91), group(hashes[0])))
+        _, fields, _ = take(receive(peer, 9))
+        tail, _, query = take(fields)
+        assert tail != token and query == group(hashes[2])
+        assert receive(peer, 10) == group(integer(91), group(encode(bodies[0])))
+        send(peer, 10, group(tail, group(encode(bodies[2]))))
+        await_value(lambda: rpc("txpool_status")["pending"], "0x3")
+        send(peer, 9, group(integer(92), group(hashes[2])))
+        assert receive(peer, 10) == group(integer(92), group(encode(bodies[2])))
+    print("ETH/71 recovered and served the last full wrapper after a 2 MiB response cap")
+
 
 def provider(root, client, geth):
     full, empty = wrapper(False), wrapper(True)
@@ -441,6 +499,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp)
         fork_boundary(root / "fork", args.client)
+        limited_blobs(root, args.client)
         cells = provider(root, args.client, args.geth)
         for case in ("full", "partial", "split", "omitted", "proof", "extra", "short", "parity",
                      "wrong-id", "unelided"):

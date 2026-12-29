@@ -1,6 +1,7 @@
 #include "peer.hpp"
 #include "cells.hpp"
 #include "discovery.hpp"
+#include <algorithm>
 #include <arpa/inet.h>
 #include <atomic>
 #include <openssl/rand.h>
@@ -14,6 +15,7 @@ using namespace std::chrono_literals;
 using wire::Clock;
 constexpr size_t soft_limit = 2 << 20;
 constexpr size_t max_tx = 4 << 20;
+constexpr size_t max_offers = 4096;
 
 uint8_t type(View raw) {
     require(!raw.empty(), "empty network transaction");
@@ -289,6 +291,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     std::unordered_map<Hash, uint8_t> known;
     std::deque<Announcement> offers;
     bool cell_proofs = tip.rev >= Revision::OSAKA;
+    bool requested_cell_proofs = cell_proofs;
     auto update_proof_format = [&](const Header &latest) {
         const bool current = latest.rev >= Revision::OSAKA;
         if (current != cell_proofs) {
@@ -301,6 +304,24 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     };
     std::optional<uint64_t> announced_generation;
     auto &requested = active.requested;
+    auto retry_tail = [&](size_t index) {
+        // Gaps through the final returned hash are unavailable here. Only
+        // a nonempty answer can have stopped early at the provider's limit.
+        if (!index || index == requested.size())
+            return;
+        auto first = requested.begin() + index;
+        if (std::any_of(first, requested.end(), [](const auto &a) { return a.kind == 3; })) {
+            std::lock_guard read(lock);
+            update_proof_format(db.header(db.tag("latest")));
+        }
+        // Keep the original order through the normal claim and pool checks.
+        // ETH/69–71 blob sizes may have changed across Osaka.
+        for (auto i = requested.size(); i > index; --i) {
+            const auto &a = requested[i - 1];
+            if (a.kind != 3 || requested_cell_proofs == cell_proofs)
+                offers.push_front(a);
+        }
+    };
     std::optional<wire::CellDownload> cells;
     std::optional<wire::Queries::Call> sync;
     uint64_t tx_request = 0, sync_request = 0;
@@ -365,6 +386,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 // offer. The deadline spans the envelope and all cell replies.
                 bool blob = peer.version >= 72 && requested.front().kind == 3;
                 deadline = Clock::now() + (blob ? 5s : wire::timeout);
+                requested_cell_proofs = cell_proofs;
                 tx_request = ++peer.request;
                 stream.send(9, list(rlp::encode(tx_request) + list(query)));
             }
@@ -479,7 +501,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 bool regular = types.payload.find(uint8_t{3}) == View::npos;
                 custody = wire::Custody::read(fields, regular);
             }
-            require(!types.is_list && types.payload.size() <= 4096 && fields.empty(),
+            require(!types.is_list && types.payload.size() <= max_offers && fields.empty(),
                     "bad transaction announcement");
             bool useful = peer.version < 72 || custody.count();
             // Incoming offers can precede this session's next periodic sweep.
@@ -492,8 +514,10 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 Hash hash;
                 require(rlp::decode(sizes, size) && rlp::decode(ids, hash),
                         "short transaction announcement");
+                // Leave room for a size-limited reply's unserved tail.
                 if (!size || size > max_tx || kind > 6 || (kind == 3 && !useful) ||
-                    offers.size() >= 4096 || !known.try_emplace(hash, kind).second)
+                    offers.size() + requested.size() >= max_offers ||
+                    !known.try_emplace(hash, kind).second)
                     continue;
                 offers.push_back({kind, size, hash, custody});
             }
@@ -563,6 +587,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 if (cells)
                     stream.send(20, cells->query(++peer.request));
                 else {
+                    retry_tail(index);
                     active.release();
                     deadline = Clock::time_point::max();
                 }

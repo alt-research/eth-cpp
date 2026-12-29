@@ -9,7 +9,7 @@ import zlib
 
 from engine import LOG_CALLS, SENDER, ZERO, TO, extended_genesis, fc, start
 from blobs import data, encode, group
-from wallet import DEV_FILE, LEGACY
+from wallet import DEV_FILE, DYNAMIC, LEGACY
 
 
 def integer(n):
@@ -123,6 +123,84 @@ def nonce_gap(rpc, peer, mask):
     assert receive(peer, 8) == group(encode(bytes(2)), sizes, hashes, mask)
     send(peer, 9, group(integer(23), hashes))
     assert receive(peer, 10) == group(integer(23), group(data(one["raw"]), data(two["raw"])))
+
+
+def short_replies(root, client, version):
+    """Sparse and byte-limited PooledTransactions replies with a second provider."""
+    spec = extended_genesis()
+    if version == 72:
+        spec["config"].update(pragueTime=0, osakaTime=0)
+    with node(root / "partial", client, version, wallet=True, count=2, genesis=spec) as (rpc, peers):
+        primary, alternate = peers
+        for sock in peers:
+            send(sock, 0, receive(sock, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x2")
+        signed = [rpc("eth_signTransaction", dict(DYNAMIC if i % 2 else LEGACY, nonce=hex(i)))
+                  for i in range(9)]
+        raw = [data(entry["raw"]) for entry in signed]
+        keys = [encode(data(entry["tx"]["hash"])) for entry in signed]
+        kinds = [int(entry["tx"]["type"], 16) for entry in signed]
+        wire = [encode(tx) if kinds[i] else tx for i, tx in enumerate(raw)]
+
+        def announce(sock, indices, wrong_size=False):
+            mask = encode(bytes(16)) if version >= 72 else b""
+            types = bytes(kinds[i] for i in indices)
+            if len(types) > 1:
+                types = encode(types)
+            sizes = group(*(integer(len(raw[i]) + (42 if wrong_size and i == 8 else 0)) for i in indices))
+            send(sock, 8, group(types, sizes, group(*(keys[i] for i in indices)), mask))
+
+        def request(sock, *indices):
+            _, fields, trailing = take(receive(sock, 9))
+            token, _, hashes = take(fields)
+            assert not trailing and hashes == group(*(keys[i] for i in indices)), indices
+            return token
+
+        def answer(sock, token, *indices):
+            send(sock, 10, group(token, group(*(wire[i] for i in indices))))
+
+        # A zero-limit header query makes absence of an extra request observable
+        # without relying on a sleep or a socket timeout.
+        barrier = group(integer(91), group(integer(0) * 4))
+        done = group(integer(91), group())
+        announce(primary, range(7))
+        first = request(primary, *range(7))
+        announce(alternate, [0])
+        send(alternate, 3, barrier)
+        assert receive(alternate, 4) == done  # The primary still owns this claim.
+
+        # Nonces 0 and 2 are unavailable on this peer. Nonce 4 arrived as
+        # a broadcast while in flight. Only 5 and 6 should be retried here.
+        send(primary, 2, group(wire[4]))
+        answer(primary, first, 1, 3)
+        send(primary, 3, barrier)
+        second = request(primary, 5, 6)
+        assert receive(primary, 4) == done
+        other = request(alternate, 0)
+        answer(primary, second, 5)
+        third = request(primary, 6)
+        assert len({first, second, third}) == 3
+        answer(primary, third)
+        send(primary, 3, barrier)
+        assert receive(primary, 4) == done  # No retry after a completely empty reply.
+        assert rpc("txpool_status") == {"pending": "0x0", "queued": "0x4"}
+        answer(alternate, other, 0)
+        await_value(lambda: rpc("txpool_status")["pending"], "0x2")
+        send(primary, 2, group(wire[2], wire[6]))
+        await_value(lambda: rpc("txpool_status"), {"pending": "0x7", "queued": "0x0"})
+        assert rpc("txpool_besuStatistics") == dict(maxSize=4096, localCount=0, remoteCount=7)
+
+        # Metadata and request IDs remain binding on every continuation.
+        announce(primary, [7, 8], wrong_size=version % 2 == 0)
+        initial = request(primary, 7, 8)
+        answer(primary, initial, 7)
+        tail = request(primary, 8)
+        assert initial != tail
+        answer(primary, initial if version % 2 else tail, 8)
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        assert rpc("eth_getRawTransactionByHash", signed[8]["tx"]["hash"]) is None
+        assert rpc("txpool_status") == {"pending": "0x8", "queued": "0x0"}
+    print(f"ETH/{version} sparse pool replies, continuations, alternate source and strict metadata passed")
 
 
 def fork_handshake(root, client):
@@ -316,6 +394,7 @@ if __name__ == "__main__":
     for version in (69, 70, 71, 72):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             check(Path(d), sys.argv[1], version)
+            short_replies(Path(d), sys.argv[1], version)
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
         fork_handshake(Path(d), sys.argv[1])
         fork_gas(Path(d), sys.argv[1])
