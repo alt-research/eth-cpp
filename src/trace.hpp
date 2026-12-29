@@ -74,10 +74,17 @@ std::optional<std::string> unpack_revert(View);
 std::string revert_reason(View);
 size_t replay_prefix(World &, const Header &, History &, const BlobParams &, std::span<const bytes>);
 const char *bogota_opcode(uint8_t);
+struct ParityOptions {
+    bool trace = false, state_diff = false, located = false, vm_trace = false;
+    uint64_t *remaining_gas = nullptr;
+};
+Json parity_result(World &, const Header &, const Hash &, size_t, const ParityOptions &,
+                   const TransactionReceipt &, Json);
 struct TraceExecution {
     bool bogota = false;
     View frame{};
     const StateView *call_validation = nullptr;
+    const ParityOptions *parity = nullptr;
 };
 #ifndef ETHCPP_BOGOTA
 size_t replay_native_bogota(World &, const Header &, History &, const BlobParams &,

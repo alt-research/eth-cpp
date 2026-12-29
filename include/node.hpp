@@ -243,6 +243,7 @@ class Node {
                   const GraphState *candidate = nullptr);
     Json simulate_blocks(const Json &);
     Json trace_past(std::string_view, const Json &);
+    Json parity_trace(std::string_view, const Json &);
     Json bodies(const Json &, bool, unsigned);
     Json logs(const Json &);
     Json submit(const Json &, unsigned, std::string *raw_witness = nullptr);

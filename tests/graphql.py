@@ -256,8 +256,11 @@ def test(root):
     with start(root, extra=flags):
         post("{chainID}", status=404)
         assert public(*trace)["error"]["code"] == -32601
+        assert public("trace_block", ["earliest"])["error"]["code"] == -32601
     with start(root, extra=[*flags, "--graphql", "--rpc-trace"]) as rpc:
         assert public(*trace)["result"] == rpc(trace[0], *trace[1])
+        assert public("trace_block", ["earliest"])["result"] == []
+        assert public("trace_unknown", [])["error"]["code"] == -32601
         assert public("engine_exchangeCapabilities", [[]])["error"]["code"] == -32601
         assert public("admin_prune", [])["error"]["code"] == -32601
         header = rpc("eth_getBlockByNumber", "latest", False)

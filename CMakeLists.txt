@@ -30,7 +30,7 @@ add_library(execution
     src/history.cpp src/dao.cpp
     src/core.cpp src/frame.cpp src/frame_sphincs.cpp src/wallet.cpp src/graphql.cpp src/dns_peers.cpp src/trie.cpp src/world.cpp src/block.cpp src/execute.cpp src/interpreter.cpp
     src/replay.cpp src/orbit.cpp src/sync.cpp src/snap_sync.cpp src/peers.cpp src/snap_serve.cpp src/fixtures.cpp src/reorg.cpp
-    src/database.cpp src/prune.cpp src/config.cpp src/node.cpp src/inclusion.cpp src/receipts.cpp src/fees.cpp src/query.cpp src/simulate.cpp src/trace.cpp src/tracers.cpp src/server.cpp)
+    src/database.cpp src/prune.cpp src/config.cpp src/node.cpp src/inclusion.cpp src/receipts.cpp src/fees.cpp src/query.cpp src/simulate.cpp src/trace.cpp src/parity.cpp src/tracers.cpp src/server.cpp)
 target_include_directories(execution PUBLIC include)
 target_include_directories(execution SYSTEM PUBLIC ${json_SOURCE_DIR}/single_include ${httplib_SOURCE_DIR})
 target_link_libraries(execution PUBLIC vm Threads::Threads PRIVATE secp256k1 ZLIB::ZLIB simd ${SQLite3_LIBRARIES} OpenSSL::Crypto)

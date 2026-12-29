@@ -89,19 +89,105 @@ def check_keccak(rpc):
     assert trace("5b5f56", timeout="1ns", error=-32000)["message"] == "execution timeout"
 
 
+def check_parity_calls(folder):
+    spec = extended_genesis()
+    # Increment a storage slot. Deliberately omit STOP so that the final
+    # instruction must be completed from the implicit end-of-code callback.
+    spec["alloc"][CONTRACT] = {"balance": "0x0", "code": "0x5f546001015f55"}
+    spec["alloc"][REVERT] = {"balance": "0x0", "code": "0x5f5ffd"}
+    spec["alloc"][DEST] = {"balance": "0x0", "code": "0x" + subcall(REVERT, 0) + "00"}
+    spec["alloc"][EMPTY] = {"balance": "0x0", "code": "0x5f5f5500", "storage": {ZERO: "0x1"}}
+    with start(folder, genesis=spec, keep_alive=True) as rpc:
+        call = {"from": SENDER, "to": CONTRACT}
+        flags = ["trace", "stateDiff", "vmTrace"]
+        nonce = rpc("eth_getTransactionCount", SENDER, "latest")
+        first = rpc("trace_call", call, flags)
+        steps = first["vmTrace"]["ops"]
+        assert [op["op"] for op in steps] == ["PUSH0", "SLOAD", "PUSH1", "ADD", "PUSH0", "SSTORE"]
+        assert steps[-1]["ex"]["store"] == {"key": "0x0", "val": "0x1"}
+        assert steps[-1]["cost"] == 20000
+        assert "transactionHash" not in first and "blockHash" not in first["trace"][0]
+        # Default gas is a ceiling. Bill the first call by gas consumed so
+        # that a second default-gas invocation still fits the request budget.
+        sequence = rpc("trace_callMany", [[call, flags], [call, flags]], "latest")
+        assert sequence[0] == first
+        change = sequence[1]["stateDiff"][CONTRACT]["storage"][ZERO]["*"]
+        assert change == {"from": f"0x{1:064x}", "to": f"0x{2:064x}"}
+        assert sequence[1]["vmTrace"]["ops"][-1]["ex"]["store"]["val"] == "0x2"
+        nested = rpc("trace_call", dict(call, to=DEST), flags)
+        assert nested["trace"][1]["error"] == "Reverted"
+        child = next(op for op in nested["vmTrace"]["ops"] if op["op"] == "CALL")
+        assert child["sub"]["code"] == "0x5f5ffd" and child["ex"]["push"] == ["0x0"]
+        assert child["sub"]["ops"][-1]["op"] == "REVERT"
+        # Refunds reduce the receipt charge but not the VM execution cost.
+        clearing = rpc("trace_call", dict(call, to=EMPTY), flags)
+        gas = sum(op["cost"] for op in clearing["vmTrace"]["ops"])
+        assert gas == 5004 and clearing["trace"][0]["result"]["gasUsed"] == hex(gas)
+        rpc("trace_callMany", [[call, flags], [call, ["unknown"]]], error=-32602)
+        rpc("trace_call", dict(call, bad=True), flags, error=-32602)
+        rpc("trace_rawTransaction", "0x01", ["trace"], error=-32602)
+        assert rpc("trace_rawTransaction", LOG_CALLS[0][1], ["trace"])["trace"][0]["action"]["to"] == LOG_CONTRACT
+        assert rpc("eth_getTransactionCount", SENDER, "latest") == nonce
+        assert rpc("eth_getStorageAt", CONTRACT, ZERO, "latest") == ZERO
+        assert rpc("trace_call", call, flags) == first
+
+
+def check_parity_history(rpc, block, ids):
+    # Genesis has no block reward or transaction execution.
+    assert rpc("trace_block", "earliest") == []
+    assert rpc("trace_filter", {"fromBlock": "latest", "toBlock": "earliest"}) == []
+    assert rpc("trace_filter", {"fromBlock": "0x0", "toBlock": "0x0"}) == []
+    assert rpc("trace_block", "0x424", error=-32001)["message"] == "block 0x424 not found"
+    assert rpc("trace_transaction", ZERO) is None and rpc("trace_get", ZERO, []) is None
+    assert rpc("trace_replayTransaction", ZERO, ["trace"]) is None
+    rows = rpc("trace_block", "latest")
+    assert [row["transactionHash"] for row in rows] == ids
+    for index, txid in enumerate(ids):
+        assert rows[index]["traceAddress"] == [] and rows[index]["transactionPosition"] == index
+        assert rpc("trace_transaction", txid) == [rows[index]]
+        assert rpc("trace_get", txid, []) == rows[index]
+        assert rpc("trace_get", txid, ["0x2"]) is None
+    filt = {"blockHash": block["blockHash"]}
+    assert rpc("trace_filter", filt) == rows
+    assert rpc("trace_filter", dict(filt, after=1, count=2**63-1)) == rows[1:]
+    assert rpc("trace_filter", dict(filt, after=2**63-1)) == []
+    assert rpc("trace_filter", dict(filt, count=0)) == []
+    addr = dict(filt, fromAddress=[LOG_CALLS[0][0]], toAddress=[DEST])
+    assert rpc("trace_filter", addr) == []
+    assert rpc("trace_filter", dict(addr, mode="union")) == rows[:1]
+    for invalid in (dict(filt, toBlock="latest"), {"mode": "or"}, {"after": -1},
+                    {"count": -1}, {"count": True}, {"fromAddress": [ZERO]}):
+        rpc("trace_filter", invalid, error=-32602)
+    rpc("trace_get", ids[0], [0], error=-32602)
+    flags = ["trace", "stateDiff", "vmTrace"]
+    replayed = rpc("trace_replayBlockTransactions", "latest", flags)
+    assert [row["transactionHash"] for row in replayed] == ids
+    assert replayed == [rpc("trace_replayTransaction", txid, flags) for txid in ids]
+    for entry, (sender, _) in zip(replayed, LOG_CALLS):
+        memory = entry["vmTrace"]["ops"][2]["ex"]["mem"]
+        assert memory == {"off": 0, "data": "0x" + sender[2:].rjust(64, "0")}
+    assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == block["blockHash"]
+
+
 def check_keccak_block(folder):
     # Each signed transaction hashes its caller's address as a 32-byte word.
     spec = extended_genesis()
     spec["alloc"][LOG_CONTRACT]["code"] = "0x335f5260205f2000"
-    with start(folder, genesis=spec) as rpc:
+    with start(folder, genesis=spec, keep_alive=True) as rpc:
         parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
-        ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=DEST,
                      parentBeaconBlockRoot=ZERO, withdrawals=[])
+        # A competing sibling with no transactions for the reorg check below.
+        sibling = rpc("engine_forkchoiceUpdatedV3", fc(parent), dict(attrs, timestamp="0xd"))
+        empty = rpc("engine_getPayloadV3", sibling["payloadId"])["executionPayload"]
+        assert empty["transactions"] == []
+        assert rpc("engine_newPayloadV3", empty, [], ZERO)["status"] == "VALID"
+        ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
         choice = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)
         block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
         assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
         rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        check_parity_history(rpc, block, ids)
         opts = {"tracer": PREIMAGE}
         rows = rpc("debug_traceBlockByHash", block["blockHash"], opts)
         assert len(rows) == 2 and rows == rpc("debug_traceBlockByNumber", "latest", opts)
@@ -110,7 +196,21 @@ def check_keccak_block(folder):
             result = {rpc("web3_sha3", data): data}
             assert row == {"txHash": txid, "result": result}
             assert rpc("debug_traceTransaction", txid, opts) == result
+        before = rpc("trace_block", "latest")
+        rpc("engine_forkchoiceUpdatedV3", fc(empty["blockHash"]), None)
+        assert rpc("trace_filter", {"fromBlock": "earliest", "toBlock": "latest"}) == []
+        assert rpc("trace_transaction", ids[0]) is None
+        assert rpc("trace_filter", {"blockHash": block["blockHash"]}) == before
+        rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        assert rpc("trace_transaction", ids[0]) == before[:1]
+    # Trigger both first-frame and per-instruction failures in the VM hooks.
+    for cap in ("1", "128"):
+        with patch.dict(os.environ, ETHCPP_TRACE_BYTES=cap), start(folder, genesis=spec) as rpc:
+            err = rpc("trace_replayTransaction", ids[0], ["vmTrace"], error=-32000)
+            assert "response budget" in err["message"]
+            assert rpc("eth_blockNumber") == "0x1"
     with patch.dict(os.environ, ETHCPP_TRACE_BYTES="128"), start(folder, genesis=spec) as rpc:
+        assert "response budget" in rpc("trace_block", "latest", error=-32000)["message"]
         err = rpc("debug_traceTransaction", ids[0], opts, error=-32000)
         assert "response budget" in err["message"]
         oversized = dict(opts, stateOverrides={CONTRACT: {"code": "0x6101005f20"}})
@@ -434,6 +534,8 @@ if __name__ == "__main__":
         check_transfers(rpc)
         check_simulation_validation(rpc)
         check_delegation(rpc)
+    with tempfile.TemporaryDirectory() as folder:
+        check_parity_calls(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_keccak_block(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

@@ -1,5 +1,6 @@
 #include <test/state/system_contracts.hpp>
 #include "trace.hpp"
+#include "parity_vm.hpp"
 #include <cstdlib>
 #include <ostream>
 #include "bogota.hpp"
@@ -319,6 +320,8 @@ class Trace final : public Tracer {
         size_t offset, size;
     };
     std::optional<PendingCall> pending;
+    std::optional<ParityVM> parity_vm;
+    std::optional<int64_t> root_gas_left;
     std::vector<Op> ops;
     std::vector<Call> frames;
     Json steps = Json::array();
@@ -404,6 +407,8 @@ class Trace final : public Tracer {
             return;
         guard([&] {
             auto addr = fixed<Address>({m.recipient.bytes, 20});
+            if (parity_vm)
+                parity_vm->begin(code);
             ops.emplace_back().code = code;
             ops.back().address = addr;
             if (calls && (!top || m.depth == 0))
@@ -520,6 +525,8 @@ class Trace final : public Tracer {
             if (noop)
                 return;
             auto &op = ops.back();
+            if (parity_vm)
+                parity_vm->instruction(pc, s, height, gas, st);
             uint8_t byte = pc < op.code.size() ? op.code[pc] : 0;
             if (calls) {
                 if (reads && gas >= instr::gas_costs[st.rev][byte] &&
@@ -607,6 +614,10 @@ class Trace final : public Tracer {
         guard([&] {
             pending.reset();
             auto &last = ops.back();
+            if (parity_vm)
+                parity_vm->end(r.gas_left);
+            if (ops.size() == 1)
+                root_gas_left = r.gas_left;
             if (!calls) {
                 settle(last, r.gas_left);
                 if (bogota && last.index != SIZE_MAX && r.status_code == EVMC_REVERT &&
@@ -730,6 +741,10 @@ class Trace final : public Tracer {
         if (t.top && result.status_code != EVMC_SUCCESS)
             t.log_index = start;
         t.guard([&] {
+            if (t.parity_vm) {
+                const bool create = m->kind == EVMC_CREATE || m->kind == EVMC_CREATE2;
+                t.parity_vm->returned(result.gas_left - (create ? m->gas : 0));
+            }
             if (t.calls && !t.top)
                 t.leave(*m, result);
             else if (!t.calls) {
@@ -800,6 +815,8 @@ class Trace final : public Tracer {
     AccessRecorder *reads = nullptr;
     Trace(const Transaction &tx, const Json &opts, Revision rev, TraceExecution execution)
         : revision(rev), bogota(execution.bogota), frame_tx(!execution.frame.empty()) {
+        if (execution.parity && execution.parity->vm_trace)
+            parity_vm.emplace();
         require(opts.is_object(), "expected trace options");
         auto tracer = opts.value("tracer", std::string{});
         if (tracer == "4byteTracer")
@@ -867,6 +884,20 @@ class Trace final : public Tracer {
         if (failure)
             std::rethrow_exception(failure);
         TraceBudget::check();
+    }
+    Json take_vm_trace() { return parity_vm->take(); }
+    Json parity_tree(const Transaction &tx, int64_t gas, const TransactionReceipt &receipt) {
+        auto tree = result(receipt);
+        // Parity reports execution gas before refunds, excluding intrinsic
+        // charges. CREATE code deposit occurs after the VM returns.
+        int64_t used = receipt.gas_used - (tx.gas_limit - gas);
+        if (tx.to && root_gas_left)
+            used = gas - *root_gas_left;
+        else if (tx.to && !is_precompile(revision, *tx.to) && receipt.status == EVMC_SUCCESS)
+            used = 0;
+        tree["gas"] = qty(gas);
+        tree["gasUsed"] = qty(std::clamp<int64_t>(used, 0, gas));
+        return tree;
     }
     void set_log_index(size_t base) { log_index = base; }
     void frame_logs(bool rollback) {
@@ -1029,6 +1060,15 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         std::rethrow_exception(reads.failure);
     if (base)
         *base += r.logs.size();
+    if (execution.parity) {
+        auto result = parity_result(world, h, id, index, *execution.parity, r,
+                                    trace.parity_tree(tx, props.execution_gas_limit, r));
+        if (execution.parity->vm_trace)
+            result["vmTrace"] = trace.take_vm_trace();
+        if (apply)
+            world.apply(r.state_diff);
+        return result;
+    }
     Json out;
     if (prestate) {
         if (!mux)

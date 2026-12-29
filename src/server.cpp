@@ -1,5 +1,6 @@
 #include "peer.hpp"
 #include "filters.hpp"
+#include "parity.hpp"
 #include "wallet.hpp"
 #include "graphql.hpp"
 #include <atomic>
@@ -242,9 +243,9 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
         if (archive && !archive_method(method))
             throw RpcError(-32601, "Method not found");
         if (!authenticated_api &&
-            !(rpc_trace &&
-              (method == "debug_traceCall" || method == "debug_traceTransaction" ||
-               method == "debug_traceBlockByHash" || method == "debug_traceBlockByNumber")) &&
+            !(rpc_trace && (parity_method(method) || method == "debug_traceCall" ||
+                            method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
+                            method == "debug_traceBlockByNumber")) &&
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&
             method != "admin_nodeInfo" && method != "debug_getRawHeader" &&
             method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&

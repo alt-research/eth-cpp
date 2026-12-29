@@ -6,6 +6,7 @@
 #include "pool_rpc.hpp"
 #include "stateless.hpp"
 #include "filters.hpp"
+#include "parity.hpp"
 #include "graphql.hpp"
 #include "trace.hpp"
 #include <iostream>
@@ -992,6 +993,8 @@ Json Node::request(const std::string &method, const Json &params) {
     if (method == "debug_traceTransaction" || method == "debug_traceBlockByNumber" ||
         method == "debug_traceBlockByHash")
         return trace_past(method, params);
+    if (parity_method(method))
+        return parity_trace(method, params);
     if (method == "eth_call" || method == "eth_estimateGas" || method == "eth_createAccessList")
         return simulate(params, method == "eth_estimateGas", method == "eth_createAccessList");
     if (method == "engine_getInclusionListV1") {
