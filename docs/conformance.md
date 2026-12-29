@@ -26,7 +26,9 @@ Reorg tests use RPC dispatch and check permitted results. The dedicated sync fix
 
 The [Linux Docker runner](hive.md) exercises real HTTP, authenticated Engine calls and ETH traffic on a private bridge. The full-sync and Snap clients each reached the simulator's block 3,000. The Snap receiver verified the state root at block 2,935 before executing the last 65 blocks. The two processes in each run used the same client binary. This checks interoperability with the Hive simulator and the C++ peer.
 
-The same Linux client binary ran all nine suites across two launcher runs.
+The table records the Linux binary at `55e9c45` across two launcher runs.
+Later changes to ETH/72 exposed a Cancun blob relay regression. The
+[Hive report](hive.md) records the failing case and the ETH/71 retest.
 Four Docker image builds conflicted in the first run. The launcher now
 serializes image setup and the affected suites were rerun. Counts in this
 table include each simulator's loader or source test. The [results file](conformance.json)
