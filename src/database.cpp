@@ -167,6 +167,14 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
                     "ROWID;");
             sql("CREATE TABLE IF NOT EXISTS pending_tx(seq INTEGER PRIMARY KEY,id BLOB UNIQUE NOT "
                 "NULL,raw BLOB NOT NULL);");
+            // Keep the existing journal format. Mark only peer admissions, and
+            // remove the marker atomically before a sequence number can be reused.
+            // Offline history archives never admit pool entries and retain
+            // their original schema for the verified archive repacker.
+            if (layout != Layout::History)
+                sql("CREATE TABLE IF NOT EXISTS pending_remote(seq INTEGER PRIMARY KEY);"
+                    "CREATE TRIGGER IF NOT EXISTS clear_pending_remote AFTER DELETE ON pending_tx "
+                    "BEGIN DELETE FROM pending_remote WHERE seq=OLD.seq; END;");
         }
         check(sqlite3_prepare_v2(db, "SELECT v FROM kv WHERE k=?", -1, &query, nullptr));
         if (!read_only)
@@ -219,7 +227,7 @@ void Database::put(const std::string &k, View v) {
     if (rc != SQLITE_DONE)
         check(rc);
 }
-void Database::save_pending(const Hash &id, View raw) {
+void Database::save_pending(const Hash &id, View raw, PoolOrigin origin) {
     sqlite3_stmt *stmt = nullptr;
     const char *q = raw.empty() ? "DELETE FROM pending_tx WHERE id=?"
                                 : "INSERT OR REPLACE INTO pending_tx(id,raw) VALUES(?,?)";
@@ -228,14 +236,26 @@ void Database::save_pending(const Hash &id, View raw) {
     check(sqlite3_bind_blob(stmt, 1, id.bytes, 32, SQLITE_STATIC));
     if (!raw.empty())
         check(sqlite3_bind_blob(stmt, 2, raw.data(), int(raw.size()), SQLITE_STATIC));
-    if (sqlite3_step(stmt) != SQLITE_DONE)
-        throw Missing(sqlite3_errmsg(db));
+    const bool remote = !raw.empty() && origin == PoolOrigin::Remote;
+    auto persist = [&] {
+        if (sqlite3_step(stmt) != SQLITE_DONE)
+            throw Missing(sqlite3_errmsg(db));
+        if (remote)
+            sql("INSERT INTO pending_remote VALUES(last_insert_rowid())");
+    };
+    // A replacement already has an outer transaction for both journal changes.
+    if (remote && sqlite3_get_autocommit(db))
+        import_group(persist);
+    else
+        persist();
 }
-std::vector<std::pair<Hash, bytes>> Database::pending_txs() {
+std::vector<JournalTx> Database::pending_txs() {
     sqlite3_stmt *stmt = nullptr;
-    check(sqlite3_prepare_v2(db, "SELECT id,raw FROM pending_tx ORDER BY seq", -1, &stmt, nullptr));
+    const char *q = "SELECT t.id,t.raw,r.seq IS NOT NULL FROM pending_tx t "
+                    "LEFT JOIN pending_remote r ON r.seq=t.seq ORDER BY t.seq";
+    check(sqlite3_prepare_v2(db, q, -1, &stmt, nullptr));
     std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owner(stmt, sqlite3_finalize);
-    std::vector<std::pair<Hash, bytes>> entries;
+    std::vector<JournalTx> entries;
     size_t total = 0;
     for (;;) {
         int rc = sqlite3_step(stmt);
@@ -248,9 +268,10 @@ std::vector<std::pair<Hash, bytes>> Database::pending_txs() {
         if (sqlite3_column_bytes(stmt, 0) != 32 || !length || total > max_pool_bytes ||
             entries.size() >= max_pool_entries)
             throw Missing("invalid pool journal");
-        entries.emplace_back(
-            fixed<Hash>({static_cast<const uint8_t *>(sqlite3_column_blob(stmt, 0)), 32}),
-            bytes{static_cast<const uint8_t *>(sqlite3_column_blob(stmt, 1)), length});
+        entries.push_back(
+            {fixed<Hash>({static_cast<const uint8_t *>(sqlite3_column_blob(stmt, 0)), 32}),
+             bytes{static_cast<const uint8_t *>(sqlite3_column_blob(stmt, 1)), length},
+             sqlite3_column_int(stmt, 2) ? PoolOrigin::Remote : PoolOrigin::Local});
     }
     return entries;
 }

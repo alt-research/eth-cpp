@@ -154,8 +154,11 @@ the first forkchoice call for that proposal.
 
 Twelve error responses differed in message or diagnostic data. Both
 clients rejected a version-one blob transaction before Osaka. The C++
-client returned `-32602` and Besu expected `-32603`. The Besu-specific
-`txpool_besuStatistics` method was unavailable. Together these differences
+client returned `-32602` and Besu expected `-32603`. The [pool statistics](rpc.md#transaction-pool-origins)
+in Cancun case 11 matched all seven local transactions and zero remote
+transactions. The client advertised its 4,096-entry cap where the Besu
+layered pool reported `-1`. A separate lookup of `txpool_besuTransactions`
+matched every submitted hash on both builds. Together these differences
 account for all 25 failures with payload IDs bound.
 
 ### Matching Besu's builder gas limit
@@ -176,7 +179,7 @@ bundle. There were two V1 results, one V2, two V3, four V4 and two V5.
 They contained two legacy and five type-3 transactions, five blobs, five
 commitments and 132 proofs. The ten altered-hash controls still passed.
 The command exits nonzero for the remaining 14 differences in error
-details, blob rejection code and the Besu transaction pool method.
+details, blob rejection code and the pool size limit.
 
 ## Precompiles
 

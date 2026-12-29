@@ -46,6 +46,17 @@ By default `eth_accounts` returns an empty array. [Development wallet mode](wall
 
 Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByHash` and `debug_traceBlockByNumber` on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
 
+## Transaction pool origins
+
+Two read-only Besu methods take no parameters. Both include pending and queued transactions. Use `txpool_status` for the breakdown by readiness.
+
+* [`txpool_besuStatistics`](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/methods/TxPoolBesuStatistics.java) returns numeric `localCount`, `remoteCount` and `maxSize`. This client limits the pool to 4,096 entries and 48 MiB of wire data. Its `maxSize` is 4096. Besu's [layered pool](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/layered/LayeredPendingTransactions.java#L378-L380) returns -1.
+* [`txpool_besuTransactions`](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/PendingTransactionResult.java) lists `hash`, `isReceivedFromLocalSource` and UTC `addedToPoolAt` in admission order.
+
+RPC submissions count as local. Transactions received from peers count as remote. Duplicates retain the original source and time. An accepted replacement gets its own source and time. The source has no effect on priority or validation.
+
+Pending entries keep their source on restart. Older journals have no source markers and load as local. Recovery and reorgs record fresh admission times. For detached blocks the client remembers up to 4,096 recently mined local hashes in memory, alongside its bounded sidecar cache. A transaction with no retained origin counts as remote when restored from a block.
+
 ## Fee history and estimates
 
 `eth_feeHistory` returns up to 1,024 blocks of header data, or up to 128 blocks with reward percentiles. Both fee arrays include one extra value for the next block.

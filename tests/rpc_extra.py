@@ -8,7 +8,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import ExitStack, closing, contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from engine import (HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, RAW, SENDER, TO, ZERO,
@@ -91,6 +93,41 @@ def fee_retention(directory):
         assert rpc("eth_maxPriorityFeePerGas") == "0x0"
         assert rpc("eth_gasPrice") == rpc("eth_baseFee")
     print("Fee history and suggestions respect the Snap receipt boundary")
+
+
+def pool_origins(directory):
+    directory.mkdir()
+    stats, entries = "txpool_besuStatistics", "txpool_besuTransactions"
+    empty = dict(maxSize=4096, localCount=0, remoteCount=0)
+    with start(directory) as rpc:
+        assert rpc(stats) == empty and rpc(entries) == []
+        for method in (stats, entries):
+            rpc(method, "latest", error=-32602)
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        begin = time.time_ns() // 1_000_000
+        digest = rpc("eth_sendRawTransaction", RAW)
+        end = time.time_ns() // 1_000_000
+        [entry] = rpc(entries)
+        stamp = entry["addedToPoolAt"]
+        assert stamp.endswith("Z")
+        when = datetime.fromisoformat(stamp[:-1] + "+00:00")
+        assert when.microsecond % 1000 == 0 and begin <= round(when.timestamp() * 1000) <= end
+        assert entry == dict(hash=digest, isReceivedFromLocalSource=True, addedToPoolAt=stamp)
+        assert rpc("eth_sendRawTransaction", RAW) == digest
+        assert rpc(entries) == [entry] and rpc(stats) == dict(empty, localCount=1)
+        set_head(rpc, submit(rpc, proposal(rpc, origin, 1)))
+        assert rpc(stats) == empty
+        set_head(rpc, origin)
+        assert rpc(stats) == dict(empty, localCount=1)
+
+    # A database from before origin tracking has only the original journal.
+    with closing(sqlite3.connect(directory / "chain.sqlite")) as db, db:
+        db.execute("DROP TRIGGER clear_pending_remote")
+        db.execute("DROP TABLE pending_remote")
+    with start(directory) as rpc:
+        assert rpc(entries)[0]["hash"] == digest
+        assert rpc(stats) == dict(empty, localCount=1)
+    print("Pool admission, duplicates, rollback and older journal recovery passed")
 
 
 def overrides(directory):
@@ -407,6 +444,8 @@ def websocket_checks(directory):
             assert clients[0]("eth_subscribe", "unknown")["error"]["code"] == -32602
             assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
+            for method in ("txpool_besuStatistics", "txpool_besuTransactions"):
+                assert clients[0](method)["result"] == engine(method)
             sub = clients[0]("eth_subscribe", "newHeads")["result"]
             assert not clients[1]("eth_unsubscribe", sub)["result"]
             assert clients[0]("eth_unsubscribe", sub)["result"]
@@ -463,6 +502,7 @@ if __name__ == "__main__":
         check(Path(folder))
         fee_forks(Path(folder) / "fees")
         fee_retention(Path(folder) / "fee-retention")
+        pool_origins(Path(folder) / "origins")
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
         websocket_checks(Path(folder) / "ws")

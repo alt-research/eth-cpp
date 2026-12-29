@@ -110,6 +110,8 @@ def nonce_gap(rpc, peer, mask):
     two = rpc("eth_signTransaction", dict(LEGACY, nonce="0x2"))
     high = rpc("eth_sendRawTransaction", two["raw"])
     assert rpc("txpool_status") == {"pending": "0x1", "queued": "0x1"}
+    assert rpc("txpool_besuStatistics") == dict(maxSize=4096, localCount=2, remoteCount=0)
+    assert rpc("txpool_besuTransactions")[-1]["hash"] == high
     other = LOG_CALLS[1][1]
     marker = rpc("eth_sendRawTransaction", other)
     assert receive(peer, 8) == group(b"\x00", group(integer(len(data(other)))),
@@ -235,9 +237,17 @@ def check(root, client, version):
         assert reply == group(integer(1), group(raw))
         send(second, 10, reply)
         await_value(lambda: b("eth_getRawTransactionByHash", tid), LOG_CALLS[0][1])
+        stats, entries = "txpool_besuStatistics", "txpool_besuTransactions"
+        assert a(stats) == dict(maxSize=4096, localCount=1, remoteCount=0)
+        assert b(stats) == dict(maxSize=4096, localCount=0, remoteCount=1)
+        # A local duplicate must leave a peer's original admission intact.
+        [remote] = b(entries)
+        assert b("eth_sendRawTransaction", LOG_CALLS[0][1]) == tid
+        assert b(entries) == [remote] and remote["isReceivedFromLocalSource"] is False
         nonce_gap(a, first, mask)
         send(second, 2, group(data(LOG_CALLS[1][1])))
         await_value(lambda: b("txpool_status")["pending"], "0x2")
+        assert b(stats) == dict(maxSize=4096, localCount=0, remoteCount=2)
         genesis = b("eth_getBlockByNumber", "earliest", False)["hash"]
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
                      parentBeaconBlockRoot=ZERO, withdrawals=[])
@@ -287,7 +297,19 @@ def check(root, client, version):
         send(second, 10, reply)
         await_value(lambda: b("net_peerCount"), "0x0")
         assert b("txpool_status")["pending"] == "0x0"
+        assert b(entries) == []
+        b("engine_forkchoiceUpdatedV3", fc(genesis), None)
+        assert b(stats) == dict(maxSize=4096, localCount=0, remoteCount=2)
+        # A new hash replacing a peer transaction takes its own origin.
+        better = a("eth_signTransaction", dict(LEGACY, gasPrice=hex(3_000_000_000)))
+        replacement = b("eth_sendRawTransaction", better["raw"])
+        assert b(stats) == dict(maxSize=4096, localCount=1, remoteCount=1)
+        origins = {row["hash"]: row["isReceivedFromLocalSource"] for row in b(entries)}
+        assert tid not in origins and origins[replacement] and sum(origins.values()) == 1
         print(f"ETH/{version} announcements, pool retrieval, headers, bodies and receipts passed")
+    with start(root / "b", client, genesis=spec) as restored:
+        assert restored(stats) == dict(maxSize=4096, localCount=1, remoteCount=1)
+        assert {row["hash"]: row["isReceivedFromLocalSource"] for row in restored(entries)} == origins
 
 
 if __name__ == "__main__":

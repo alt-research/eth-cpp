@@ -32,6 +32,12 @@ struct EventLog;
 struct RpcFilter;
 struct FilterSet;
 struct GraphState;
+enum class PoolOrigin : uint8_t { Local, Remote };
+struct JournalTx {
+    Hash id;
+    bytes wire;
+    PoolOrigin origin;
+};
 class Database {
     // Cache only decoded, hash-verified objects. Canonical mappings and
     // forkchoice labels must always be read from the current DB transaction.
@@ -91,8 +97,8 @@ class Database {
     // One durable boundary per verified group during bulk sync.
     void import_group(const std::function<void()> &);
     void save(const Block &b, const Result &result, const Store &s, Hash config = {});
-    void save_pending(const Hash &, View);
-    std::vector<std::pair<Hash, bytes>> pending_txs();
+    void save_pending(const Hash &, View, PoolOrigin = PoolOrigin::Local);
+    std::vector<JournalTx> pending_txs();
     Hash tag(const std::string &name);
     Hash canonical(int64_t n);
     Hash transaction_block(const Hash &tx, std::optional<size_t> *index = nullptr);
@@ -115,6 +121,8 @@ struct PoolTx {
     uint64_t nonce = 0;
     uint256 fee_cap{}, tip_cap{};
     std::vector<BlobData> blobs;
+    PoolOrigin origin = PoolOrigin::Local;
+    std::chrono::system_clock::time_point admitted{};
     View network() const { return wrapper.empty() ? View(raw) : View(wrapper); }
 };
 namespace wire {
@@ -184,11 +192,13 @@ class Node {
     std::deque<std::shared_ptr<Proposal>> pending;
     std::condition_variable_any proposal_ready;
     std::deque<PoolTx> pool, recent_blobs;
+    std::deque<Hash> mined_local;
     struct DisplacedTx {
         Address sender;
         uint64_t nonce;
         int64_t height;
         bytes wire;
+        PoolOrigin origin;
     };
     std::deque<DisplacedTx> displaced;
     size_t displaced_bytes = 0;
@@ -196,7 +206,8 @@ class Node {
     Hash pool_head{};
     size_t pool_bytes = 0, recent_count = 0;
     enum class Admission { Normal, Immediate, Restore, Reorg };
-    Hash admit(bytes, Admission = Admission::Normal, const Hash *expected = nullptr);
+    Hash admit(bytes, Admission = Admission::Normal, PoolOrigin = PoolOrigin::Local,
+               const Hash *expected = nullptr);
     void recover_pool();
     unsigned connected = 0, inbound_count = 0;
     std::vector<std::string> dns_bootstrap;

@@ -553,7 +553,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                         }
                     }
                     try {
-                        admit(bytes{raw}, Admission::Normal, &hash);
+                        admit(bytes{raw}, Admission::Normal, PoolOrigin::Remote, &hash);
                     } catch (const RpcError &) {
                         // A different local nonce or base fee is normal.
                     }
@@ -579,7 +579,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 std::lock_guard write(lock);
                 if (sync_target() == Hash{}) {
                     try {
-                        admit(std::move(*full), Admission::Normal, &cells->id);
+                        admit(std::move(*full), Admission::Normal, PoolOrigin::Remote, &cells->id);
                         cache->erase(cells->id);
                     } catch (const RpcError &) {
                         // A valid sidecar may have become stale or underpriced.

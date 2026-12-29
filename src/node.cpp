@@ -1110,7 +1110,8 @@ Json Node::request(const std::string &method, const Json &params) {
         return hex_data(admit(data_of(params.at(0))));
     }
     if (method == "txpool_status" || method == "txpool_content" || method == "txpool_contentFrom" ||
-        method == "txpool_inspect" || method == "eth_pendingTransactions")
+        method == "txpool_inspect" || method == "txpool_besuStatistics" ||
+        method == "txpool_besuTransactions" || method == "eth_pendingTransactions")
         return pool_info(method, params);
     if (method == "eth_getHeaderByHash" || method == "eth_getHeaderByNumber") {
         auto id =

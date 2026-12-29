@@ -5,6 +5,7 @@
 #include "pool_limits.hpp"
 #include <ckzg.h>
 #include <cstring>
+#include <ctime>
 #include <unordered_set>
 #include <openssl/sha.h>
 
@@ -192,11 +193,12 @@ bytes wire::recover_blob(const Columns &columns) {
     return bytes{blob->bytes, sizeof(Blob)};
 }
 
-Hash Node::admit(bytes wire, Admission mode, const Hash *expected) {
+Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expected) {
     const bool restore = mode == Admission::Restore;
     auto head = db.header(db.tag("latest"));
     auto rules = db.chain.at(head.timestamp);
     auto tx = unpack(std::move(wire), head.rev);
+    tx.origin = origin;
     std::optional<FrameInfo> frame;
     if (tx.raw.front() == 6)
         frame = frame_info(tx.raw);
@@ -301,7 +303,7 @@ Hash Node::admit(bytes wire, Admission mode, const Hash *expected) {
         db.import_group([&] {
             db.save_pending(replaced->id, {});
             if (!restore)
-                db.save_pending(tx.id, tx.network());
+                db.save_pending(tx.id, tx.network(), origin);
         });
         if (ready)
             promoted = ready->erase(replaced->id) != 0;
@@ -309,8 +311,9 @@ Hash Node::admit(bytes wire, Admission mode, const Hash *expected) {
         pool_bytes -= removed;
         pool.erase(replaced);
     } else if (!restore)
-        db.save_pending(tx.id, tx.network());
+        db.save_pending(tx.id, tx.network(), origin);
     pool_bytes += tx.network().size();
+    tx.admitted = std::chrono::system_clock::now();
     pool.push_back(std::move(tx));
     ++pool_generation;
     if (!pending.empty())
@@ -341,10 +344,10 @@ Hash Node::admit(bytes wire, Admission mode, const Hash *expected) {
     return pool.back().id;
 }
 void Node::recover_pool() {
-    for (auto &[id, wire] : db.pending_txs()) {
+    for (auto &[id, wire, origin] : db.pending_txs()) {
         try {
             if (db.transaction_block(id) == Hash{}) {
-                if (admit(std::move(wire), Admission::Restore) != id)
+                if (admit(std::move(wire), Admission::Restore, origin) != id)
                     throw Missing("pool journal id mismatch");
                 continue;
             }
@@ -355,6 +358,22 @@ void Node::recover_pool() {
     }
 }
 namespace {
+// Match Instant.ofEpochMilli(...).toString(), omitting a zero fraction.
+std::string admission_time(std::chrono::system_clock::time_point time) {
+    using namespace std::chrono;
+    const auto whole = floor<seconds>(time);
+    const auto epoch = system_clock::to_time_t(whole);
+    const auto ms = duration_cast<milliseconds>(time - whole).count();
+    std::tm utc{};
+    char text[24];
+    if (!gmtime_r(&epoch, &utc) || !std::strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%S", &utc))
+        throw Missing("invalid pool admission time");
+    std::string stamp{text};
+    if (ms)
+        stamp += "." + std::to_string(1000 + ms).substr(1);
+    return stamp + "Z";
+}
+
 std::vector<const PoolTx *> ordered_pending(const std::deque<PoolTx> &pool, auto state_nonce) {
     std::vector<const PoolTx *> out;
     // Preserve the relative arrival slots of different senders. Within
@@ -396,8 +415,25 @@ std::vector<const PoolTx *> Node::executable(const Header &parent) {
     });
 }
 Json Node::pool_info(const std::string &method, const Json &params) {
-    if (method == "txpool_inspect")
+    if (method == "txpool_inspect" || method == "txpool_besuStatistics" ||
+        method == "txpool_besuTransactions")
         require(params.empty(), "no parameters expected");
+    if (method == "txpool_besuStatistics") {
+        const auto local = size_t(std::count_if(pool.begin(), pool.end(), [](const PoolTx &tx) {
+            return tx.origin == PoolOrigin::Local;
+        }));
+        return Json{{"maxSize", max_pool_entries},
+                    {"localCount", local},
+                    {"remoteCount", pool.size() - local}};
+    }
+    if (method == "txpool_besuTransactions") {
+        auto rows = Json::array();
+        for (const auto &tx : pool)
+            rows.push_back({{"hash", hex_data(tx.id)},
+                            {"isReceivedFromLocalSource", tx.origin == PoolOrigin::Local},
+                            {"addedToPoolAt", admission_time(tx.admitted)}});
+        return rows;
+    }
     auto ready = executable(db.header(db.tag("latest")));
     if (method == "txpool_status")
         return Json{{"pending", qty(ready.size())}, {"queued", qty(pool.size() - ready.size())}};
@@ -454,10 +490,10 @@ void Node::pool_remove(std::vector<bytes> detached) {
     if (reorg)
         for (auto &tx : displaced)
             tx.height = head.number;
-    std::vector<bytes> retry;
+    std::vector<std::pair<bytes, PoolOrigin>> retry;
     std::erase_if(displaced, [&](const DisplacedTx &tx) {
         if (reorg && nonce(tx.sender) <= tx.nonce)
-            retry.push_back(tx.wire);
+            retry.emplace_back(tx.wire, tx.origin);
         else if (tx.height > finalized)
             return false;
         displaced_bytes -= tx.wire.size();
@@ -492,10 +528,17 @@ void Node::pool_remove(std::vector<bytes> detached) {
                 continue;
             }
             pool_bytes -= tx.network().size();
+            if (it->second && tx.origin == PoolOrigin::Local && head.number > finalized) {
+                // Detached canonical blocks carry no admission metadata. Keep
+                // only local hashes and never give them special pool priority.
+                mined_local.push_back(tx.id);
+                if (mined_local.size() > max_pool_entries)
+                    mined_local.pop_front();
+            }
             if (!it->second && head.number > finalized) {
                 displaced_bytes += tx.network().size();
                 displaced.push_back({*tx.sender, tx.nonce, head.number,
-                                     std::move(tx.wrapper.empty() ? tx.raw : tx.wrapper)});
+                                     std::move(tx.wrapper.empty() ? tx.raw : tx.wrapper), tx.origin});
                 while (displaced_bytes > displaced_cap || displaced.size() > max_pool_entries) {
                     displaced_bytes -= displaced.front().wire.size();
                     displaced.pop_front();
@@ -513,16 +556,19 @@ void Node::pool_remove(std::vector<bytes> detached) {
     }
     pool_head = id;
     ++pool_generation; // A mined nonce can promote queued transactions, too.
-    auto reinsert = [&](bytes wire) {
+    auto reinsert = [&](bytes wire, PoolOrigin origin) {
         try {
-            admit(std::move(wire), Admission::Reorg);
+            admit(std::move(wire), Admission::Reorg, origin);
         } catch (const Invalid &) {
             // Sidecars, fees and account state must still pass normal admission.
         } catch (const RpcError &) {
         }
     };
-    for (auto &wire : retry)
-        reinsert(std::move(wire));
+    for (auto &[wire, origin] : retry)
+        reinsert(std::move(wire), origin);
+    std::unordered_set<Hash> local;
+    if (!detached.empty())
+        local.insert(mined_local.begin(), mined_local.end());
     for (auto &tx : detached) {
         auto hash = transaction_id(tx);
         if (db.transaction_block(hash) != Hash{})
@@ -533,7 +579,8 @@ void Node::pool_remove(std::vector<bytes> detached) {
             tx = old->wrapper;
         else if (tx.front() == 3)
             continue;
-        reinsert(std::move(tx));
+        auto origin = local.contains(hash) ? PoolOrigin::Local : PoolOrigin::Remote;
+        reinsert(std::move(tx), old != recent_blobs.end() ? old->origin : origin);
     }
     // Compare the final executable set only. A new head may fill gaps,
     // drop stale nonces or reinject competing replacements in one reset.
