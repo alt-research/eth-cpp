@@ -69,6 +69,8 @@ Json bogota_authorizations(Json &, bool simulation);
 struct SimulationHashes;
 void override_accounts(World &, Revision, Json, SimulationHashes &, Json *dispatch);
 void override_block(Header &, const Json &);
+inline constexpr size_t max_revert_message = 4096;
+std::optional<std::string> unpack_revert(View);
 std::string revert_reason(View);
 size_t replay_prefix(World &, const Header &, History &, const BlobParams &, std::span<const bytes>);
 const char *bogota_opcode(uint8_t);

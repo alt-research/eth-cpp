@@ -286,7 +286,7 @@ struct Context {
     }
 };
 // Apply the same selector counting and precompile options as the native tracer.
-void visit_calls(Json &node, Revision revision, Json *selectors) {
+void visit_calls(Json &node, Revision revision, Json *selectors, bool include_precompiles = true) {
     auto precompile = [&](const Json &frame) {
         return frame.contains("to") && is_precompile(revision, field<Address>(frame.at("to")));
     };
@@ -298,13 +298,24 @@ void visit_calls(Json &node, Revision revision, Json *selectors) {
             (*selectors)[key] = selectors->value(key, 0) + 1;
         }
     }
+    if (!selectors && node.contains("error") && node.at("error") == "execution reverted" &&
+        node.contains("output")) {
+        // LEVM's tracer only decodes Error(string). Read at most its two ABI
+        // words and the message budget, even if a call reverted with a large blob.
+        const std::string_view output = str(node.at("output"));
+        auto reason = unpack_revert(unhex(output.substr(0, 2 + 2 * (68 + max_revert_message))));
+        if (reason && !reason->empty())
+            node["revertReason"] = std::move(*reason);
+        else
+            node.erase("revertReason");
+    }
     if (!node.contains("calls"))
         return;
     auto &children = node.at("calls").get_ref<Json::array_t &>();
-    if (!selectors)
+    if (!include_precompiles)
         std::erase_if(children, precompile);
     for (auto &child : children)
-        visit_calls(child, revision, selectors);
+        visit_calls(child, revision, selectors, include_precompiles);
     if (children.empty())
         node.erase("calls");
 }
@@ -360,7 +371,7 @@ std::optional<bytes> simulate_bogota(Store &store, History &history, const Heade
         throw Missing("no LEVM simulation output");
     if (ctx.revert) {
         if (mandatory)
-            throw RpcError(3, "execution reverted", hex_data(*ctx.output));
+            throw RpcError(3, revert_reason(*ctx.output), hex_data(*ctx.output));
         return {};
     }
     return std::move(ctx.output);
@@ -512,7 +523,7 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
                             for (auto &log : tree.at("logs"))
                                 log["position"] = 0u;
                     } else if (full && !cfg.value("includePrecompiles", true))
-                        visit_calls(tree, block.h.rev, nullptr);
+                        visit_calls(tree, block.h.rev, nullptr, false);
                     result["callTracer"] = std::move(tree);
                 }
             });
@@ -562,8 +573,8 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
             auto selectors = Json::object();
             visit_calls(item, block.h.rev, &selectors);
             item = std::move(selectors);
-        } else if (tracer == "callTracer" && !config.value("includePrecompiles", true))
-            visit_calls(item, block.h.rev, nullptr);
+        } else if (tracer == "callTracer")
+            visit_calls(item, block.h.rev, nullptr, config.value("includePrecompiles", true));
         else if (tracer == "flatCallTracer")
             item = flat_trace(block.h, id, index.value_or(i), item, config);
         if (tracer.empty() || named_opcode) {

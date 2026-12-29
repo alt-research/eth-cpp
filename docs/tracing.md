@@ -9,6 +9,20 @@ state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
 `ETHCPP_NATIVE_BOGOTA=1` when serving with the experimental
 [C++ backend](frames.md) built with `-DBOGOTA=OFF`.
 
+## Revert reasons
+
+For a contract revert, `eth_call`, `eth_estimateGas` and failed calls in
+`eth_simulateV1` preserve the raw bytes in `error.data` with code 3. Both
+backends decode Solidity `Error(string)` and `Panic(uint256)` for the
+message. For example, panic code `0x12` means division or modulo by zero.
+Unknown panic codes retain their full hexadecimal value.
+
+`callTracer` exposes a nonempty reason in `revertReason` on the failing
+frame, including nested calls in `muxTracer`. Custom errors and malformed
+data keep the generic error. String decoding requires the standard ABI
+offset of 32 and up to 4096 bytes of valid UTF-8 without embedded NULs.
+The original output is available even when the message cannot be decoded.
+
 ## Choosing a transaction boundary
 
 By default, `debug_traceCall` starts at the end of the selected block. Set

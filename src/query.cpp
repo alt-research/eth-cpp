@@ -9,6 +9,7 @@
 #endif
 #include <test/state/precompiles.hpp>
 #include <set>
+#include <simdjson.h>
 namespace eth {
 namespace {
 // eth_call and eth_estimateGas allow a simulated origin that is a contract.
@@ -125,18 +126,57 @@ Json Node::proof(const Json &args, bool multi) {
         proofs.push_back(account_proof(store, header.state_root, field<Address>(target[0]), target[1]));
     return proofs;
 }
-std::string revert_reason(View data) {
-    std::string text = "execution reverted";
-    if (data.size() >= 68 && intx::be::unsafe::load<uint32_t>(data.data()) == 0x08c379a0 &&
-        intx::be::unsafe::load<uint256>(data.data() + 4) == 32) {
-        auto size = intx::be::unsafe::load<uint256>(data.data() + 36);
-        if (size <= data.size() - 68 && size <= 4096) {
-            auto msg = data.substr(68, size_t(size));
-            if (std::all_of(msg.begin(), msg.end(), [](uint8_t c) { return c >= 32 && c < 127; }))
-                text += ": " + std::string(reinterpret_cast<const char *>(msg.data()), msg.size());
+// Solidity Error(string) and Panic(uint256), as in geth accounts/abi.UnpackRevert.
+// Keep the original bytes for the caller even if there is no printable reason.
+std::optional<std::string> unpack_revert(View data) {
+    if (data.size() < 36)
+        return {};
+    const auto selector = intx::be::unsafe::load<uint32_t>(data.data());
+    const auto word = intx::be::unsafe::load<uint256>(data.data() + 4);
+    if (selector == 0x4e487b71) {
+        // Never narrow a 256-bit unknown code into a known one.
+        if (word <= 0xff) {
+            switch (uint8_t(word)) {
+            case 0x00:
+                return "generic panic";
+            case 0x01:
+                return "assert(false)";
+            case 0x11:
+                return "arithmetic underflow or overflow";
+            case 0x12:
+                return "division or modulo by zero";
+            case 0x21:
+                return "enum overflow";
+            case 0x22:
+                return "invalid encoded storage byte array accessed";
+            case 0x31:
+                return "out-of-bounds array access; popping on an empty array";
+            case 0x32:
+                return "out-of-bounds access of an array or bytesN";
+            case 0x41:
+                return "out of memory";
+            case 0x51:
+                return "uninitialized function";
+            }
         }
+        return "unknown panic code: " + qty(word);
     }
-    return text;
+    if (selector != 0x08c379a0 || word != 32 || data.size() < 68)
+        return {};
+    const auto size = intx::be::unsafe::load<uint256>(data.data() + 36);
+    if (size > data.size() - 68 || size > max_revert_message)
+        return {};
+    const std::string_view text{reinterpret_cast<const char *>(data.data() + 68), size_t(size)};
+    // RpcError is transmitted via what(). Don't emit a truncated or invalid JSON string.
+    if (text.find('\0') != std::string_view::npos || !simdjson::validate_utf8(text))
+        return {};
+    return std::string{text};
+}
+
+std::string revert_reason(View data) {
+    if (auto reason = unpack_revert(data))
+        return "execution reverted: " + *reason;
+    return "execution reverted";
 }
 
 namespace {

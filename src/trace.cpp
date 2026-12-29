@@ -260,9 +260,8 @@ void finish(Json &frame, int64_t used, evmc_status_code status, View out) {
         if (!frame.contains("error"))
             frame["error"] = describe(status);
         if (status == EVMC_REVERT) {
-            auto reason = revert_reason(out);
-            if (reason.starts_with("execution reverted: "))
-                frame["revertReason"] = reason.substr(20);
+            if (auto reason = unpack_revert(out); reason && !reason->empty())
+                frame["revertReason"] = std::move(*reason);
         }
         if (frame.at("type") == "CREATE" || frame.at("type") == "CREATE2")
             frame.erase("to");

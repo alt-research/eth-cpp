@@ -97,6 +97,56 @@ def test_calls(rpc, backend):
     assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x1"
 
 
+def test_revert_reasons(rpc):
+    # The contract reverts with all its calldata. Include Geth's TestUnpackRevert
+    # examples and the "no" used by eth-rattle's engine integration test.
+    echo = {"code": "0x365f5f37365ffd"}
+    overrides = {LOG_CONTRACT: echo}
+    error = "08c379a0" + f"{32:064x}"
+
+    def string(data):
+        return error + f"{len(data):064x}" + data.hex().ljust(64, "0")
+
+    def panic(code):
+        return "4e487b71" + f"{code:064x}"
+
+    big = (1 << 255) + 0x11
+    request = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x400000"}
+    cases = [(string(b"no"), "no"), (string(b"revert reason"), "revert reason"),
+             (string("déjà vu".encode()), "déjà vu"), (string(b""), ""),
+             (panic(0), "generic panic"), (panic(0x11), "arithmetic underflow or overflow"),
+             (panic(0xff), "unknown panic code: 0xff"), (panic(big), f"unknown panic code: {big:#x}"),
+             ("08c379a1", None), ("4e487b71" + "00" * 31, None),
+             ("08c379a0" + "ff" * 32 + "00" * 32, None), (error + "ff" * 32, None),
+             (string(b"\xff"), None), (string(b"a" * 4096), "a" * 4096),
+             (string(b"a\0b"), None), (string(b"a" * 4097), None)]
+    for payload, reason in cases:
+        call = dict(request, input="0x" + payload)
+        message = "execution reverted" + (": " + reason if reason is not None else "")
+        expected = {"code": 3, "message": message, "data": call["input"]}
+        for method in ("eth_call", "eth_estimateGas"):
+            assert rpc(method, call, "latest", overrides, error=3) == expected, (method, reason)
+        plan = dict(blockStateCalls=[dict(calls=[call], stateOverrides=overrides)])
+        result = rpc("eth_simulateV1", plan, "latest")[0]["calls"][0]
+        assert result["status"] == "0x0" and result["error"] == expected, reason
+        trace = rpc("debug_traceCall", call, "latest", dict(tracer="callTracer", stateOverrides=overrides))
+        assert trace["error"] == "execution reverted" and trace["output"] == call["input"]
+        if reason:
+            assert trace["revertReason"] == reason
+        else:
+            assert "revertReason" not in trace
+
+    # A successful parent catches the child's panic. Only the child gets a reason.
+    parent = "0x365f5f375f5f365f5f73" + HASH_CONTRACT[2:] + "5af15000"
+    state = {LOG_CONTRACT: {"code": parent}, HASH_CONTRACT: echo}
+    call = dict(request, input="0x" + panic(0x12))
+    config = {"callTracer": {"includePrecompiles": False}, "4byteTracer": {}}
+    opts = dict(tracer="muxTracer", tracerConfig=config, stateOverrides=state)
+    tree = rpc("debug_traceCall", call, "latest", opts)["callTracer"]
+    assert "error" not in tree and "revertReason" not in tree
+    assert tree["calls"][0]["revertReason"] == "division or modulo by zero"
+
+
 def test_step_limits(client):
     # Every signed transaction exceeds both capture limits. Reaching an
     # explicit prefix must not prevent the second transaction from executing.
@@ -421,6 +471,8 @@ if __name__ == "__main__":
             check_mux(rpc, bogota=True)
             check_budgets(rpc, bogota=True)
             print("Bogota block, transaction, call, overrides and transaction index passed")
+            test_revert_reasons(rpc)
+            print("Bogota call, estimate, simulation and nested trace revert reasons passed")
             test_simulation(rpc)
             print("Bogota fork boundary, access lists and multi-block simulations passed")
             test_blob_overrides(rpc)
