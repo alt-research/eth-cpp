@@ -221,12 +221,27 @@ Json transaction_json(View raw, const Transaction &tx, const Header *header, siz
     return out;
 }
 namespace {
+// Position immediately after a decoded receipt. Offsets refer only to the
+// original RLP list. Skipping a prefix also needs its gas and event counts.
+struct ReceiptPosition {
+    size_t remaining, logs;
+    uint64_t gas;
+};
 void decode_receipts(Json &out, const Block &b, View raw, View senders, std::optional<size_t> selected,
-                     const LogFilter *filter) {
+                     const LogFilter *filter, std::vector<ReceiptPosition> *positions = nullptr) {
     auto items = single_list(raw);
-    size_t log_index = 0;
+    size_t log_index = 0, start = 0;
     uint64_t previous = 0;
-    for (size_t i = 0; i < b.txs.size(); ++i) {
+    if (positions && selected) {
+        start = std::min(*selected, positions->size());
+        if (start) {
+            auto &pos = (*positions)[start - 1];
+            items.remove_prefix(items.size() - pos.remaining);
+            log_index = pos.logs;
+            previous = pos.gas;
+        }
+    }
+    for (size_t i = start; i < b.txs.size(); ++i) {
         auto next = take(items);
         require(!b.txs[i].empty() &&
                     (next.is_list ? b.txs[i].front() >= 0xc0
@@ -292,6 +307,8 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
                 ++log_index;
             }
             previous = gas;
+            if (positions)
+                positions->push_back({items.size(), log_index, gas});
             continue;
         }
         Json row = {{"transactionHash", hex_data(transaction_id(b.txs[i]))},
@@ -378,6 +395,8 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
         previous = gas;
         row["logs"] = std::move(logs);
         if (selected) {
+            if (positions && i == positions->size())
+                positions->push_back({items.size(), log_index, gas});
             out = std::move(row);
             return;
         }
@@ -391,23 +410,65 @@ Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> 
     decode_receipts(out, b, raw, senders, index, nullptr);
     return out;
 }
+// Adjacent transaction queries often read the same block. Keep a single
+// immutable body with lazy indices. Always resolve canonical ownership in
+// the database, even on a hit. A fork can re-include a transaction elsewhere.
+struct TransactionWindow {
+    Block block;
+    std::optional<bytes> senders, receipts;
+    std::vector<ReceiptPosition> positions;
+    bool fits() const {
+        if (block.txs.size() > 4096 || block.h.withdrawals.size() > 16)
+            return false;
+        size_t bytes_left = 4 * 1024 * 1024;
+        for (const auto &tx : block.txs) {
+            if (tx.size() > bytes_left)
+                return false;
+            bytes_left -= tx.size();
+        }
+        return true;
+    }
+};
 Json Node::transaction(const Hash &id, Lookup kind) {
     std::optional<size_t> index;
     auto owner = db.transaction_block(id, &index);
     if (owner != Hash{}) {
-        auto b = db.block(owner);
+        auto window = transaction_window;
+        if (!window || window->block.h.hash != owner) {
+            window = std::make_shared<TransactionWindow>();
+            window->block = db.block(owner);
+            if (window->block.h.hash != owner)
+                throw Missing("inconsistent transaction index");
+            if (window->fits())
+                transaction_window = window;
+        }
+        const auto &b = window->block;
         auto i = index.value_or(0);
         if (!index) {
             while (i < b.txs.size() && transaction_id(b.txs[i]) != id)
                 ++i;
         }
-        if (b.h.hash != owner || i >= b.txs.size() || (index && transaction_id(b.txs[i]) != id))
+        if (i >= b.txs.size() || (index && transaction_id(b.txs[i]) != id))
             throw Missing("inconsistent transaction index");
-        if (kind == Lookup::Receipt)
-            return receipt_list(b, db.receipts(owner), db.senders(b), i);
         if (kind == Lookup::Raw)
             return hex_data(b.txs[i]);
-        return tx_json(b.txs[i], &b.h, i, db.senders(b));
+        if (!window->senders)
+            window->senders = db.senders(b);
+        if (kind == Lookup::Receipt) {
+            if (b.h.number < db.receipt_floor)
+                return nullptr;
+            if (!window->receipts) {
+                auto raw = db.receipts(owner);
+                if (window != transaction_window || raw.size() > 4 * 1024 * 1024)
+                    return receipt_list(b, raw, *window->senders, i);
+                window->receipts = std::move(raw);
+            }
+            Json row;
+            decode_receipts(row, b, *window->receipts, *window->senders, i, nullptr,
+                            &window->positions);
+            return row;
+        }
+        return tx_json(b.txs[i], &b.h, i, *window->senders);
     }
     if (kind != Lookup::Receipt)
         for (auto &tx : pool)

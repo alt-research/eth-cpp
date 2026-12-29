@@ -960,6 +960,10 @@ def check_logs(folder, writer=None, reader=None):
                 assert rpc("eth_getTransaction" + suffix, arg, hex(i)) == full["transactions"][i]
                 assert rpc("eth_getRawTransaction" + suffix, arg, hex(i)) == LOG_CALLS[i][1]
                 assert rpc("eth_getTransaction" + suffix, arg, "0x2") is None
+        # Jump backwards and forwards in the same receipt list. Cumulative
+        # gas and log indices belong to the entire prefix before each item.
+        for i in (1, 0, 1, 1, 0):
+            assert rpc("eth_getTransactionReceipt", ids[i]) == receipts[i]
         assert rpc("eth_getBlockTransactionCountByHash", ZERO) is None
         assert rpc("eth_getRawTransactionByHash", ZERO) is None
         assert [int(r["gasUsed"], 16) for r in receipts] == [22517, 22517]

@@ -408,3 +408,32 @@ A separate authenticated loopback test submitted blocks 256 and 255 first.
 Both backends returned `SYNCING`, executed the queued blocks after receiving
 the missing prefix, and reached the same head. Witness replay also matched
 at heights 1, 201 and 256.
+
+## Transaction and receipt lookups
+
+[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/blockchain_reader.go#L222-L277)
+keeps receipts by block hash. The C++ RPC path keeps one body with up to
+4,096 transactions and 4 MiB of transaction bytes. It can also retain up
+to 4 MiB of encoded receipts, the sender index and the positions reached
+while reading receipts. Each position records cumulative gas and log count
+so a later lookup can skip the prefix. Every request still resolves the
+transaction's current canonical block. A reorg can move a signed transaction
+to another block or detach it altogether.
+
+To check all three by-hash methods, generate the 128 signed calls from the
+[paired runs](#reproduce-the-paired-runs) and run the following command.
+Each sweep checks every reply against a full block, full receipt list or
+signed input. The order rotates between forward, reverse and a permutation.
+
+```sh
+python3 tools/rpc_bench.py "$current" "$previous" .cache/calls.json --sweep --rounds 16 --repeat 9
+```
+
+On a shared arm64 Mac with concurrent builds, median paired receipt
+throughput rose 17% on the standalone build and 36% on the LEVM build.
+The candidate won 11 of 16 pairs and 10 of 16 respectively. Transaction
+and raw transaction timing moved in opposite directions between builds.
+These loopback HTTP results include JSON processing and scheduling noise.
+The [Geth test chain](../tools/geth_chain.py) also checks all 612 transaction
+and receipt lookups after separate RLP and Engine imports on both builds,
+including a block whose receipts exceed the cache limit.

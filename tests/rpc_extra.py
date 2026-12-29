@@ -222,6 +222,17 @@ def log_reorg(directory):
         # Warm both heights, replace them at the same numbers, then rewind.
         for tip, expected in ((first, a), (second, b), (first, a)):
             set_head(rpc, tip)
+            # The same signed transaction moves from height 1 to 2. Its
+            # detached sibling must disappear from canonical receipt lookups.
+            shared, detached = a[0]["transactionHash"], a[2]["transactionHash"]
+            receipt = rpc("eth_getTransactionReceipt", shared)
+            assert receipt["logs"] == expected[:2]
+            assert rpc("eth_getTransactionByHash", shared)["blockHash"] == expected[0]["blockHash"]
+            sibling = rpc("eth_getTransactionReceipt", detached)
+            if tip == first:
+                assert sibling["logs"] == a[2:]
+            else:
+                assert sibling is None
             assert rpc("eth_getLogs", query) == expected
             assert rpc("eth_getFilterLogs", sub) == expected
             assert rpc("eth_getLogs", dict(blockHash=first)) == a[-2:]

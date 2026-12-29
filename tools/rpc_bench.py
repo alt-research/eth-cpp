@@ -13,11 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from engine import LOG_CONTRACT, ZERO, extended_genesis, fc, start
 
 
-def run(client, calls, repeat, reference):
+def run(client, calls, repeat, reference, sweep=False):
     genesis = extended_genesis()
     for call in calls:
         genesis["alloc"][call["sender"]] = {"balance": "1000000000000000000"}
-    with tempfile.TemporaryDirectory() as folder, start(Path(folder), client, genesis) as rpc:
+    with tempfile.TemporaryDirectory() as folder, start(Path(folder), client, genesis, keep_alive=sweep) as rpc:
         head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         ids = [rpc("eth_sendRawTransaction", call["raw"]) for call in calls]
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient="0x" + "11" * 20,
@@ -29,6 +29,33 @@ def run(client, calls, repeat, reference):
                 rpc("engine_newPayloadV3", block, [], ZERO)["status"] != "VALID" or
                 rpc("engine_forkchoiceUpdatedV3", fc(head), None)["payloadStatus"]["status"] != "VALID"):
             raise RuntimeError("failed to import workload")
+        if sweep:
+            # Establish the oracle via the block APIs before the first indexed
+            # query. Move in both directions and then visit every ID out of order.
+            full = rpc("eth_getBlockByNumber", "latest", True)
+            receipts = rpc("eth_getBlockReceipts", "latest")
+            expected = dict(full_block=full, all_receipts=receipts)
+            if (full["hash"] != head or [t["hash"] for t in full["transactions"]] != ids or
+                    [r["transactionHash"] for r in receipts] != ids or
+                    any(len(r["logs"]) != 2 or r["status"] != "0x1" for r in receipts) or
+                    (reference is not None and reference != expected)):
+                raise RuntimeError("different block or receipts")
+            times = {}
+            for method, rows in (("eth_getTransactionReceipt", receipts),
+                                 ("eth_getTransactionByHash", full["transactions"]),
+                                 ("eth_getRawTransactionByHash", block["transactions"])):
+                elapsed = 0
+                for k in range(repeat):
+                    step, start_index = ((1, 0), (-1, len(ids) - 1), (37, 19))[k % 3]
+                    for j in range(len(ids)):
+                        i = (start_index + j * step) % len(ids)
+                        begin = time.perf_counter_ns()
+                        result = rpc(method, ids[i])
+                        elapsed += time.perf_counter_ns() - begin
+                        if result != rows[i]:
+                            raise RuntimeError(f"inconsistent {method} at {i}")
+                times[method] = elapsed / 1e6 / (repeat * len(ids))
+            return times, expected
         topic = "0x" + "00" * 12 + calls[-1]["sender"][2:]
         queries = {
             "full_block": ("eth_getBlockByNumber", "latest", True),
@@ -70,6 +97,8 @@ def main():
     parser.add_argument("calls", type=Path, help="JSON output of tools/geth/logs/main.go")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--repeat", type=int, default=32)
+    parser.add_argument("--sweep", action="store_true",
+                        help="look up all 128 IDs per method and repetition over keep-alive HTTP")
     args = parser.parse_args()
     calls = json.loads(args.calls.read_text())
     if args.rounds < 1 or args.repeat < 1 or len(calls) != 128:
@@ -79,11 +108,12 @@ def main():
     reference = None
     for i in range(args.rounds):
         for name in list(clients)[::1 if i % 2 == 0 else -1]:
-            row, reference = run(clients[name], calls, args.repeat, reference)
+            row, reference = run(clients[name], calls, args.repeat, reference, args.sweep)
             results[name].append(row)
-    medians = {name: {query: statistics.median(row[query] for row in rows) for query in reference}
+    medians = {name: {query: statistics.median(row[query] for row in rows) for query in rows[0]}
                for name, rows in results.items()}
-    print(json.dumps(dict(rounds=args.rounds, repeat=args.repeat, head=reference["full_block"]["hash"],
+    print(json.dumps(dict(rounds=args.rounds, repeat=args.repeat, sweep=args.sweep,
+                          head=reference["full_block"]["hash"],
                           inputs_sha256=hashlib.sha256(args.calls.read_bytes()).hexdigest(),
                           binary_sha256={name: hashlib.sha256(Path(exe).read_bytes()).hexdigest()
                                          for name, exe in clients.items()},

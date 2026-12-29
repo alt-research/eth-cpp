@@ -43,10 +43,18 @@ def check_chain(call, payloads, head, chain):
             if k == "transactions":
                 check(f"block {i} transaction count", len(block[k]), len(value))
                 check(f"block {i} raw transactions", call("debug_getRawTransactions", number), value)
+                receipts = call("eth_getBlockReceipts", number) if value else []
+                check(f"block {i} receipt order", [r["transactionHash"] for r in receipts], block[k])
                 for index, tx in enumerate(value):
+                    txid = block[k][index]
+                    check(f"block {i} receipt {index}", call("eth_getTransactionReceipt", txid),
+                          receipts[index])
+                    counts["receipts_by_hash"] += 1
                     raw = call("eth_getRawTransactionByBlockNumberAndIndex", number, hex(index))
                     check(f"block {i} tx {index}", raw, tx)
                     obj = call("eth_getTransactionByBlockNumberAndIndex", number, hex(index))
+                    check(f"block {i} tx {index} by hash", call("eth_getTransactionByHash", txid), obj)
+                    check(f"block {i} raw {index} by hash", call("eth_getRawTransactionByHash", txid), tx)
                     found = call("eth_getTransactionBySenderAndNonce", obj["from"], obj["nonce"])
                     check(f"block {i} tx {index} by sender", found, obj)
                     counts["transactions"] += 1
