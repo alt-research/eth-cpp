@@ -405,6 +405,21 @@ python3 tests/bogota_tracing.py build/eth-cpp --rattle .cache/refs/eth-rattle
 ETHCPP_NATIVE_BOGOTA=1 python3 tests/bogota_tracing.py build-native/eth-cpp --rattle .cache/refs/eth-rattle
 ```
 
+The [offline Geth comparison](../tools/geth_preimages.py) runs 160 Bogota
+programs in Geth and each supplied binary. It checks overlapping memory
+copies, zero padding, duplicate reads and reverts against a byte-array
+model, then compares the exact digest maps in standalone and mux traces.
+
+```sh
+python3 tools/geth_preimages.py build/eth-cpp build-native/eth-cpp
+```
+
+Pass either binary or both. The runner needs a clean pinned Geth checkout,
+a compatible local Go toolchain and module archives under
+`$GOMODCACHE/cache/download`. Use `--modcache` to select a different module
+cache. It builds Geth and starts disposable client chains in a temporary
+directory. No module downloads from the network are needed.
+
 The Besu block-building adapter follows the
 [upstream Java setup](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/test/java/org/hyperledger/besu/ethereum/api/jsonrpc/bonsai/TestingBuildBlockJsonRpcHttpBySpecTest.java).
 It enables `testPreSlotHeaders` in the isolated fixture schedule to import the ten
