@@ -99,6 +99,14 @@ full-sync pairs succeeded. The same three external pairs timed out at
 genesis, this time all in Snap mode. The three GraphQL differences were
 unchanged. See `dockerHiveLookupRetest` for all nine counts.
 
+The [59cf09d run](https://github.com/jiayaoqijia/eth-cpp/commit/59cf09d4feb4e3c04bfd5d8cd1fde6311f80b593)
+passed **973/978** entries, or **955/960** excluding setup. All 383 Engine
+and 471 RPC entries passed. All 20 pairings with eth-cpp passed. Snap
+transfers from Besu to Geth and Nethermind timed out at head zero after
+one minute. GraphQL still differed on gas price, pending results and
+replacement policy. The runner exited nonzero. See `dockerHiveSnapRetest`
+in the [results file](conformance.json).
+
 ## Engine reruns
 
 The December 29 Linux rerun at [682bbed](https://github.com/jiayaoqijia/eth-cpp/commit/682bbed49740d8890ca64340ccb26150b6051023)
