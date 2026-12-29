@@ -7,10 +7,12 @@
 namespace eth {
 namespace {
 // EIP-155 and EIP-2718. Keep the signed fields in their original canonical RLP.
-Address sender(const Transaction &tx, View raw) {
+Address sender(const Transaction &tx, View raw, Revision rev) {
     using namespace intx;
     constexpr auto half_order = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0_u256;
-    require(tx.s <= half_order, "high s");
+    require(rev == Revision::FRONTIER || tx.s <= half_order, "high s");
+    require(rev >= Revision::SPURIOUS_DRAGON || !tx.chain_id_protected(),
+            "premature EIP-155 transaction");
     bool typed = tx.type != Transaction::Type::legacy;
     auto body = single_list(raw.substr(typed));
     auto fields = body;
@@ -41,10 +43,10 @@ void verify_hash(const Hash &actual, const Hash &expected, const char *name) {
                       hex_data(expected));
 }
 } // namespace
-Transaction signed_transaction(View raw) {
+Transaction signed_transaction(View raw, Revision rev) {
     auto tx = decode_transaction(raw);
     require(tx.has_value(), "invalid transaction encoding");
-    tx->sender = sender(*tx, raw);
+    tx->sender = sender(*tx, raw, rev);
     return std::move(*tx);
 }
 Result execute(Store &store, History &history, const Header &parent, Block &block, const Chain &c,
@@ -67,7 +69,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     }
     std::vector<Transaction> txs(block.txs.size());
     parallel_for(txs.size(), txs.size() < 12 ? 1 : jobs,
-                 [&](size_t i) { txs[i] = signed_transaction(block.txs[i]); });
+                 [&](size_t i) { txs[i] = signed_transaction(block.txs[i], h.rev); });
     if (block.expected_blobs) {
         std::vector<Hash> hashes;
         for (auto &tx : txs)

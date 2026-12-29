@@ -14,6 +14,7 @@ struct Chain {
     std::optional<Rules> later_rules;
     Rules at(uint64_t time) const;
     static Chain network(std::string_view name);
+    static Chain from_config(const Json &);
     static Chain fixture(const Json &test);
 };
 struct Header : BlockInfo {
@@ -42,7 +43,7 @@ struct History : BlockHashes {
     Hash get_block_hash(int64_t n) const noexcept override;
     void check() const;
 };
-Transaction signed_transaction(View raw);
+Transaction signed_transaction(View raw, Revision rev = Revision::PARIS);
 struct Result {
     uint256 value{};
     std::vector<bytes> receipts;

@@ -17,6 +17,83 @@ struct TestHistory final : BlockHashes {
 Rules state_rules(const std::string &fork, const Json &cfg, uint64_t timestamp) {
     return Chain::fixture(Json{{"network", fork}, {"config", cfg}}).at(timestamp);
 }
+// Standalone transaction fixtures assume mainnet's chain ID. Supply the
+// signed nonce and an unlimited balance to isolate state-independent checks.
+struct Funded final : StateView {
+    uint64_t nonce = 0;
+    std::optional<Account> get_account(const Address &) const noexcept override {
+        return Account{nonce, ~uint256{}, evmone::state::Account::EMPTY_CODE_HASH, false};
+    }
+    bytes get_account_code(const Address &) const noexcept override { return {}; }
+    Bytes32 get_storage(const Address &, const Bytes32 &) const noexcept override { return {}; }
+};
+void transaction_case(const Json &test, const std::string &fork, const Json &expected) {
+    Json cfg = {{"chainid", "0x1"}, {"blobSchedule", Json::object()}};
+    const Chain mainnet;
+    auto blob = mainnet
+                    .at(fork == "Cancun"                      ? mainnet.cancun
+                        : fork == "Prague" || fork == "Osaka" ? mainnet.prague
+                                                              : mainnet.amsterdam)
+                    .blob;
+    cfg["blobSchedule"][fork] = {{"target", blob.target},
+                                 {"max", blob.max},
+                                 {"baseFeeUpdateFraction", blob.base_fee_update_fraction}};
+    auto rev = state_rules(fork, cfg, 0).rev;
+    auto raw = data_of(test.at("txbytes"));
+    Transaction tx;
+    int64_t intrinsic = 0;
+    try {
+        tx = signed_transaction(raw, rev);
+        Funded funded;
+        funded.nonce = tx.nonce;
+        BlockInfo h;
+        h.chain_id = 1;
+        h.blob_base_fee = 0;
+        h.gas_limit = INT64_MAX;
+        auto check = validate_transaction(funded, h, tx, rev, h.gas_limit, h.gas_limit,
+                                          max_blob_gas_per_block(blob));
+        if (auto e = std::get_if<std::error_code>(&check))
+            throw Invalid(e->message());
+        auto &gas = std::get<TransactionProperties>(check);
+        intrinsic = tx.gas_limit - gas.execution_gas_limit - gas.state_gas_limit;
+    } catch (const Invalid &) {
+        if (expected.contains("exception"))
+            return;
+        throw;
+    }
+    require(!expected.contains("exception"), "accepted a transaction expected to fail");
+    require(field<Address>(expected.at("sender")) == tx.sender, "sender");
+    require(field<Hash>(expected.at("hash")) == digest(raw), "transaction hash");
+    require(u64(expected.at("intrinsicGas")) == uint64_t(intrinsic), "intrinsic gas");
+}
+void sync_case(const Json &test) {
+    Node node(test);
+    auto send = [&](const Json &entry) {
+        return node.request("engine_newPayloadV" + str(entry.at("newPayloadVersion")),
+                            entry.at("params"));
+    };
+    const auto &tip = test.at("syncPayload");
+    auto early = send(tip);
+    require(early.at("status") == "SYNCING" && early.at("latestValidHash").is_null(),
+            "missing parent status");
+    for (auto &p : test.at("engineNewPayloads")) {
+        auto result = send(p);
+        require(result.at("status") == "VALID" &&
+                    result.at("latestValidHash") == p.at("params").at(0).at("blockHash"),
+                "sync ancestor");
+    }
+    auto result = send(tip);
+    require(result.at("status") == "VALID" &&
+                result.at("latestValidHash") == tip.at("params").at(0).at("blockHash"),
+            "sync tip");
+    auto zero = hex_data(Hash{});
+    Json fc = {{"headBlockHash", result.at("latestValidHash")},
+               {"safeBlockHash", zero},
+               {"finalizedBlockHash", zero}};
+    auto selected = node.request("engine_forkchoiceUpdatedV" + str(tip.at("forkchoiceUpdatedVersion")),
+                                 Json::array({fc, nullptr}));
+    require(selected.at("payloadStatus").at("status") == "VALID", "sync fork choice");
+}
 void state_case(const Json &test, const Json &expected, const Rules &rules) {
     const auto &env = test.at("env");
     BlockInfo h;
@@ -47,7 +124,7 @@ void state_case(const Json &test, const Json &expected, const Rules &rules) {
     TestHistory history;
     std::optional<Transaction> tx;
     try {
-        tx = signed_transaction(data_of(expected.at("txbytes")));
+        tx = signed_transaction(data_of(expected.at("txbytes")), rules.rev);
     } catch (const Invalid &) {
         if (!expected.contains("expectException"))
             throw;
@@ -153,6 +230,19 @@ int fixtures(const std::string &dir, unsigned jobs) {
         try {
             auto file = Json::parse(read_file(paths[i].string()));
             for (auto &[name, test] : file.items()) {
+                if (test.contains("txbytes") && test.contains("result")) {
+                    for (auto &[fork, result] : test.at("result").items()) {
+                        try {
+                            transaction_case(test, fork, result);
+                            ++passed;
+                        } catch (const Missing &) {
+                            ++skipped;
+                        } catch (const std::exception &e) {
+                            fail(name + " " + fork, e);
+                        }
+                    }
+                    continue;
+                }
                 if (test.contains("steps")) {
                     try {
                         reorg_case(test);
@@ -201,6 +291,8 @@ int fixtures(const std::string &dir, unsigned jobs) {
                         continue;
                     }
                     check_case(test, c, engine);
+                    if (test.contains("syncPayload"))
+                        sync_case(test);
                     ++passed;
                 } catch (const std::exception &e) {
                     fail(name, e);

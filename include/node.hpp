@@ -48,6 +48,7 @@ class Node {
     size_t pool_bytes = 0;
     Json transaction(const Hash &, bool);
     Json proof(const Json &);
+    Json witness(const Hash &);
     Json simulate(const Json &, bool);
     Json bodies(const Json &, bool, unsigned);
     Json logs(const Json &);

@@ -10,6 +10,24 @@ Json nodes(const std::vector<bytes> &path) {
     return out;
 }
 } // namespace
+// Re-execute from the parent, including final trie normalization. The read
+// set then contains both execution paths and siblings needed for branch collapse.
+Json Node::witness(const Hash &hash) {
+    auto block = db.block(hash);
+    require(block.h.number > 0, "genesis has no execution witness");
+    auto parent = db.header(block.h.parent_hash);
+    auto history = db.history(parent);
+    std::unordered_set<Hash> programs;
+    auto store = db.state();
+    store.code_reads = &programs;
+    execute(store, history, parent, block, db.chain, jobs);
+    auto headers = Json::array(), codes = Json::array(), state = Json::array();
+    for (auto n = parent.number - int64_t(history.hashes.size()) + 1; n <= parent.number; ++n)
+        headers.push_back(db.header(history.hashes.at(n)).json());
+    for (auto &[key, value] : store.known)
+        (programs.contains(key) ? codes : state).push_back(hex_data(value));
+    return {{"headers", std::move(headers)}, {"codes", std::move(codes)}, {"state", std::move(state)}};
+}
 Json Node::proof(const Json &args) {
     require(args.size() == 3 && args.at(1).is_array() && args.at(1).size() <= 1024,
             "expected address, slots and block");

@@ -1,10 +1,12 @@
 #pragma once
 #include "core.hpp"
+#include <unordered_set>
 namespace eth {
 // Only content-addressed bytes enter the store. A new block owns its writes until validated.
 struct Store {
     const Store *base = nullptr;
     bool witness_only = false;
+    std::unordered_set<Hash> *code_reads = nullptr;
     Data known;
     Data writes;
     std::function<bytes(const Hash &)> load;

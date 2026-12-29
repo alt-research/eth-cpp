@@ -11,7 +11,8 @@ std::string height(int64_t n) {
 uint64_t number(const Json &j, const char *k, uint64_t fallback = 0) {
     return j.contains(k) ? u64(j.at(k)) : fallback;
 }
-Chain configure(const Json &cfg) {
+} // namespace
+Chain Chain::from_config(const Json &cfg) {
     Chain c;
     c.id = u64(cfg.at("chainId"));
     require(number(cfg, "terminalTotalDifficulty") == 0 && number(cfg, "londonBlock") == 0,
@@ -44,6 +45,7 @@ Chain configure(const Json &cfg) {
     }
     return c;
 }
+namespace {
 Header genesis(const Json &j, Store &s, const Chain &c) {
     Header h;
     h.chain_id = c.id;
@@ -150,7 +152,7 @@ Hash Database::tag(const std::string &name) {
     return v ? fixed<Hash>(*v) : Hash{};
 }
 Header Database::start(const Json &spec) {
-    chain = configure(spec.at("config"));
+    chain = Chain::from_config(spec.at("config"));
     auto text = spec.dump();
     auto fingerprint = keccak256({reinterpret_cast<const uint8_t *>(text.data()), text.size()});
     if (auto old = get("config")) {

@@ -355,7 +355,7 @@ Json Node::request(const std::string &method, const Json &params) {
     }
     if (method == "eth_getBlockByNumber" || method == "eth_getBlockByHash" ||
         method == "debug_getRawBlock" || method == "debug_getRawHeader" ||
-        method == "debug_getRawReceipts") {
+        method == "debug_getRawReceipts" || method == "debug_executionWitness") {
         auto &tag = params.at(0);
         auto id = (method == "eth_getBlockByHash" ||
                    (method.starts_with("debug_") && tag.is_string() && str(tag).size() == 66))
@@ -363,6 +363,8 @@ Json Node::request(const std::string &method, const Json &params) {
                       : resolve_tag(tag);
         if (!db.has(id))
             return nullptr;
+        if (method == "debug_executionWitness")
+            return witness(id);
         if (method == "debug_getRawHeader")
             return hex_data(db.header(id).encode());
         if (method == "debug_getRawReceipts")

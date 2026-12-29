@@ -80,6 +80,8 @@ bytes World::get_account_code(const Address &a) const noexcept {
         auto &r = access(a).record;
         if (!r || r->info.code_hash == evmone::state::Account::EMPTY_CODE_HASH)
             return {};
+        if (store.code_reads)
+            store.code_reads->insert(r->info.code_hash);
         return store.get(r->info.code_hash);
     });
 }

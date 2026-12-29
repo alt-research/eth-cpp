@@ -22,6 +22,8 @@ int run(int argc, char **argv) {
         std::string arg = argv[i];
         if (arg == "--network" && i + 1 < argc)
             c = Chain::network(argv[++i]);
+        else if (arg == "--genesis" && i + 1 < argc)
+            c = Chain::from_config(Json::parse(read_file(argv[++i])).at("config"));
         else if (arg == "--jobs" && i + 1 < argc) {
             auto n = std::stoul(argv[++i]);
             require(n >= 1 && n <= 64, "jobs must be 1..64");
@@ -34,8 +36,8 @@ int run(int argc, char **argv) {
     if (cmd == "fixtures" && paths.size() == 1)
         return fixtures(paths[0], jobs);
     if (cmd != "replay" || paths.empty())
-        throw Invalid(
-            "usage: eth-cpp replay [--batch] [--jobs N] [--network mainnet|hoodi|sepolia] FILE...");
+        throw Invalid("usage: eth-cpp replay [--batch] [--jobs N] [--network mainnet|hoodi|sepolia | "
+                      "--genesis FILE] FILE...");
     const auto start = std::chrono::steady_clock::now();
     size_t passed = 0, failed = 0, missing = 0, txs = 0;
     uint64_t gas = 0;

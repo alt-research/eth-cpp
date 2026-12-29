@@ -120,6 +120,17 @@ def check(directory):
         rpc("engine_getPayloadBodiesByRangeV1", "0x0", "0x1", error=-32602)
         rpc("engine_getPayloadBodiesByHashV1", [ZERO] * 33, error=-38004)
         assert rpc("eth_getBlockByHash", first, False)["transactions"] == [tx]
+        # Export state from SQLite and re-execute without the database. The
+        # two-file run also checks that an incomplete witness cannot leak state.
+        witness = rpc("debug_executionWitness", first)
+        raw = rpc("debug_getRawBlock", first)
+        good = Path(directory) / "complete.json"
+        bad = Path(directory) / "incomplete.json"
+        good.write_text(json.dumps(dict(block=raw, witness=witness)))
+        bad.write_text(json.dumps(dict(block=raw, witness=dict(witness, state=[]))))
+        cmd = [sys.argv[1], "replay", "--genesis", str(Path(__file__).with_name("genesis.json")), "--jobs", "2"]
+        replay = subprocess.run(cmd + [str(bad), str(good)], capture_output=True, text=True, timeout=15)
+        assert replay.returncode == 1 and first in replay.stdout and "1 passed, 0 invalid, 1 unchecked" in replay.stderr, replay
         receipt = rpc("eth_getTransactionReceipt", tx)
         assert receipt["status"] == "0x1" and receipt["gasUsed"] == "0x5208" and receipt["from"] == SENDER
         assert receipt["transactionHash"] == tx and receipt["blockHash"] == first
