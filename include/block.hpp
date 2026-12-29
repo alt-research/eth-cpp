@@ -92,6 +92,23 @@ Hash withdrawal_root(const std::vector<Withdrawal> &rows);
 void validate_header(const Header &, const Header &, const Chain &);
 Result execute(Store &, History &, const Header &parent, Block &, const Chain &, unsigned jobs,
                bool build = false);
+// The Engine decoder derives both body roots and verifies the resulting
+// header hash. Keep sole ownership across deferred execution. In particular,
+// moving out the block would leave a reusable header with an empty body.
+class EnginePayload final {
+    Block input;
+
+  public:
+    EnginePayload(const Json &params, const Chain &chain, unsigned version)
+        : input(Block::payload(params, chain, version, true)) {}
+    EnginePayload(const EnginePayload &) = delete;
+    EnginePayload &operator=(const EnginePayload &) = delete;
+    const Block &block() const { return input; }
+    static bool owns(const EnginePayload *payload, const Block &b) {
+        return payload && &payload->input == &b;
+    }
+    Result execute(Store &, History &, const Header &parent, const Chain &, unsigned jobs);
+};
 struct Report {
     int64_t number;
     Hash hash;

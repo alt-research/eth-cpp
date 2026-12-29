@@ -464,8 +464,8 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     // own block and inclusion list must go through normal payload validation.
     auto anchor = target;
     for (auto &item : waiting)
-        if (item.block.h.hash == target) {
-            anchor = item.block.h.parent_hash;
+        if (item.header().hash == target) {
+            anchor = item.header().parent_hash;
             break;
         }
     guard.unlock();
@@ -584,11 +584,11 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             auto cursor = head;
             while (cursor != parent.hash) {
                 auto it = std::find_if(waiting.begin(), waiting.end(), [&](const Waiting &item) {
-                    return item.block.h.hash == cursor;
+                    return item.header().hash == cursor;
                 });
                 if (it == waiting.end())
                     break;
-                buffered.push_back(it->block.h);
+                buffered.push_back(it->header());
                 cursor = buffered.back().parent_hash;
                 if (buffered.size() > waiting.size())
                     return;

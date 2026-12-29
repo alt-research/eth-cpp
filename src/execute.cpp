@@ -178,7 +178,8 @@ Transaction signed_transaction(View raw, Revision rev) {
     return std::move(*tx);
 }
 static Result execute_block(Store &store, History &history, const Header &parent, Block &block,
-                            const Chain &c, unsigned jobs, bool build, StatelessRoots *computed) {
+                            const Chain &c, unsigned jobs, bool build, StatelessRoots *computed,
+                            const EnginePayload *decoded = nullptr) {
     if (computed)
         require(!build && store.witness_only && !store.base && !store.load && !history.parent_of,
                 "stateless execution requires isolated inputs");
@@ -193,7 +194,7 @@ static Result execute_block(Store &store, History &history, const Header &parent
         h.blob_base_fee = compute_blob_gas_price(bp, *h.excess_blob_gas);
 #ifdef ETHCPP_BOGOTA
     if (c.at(h.timestamp).bogota && !c.legacy_queues)
-        return execute_bogota(store, history, parent, block, c, jobs, build, computed);
+        return execute_bogota(store, history, parent, block, c, jobs, build, computed, decoded);
 #endif
     // As in Ethrex's early sender recovery, prioritize the canonical prefix.
     // Each worker owns a disjoint slice. The caller alone mutates EVM state.
@@ -244,12 +245,10 @@ static Result execute_block(Store &store, History &history, const Header &parent
             }
         });
     }
-    auto tx_root = build ? Hash{} : ordered_root(block.txs);
-    auto withdrawals = withdrawal_root(h.withdrawals);
-    if (!build) {
-        verify_hash(tx_root, h.tx_root, "transactions root");
+    if (!build && !EnginePayload::owns(decoded, block)) {
+        verify_hash(ordered_root(block.txs), h.tx_root, "transactions root");
         if (h.rev >= Revision::SHANGHAI)
-            verify_hash(withdrawals, h.withdrawal_root, "withdrawals root");
+            verify_hash(withdrawal_root(h.withdrawals), h.withdrawal_root, "withdrawals root");
     }
     if (!overlap)
         parallel_for(txs.size(), txs.size() < 12 ? 1 : jobs, recover);
@@ -366,7 +365,8 @@ static Result execute_block(Store &store, History &history, const Header &parent
     recoverers.clear();
     if (build) {
         block.txs = std::move(selected);
-        tx_root = ordered_root(block.txs);
+        h.tx_root = ordered_root(block.txs);
+        h.withdrawal_root = withdrawal_root(h.withdrawals);
     }
     // The encoded receipts are immutable from here. Hash them alongside
     // finalization, request processing and the state trie, within the job limit.
@@ -417,8 +417,6 @@ static Result execute_block(Store &store, History &history, const Header &parent
     auto state_root = world.commit(jobs);
     auto receipt_root = receipt_task.valid() ? receipt_task.get() : ordered_root(out.receipts);
     if (build) {
-        h.tx_root = tx_root;
-        h.withdrawal_root = withdrawals;
         h.gas_used = used;
         h.bloom = bloom;
         if (h.rev >= Revision::CANCUN)
@@ -460,6 +458,13 @@ static Result execute_block(Store &store, History &history, const Header &parent
 Result execute(Store &store, History &history, const Header &parent, Block &block, const Chain &chain,
                unsigned jobs, bool build) {
     return execute_block(store, history, parent, block, chain, jobs, build, nullptr);
+}
+
+Result EnginePayload::execute(Store &store, History &history, const Header &parent, const Chain &chain,
+                              unsigned jobs) {
+    // Only non-encoded execution context (parent timestamp and blob base
+    // fee) is populated on import. The builder never gets this object.
+    return execute_block(store, history, parent, input, chain, jobs, false, nullptr, this);
 }
 
 StatelessRoots execute_stateless(Block &block, View witness, const Chain &chain, unsigned jobs) {

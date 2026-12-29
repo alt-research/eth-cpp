@@ -16,6 +16,6 @@ Json trace_bogota(Store &, History &, const Hash &, const Block &, const BlobPar
 void validate_frame(Store &, History &, const Header &, const BlobParams &, const bytes &);
 struct StatelessRoots;
 Result execute_bogota(Store &, History &, const Header &, Block &, const Chain &, unsigned, bool,
-                      StatelessRoots *);
+                      StatelessRoots *, const EnginePayload *);
 void bogota_state_case(Store &, BlockHashes &, const Hash &, Block &, const BlobParams &, const Json &);
 } // namespace eth

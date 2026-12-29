@@ -690,14 +690,14 @@ void validate_frame(Store &store, History &history, const Header &h, const BlobP
     history.check();
 }
 Result execute_bogota(Store &s, History &history, const Header &parent, Block &b, const Chain &c,
-                      unsigned jobs, bool build, StatelessRoots *computed) {
+                      unsigned jobs, bool build, StatelessRoots *computed,
+                      const EnginePayload *decoded) {
     auto &h = b.h;
     auto bp = c.at(h.timestamp).blob;
     Context ctx(s, history, parent.state_root);
-    auto transactions = ordered_root(b.txs), withdrawals = withdrawal_root(h.withdrawals);
-    if (!build) {
-        require(h.tx_root == transactions, "transactions root");
-        require(h.withdrawal_root == withdrawals, "withdrawals root");
+    if (!build && !EnginePayload::owns(decoded, b)) {
+        require(h.tx_root == ordered_root(b.txs), "transactions root");
+        require(h.withdrawal_root == withdrawal_root(h.withdrawals), "withdrawals root");
     }
     if (build)
         h.blob_gas_used = 0;
@@ -716,8 +716,8 @@ Result execute_bogota(Store &s, History &history, const Header &parent, Block &b
     auto requests = calculate_requests_hash(result.requests);
     auto bal = digest(result.bal);
     if (build) {
-        h.tx_root = transactions;
-        h.withdrawal_root = withdrawals;
+        h.tx_root = ordered_root(b.txs);
+        h.withdrawal_root = withdrawal_root(h.withdrawals);
         h.state_root = root;
         h.receipt_root = receipts;
         h.bloom = ctx.bloom;

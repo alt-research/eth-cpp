@@ -384,3 +384,27 @@ python3 tools/engine_bench.py "$current" "$previous" --keep-alive --rounds 8 --w
 python3 tools/engine_bench.py "$current" "$previous" --keep-alive --rounds 8 --warmup 32 --payload-retries 256 --bogota
 python3 tools/engine_bench.py "$current" "$previous" --keep-alive --rounds 6 --blocks 128
 ```
+
+### First submissions
+
+The Engine decoder computes transaction and withdrawal roots from the
+payload and checks the block hash. Execution can reuse those roots while
+the decoder owns that exact block, including when a child waits for its
+parent. A separate mutable block, peer import or stateless witness still
+gets independent checks. The [core tests](../tests/core.cpp) alter a
+transaction and a withdrawal on copies and check both rejections.
+
+An in-memory macOS arm64 comparison used one C++ execution worker, with
+the retry cache enabled on both sides. Each process started at genesis
+and submitted 256 new Orbit blocks containing 39,245 transactions through
+`Node::request`. The input was already parsed. Each four-block batch
+alternated which process ran first. Over eight paired runs the median
+retired instruction count fell from 38.53 to 38.23 billion, with fewer
+instructions in all eight. Median CPU time fell from 5.76 to 5.65 seconds.
+Elapsed time improved in four of eight runs on the shared host, so this
+test leaves the wall-time effect uncertain.
+
+A separate authenticated loopback test submitted blocks 256 and 255 first.
+Both backends returned `SYNCING`, executed the queued blocks after receiving
+the missing prefix, and reached the same head. Witness replay also matched
+at heights 1, 201 and 256.

@@ -263,9 +263,9 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
     std::optional<std::vector<bytes>> listed;
     if (version == 6)
         listed = read_inclusions(params.at(4), legacy_engine);
-    Block b;
+    std::unique_ptr<EnginePayload> decoded;
     try {
-        b = Block::payload(params, db.chain, version, true);
+        decoded = std::make_unique<EnginePayload>(params, db.chain, version);
     } catch (const PayloadFormatError &e) {
         throw RpcError(-32602, e.what());
     } catch (const Invalid &e) {
@@ -276,10 +276,11 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
             error["inclusionListSatisfied"] = nullptr;
         return error;
     }
-    auto result = process_payload(b, listed, raw_witness);
+    auto result = process_payload(*decoded, listed, raw_witness);
     if (listed && result.at("status") != "VALID")
         result["inclusionListSatisfied"] = nullptr;
     if (result.at("status") == "SYNCING") {
+        const auto &b = decoded->block();
         constexpr size_t cap = 32 * 1024 * 1024;
         auto size = b.encode().size() + (b.expected_blobs ? b.expected_blobs->size() * 32 : 0);
         if (listed)
@@ -287,7 +288,7 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
                 size += raw.size() + sizeof(bytes);
         if (size <= cap) {
             for (auto it = waiting.begin(); it != waiting.end(); ++it)
-                if (it->block.h.hash == b.h.hash) {
+                if (it->header().hash == b.h.hash) {
                     waiting_bytes -= it->size;
                     waiting.erase(it);
                     break;
@@ -296,7 +297,7 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
                 waiting_bytes -= waiting.front().size;
                 waiting.pop_front();
             }
-            waiting.push_back({std::move(b), std::move(listed), size});
+            waiting.push_back({std::move(decoded), std::move(listed), size});
             waiting_bytes += size;
         }
     } else
@@ -310,8 +311,9 @@ std::optional<Hash> Node::invalid_ancestor(const Hash &id) const {
             return ancestor;
     return {};
 }
-Json Node::process_payload(Block &b, const std::optional<std::vector<bytes>> &listed,
+Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vector<bytes>> &listed,
                            std::string *raw_witness) {
+    const auto &b = decoded.block();
     auto reject = [&](const Hash &ancestor, const char *message) {
         if (rejected.size() == 1024)
             rejected.pop_front();
@@ -354,7 +356,7 @@ Json Node::process_payload(Block &b, const std::optional<std::vector<bytes>> &li
     const auto start = std::chrono::steady_clock::now();
     Result result;
     try {
-        result = execute(store, history, p, b, db.chain, jobs);
+        result = decoded.execute(store, history, p, db.chain, jobs);
     } catch (const Invalid &e) {
         // Versioned hashes come from the consensus layer separately from
         // the block. A later submission with corrected inputs may succeed.
@@ -383,14 +385,14 @@ Json Node::process_payload(Block &b, const std::optional<std::vector<bytes>> &li
 void Node::resume_payloads() {
     while (!waiting.empty()) {
         auto it = std::find_if(waiting.begin(), waiting.end(), [&](auto &item) {
-            auto &h = item.block.h;
+            auto &h = item.header();
             return (db.has(h.parent_hash) &&
                     (!db.state_floor || db.header(h.parent_hash).number >= db.state_floor)) ||
                    invalid_ancestor(h.parent_hash) || invalid_ancestor(h.hash);
         });
         if (it == waiting.end())
             break;
-        process_payload(it->block, it->listed);
+        process_payload(*it->payload, it->listed);
         waiting_bytes -= it->size;
         waiting.erase(it);
     }

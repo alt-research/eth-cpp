@@ -167,9 +167,10 @@ class Node {
     bool restore_snapshot(const Hash &, const Hash &, std::span<const Header>, std::mutex &,
                           std::stop_token);
     struct Waiting {
-        Block block;
+        std::unique_ptr<EnginePayload> payload;
         std::optional<std::vector<bytes>> listed;
         size_t size;
+        const Header &header() const { return payload->block().h; }
     };
     // Only fully executed, durably saved Engine submissions enter this table.
     // A different block at the same height simply replaces the older entry.
@@ -183,7 +184,7 @@ class Node {
     size_t waiting_bytes = 0;
     std::deque<std::pair<Hash, Hash>> rejected;
     std::optional<Hash> invalid_ancestor(const Hash &) const;
-    Json process_payload(Block &, const std::optional<std::vector<bytes>> &,
+    Json process_payload(EnginePayload &, const std::optional<std::vector<bytes>> &,
                          std::string *raw_witness = nullptr);
     void resume_payloads();
     struct Proposal {

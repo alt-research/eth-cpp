@@ -322,6 +322,55 @@ void receipt_checkpoint_tests() {
             "earlier receipt state lost");
     previous.check();
 }
+void payload_root_tests() {
+    // Only the decoder can bind an Engine body. Neither a mutable Block
+    // nor a moved-from payload may convey previously verified roots.
+    static_assert(!std::is_constructible_v<EnginePayload, Block>);
+    static_assert(!std::is_move_constructible_v<EnginePayload>);
+    static_assert(std::is_same_v<decltype(std::declval<EnginePayload &>().block()), const Block &>);
+    Chain chain;
+    chain.shanghai = 0;
+    Header parent{};
+    parent.gas_limit = 30000000;
+    parent.state_root = EMPTY_MPT_HASH;
+    Block built{};
+    auto &h = built.h;
+    h.gas_limit = parent.gas_limit;
+    h.timestamp = h.number = 1;
+    h.rev = Revision::SHANGHAI;
+    h.withdrawals.push_back({0, 0, {}, 1});
+    History history;
+    Store store;
+    execute(store, history, parent, built, chain, 1, true);
+    auto input = h.json();
+    input["blockHash"] = input.at("hash");
+    input["blockNumber"] = input.at("number");
+    input["prevRandao"] = input.at("mixHash");
+    input["feeRecipient"] = input.at("miner");
+    input["transactions"] = Json::array();
+    input["withdrawals"] = Json::array({Json{{"index", "0x0"},
+                                             {"validatorIndex", "0x0"},
+                                             {"address", hex_data(Address{})},
+                                             {"amount", "0x1"}}});
+    EnginePayload decoded(Json::array({input}), chain, 2);
+    decoded.execute(store, history, parent, chain, 1);
+    auto reject = [&](Block copy, std::string_view reason) {
+        require(!EnginePayload::owns(&decoded, copy), "body commitment leaked to a copy");
+        try {
+            execute(store, history, parent, copy, chain, 1);
+        } catch (const Invalid &e) {
+            require(std::string_view{e.what()}.starts_with(reason), "unexpected validation error");
+            return;
+        }
+        throw Invalid("modified body accepted");
+    };
+    auto edited = decoded.block();
+    edited.txs.push_back(bytes{0xc0});
+    reject(edited, "transactions root");
+    edited = decoded.block();
+    edited.h.withdrawals[0].amount_in_gwei++;
+    reject(edited, "withdrawals root");
+}
 void history_tests() {
     auto hash_at = [](int64_t height) { return digest(rlp::encode(uint64_t(height))); };
     History history;
@@ -674,6 +723,7 @@ int main() try {
     eth::creation_storage_tests();
     eth::writeback_tests();
     eth::receipt_checkpoint_tests();
+    eth::payload_root_tests();
     eth::history_tests();
     eth::analysis_tests();
     eth::ordered_tests();
