@@ -59,6 +59,29 @@ function(prepare_levm root output)
     #[serde(skip)]
     pub opcode_prices: Option<Arc<[u16]>>,]=])
             elseif(name STREQUAL "levm/src/vm.rs")
+                # Keep RPC operands on the one pass, across child rollbacks
+                # and frame batches. Ordinary runs still use fast dispatch.
+                configure_file(bogota/levm_access_list.rs "${dest}/levm/src/levm_access_list.rs" COPYONLY)
+                list(APPEND inputs "${dest}/levm/src/levm_access_list.rs")
+                string(APPEND source [=[
+
+include!("levm_access_list.rs");
+]=])
+                levm_patch("pub opcode_tracer: LevmOpcodeTracer,"
+                    [=[pub opcode_tracer: LevmOpcodeTracer,
+    pub rpc_accesses: Option<Box<BTreeMap<Address, BTreeSet<H256>>>>,]=])
+                levm_patch("opcode_tracer: LevmOpcodeTracer::disabled(),"
+                    [=[opcode_tracer: LevmOpcodeTracer::disabled(),
+            rpc_accesses: None,]=])
+                levm_patch([=[if self.pure_context {
+            return match (self.opcode_tracer.active, self.validation_observer.active) {]=]
+                    [=[if self.pure_context || self.rpc_accesses.is_some() {
+            return match (self.opcode_tracer.active, self.validation_observer.active) {]=])
+                levm_patch("// Struct-log pre-step capture (compiled out entirely when !TRACED)."
+                    [=[if self.rpc_accesses.is_some() {
+                self.rpc_observe_access(opcode);
+            }
+            // Struct-log pre-step capture (compiled out entirely when !TRACED).]=])
                 # Only the tracing dispatch loop sees these hooks. The observer
                 # needs both the executing step and the resumed parent's gas.
                 configure_file(bogota/levm_opcode_gas.rs "${dest}/levm/src/levm_opcode_gas.rs" COPYONLY)

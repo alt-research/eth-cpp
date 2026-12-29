@@ -152,43 +152,58 @@ impl Call {
             use serde_json::json;
             let tx: GenericTransaction =
                 serde_json::from_value(self.rpc_args(&mut vm)?["call"].take())?;
-            let (gas, entries, error) = if tx.is_frame() {
-                // Signed frame transactions have no access list to update.
-                vm.create_access_list(&tx, &block.header)?
-            } else {
-                // The C++ recorder also sees cold account reads and reverted
-                // children. Let it expand the list before the next execution.
-                let (env, converted) =
-                    call_from_generic(&tx, &block.header, &mut vm.db, vm.vm_type)?;
-                let mut pass = vm_from_generic(
-                    &converted,
-                    env,
-                    &mut vm.db,
-                    vm.vm_type,
-                    vm.crypto.as_ref(),
-                    None,
-                )?;
-                let report = pass.stateless_execute()?;
-                let error = match report.result {
-                    TxResult::Success => None,
-                    TxResult::Revert(err) if err.is_revert_opcode() => {
-                        Some("execution reverted".into())
+            // Run exactly one pass. Only ordinary transactions can warm a
+            // subsequent pass with the C++ recorder's expanded access list.
+            let (env, converted) = call_from_generic(&tx, &block.header, &mut vm.db, vm.vm_type)?;
+            let mut pass = vm_from_generic(
+                &converted,
+                env,
+                &mut vm.db,
+                vm.vm_type,
+                vm.crypto.as_ref(),
+                None,
+            )?;
+            let frame = tx.is_frame();
+            pass.rpc_accesses = Some(Box::default());
+            let report = pass.stateless_execute()?;
+            let error = match report.result {
+                TxResult::Success => None,
+                TxResult::Revert(err) if err.is_revert_opcode() => Some(
+                    if frame {
+                        "Transaction Reverted"
+                    } else {
+                        "execution reverted"
                     }
-                    TxResult::Revert(err) => Some(err.to_string()),
-                };
-                let slots = pass
-                    .make_access_list()
-                    .into_iter()
-                    .map(|entry| (entry.address, entry.storage_keys))
-                    .collect();
-                // EIP-7778 gas_used is block accounting. RPC users pay gas_spent.
-                (report.gas_spent, slots, error)
+                    .into(),
+                ),
+                TxResult::Revert(err) => Some(err.to_string()),
             };
-            let list: Vec<_> = entries
-                .into_iter()
-                .map(|(address, storage)| json!({"address":address, "storageKeys":storage}))
-                .collect();
-            let mut result = json!({"accessList":list,"gasUsed":format!("0x{gas:x}")});
+            // Combine attempted operands with the surviving warm set,
+            // including non-bytecode accesses in default account frames.
+            let mut entries = pass.rpc_accesses.take().unwrap_or_default();
+            for entry in pass.make_access_list() {
+                entries
+                    .entry(entry.address)
+                    .or_default()
+                    .extend(entry.storage_keys);
+            }
+            // EIP-7778 gas_used is block accounting. RPC users pay gas_spent.
+            let gas = report.gas_spent;
+            // Emit one binary row per address. The C++ recorder merges
+            // these with parent reads and encodes the final list once.
+            let mut row = Vec::new();
+            for (address, slots) in *entries {
+                if frame && slots.is_empty() {
+                    continue;
+                }
+                row.clear();
+                row.extend_from_slice(address.as_bytes());
+                for slot in slots {
+                    row.extend_from_slice(slot.as_bytes());
+                }
+                self.send(20, &row);
+            }
+            let mut result = json!({"gasUsed":format!("0x{gas:x}")});
             if let Some(msg) = error {
                 result["error"] = msg.into();
             }

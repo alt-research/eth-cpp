@@ -3,7 +3,7 @@
 namespace eth {
 struct AccessRecorder;
 Json access_bogota(Store &, History &, const Header &, const BlobParams &, const Json &,
-                   AccessRecorder *);
+                   AccessRecorder &);
 std::optional<bytes> simulate_bogota(Store &, History &, const Header &, const BlobParams &,
                                      const Json &, uint64_t *estimate_gas, bool mandatory);
 std::pair<bytes, Json> simulate_bogota_block(Store &, History &, const Hash &, Block &,

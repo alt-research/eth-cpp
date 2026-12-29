@@ -113,6 +113,52 @@ def calls(rpc):
     assert rpc("eth_getStorageAt", TO, "0x0", "latest") == ZERO
 
 
+def frame_access_lists(rpc):
+    # Ethrex 4ee3793b frame_call_tests.rs, with code in a disposable overlay.
+    sender, target, child, skipped = ("0x" + value * 20 for value in ("5e", "c0", "07", "dd"))
+    verify = dict(mode="0x1", flags="0x3", executionGas="0x90ba", stateGas="0x0", value="0x0", data="0x")
+    execute = dict(verify, mode="0x0", flags="0x0", executionGas="0xc350", target=target)
+
+    def entry(address, *slots):
+        return dict(address=address, storageKeys=[f"0x{x:064x}" for x in slots])
+
+    def check(code, entries, gas, *, revert=False, clear=False, batch=None):
+        call = {"type": "0x6", "from": sender, "frames": [verify, *(batch or [execute])]}
+        state = {sender: dict(balance=hex(10**18), code="0x600360006000aa"),
+                 target: dict(code="0x" + code), child: dict(code="0x600654505f5ffd"),
+                 skipped: dict(code="0x6007545000")}
+        if clear:
+            state[target]["stateDiff"] = {ZERO: f"0x{1:064x}"}
+        result = dict(accessList=entries, gasUsed=hex(gas))
+        if revert:
+            result["error"] = "Transaction Reverted"
+        for _ in range(2):
+            actual = rpc("eth_createAccessList", call, "latest", state)
+            assert actual == result, (actual, result)
+        trace = rpc("debug_traceCall", call, "latest", dict(stateOverrides=state))
+        assert trace["gas"] == gas and trace["failed"] == revert
+        # EIP-8141 has no field that can carry the reported storage keys.
+        if entries:
+            rpc("eth_createAccessList", dict(call, accessList=entries), "latest", state, error=-32000)
+
+    check("6005545000", [entry(target, 5)], 18164)
+    check("60dd3100", [], 19062)  # No ordinary account-only rows.
+    check("60055450600654505f5ffd", [entry(target, 5, 6)], 20273, revert=True)
+    # The third action is skipped when the second reverts the first, so
+    # only slots 5 and 6 are observed. Slot 7 belongs to the skipped action.
+    batch = [dict(execute, flags="0x4"), dict(execute, flags="0x4", target=child),
+             dict(execute, target=skipped)]
+    check("6005545000", [entry(child, 6), entry(target, 5)], 24223, batch=batch, revert=True)
+    # A child either reverts or runs out of gas attempting SLOAD(6).
+    # Its parent reads slot 5 and succeeds in both cases.
+    for grant, gas in [("5a", 23290), ("6103e8", 22182)]:
+        program = "5f" * 5 + "73" + child[2:] + grant + "f1506005545000"
+        check(program, [entry(child, 6), entry(target, 5)], gas)
+    # EIP-7778 block gas is 28,163. The payer receives a capped refund.
+    check("5f5f5500", [entry(target, 0)], 22531, clear=True)
+    assert rpc("eth_getStorageAt", target, ZERO, "latest") == ZERO
+
+
 def frame_call(rpc, receipt, block, reverted=False):
     tx = rpc("eth_getTransactionByHash", receipt["transactionHash"])
     call = {k: tx[k] for k in
@@ -152,6 +198,7 @@ def integration(root, client):
         head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         head = install(rpc, head, attrs(1, []))["hash"]
         calls(rpc)
+        frame_access_lists(rpc)
         corrupt, same = signed(0, bad=True)
         assert txid == same and corrupt != raw
         for wire in (corrupt, signed(0, flags=1)[0], signed(0, chain=1)[0], raw + "00"):
@@ -160,7 +207,9 @@ def integration(root, client):
         block = install(rpc, head, attrs(2, []))
         assert block["transactions"] == [txid]
         receipt = rpc("eth_getTransactionReceipt", txid)
-        frame_call(rpc, receipt, "0x1", reverted=True)
+        access = frame_call(rpc, receipt, "0x1", reverted=True)
+        # The signed atomic batch rolls back the SSTORE in genesis.json.
+        assert access == [dict(address="0x" + "0a" * 20, storageKeys=[ZERO])], access
         assert receipt["payer"] == SENDER
         frames = receipt["frameReceipts"]
         assert [int(row["status"], 16) for row in frames] == [1, 1, 1, 0, 2, 1], frames

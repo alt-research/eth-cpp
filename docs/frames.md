@@ -13,11 +13,11 @@ The C++ path is experimental. The fixture driver selects its rules from each fix
 
 ## Calls, estimates and access lists
 
-The [native RPC implementation](../src/query.cpp) supports `eth_call`, `eth_estimateGas` and `eth_createAccessList` for ordinary and type-6 transactions. Each trial executes against the selected state with an isolated delegation and vouch journal. Ordinary calls may use the entire RPC gas allowance for execution. Estimates and access list generation apply the execution and state gas limits used by block validation.
+The [RPC implementation](../src/query.cpp) supports `eth_call`, `eth_estimateGas` and `eth_createAccessList` for ordinary and type-6 transactions. Each trial executes against the selected state with an isolated delegation and vouch journal. Ordinary calls may use the entire RPC gas allowance for execution. Estimates and access list generation apply the execution and state gas limits used by block validation.
 
 Frame calls follow [Ethrex's conversion rules](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/common/types/transaction.rs#L6281). An omitted nonce defaults to the sender's nonce. A zero fee budget disables the base fees. The client reproduces the envelope and verifies its proofs and approvals. Successful calls return empty data. An estimate returns the maximum gas declared by the transaction because changing the frame budgets would change the signed message. Type 6 has no access list field, so the RPC reports touched storage and actual gas from a single execution.
 
-Native access lists can differ from [LEVM's warm slot list](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/vm/levm/src/vm.rs#L6909). The native recorder retains reads from reverted calls. For ordinary transactions it also includes cold accounts read without touching storage, such as the target of a `BALANCE` instruction. Re-execution with these extra entries can change `gasUsed`.
+Both backends keep storage keys from reverted calls, rolled-back frame batches and instructions that ran out of gas before the first read. Skipped frames contribute no keys. The result reports the gas charged after refunds, including when a frame fails. Only [ordinary transactions](tracing.md#creating-access-lists) include account-only entries and run again with the generated list.
 
 ## Tracing and simulation
 

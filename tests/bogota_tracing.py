@@ -375,6 +375,51 @@ def test_access_list(rpc):
     target = HASH_CONTRACT[2:]
     check({LOG_CONTRACT: {"code": "0x73" + target + "3100"}}, [entry(HASH_CONTRACT)])
 
+    # The fee transfer alone does not name the beneficiary. An explicit
+    # BALANCE(COINBASE) does, despite EIP-3651 warming it before execution.
+    stop = {LOG_CONTRACT: {"code": "0x00"}}
+    check(stop, [])
+    check({LOG_CONTRACT: {"code": "0x413100"}}, [entry(TO)])
+    check(stop, [entry(TO)], dict(call, accessList=[entry(TO)]))
+
+    # The precompile exclusion follows the actual dispatch table. Moving
+    # identity clears it at 4 and installs it at 0x43 for this request only.
+    identity, moved, cold = (f"0x{x:040x}" for x in (4, 0x43, 0xdd))
+    code = {LOG_CONTRACT: {"code": "0x6004315060433100"}}
+    check({**code, identity: dict(movePrecompileToAddress=moved)}, [entry(identity)])
+    check(code, [entry(moved)])
+    check({**code, identity: {"code": "0x00"}}, [entry(identity), entry(moved)])
+
+    # Just enough gas for the canonical list. Regular calls still charge
+    # duplicate entries as required by EIP-2930.
+    for prior, expected in [([entry(identity), entry(SENDER), entry(LOG_CONTRACT)], []),
+                            ([entry(cold)] * 2, [entry(cold)]),
+                            ([entry(LOG_CONTRACT, one, one)], [entry(LOG_CONTRACT, one)])]:
+        exact = check(stop, expected, dict(call, accessList=expected))["gasUsed"]
+        request = dict(call, accessList=prior, gas=exact)
+        check(stop, expected, request)
+        rpc("eth_call", request, "latest", stop, error=-32000)
+
+    # 1,000 gas cannot pay a cold read. The first failed instruction must
+    # contribute its operands so the child can finish on the warmed pass.
+    capped = "0x" + "5f" * 5 + "73" + target + "6103e8f15000"
+    def child(code, expected, parent=capped):
+        state = {LOG_CONTRACT: {"code": parent}, HASH_CONTRACT: {"code": "0x" + code}}
+        return check(state, expected)["calls"][0]
+
+    accounts = [entry(cold), entry(HASH_CONTRACT)]
+    ops = ["60dd31", "60dd3b", "60dd3f", "5f5f5f60dd3c"]
+    ops += ["5f" * n + "60dd5a" + op for n, op in [(5, "f1"), (5, "f2"), (4, "f4"), (4, "fa")]]
+    for op in ops:
+        assert "error" not in child(op + "00", accounts), op
+    assert "error" not in child("60015400", [entry(HASH_CONTRACT, one)])
+    # DELEGATECALL uses the caller's storage. An SSTORE below the stipend
+    # and an unaffordable SENDALL still expose their attempted operands.
+    delegate = "0x" + "5f" * 4 + "73" + target + "6103e8f45000"
+    assert "error" not in child("60015400", [entry(HASH_CONTRACT), entry(LOG_CONTRACT, one)], delegate)
+    assert "error" in child("5f60015500", [entry(HASH_CONTRACT, one)])
+    assert "error" in child("60ddff", accounts)
+
     # A child reads two slots then reverts. Retain both, including the cold
     # slot, and preserve caller-supplied entries while removing duplicates.
     parent = "0x5f5f5f5f5f73" + target + "5af15000"
@@ -397,6 +442,7 @@ def test_access_list(rpc):
     moving = {LOG_CONTRACT: {"code": "0x5a5400"}}
     err = rpc("eth_createAccessList", dict(call, gas="0x100000"), "latest", moving, error=-32000)
     assert "did not stabilize" in err["message"]
+    check(stop, [])  # The next request must see no previous tracer or keys.
     assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x0", "latest") == original
 
 
@@ -435,6 +481,16 @@ def test_simulation_refund(client):
         with start(Path(tmp), client, genesis(), keep_alive=True) as rpc:
             head = rpc("eth_getBlockByNumber", "latest", False)
             install(rpc, head["hash"], attrs(1, []))
+            # The first pass has >0x5000 gas after SLOAD. Charging the new
+            # list under the same RPC cap takes the revert on the next run.
+            capped = dict(clear, gas="0x200000")
+            code = {LOG_CONTRACT: dict(code="0x5f54506150005a10600c57005b5f5ffd")}
+            access = rpc("eth_createAccessList", capped, "latest", code)
+            assert access["error"] == "execution reverted", access
+            assert access["accessList"] == [dict(address=LOG_CONTRACT, storageKeys=[ZERO])]
+            warmed = dict(capped, accessList=access["accessList"])
+            trace = rpc("debug_traceCall", warmed, "latest", dict(stateOverrides=code))
+            assert trace["failed"] and trace["gas"] == int(access["gasUsed"], 16)
             for strict in (False, True):
                 for across in (False, True):
                     rows = [dict(stateOverrides=state, blockOverrides=env, calls=[clear])]
@@ -1247,8 +1303,9 @@ def test_frame(root, binary, source, backend):
         rpc("eth_estimateGas", dict(call, nonce=hex(int(tx["nonce"], 16) + 1)),
             "0x3", error=-32000)
         access = rpc("eth_createAccessList", call, "0x3")
-        assert any(entry["address"] == "0x8874c93c00294137fc7f76089058d1cdf40a8483"
-                   and entry["storageKeys"] for entry in access["accessList"])
+        slots = [f"0x{i:064x}" for i in (0, 3, 4, 5, 6, 7, 8)]
+        request = dict(address="0x8874c93c00294137fc7f76089058d1cdf40a8483", storageKeys=slots)
+        assert access == dict(gasUsed=receipt["gasUsed"], accessList=[request]), access
 
         # Unlike a legacy transaction, this reproduces the signed wire
         # envelope, so every header commitment must agree with the import.

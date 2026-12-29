@@ -54,11 +54,12 @@ void override_accounts(World &state, Revision rev, Json items, SimulationHashes 
             auto &move = (*dispatch)[hex_data(source)];
             if (destination)
                 move = hex_data(*destination);
-        } else {
-            hashes.overrides[source] = {};
-            if (destination)
-                hashes.overrides[*destination] = source;
         }
+        // Access-list filtering follows the same effective precompile
+        // table as execution, including moves handled inside LEVM.
+        hashes.overrides[source] = {};
+        if (destination)
+            hashes.overrides[*destination] = source;
     }
     state.overrides(items);
 }

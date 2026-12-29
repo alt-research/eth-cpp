@@ -66,7 +66,7 @@ struct Context {
         switch (kind) {
         case 0:
             if (reads)
-                reads->note(fixed<Address>(key));
+                reads->account_read(fixed<Address>(key));
             return lookup(store, root, path_of(fixed<Address>(key)));
         case 1: {
             if (reads) {
@@ -240,6 +240,18 @@ struct Context {
             gas = intx::be::unsafe::load<uint64_t>(data.data());
             output.emplace();
             break;
+        case 20: {
+            // Access-list row: one address and zero or more storage keys.
+            require(reads && data.size() >= 20 && (data.size() - 20) % 32 == 0,
+                    "invalid LEVM access-list row");
+            auto &slots = reads->touched[fixed<Address>(data.substr(0, 20))];
+            data.remove_prefix(20);
+            while (!data.empty()) {
+                slots.insert(fixed<Bytes32>(data.substr(0, 32)));
+                data.remove_prefix(32);
+            }
+            break;
+        }
         default:
             throw Missing("unknown LEVM output");
         }
@@ -345,11 +357,11 @@ FrameInfo frame_info(View raw, const Header *h, bool admission) {
     return info;
 }
 Json access_bogota(Store &store, History &history, const Header &h, const BlobParams &bp,
-                   const Json &input, AccessRecorder *reads) {
+                   const Json &input, AccessRecorder &reads) {
     Block block;
     block.h = h;
     Context ctx(store, history, h.state_root);
-    ctx.reads = reads;
+    ctx.reads = &reads;
     try {
         ctx.run(block, bp, Mode::AccessList, input.dump());
     } catch (const Invalid &e) {
@@ -359,17 +371,7 @@ Json access_bogota(Store &store, History &history, const Header &h, const BlobPa
     history.check();
     if (ctx.traces.size() != 1)
         throw Missing("no LEVM access list");
-    auto &result = ctx.traces.front();
-    if (reads) {
-        // Parent reads retain reverted accesses. The VM also knows about
-        // warm slots that needed no parent lookup, e.g. new contracts.
-        for (const auto &entry : result.at("accessList")) {
-            auto &keys = reads->touched[field<Address>(entry.at("address"))];
-            for (const auto &slot : entry.at("storageKeys"))
-                keys.insert(field<Bytes32>(slot));
-        }
-    }
-    return std::move(result);
+    return std::move(ctx.traces.front());
 }
 std::optional<bytes> simulate_bogota(Store &store, History &history, const Header &h,
                                      const BlobParams &bp, const Json &call, uint64_t *estimate_gas,

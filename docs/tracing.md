@@ -281,21 +281,30 @@ Changing the frame budgets would change the signed message.
 
 ## Creating access lists
 
-For ordinary calls, `eth_createAccessList` starts with the requested addresses
-and slots, then reruns the call on the same starting state until the list
-stops growing. Both Bogota backends count account reads such as `BALANCE`
-and storage reads in reverted children. The final `gasUsed` reflects the
-returned list and includes refunds. A gas-sensitive contract can touch new
-slots on every pass. The client returns `-32000` after 16 unsuccessful passes.
+For ordinary calls, `eth_createAccessList` deduplicates the supplied entries
+before the first execution. It omits a sender, recipient, created contract or
+active precompile unless the entry contains a storage key. This follows the
+[execution API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L119-L146)
+and respects precompile moves. Submitting a transaction still incurs
+[EIP-2930](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-2930.md#L72-L80)
+charges for every duplicate.
 
-This follows the iterative approach in
-[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L1437-L1474).
-The [private LEVM build](../cmake/LevmOverrides.cmake) exposes the pinned
-call and VM constructors to the [RPC adapter](../bogota/src/lib.rs) so it
-can collect reads after each execution and use the caller's post-refund gas.
+Both backends retain account and storage operands across reverts, including
+an instruction that runs out of gas before reading the account or slot.
+An explicit `BALANCE(COINBASE)` counts even when the beneficiary is warm.
+Fee settlement alone adds no entry. The [native](../src/query.cpp) and
+[LEVM](../bogota/levm_access_list.rs) observers use the operand rules in
+[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/logger/access_list_tracer.go#L137-L158)
+and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/vm/levm/src/vm.rs#L5600-L5630).
 
-Frame transactions have no EIP-2930 field. The method reports the storage
-touched in one execution without modifying the signed envelope.
+Each pass starts at the same state and uses the same gas limit. When the
+list stops growing, `gasUsed` is the post-refund cost with that list. A
+gas-sensitive contract can touch new slots on every pass. The client returns
+`-32000` after 16 unsuccessful passes.
+
+[Frame transactions](frames.md#calls-estimates-and-access-lists) have no
+EIP-2930 field. The method reports only storage keys and charged gas from
+one execution, preserving the signed frame budgets.
 
 ## Overriding precompiles
 

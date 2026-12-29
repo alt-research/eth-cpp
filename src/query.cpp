@@ -6,6 +6,8 @@
 #include "orbit_evm.hpp"
 #include "frame.hpp"
 #include <test/state/precompiles.hpp>
+#include <evmone/execution_state.hpp>
+#include <evmone/instructions_traits.hpp>
 #include <set>
 #include <simdjson.h>
 namespace eth {
@@ -209,8 +211,84 @@ bytes frame_envelope(const Json &call, Header &h, World &state, bool strict) {
            list(rlp::encode(h.chain_id) + list({}) + rlp::encode(nonce) + rlp::encode(sender) +
                 list(frames) + rlp::encode_tuple(fee, amount("maxPriorityFeePerGas")) + list(hashes));
 }
-#ifndef ETHCPP_BOGOTA
 namespace {
+// Observe only the operands Geth and Ethrex retain for eth_createAccessList.
+// A cold access can fail before the host reads it. Keep attempted operands
+// outside the rollback journal, without enabling stack snapshots or logs.
+class AccessListTracer final : public Tracer {
+    AccessRecorder &reads;
+    void on_execution_start(Revision, const evmc_message &, bytes_view) noexcept override {}
+    void on_execution_end(const evmc_result &) noexcept override {}
+    void on_instruction_start(uint32_t pc, const uint256 *s, int height, int64_t,
+                              const ExecutionState &st) noexcept override {
+        if (height < 1 || pc >= st.code.size())
+            return;
+        switch (st.code[pc]) {
+        case OP_SLOAD:
+        case OP_SSTORE: {
+            auto slot = intx::be::store<Bytes32>(*s);
+            reads.note(to_address(st.msg->recipient), &slot);
+            break;
+        }
+        case OP_BALANCE:
+        case OP_EXTCODESIZE:
+        case OP_EXTCODECOPY:
+        case OP_EXTCODEHASH:
+        case OP_SELFDESTRUCT:
+            reads.note(intx::be::trunc<Address>(*s));
+            break;
+        case OP_CALL:
+        case OP_CALLCODE:
+        case OP_DELEGATECALL:
+        case OP_STATICCALL:
+            if (height >= 5)
+                reads.note(intx::be::trunc<Address>(s[-1]));
+            break;
+        }
+    }
+
+  public:
+    explicit AccessListTracer(AccessRecorder &recorder) : reads(recorder) {}
+};
+
+// The regular interpreter is private to this thread and has no tracers.
+// Reuse its context across trials. Always detach before the recorder dies,
+// including when validation, execution or convergence fails.
+class ObserveAccessList {
+    VM &vm = interpreter().vm;
+
+  public:
+    explicit ObserveAccessList(AccessRecorder &reads) {
+        if (vm.get_tracer())
+            throw Missing("access-list interpreter already has a tracer");
+        vm.add_tracer(std::make_unique<AccessListTracer>(reads));
+    }
+    ObserveAccessList(const ObserveAccessList &) = delete;
+    ~ObserveAccessList() { vm.remove_tracers(); }
+};
+
+template <typename Rows> Json access_entries(const Rows &rows, bool storage_only = false) {
+    auto entries = Json::array();
+    for (const auto &[addr, slots] : rows) {
+        if (storage_only && slots.empty())
+            continue;
+        auto keys = Json::array();
+        for (const auto &key : slots)
+            keys.push_back(hex_data(key));
+        entries.push_back({{"address", hex_data(addr)}, {"storageKeys", std::move(keys)}});
+    }
+    return entries;
+}
+
+// A frame transaction has no EIP-2930 field. Report storage accesses
+// from the one execution without inserting them into the envelope.
+Json frame_slots(const AccessRecorder &reads) {
+    if (reads.failure)
+        std::rethrow_exception(reads.failure);
+    return access_entries(reads.touched, true);
+}
+
+#ifndef ETHCPP_BOGOTA
 Json frame_call(const Json &call, Header &h, World &state, History &history, const BlobParams &blob,
                 uint64_t limit, bool estimate, bool access, const Json *trace) {
     const auto raw = frame_envelope(call, h, state, false);
@@ -231,6 +309,9 @@ Json frame_call(const Json &call, Header &h, World &state, History &history, con
                 return flat_trace(h, {}, 0, item, trace->value("tracerConfig", Json::object()));
             return item;
         }
+        std::optional<ObserveAccessList> observe;
+        if (access)
+            observe.emplace(reads);
         result = execute_frame(view, h, OrbitHashes{history}, raw, h.gas_limit, h.gas_limit,
                                max_blob_gas_per_block(blob), 0);
     } catch (const Invalid &error) {
@@ -240,22 +321,9 @@ Json frame_call(const Json &call, Header &h, World &state, History &history, con
     }
     state.check();
     history.check();
-    if (reads.failure)
-        std::rethrow_exception(reads.failure);
     const auto failed = result.receipt.status != EVMC_SUCCESS;
     if (access) {
-        // A frame transaction has no EIP-2930 field. Report storage reads
-        // from the one execution without inserting them into the envelope.
-        auto entries = Json::array();
-        for (auto &[addr, slots] : reads.touched) {
-            if (slots.empty())
-                continue;
-            auto keys = Json::array();
-            for (auto &key : slots)
-                keys.push_back(hex_data(key));
-            entries.push_back({{"address", hex_data(addr)}, {"storageKeys", std::move(keys)}});
-        }
-        Json out{{"accessList", std::move(entries)}, {"gasUsed", qty(result.receipt.gas_used)}};
+        Json out{{"accessList", frame_slots(reads)}, {"gasUsed", qty(result.receipt.gas_used)}};
         if (failed)
             out["error"] = "Transaction Reverted";
         return out;
@@ -266,10 +334,8 @@ Json frame_call(const Json &call, Header &h, World &state, History &history, con
     // can reduce that limit without invalidating the authorization.
     return estimate ? qty(info.gas) : "0x";
 }
-} // namespace
 #endif
 
-namespace {
 // Explicit authorities are a Besu eth_simulateV1 extension. All other
 // callers require the signed EIP-7702 tuple, including debug_traceCall.
 Authorization parse_authorization(const Json &a, std::optional<Address> *authority) {
@@ -585,8 +651,12 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     // LEVM handles disabled fees in its own call environment.
     bool zero_price = !tx.max_gas_price && !tx.max_priority_gas_price;
 #ifdef ETHCPP_BOGOTA
-    if (rules.bogota && access_list && frame)
-        return access_bogota(store, history, h, rules.blob, bogota_input(limit), nullptr);
+    if (rules.bogota && access_list && frame) {
+        AccessRecorder reads(state);
+        auto out = access_bogota(store, history, h, rules.blob, bogota_input(limit), reads);
+        out["accessList"] = frame_slots(reads);
+        return out;
+    }
     zero_price = zero_price && !rules.bogota;
 #endif
     if (zero_price)
@@ -627,26 +697,33 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     };
     if (access_list) {
         AccessRecorder trace(state);
+        trace.fee_recipient = h.coinbase;
+        std::optional<ObserveAccessList> observe;
         auto to = tx.to.value_or(created(tx));
         for (auto &[address, keys] : tx.access_list)
             trace.touched[address].insert(keys.begin(), keys.end());
-        tx.gas_limit = limit;
-        auto entries = [&] {
-            auto items = Json::array();
-            for (const auto &[addr, keys] : tx.access_list) {
-                auto slots = Json::array();
-                for (const auto &key : keys)
-                    slots.push_back(hex_data(key));
-                items.push_back({{"address", hex_data(addr)}, {"storageKeys", std::move(slots)}});
+        auto normalized = [&] {
+            decltype(tx.access_list) next;
+            for (const auto &[addr, keys] : trace.touched) {
+                if (keys.empty() && (addr == tx.sender || addr == to ||
+                                     is_precompile(h.rev, precompile_target(history, addr))))
+                    continue;
+                auto &entry = next.emplace_back();
+                entry.first = addr;
+                entry.second.assign(keys.begin(), keys.end());
             }
-            return items;
+            return next;
         };
+        // Excluded and duplicate entries must not inflate intrinsic gas
+        // before the first trial. This applies only to list generation.
+        tx.access_list = normalized();
+        tx.gas_limit = limit;
         auto trial = [&] {
 #ifdef ETHCPP_BOGOTA
             if (rules.bogota) {
                 auto input = bogota_input(limit);
-                input["call"]["accessList"] = entries();
-                return access_bogota(store, history, h, rules.blob, input, &trace);
+                input["call"]["accessList"] = access_entries(tx.access_list);
+                return access_bogota(store, history, h, rules.blob, input, trace);
             }
 #endif
             auto valid = validate_transaction(validation, h, tx, h.rev, h.gas_limit, h.gas_limit,
@@ -654,6 +731,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             state.check();
             if (auto e = std::get_if<std::error_code>(&valid))
                 throw RpcError(-32000, e->message());
+            if (!observe)
+                observe.emplace(trace);
             auto result = run(trace, std::get<TransactionProperties>(valid));
             state.check();
             history.check();
@@ -669,17 +748,9 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             auto out = trial();
             if (trace.failure)
                 std::rethrow_exception(trace.failure);
-            decltype(tx.access_list) next;
-            for (auto &[addr, keys] : trace.touched) {
-                if (keys.empty() && (addr == tx.sender || addr == to || addr == h.coinbase ||
-                                     is_precompile(h.rev, addr)))
-                    continue;
-                auto &entry = next.emplace_back();
-                entry.first = addr;
-                entry.second.assign(keys.begin(), keys.end());
-            }
+            auto next = normalized();
             if (next == tx.access_list) {
-                out["accessList"] = entries();
+                out["accessList"] = access_entries(tx.access_list);
                 return out;
             }
             tx.access_list = std::move(next);
