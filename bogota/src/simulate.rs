@@ -173,7 +173,7 @@ impl Call {
             if !call.is_frame() && gas > limit {
                 return Err(self.rpc_error(-38015, "block gas limit reached"));
             }
-            let tx = self.unsigned_tx(
+            let mut tx = self.unsigned_tx(
                 call,
                 nonce,
                 gas.min(budget),
@@ -187,24 +187,47 @@ impl Call {
             if blob_gas > u64::from(self.maximum) * u64::from(GAS_PER_BLOB) {
                 return Err(self.rpc_error(-38015, "block blob gas limit reached"));
             }
-            let mut report =
-                match vm.execute_tx_simulate(&tx, h, &mut cumulative, sender, &config) {
-                    Ok(r) => r,
-                    Err(SimulationTxError::Validation(err)) => {
-                        let code = match err {
-                            Invalid::InsufficientAccountFunds => -38014,
-                            Invalid::InsufficientMaxFeePerGas
-                            | Invalid::InsufficientMaxFeePerBlobGas { .. } => -38012,
-                            Invalid::IntrinsicGasTooLow
-                            | Invalid::IntrinsicGasBelowFloorGasCost => -38013,
-                            Invalid::NonceIsMax | Invalid::NonceMismatch { .. } => -32603,
-                            Invalid::GasAllowanceExceeded { .. } => -38015,
-                            _ => -32000,
-                        };
-                        return Err(self.rpc_error(code, err));
-                    }
-                    Err(SimulationTxError::Evm(err)) => return Err(err.into()),
-                };
+            // The validated per-tuple identities are supplied only by the
+            // block simulator and live for one transaction. Never derive
+            // them from signature bytes or carry them across calls.
+            if let Some(entries) = args["authorities"].get(i).filter(|v| !v.is_null()) {
+                let list = tx
+                    .authorization_list()
+                    .ok_or("missing authorization list")?;
+                let identities: Vec<Option<ethrex_common::Address>> =
+                    serde_json::from_value(entries.clone())?;
+                if identities.len() > list.len()
+                    || identities.iter().zip(list).any(|(authority, tuple)| {
+                        authority.is_some()
+                            && !(tuple.y_parity.is_zero()
+                                && tuple.r_signature.is_zero()
+                                && tuple.s_signature.is_zero())
+                    })
+                {
+                    return Err("invalid simulation authority mapping".into());
+                }
+                vm.db.rpc_authorities = identities;
+            }
+            let executed = vm.execute_tx_simulate(&tx, h, &mut cumulative, sender, &config);
+            let authorities = std::mem::take(&mut vm.db.rpc_authorities);
+            let mut report = match executed {
+                Ok(r) => r,
+                Err(SimulationTxError::Validation(err)) => {
+                    let code = match err {
+                        Invalid::InsufficientAccountFunds => -38014,
+                        Invalid::InsufficientMaxFeePerGas
+                        | Invalid::InsufficientMaxFeePerBlobGas { .. } => -38012,
+                        Invalid::IntrinsicGasTooLow | Invalid::IntrinsicGasBelowFloorGasCost => {
+                            -38013
+                        }
+                        Invalid::NonceIsMax | Invalid::NonceMismatch { .. } => -32603,
+                        Invalid::GasAllowanceExceeded { .. } => -38015,
+                        _ => -32000,
+                    };
+                    return Err(self.rpc_error(code, err));
+                }
+                Err(SimulationTxError::Evm(err)) => return Err(err.into()),
+            };
             budget = budget.saturating_sub(report.gas_used);
             regular += report.gas_used.saturating_sub(report.state_gas_used);
             state += report.state_gas_used;
@@ -230,6 +253,15 @@ impl Call {
             self.send(5, sender.as_bytes());
             self.send(6, &receipt.encode_inner_with_precomputed_bloom(bloom));
             self.send(7, bloom.as_bytes());
+            // Match Besu's placeholder only in the simulated wire hash.
+            if let Transaction::EIP7702Transaction(set_code) = &mut tx {
+                for (tuple, authority) in set_code.authorization_list.iter_mut().zip(authorities) {
+                    if authority.is_some() {
+                        tuple.r_signature = U256::one();
+                        tuple.s_signature = U256::one();
+                    }
+                }
+            }
             self.send(15, &tx.encode_canonical_to_vec());
             self.send(12, &report.output);
             let mut result = json!({"maxUsedGas":format!("0x{:x}",report.gas_used)});

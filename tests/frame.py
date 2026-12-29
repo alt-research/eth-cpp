@@ -1,4 +1,4 @@
-"""Offline, signed EIP-8141 tests for either execution backend."""
+"""Offline, signed EIP-8141 and EIP-7702 tests for either execution backend."""
 import argparse
 import hashlib
 import json
@@ -9,8 +9,9 @@ import tempfile
 
 from blobs import data, encode, group
 from bogota_tracing import install
-from engine import SENDER, TO, ZERO, fc, start
+from engine import LOG_CALLS, SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
+from wallet import AUTH, DEV_FILE
 
 # Deterministic compact signatures produced by libsecp256k1 for the local
 # development account (private key 1). Each signs the SHAKE256 hash below.
@@ -276,6 +277,120 @@ def policy(root, client):
         print("Custom VERIFY contracts and expiry", block["hash"])
 
 
+def authorization_isolation(root, client):
+    # AUTH is the offline Geth types.SignSetCode vector from tests/wallet.py.
+    # Its signer is the funded second account of this private test chain.
+    chain = genesis()
+    second = LOG_CALLS[1][0]
+    alt = "0x" + "ab" * 20
+    chain["alloc"][TO] = dict(balance="0x0", code="0x602a5f5260205ff3")
+    chain["alloc"][alt] = dict(balance="0x0", code="0x602b5f5260205ff3")
+    key = root / "dev.wallet"
+    key.touch(mode=0o600)
+    key.write_text(DEV_FILE)
+    with start(root, client, chain, extra=("--wallet-key", key), keep_alive=True) as rpc:
+        initial = rpc("eth_getBlockByNumber", "latest", False)
+        head = install(rpc, initial["hash"], attrs(1, []))
+        unsigned = dict(chainId="0x7a69", address=TO, nonce="0x0", authority=second)
+        call = {"from": SENDER, "to": second, "gas": hex(500000), "nonce": "0x0",
+                "maxPriorityFeePerGas": "0x0", "maxFeePerGas": "0x77359400"}
+
+        def simulate(*entries, strict=True, state=None, error=None):
+            row = dict(calls=[dict(call, authorizationList=entries)], stateOverrides=state or {})
+            plan = dict(blockStateCalls=[row], validation=strict, returnFullTransactions=True)
+            result = rpc("eth_simulateV1", plan, "latest", error=error)
+            return result if error else result[0]
+
+        signed, explicit = simulate(AUTH), simulate(unsigned)
+        for field in ("calls", "gasUsed", "stateRoot", "receiptsRoot", "blockAccessListHash"):
+            assert signed[field] == explicit[field], field
+        value = "0x" + "00" * 31
+        assert explicit["calls"][0]["returnData"] == value + "2a"
+        assert simulate(dict(unsigned, chainId="0x0"), strict=False)["calls"][0]["returnData"] == value + "2a"
+        entry, = explicit["transactions"][0]["authorizationList"]
+        assert entry == dict(chainId="0x7a69", address=TO, nonce="0x0", yParity="0x0", r="0x1", s="0x1")
+        # Invalid chain and nonce entries are skipped. A contract and an
+        # EIP-7851 ECDSA-disabled account cannot be redelegated by a tuple.
+        for invalid in (dict(unsigned, chainId="0x1"), dict(unsigned, nonce="0x1"),
+                        dict(unsigned, nonce="0xffffffffffffffff")):
+            assert simulate(invalid)["calls"][0]["returnData"] == "0x"
+        for code in (chain["alloc"][alt]["code"], "0xef0101" + alt[2:]):
+            item = simulate(unsigned, state={second: dict(code=code)})
+            assert item["calls"][0]["returnData"] == value + "2b"
+
+        # Mixed lists apply in order. A later signed tuple with the very
+        # same placeholder bytes has no explicit authority of its own.
+        change = dict(unsigned, nonce="0x1", address=alt)
+        mixed = simulate(AUTH, change)
+        assert mixed["calls"][0]["returnData"] == value + "2b"
+        assert mixed["transactions"][0]["authorizationList"][0] == AUTH
+        stale = dict(entry, nonce="0x1", address=alt)
+        clear = dict(unsigned, nonce="0x2", address="0x" + "00" * 20)
+        calls = [dict(call, nonce=hex(i), authorizationList=[auth])
+                 for i, auth in enumerate((unsigned, stale, change, clear))]
+        rows = rpc("eth_simulateV1", dict(validation=True, blockStateCalls=[dict(calls=calls)]), "latest")
+        assert [x["returnData"] for x in rows[0]["calls"]] == [
+            value + "2a", value + "2a", value + "2b", "0x"]
+        # Only authorization tuples can select an identity. An extra
+        # field of the same name as the internal VM mapping has no effect.
+        invalid = dict(entry, r="0x0", s="0x0")
+        row = dict(calls=[dict(call, authorizationList=[invalid])], authorities=[[second]])
+        result = rpc("eth_simulateV1", dict(blockStateCalls=[row], authorities=[[second]]), "latest")
+        assert result[0]["calls"][0]["returnData"] == "0x"
+        for field in ("v", "yParity", "r", "s"):
+            simulate(dict(unsigned, **{field: "0x1"}), error=-32602)
+        alias = dict(AUTH)
+        alias["v"] = alias.pop("yParity")
+        assert simulate(alias) == signed
+        simulate(dict(alias, yParity="0x1"), error=-32602)
+        for entry in (unsigned, dict(AUTH, authority=second)):
+            tx = dict(call, authorizationList=[entry])
+            for method in ("eth_fillTransaction", "eth_signTransaction", "eth_sendTransaction",
+                           "eth_call", "eth_estimateGas", "eth_createAccessList"):
+                rpc(method, tx, error=-32602)
+            rpc("debug_traceCall", tx, "latest", {}, error=-32602)
+        assert rpc("eth_call", dict(call, authorizationList=[alias])) == value + "2a"
+        assert rpc("eth_getCode", second, "latest") == "0x"
+        assert rpc("eth_getTransactionCount", second, "latest") == "0x0"
+        assert rpc("eth_getTransactionCount", SENDER, "pending") == "0x0"
+
+        # Reconstruct the simulated wire and compare its hash. The pool
+        # and Engine must reject the zero outer signature even when the
+        # payload's state, receipt, BAL and block commitments match.
+        wire = "0x04" + rlp([31337, 0, 0, 2 * 10**9, 500000, data(second), 0, b"", [],
+                             [[31337, data(TO), 0, 0, 1, 1]], 0, 0, 0]).hex()
+        txid = rpc("web3_sha3", wire)
+        assert txid == explicit["transactions"][0]["hash"]
+        rpc("eth_sendRawTransaction", wire, error=-32602)
+        real = rpc("eth_signTransaction", dict(call, authorizationList=[AUTH]))
+        candidate = build(rpc, head["hash"], attrs(2, [real["raw"]]))
+        body = candidate["executionPayload"]
+        assert body["transactions"] == [real["raw"]]
+        for field in ("stateRoot", "receiptsRoot", "gasUsed"):
+            assert body[field] == explicit[field]
+        assert rpc("web3_sha3", body["blockAccessList"]) == explicit["blockAccessListHash"]
+        synthetic = dict(body, blockHash=explicit["hash"], transactions=[wire])
+        status = payload(rpc, dict(candidate, executionPayload=synthetic), [])
+        assert status["status"] == "INVALID" and status["latestValidHash"] == head["hash"], status
+        assert any(word in status["validationError"] for word in ("signature", "recovery")), status
+        assert rpc("eth_getBlockByHash", explicit["hash"], False) is None
+        assert rpc("eth_getTransactionByHash", txid) is None
+        assert rpc("eth_getCode", second, "latest") == "0x"
+        assert payload(rpc, candidate, [real["raw"]])["status"] == "VALID"
+        assert rpc("engine_forkchoiceUpdatedV5", fc(body["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+        assert rpc("eth_getCode", second, "latest") == "0xef0100" + TO[2:]
+        assert rpc("eth_getTransactionByHash", txid) is None
+        # A valid outer signature does not bind the placeholder signature
+        # to the simulated account. The next block leaves it unchanged.
+        following = dict(call, nonce="0x1", authorizationList=[stale])
+        raw = rpc("eth_signTransaction", following)["raw"]
+        imported = install(rpc, body["blockHash"], attrs(3, [raw]))
+        assert imported["transactions"] == [rpc("web3_sha3", raw)]
+        assert rpc("eth_getCode", second, "latest") == "0xef0100" + TO[2:]
+        assert rpc("eth_getTransactionCount", second, "latest") == "0x1"
+        print("Bogota simulated EIP-7702 isolation and signed Engine import", body["blockHash"])
+
+
 def key_request(root, client, source):
     files = source / "bin/client/tests"
     rust = (files / "engine.rs").read_text()
@@ -330,6 +445,8 @@ if __name__ == "__main__":
         integration(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
         policy(Path(path), args.binary)
+    with tempfile.TemporaryDirectory() as path:
+        authorization_isolation(Path(path), args.binary)
     if args.rattle:
         with tempfile.TemporaryDirectory() as path:
             key_request(Path(path), args.binary, args.rattle)

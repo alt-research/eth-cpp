@@ -569,7 +569,7 @@ Json Node::simulate_blocks(const Json &args) {
             if (env.rev < R::PARIS)
                 env.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
             std::map<size_t, Address> authorities;
-            auto tx = parse_call(call, env, state, false, rules.bogota ? nullptr : &authorities);
+            auto tx = parse_call(call, env, state, false, &authorities);
             // A zero blob cap disables fees for relaxed calls only. Strict
             // simulation always validates it against the block context.
             if (strict && tx.type == Transaction::Type::blob)

@@ -63,6 +63,9 @@ void filter_mux_calls(Json &, Revision, const Json &);
 uint64_t rpc_gas_budget();
 Transaction parse_call(const Json &, Header &, World &, bool,
                        std::map<size_t, Address> *simulated_authorities = nullptr);
+#ifdef ETHCPP_BOGOTA
+Json bogota_authorizations(Json &, bool simulation);
+#endif
 struct SimulationHashes;
 void override_accounts(World &, Revision, Json, SimulationHashes &, Json *dispatch);
 void override_block(Header &, const Json &);

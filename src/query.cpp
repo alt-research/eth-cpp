@@ -226,6 +226,56 @@ Json frame_call(const Json &call, Header &h, World &state, History &history, con
 } // namespace
 #endif
 
+namespace {
+// Explicit authorities are a Besu eth_simulateV1 extension. All other
+// callers require the signed EIP-7702 tuple, including debug_traceCall.
+Authorization parse_authorization(const Json &a, std::optional<Address> *authority) {
+    require(a.is_object() && a.contains("chainId") && a.contains("address") && a.contains("nonce"),
+            "incomplete authorization");
+    Authorization entry{
+        quantity(a.at("chainId")), field<Address>(a.at("address")), u64(a.at("nonce")), 0, {}, {}};
+    if (a.contains("authority")) {
+        require(authority && !a.contains("r") && !a.contains("s") && !a.contains("v") &&
+                    !a.contains("yParity"),
+                "authority requires an unsigned simulation authorization");
+        *authority = field<Address>(a.at("authority"));
+        return entry;
+    }
+    require(a.contains("r") && a.contains("s") && (a.contains("yParity") || a.contains("v")),
+            "incomplete authorization signature");
+    auto parity = u64(a.at(a.contains("yParity") ? "yParity" : "v"));
+    if (a.contains("v"))
+        require(u64(a.at("v")) == parity, "conflicting authorization parity");
+    require(parity <= 255, "invalid yParity");
+    entry.y_parity = uint8_t(parity);
+    entry.r = quantity(a.at("r"));
+    entry.s = quantity(a.at("s"));
+    return entry;
+}
+} // namespace
+
+#ifdef ETHCPP_BOGOTA
+// Keep simulation-only identities outside the signed transaction envelope.
+// Signed entries use LEVM's normal recovery, including on mixed lists.
+Json bogota_authorizations(Json &items, bool simulation) {
+    require(items.is_array(), "expected authorizations");
+    Json authorities;
+    for (size_t i = 0; i < items.size(); ++i) {
+        auto &a = items.at(i);
+        std::optional<Address> authority;
+        auto entry = parse_authorization(a, simulation ? &authority : nullptr);
+        if (authority) {
+            authorities[i] = hex_data(*authority);
+            a.erase("authority");
+            a["r"] = a["s"] = "0x0";
+        }
+        a.erase("v");
+        a["yParity"] = qty(entry.y_parity);
+    }
+    return authorities;
+}
+#endif
+
 Transaction parse_call(const Json &call, Header &h, World &state, bool access_list,
                        std::map<size_t, Address> *simulated_authorities) {
     Transaction tx{};
@@ -258,28 +308,12 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
             throw RpcError(-32000, "invalid authorization list");
         tx.type = T::set_code;
         require(call.at("authorizationList").is_array(), "expected authorizations");
-        for (auto &a : call.at("authorizationList")) {
-            if (a.contains("authority")) {
-                require(simulated_authorities && !a.contains("r") && !a.contains("s") &&
-                            !a.contains("v") && !a.contains("yParity"),
-                        "authority requires an unsigned simulation authorization");
-                simulated_authorities->emplace(tx.authorization_list.size(),
-                                               field<Address>(a.at("authority")));
-                tx.authorization_list.push_back({quantity(a.at("chainId")),
-                                                 field<Address>(a.at("address")),
-                                                 u64(a.at("nonce")),
-                                                 0,
-                                                 {},
-                                                 {}});
-                continue;
-            }
-            auto parity = u64(a.at(a.contains("yParity") ? "yParity" : "v"));
-            if (a.contains("v"))
-                require(u64(a.at("v")) == parity, "conflicting authorization parity");
-            require(parity <= 255, "invalid yParity");
-            tx.authorization_list.push_back({quantity(a.at("chainId")), field<Address>(a.at("address")),
-                                             u64(a.at("nonce")), uint8_t(parity), quantity(a.at("r")),
-                                             quantity(a.at("s"))});
+        for (const auto &a : call.at("authorizationList")) {
+            std::optional<Address> authority;
+            auto entry = parse_authorization(a, simulated_authorities ? &authority : nullptr);
+            if (authority)
+                simulated_authorities->emplace(tx.authorization_list.size(), *authority);
+            tx.authorization_list.push_back(entry);
         }
     }
     tx.chain_id = call.contains("chainId") ? u64(call.at("chainId")) : h.chain_id;
@@ -385,6 +419,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             require(input.at("input") == input.at("data"), "ambiguous call input");
             input.erase("data");
         }
+        if (input.contains("authorizationList"))
+            bogota_authorizations(input.at("authorizationList"), false);
         Json args;
         args["call"] = std::move(input);
         if (!dispatch.empty())

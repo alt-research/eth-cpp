@@ -370,7 +370,8 @@ std::pair<bytes, Json> simulate_bogota_block(Store &store, History &history, con
                                              uint64_t &budget, AccessRecorder *reads) {
     auto &calls = args.at("calls");
     require(calls.is_array(), "expected calls");
-    for (auto &call : calls) {
+    for (size_t i = 0; i < calls.size(); ++i) {
+        auto &call = calls.at(i);
         require(call.is_object(), "expected call");
         if (!call.contains("to"))
             call["to"] = nullptr;
@@ -381,10 +382,11 @@ std::pair<bytes, Json> simulate_bogota_block(Store &store, History &history, con
         require(!call.contains("gasPrice") ||
                     (!call.contains("maxFeePerGas") && !call.contains("maxPriorityFeePerGas")),
                 "ambiguous gas price");
-        if (call.contains("authorizationList"))
-            for (auto &auth : call.at("authorizationList"))
-                if (auth.contains("authority"))
-                    throw RpcError(-32602, "Bogota simulation requires signed authorizations");
+        if (call.contains("authorizationList")) {
+            auto authorities = bogota_authorizations(call.at("authorizationList"), true);
+            if (!authorities.empty())
+                args["authorities"][i] = std::move(authorities);
+        }
     }
     Context ctx(store, history, root);
     ctx.simulation = &block;

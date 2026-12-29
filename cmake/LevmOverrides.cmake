@@ -1,8 +1,9 @@
 # LEVM derives BLOBBASEFEE from excess blob gas. A Geth block override is
 # an arbitrary uint256 (including zero) and need not be representable by
 # any header. Build a private copy of the two VM crates with a request-local
-# override beside the existing precompile moves. Keep all other dependencies
-# in the original workspace and never write to the pinned source tree.
+# override and eth_simulateV1 authorities beside the precompile moves.
+# Keep other dependencies in the original workspace and never write to
+# the pinned source tree.
 function(levm_patch before after)
     string(FIND "${source}" "${before}" pos)
     if(pos EQUAL -1)
@@ -30,16 +31,33 @@ function(prepare_levm root output)
     file(GLOB_RECURSE modules RELATIVE "${vm}" "${vm}/backends/*.rs" "${vm}/levm/src/*.rs")
     foreach(name Cargo.toml levm/Cargo.toml ${top} ${modules})
         list(APPEND inputs "${dest}/${name}")
-        if(name STREQUAL "levm/src/db/gen_db.rs" OR name STREQUAL "backends/levm/mod.rs")
+        if(name STREQUAL "levm/src/db/gen_db.rs" OR name STREQUAL "backends/levm/mod.rs"
+           OR name STREQUAL "levm/src/utils.rs")
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${vm}/${name}")
             file(READ "${vm}/${name}" source)
             if(name STREQUAL "levm/src/db/gen_db.rs")
                 levm_patch("pub precompile_moves: Option<Arc<PrecompileMoves>>,"
-                    "pub precompile_moves: Option<Arc<PrecompileMoves>>,\n    pub rpc_blob_base_fee: Option<U256>,")
+                    [=[pub precompile_moves: Option<Arc<PrecompileMoves>>,
+    pub rpc_blob_base_fee: Option<U256>,
+    pub rpc_authorities: Vec<Option<Address>>,]=])
                 levm_patch("            precompile_moves,"
-                    "            precompile_moves,\n            rpc_blob_base_fee: _,")
+                    [=[            precompile_moves,
+            rpc_blob_base_fee: _,
+            rpc_authorities: _,]=])
                 levm_patch("precompile_moves: None,"
-                    "precompile_moves: None,\n            rpc_blob_base_fee: None,")
+                    [=[precompile_moves: None,
+            rpc_blob_base_fee: None,
+            rpc_authorities: Vec::new(),]=])
+            elseif(name STREQUAL "levm/src/utils.rs")
+                # Only the current eth_simulateV1 transaction can supply
+                # an authority. Leave all other tuple checks in LEVM.
+                levm_patch("let authority = match &recovered {"
+                    [=[let authority = match self.db.rpc_authorities.get(index) {
+                Some(Some(address)) => Some(*address),
+                _ => match &recovered {]=])
+                levm_patch("None => eip7702_recover_address(auth_tuple, self.crypto)?,"
+                    [=[None => eip7702_recover_address(auth_tuple, self.crypto)?,
+                },]=])
             else()
                 # Price frame budgets and simulated blocks before validation.
                 levm_patch("get_base_fee_per_blob_gas(block_header.excess_blob_gas, &config)?;"

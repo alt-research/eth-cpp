@@ -129,16 +129,28 @@ empty objects or `null` to use defaults.
 * `returnTrieLog: true` adds a Besu Bonsai RLP trie log for each simulated
   block. It records account, bytecode and accessed storage changes across the
   block, including state overrides. It is a simulation diagnostic.
-* Before Bogota, EIP-7702 authorization entries accept `yParity` or `v`.
-  For `eth_simulateV1` alone, a caller can supply `authority` in place of the
-  signature fields.
-  The address is scoped to the exact authorization in that simulated
-  transaction. Chain ID, nonce and delegation checks still apply. The
-  simulated wire hash uses Besu's placeholder signature. Normal transactions
-  always use signature recovery.
 * A `difficulty` block override is valid only before the Merge. The EVM sees
   the override through DIFFICULTY while the header keeps its independent
   mix hash.
+
+### EIP-7702 authorizations
+
+The [execution API schema](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/transaction.yaml#L59-L91)
+and [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/types/gen_authorization.go#L36-L83)
+require the signed tuple with `chainId`, `address`, `nonce`, `yParity`, `r` and
+`s`. Calls and simulations also accept `v` as an alias for `yParity`. If
+both appear they must agree. The local wallet requires `yParity`.
+
+For `eth_simulateV1` only, both backends accept
+[Besu's extension](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/transaction/CodeDelegationParameterDeserializer.java#L34-L67).
+Supply `authority` in place of all signature fields on a tuple. Signed and
+explicit tuples can appear in the same list and execute in order. Each
+explicit address applies to one tuple in one call. Chain ID, nonce, code,
+delegation and gas checks still apply, including Bogota's EIP-7851 rules.
+The simulated transaction hash and full transaction result use
+[Besu's placeholder](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/SimulationCodeDelegation.java#L35-L51)
+(`yParity = 0`, `r = s = 1`). Those values never grant authority.
+Calls, traces, wallet operations and real transactions require signatures.
 
 ## Bogota execution
 
@@ -204,9 +216,8 @@ always derives it from the header. This avoids the rounding inherent in
 
 ## Bogota limits
 
-* Block simulations require signed authorization tuples. A trace timestamp override cannot cross
-  the Bogota activation. Use a simulated block to execute across that
-  fork boundary.
+* A trace timestamp override cannot cross the Bogota activation. Use a
+  simulated block to execute across that fork boundary.
 * The simulator uses zeroed signature scalars for ordinary call envelopes.
   Legacy envelopes use `v = 27` so their RLP remains decodable. Their hashes
   differ from signed transactions. Supplying all the original fields of
@@ -257,14 +268,18 @@ It checks trace interruption and recovery on one connection, exact response
 size boundaries, 4,096-step and 64-step capture limits, nested calls to a
 relocated precompile, conflicts, replacement code, combined block and
 state overrides, full-width blob fees and isolation between requests and
-simulated blocks. The
-optional eth-rattle check reads its original `KEY_REQUEST` and
+simulated blocks. The [frame test](../tests/frame.py) compares explicit and
+Geth-signed authorizations for the same gas, state, receipts and block
+access list. It verifies that the pool and Engine reject the synthetic
+wire and that the signed block imports successfully.
+
+The optional eth-rattle check reads its original `KEY_REQUEST` and
 `genesis-1.json`, imports four blocks, and reproduces block four from block
 three with `eth_simulateV1`. It checks the full block, transaction identifiers,
 logs and gas, plus frame calls, gas estimation and access lists.
 
 ```sh
-ctest --test-dir build -R '^bogota-tracing$' --output-on-failure
+ctest --test-dir build -R '^(bogota-tracing|frames)$' --output-on-failure
 # LEVM build
 python3 tests/bogota_tracing.py build/eth-cpp --rattle .cache/refs/eth-rattle
 # Native build
