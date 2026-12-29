@@ -178,7 +178,8 @@ class Node {
     uint64_t pool_generation = 0;
     Hash pool_head{};
     size_t pool_bytes = 0, recent_count = 0;
-    Hash admit(bytes, bool restore = false, const Hash *expected = nullptr, bool immediate = false);
+    enum class Admission { Normal, Immediate, Restore, Reorg };
+    Hash admit(bytes, Admission = Admission::Normal, const Hash *expected = nullptr);
     void recover_pool();
     unsigned connected = 0, inbound_count = 0;
     std::vector<std::string> dns_bootstrap;
@@ -218,7 +219,7 @@ class Node {
     Json build(const Header &, const Json &, unsigned, const Json *transactions = nullptr,
                bytes extra = {}, bool commit = false);
     void select_transactions(const Header &, Block &, const Rules &);
-    void pool_remove();
+    void pool_remove(std::vector<bytes> detached = {});
     std::vector<const PoolTx *> executable(const Header &);
     Json pool_info(const std::string &, const Json &);
     Hash resolve_tag(const Json &);
@@ -242,7 +243,7 @@ class Node {
     Node(const Json &spec, View chain_rlp, unsigned jobs);
     Node(const Json &spec, const std::string &archive_db, unsigned workers);
     Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);
-    Hash submit_immediate(bytes wire) { return admit(std::move(wire), false, nullptr, true); }
+    Hash submit_immediate(bytes wire) { return admit(std::move(wire), Admission::Immediate); }
     Json receipt(const Hash &hash) { return transaction(hash, Lookup::Receipt); }
     Hash sync_target() const;
     bool initialized() { return db.header(db.tag("latest")).number > 0; }

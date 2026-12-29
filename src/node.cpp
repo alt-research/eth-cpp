@@ -634,23 +634,7 @@ Json Node::choose(const Json &params, unsigned version) {
         if (previous != head && previous != h.parent_hash &&
             db.canonical(db.header(previous).number) != previous)
             ++reorgs;
-        pool_remove();
-        for (auto &tx : removed) {
-            auto id = transaction_id(tx);
-            if (db.transaction_block(id) != Hash{})
-                continue;
-            auto old = std::find_if(recent_blobs.begin(), recent_blobs.end(),
-                                    [&](auto &entry) { return entry.id == id; });
-            if (old != recent_blobs.end())
-                tx = old->wrapper;
-            else if (tx.front() == 3)
-                continue;
-            try {
-                admit(std::move(tx));
-            } catch (const Invalid &) {
-            } catch (const RpcError &) {
-            }
-        }
+        pool_remove(std::move(removed));
     } catch (const Invalid &e) {
         throw RpcError(-38002, e.what());
     }

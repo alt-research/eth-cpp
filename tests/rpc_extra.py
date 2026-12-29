@@ -276,51 +276,53 @@ def amsterdam(directory):
                 {"index": "0x1", "value": "0x" + "00" * 31 + "2a"}]}]
 
 
-def websocket_checks(directory):
-    with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        address = reservation.getsockname()
-    host = "127.0.0.1:" + str(address[1])
+@contextmanager
+def websocket(address, expected=101, authority=None, extra=""):
+    authority = authority or "127.0.0.1:" + str(address[1])
+    with socket.create_connection(address, timeout=3) as connection:
+        key = base64.b64encode(os.urandom(16)).decode()
+        upgrade = (f"GET / HTTP/1.1\r\nHost: {authority}\r\nUpgrade: websocket\r\n"
+                   f"Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                   f"Sec-WebSocket-Key: {key}\r\n{extra}\r\n")
+        connection.sendall(upgrade.encode())
+        with connection.makefile("rb") as reader:
+            status = reader.readline().split()[1]
+            assert int(status) == expected, status
+            while reader.readline() not in (b"\r\n", b""):
+                pass
 
-    @contextmanager
-    def websocket(expected=101, authority=host, extra=""):
-        with socket.create_connection(address, timeout=3) as connection:
-            key = base64.b64encode(os.urandom(16)).decode()
-            upgrade = (f"GET / HTTP/1.1\r\nHost: {authority}\r\nUpgrade: websocket\r\n"
-                       f"Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
-                       f"Sec-WebSocket-Key: {key}\r\n{extra}\r\n")
-            connection.sendall(upgrade.encode())
-            with connection.makefile("rb") as reader:
-                status = reader.readline().split()[1]
-                assert int(status) == expected, status
-                while reader.readline() not in (b"\r\n", b""):
-                    pass
-
-                def call(method, *params):
+            def call(method=None, *params):
+                if method is not None:
                     data = json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)).encode()
                     assert len(data) < 126
                     mask = os.urandom(4)
                     framed = bytes(byte ^ mask[i % 4] for i, byte in enumerate(data))
                     connection.sendall(bytes([0x81, 128 + len(data)]) + mask + framed)
-                    first, size = reader.read(2)
-                    assert first == 0x81 and size <= 126
-                    if size == 126:
-                        size = int.from_bytes(reader.read(2), "big")
-                    return json.loads(reader.read(size))
+                first, size = reader.read(2)
+                assert first == 0x81 and size <= 126
+                if size == 126:
+                    size = int.from_bytes(reader.read(2), "big")
+                return json.loads(reader.read(size))
 
-                yield call
-                if expected == 101:
-                    # Close with code 1000 and a four-byte mask.
-                    connection.sendall(bytes([0x88, 0x82, 1, 2, 3, 4, 2, 234]))
-                    assert reader.read(4) == bytes([0x88, 2, 3, 232])
+            yield call
+            if expected == 101:
+                # Close with code 1000 and a four-byte mask.
+                connection.sendall(bytes([0x88, 0x82, 1, 2, 3, 4, 2, 234]))
+                assert reader.read(4) == bytes([0x88, 2, 3, 232])
 
+
+def websocket_checks(directory):
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        address = reservation.getsockname()
     with start(directory, extra=("--rpc-port", str(address[1]))) as engine:
-        with websocket(403, extra="Origin: https://example.org\r\n"), websocket(403, "example.org"):
+        with websocket(address, 403, extra="Origin: https://example.org\r\n"), \
+                websocket(address, 403, "example.org"):
             pass
         with ExitStack() as stack:
             clients = []
             for _ in range(4):
-                call = stack.enter_context(websocket())
+                call = stack.enter_context(websocket(address))
                 assert call("eth_chainId")["result"] == "0x7a69"
                 clients.append(call)
             assert clients[0]("eth_subscribe", "unknown")["error"]["code"] == -32602
@@ -329,7 +331,7 @@ def websocket_checks(directory):
             sub = clients[0]("eth_subscribe", "newHeads")["result"]
             assert not clients[1]("eth_unsubscribe", sub)["result"]
             assert clients[0]("eth_unsubscribe", sub)["result"]
-            with websocket(503):
+            with websocket(address, 503):
                 pass
             # Ordinary HTTP and Engine requests still have workers.
             conn = http.client.HTTPConnection(*address, timeout=3)
@@ -337,8 +339,18 @@ def websocket_checks(directory):
             conn.request("POST", "/", body, {"Content-Type": "application/json"})
             assert json.loads(conn.getresponse().read())["result"] == engine("eth_chainId")
             conn.close()
-        with websocket() as call:
+        with websocket(address) as call:
             assert call("eth_chainId")["result"] == "0x7a69"
+            assert call("eth_subscribe", "newPendingTransactions", {})["error"]["code"] == -32602
+            ids = [call("eth_subscribe", "newPendingTransactions", flag)["result"]
+                   for flag in (None, True)]
+            digest = engine("eth_sendRawTransaction", RAW)
+            pending = engine("eth_getTransactionByHash", digest)
+            assert pending["blockTimestamp"] is None
+            for sub, expected in zip(ids, (digest, pending)):
+                assert call()["params"] == {"subscription": sub, "result": expected}
+            for sub in ids:
+                assert call("eth_unsubscribe", sub)["result"]
 
 
 def historical(chain):

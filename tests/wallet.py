@@ -177,6 +177,7 @@ def proposal(rpc, parent, slot):
 def displaced_nonce(data, path):
     with start(data, extra=("--wallet-key", str(path))) as rpc:
         origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        events = rpc("eth_newPendingTransactionFilter")
         first = rpc("eth_sendTransaction", LEGACY)
         block = proposal(rpc, origin, 1)["executionPayload"]
 
@@ -192,6 +193,9 @@ def displaced_nonce(data, path):
         assert rpc("eth_getTransactionReceipt", first)["blockHash"] == head
         assert rpc("eth_getTransactionBySenderAndNonce", SENDER, "0x0")["blockHash"] == head
         assert rpc("eth_getTransactionCount", SENDER, "pending") == "0x2"
+        # A delayed consumer still sees pending transactions subsequently
+        # dropped or mined. The head change itself generates no new events.
+        assert rpc("eth_getFilterChanges", events) == [first, better, next_tx]
 
         # A rollback makes the displaced transaction valid again. Its price
         # wins against the detached block's transaction under normal pool rules.
@@ -199,6 +203,7 @@ def displaced_nonce(data, path):
         pending = rpc("txpool_contentFrom", SENDER)["pending"]
         assert [pending[str(i)]["hash"] for i in range(2)] == [better, next_tx]
         assert rpc("eth_getTransactionBySenderAndNonce", SENDER, "0x0")["hash"] == better
+        assert rpc("eth_getFilterChanges", events) == [better]
         assert rpc("eth_getTransactionByHash", first) is None
         rpc("engine_forkchoiceUpdatedV3", fc(head), None)
 
@@ -216,8 +221,10 @@ def displaced_nonce(data, path):
         rpc("engine_forkchoiceUpdatedV3", fc(head, checkpoint), None)
         assert rpc("eth_getTransactionBySenderAndNonce", SENDER, "0x0")["blockHash"] == head
         assert rpc("eth_getTransactionByHash", better) is None
+        assert rpc("eth_getFilterChanges", events) == []
         rpc("engine_forkchoiceUpdatedV3", fc(checkpoint, checkpoint), None)
         assert rpc("txpool_contentFrom", SENDER)["pending"]["0"]["hash"] == better
+        assert rpc("eth_getFilterChanges", events) == [better]
         rpc("engine_forkchoiceUpdatedV3", fc(head), None)
         rpc("engine_forkchoiceUpdatedV3", fc(head, head), None)
     # Check the actual journal before restart can reconcile stale rows.
@@ -226,6 +233,47 @@ def displaced_nonce(data, path):
     with start(data) as rpc:
         assert rpc("txpool_status") == {"pending": "0x1", "queued": "0x0"}
         assert rpc("eth_getTransactionByHash", better) is None
+
+
+def pending_promotions(data, path):
+    with start(data, extra=("--wallet-key", str(path))) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        events = rpc("eth_newPendingTransactionFilter", None)
+        full = rpc("eth_newPendingTransactionFilter", True)
+        rpc("eth_newPendingTransactionFilter", "yes", error=-32602)
+        # Replace a future nonce. Only its surviving value may be published.
+        queued = dict(DYNAMIC, nonce="0x2", maxPriorityFeePerGas=hex(1_000_000_000))
+        old = rpc("eth_sendTransaction", queued)
+        newer = dict(queued, maxPriorityFeePerGas=hex(2_000_000_000), maxFeePerGas=hex(3_000_000_000))
+        second = rpc("eth_sendTransaction", newer)
+        first = rpc("eth_sendTransaction", dict(LEGACY, nonce="0x1"))
+        assert rpc("txpool_status") == {"pending": "0x0", "queued": "0x2"}
+        assert rpc("eth_getTransactionByHash", old) is None
+        assert rpc("eth_getFilterChanges", events) == rpc("eth_getFilterChanges", full) == []
+        # Only a block from another node fills the nonce gap at zero.
+        with start(data.with_name("sender")) as other:
+            mined = other("eth_sendRawTransaction", RAW)
+            block = proposal(other, origin, 1)["executionPayload"]
+        assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+        assert rpc("eth_getFilterChanges", events) == []
+        rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        assert rpc("eth_getFilterChanges", events) == [first, second]
+        rows = rpc("eth_getFilterChanges", full)
+        assert rows == [rpc("eth_getTransactionByHash", h) for h in (first, second)]
+        assert all(tx["blockTimestamp"] is None for tx in rows)
+        # Recreate the journal with two existing pending entries. Neither
+        # should be replayed when nonce zero returns to the pool on rollback.
+        for fid in (events, full):
+            assert rpc("eth_uninstallFilter", fid)
+        fresh = rpc("eth_newPendingTransactionFilter")
+        assert rpc("eth_getFilterChanges", fresh) == []
+        rpc("engine_forkchoiceUpdatedV3", fc(origin), None)
+        assert rpc("eth_getFilterChanges", fresh) == [mined]
+        assert rpc("txpool_status") == {"pending": "0x3", "queued": "0x0"}
+        assert rpc("eth_sendRawTransaction", RAW) == mined
+        assert rpc("eth_getFilterChanges", fresh) == []
+        rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        assert rpc("eth_getFilterChanges", fresh) == []
 
 
 def fee_selection(data, path):
@@ -310,6 +358,7 @@ def main(directory):
                 assert rpc("eth_getTransactionBySenderAndNonce", SENDER, tx["nonce"])["hash"] == digest
     assert path.read_text() == DEV_FILE
     displaced_nonce(directory / "reorg", path)
+    pending_promotions(directory / "promotions", path)
     fee_selection(directory / "fees", path)
 
 

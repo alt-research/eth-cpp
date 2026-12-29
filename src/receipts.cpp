@@ -158,10 +158,14 @@ Json frame_json(View raw, const Header *h, size_t index) {
 }
 } // namespace
 Json tx_json(View raw, const Header *header, size_t index, View senders) {
-    if (!raw.empty() && raw.front() == 6)
-        return frame_json(raw, header, index);
     auto rev = header ? header->rev : Revision::PARIS;
-    return transaction_json(raw, stored_transaction(raw, index, senders, rev), header, index);
+    auto result =
+        !raw.empty() && raw.front() == 6
+            ? frame_json(raw, header, index)
+            : transaction_json(raw, stored_transaction(raw, index, senders, rev), header, index);
+    if (!header)
+        result["blockTimestamp"] = nullptr;
+    return result;
 }
 Json transaction_json(View raw, const Transaction &tx, const Header *header, size_t index) {
     Json out = {{"hash", hex_data(transaction_id(raw))},

@@ -26,6 +26,20 @@ For subscriptions, send a JSON text frame on the application WebSocket.
 
 Additional streams include `newHeads`, `newPendingTransactions`, `transactionReceipts` and `syncing`. Reorgs emit removed logs before replacement logs. Use `eth_unsubscribe` on the same connection. There are four socket slots and 128 subscriptions per socket. Slow readers can be disconnected.
 
+For full pending transactions on the WebSocket, send this request.
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"eth_subscribe","params":["newPendingTransactions",true]}
+```
+
+Both pending APIs return hashes when the flag is omitted, `false` or `null`. Full events keep `blockHash`, `blockNumber`, `blockTimestamp` and `transactionIndex` null, including when a transaction has already been mined by the time you poll.
+
+* Events begin at registration. Use `txpool_content` for existing pending and queued entries.
+* A nonce gap keeps later transactions queued. Closing it through a new transaction or a canonical block publishes the newly pending entries in sender nonce order. A queued replacement supersedes its predecessor before publication.
+* An accepted replacement of a pending transaction generates its own event. A duplicate, rejection, drop or inclusion generates none. A rollback can return a transaction to pending and publish it again. The client checks the final pool after reinsertion, including any higher-priced local alternatives retained across the reorg.
+
+These rules follow the [Geth transaction feed](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L1257) and its [subscription API](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/filters/api.go#L181). The [comparison script](../tools/geth_pending.py) uses a temporary Go overlay on the pinned checkout. It runs Geth's own pool and filter tests, captures the pool feed for legacy and EIP-1559 transactions, and checks both polling and WebSocket results. The reference test uses Geth's in-memory test chain with a simulated nonce change. The C++ test executes the signed transaction in a local block and rolls it back.
+
 `eth_fillTransaction` returns an unsigned envelope and transaction object for types 0 through 4. Sign in your wallet before submission. `txpool_inspect` groups descriptions by pending or queued status, sender and nonce.
 
 By default `eth_accounts` returns an empty array. [Development wallet mode](wallet.md) adds `eth_sign`, `eth_signTransaction` and `eth_sendTransaction` to the JWT-authenticated Engine port only. For externally signed transactions use `eth_sendRawTransaction`. The fee recipient comes from the consensus client per proposal, so `eth_coinbase` returns the zero address. The block's `miner` field identifies the actual recipient.
@@ -107,6 +121,8 @@ root="$PWD"
 (cd .cache/refs/go-ethereum && go build -mod=readonly \
   -o "$root/build/eth-rlpx" "$root"/tools/geth/rlpx/*.go)
 python3 tests/rpc_extra.py build/eth-cpp
+python3 tests/wallet.py build/eth-cpp
+python3 tools/geth_pending.py build/eth-cpp
 python3 tests/discovery.py build/eth-cpp build/eth-rlpx
 ```
 

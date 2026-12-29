@@ -35,9 +35,10 @@ RpcFilter make_filter(std::string_view name, const Json &params, size_t start, u
                 next};
     }
     if (name == "eth_newPendingTransactionFilter" || name == "newPendingTransactions") {
-        require(count == 0 || (count == 1 && params[start].is_boolean()), "expected fullTx boolean");
+        require(count == 0 || (count == 1 && (params[start].is_boolean() || params[start].is_null())),
+                "expected fullTx boolean");
         RpcFilter filter(RpcFilter::Pending, next);
-        filter.full = count && params[start].get<bool>();
+        filter.full = count && params[start] == true;
         return filter;
     }
     if (name == "logs" || name == "eth_newFilter") {
@@ -109,6 +110,15 @@ Json Node::filter_request(const std::string &method, const Json &params, FilterS
         const auto &name = subscribe ? str(params.at(0)) : method;
         require(!subscribe || !name.starts_with("eth_"), "unknown subscription");
         auto filter = make_filter(name, params, subscribe ? 1 : 0, source->next);
+        if (filter.kind == RpcFilter::Pending) {
+            filter.pending = source->pending.lock();
+            if (!filter.pending) {
+                filter.pending = std::make_shared<EventLog::Pending>();
+                for (auto *tx : executable(db.header(db.tag("latest"))))
+                    filter.pending->insert(tx->id);
+                source->pending = filter.pending;
+            }
+        }
         group.source = source;
         db.events = source;
         filters.emplace(++group.counter, std::move(filter));
@@ -171,8 +181,12 @@ Json Node::changes(RpcFilter &filter, const EventLog &events) {
     while (cursor < events.next && result.size() < 1024 && cursor - filter.cursor < 1024) {
         const auto &event = events.rows[cursor++ - oldest];
         if (event.kind == ChainEvent::Pending) {
-            if (filter.kind == RpcFilter::Pending)
-                result.push_back(filter.full ? tx_json(event.raw) : Json(hex_data(event.hash)));
+            if (filter.kind == RpcFilter::Pending) {
+                // Full subscribers can share the original signature recovery.
+                auto from = event.sender ? View{event.sender->bytes, 20} : View{};
+                result.push_back(filter.full ? tx_json(event.raw, nullptr, 0, from)
+                                             : Json(hex_data(event.hash)));
+            }
             continue;
         }
         if (filter.kind == RpcFilter::Logs) {

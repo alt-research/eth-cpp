@@ -192,7 +192,8 @@ bytes wire::recover_blob(const Columns &columns) {
     return bytes{blob->bytes, sizeof(Blob)};
 }
 
-Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate) {
+Hash Node::admit(bytes wire, Admission mode, const Hash *expected) {
+    const bool restore = mode == Admission::Restore;
     auto head = db.header(db.tag("latest"));
     auto rules = db.chain.at(head.timestamp);
     auto tx = unpack(std::move(wire), head.rev);
@@ -205,6 +206,7 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
     if (head.rev >= Revision::CANCUN)
         head.blob_base_fee = compute_blob_gas_price(rules.blob, *head.excess_blob_gas);
     std::vector<Hash> hashes;
+    uint64_t state_nonce;
     if (frame) {
         require(rules.bogota && !db.chain.legacy_queues, "premature frame transaction");
         auto history = db.history(head);
@@ -222,6 +224,7 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
         tx.nonce = frame->nonce;
         tx.fee_cap = max_fee / frame->gas;
         const auto sender = read_account(store, head.state_root, frame->sender);
+        state_nonce = sender ? sender->info.nonce : 0;
         require(sender.value_or(Record{}).info.balance >= max_fee, "insufficient frame fee balance");
     } else {
         auto signed_tx = signed_transaction(tx.raw, head.rev);
@@ -233,7 +236,8 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
         tx.tip_cap = signed_tx.max_priority_gas_price;
         auto nonce = state.get_account(signed_tx.sender).value_or(StateView::Account{}).nonce;
         state.check();
-        if (immediate && tx.nonce > nonce) {
+        state_nonce = nonce;
+        if (mode == Admission::Immediate && tx.nonce > nonce) {
             // Synchronous submissions cannot sit behind a gap. Include any
             // contiguous prefix already pending for this sender.
             std::unordered_set<uint64_t> pending_nonces;
@@ -265,12 +269,22 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
     }
     require(hashes.size() <= rules.blob.max, "too many blobs");
     verify_sidecar(tx, hashes, head.rev);
+    auto journal = restore || mode == Admission::Reorg ? nullptr : db.events.lock();
+    auto ready = journal ? journal->pending.lock() : nullptr;
+    bool promoted = tx.nonce == state_nonce;
+    bool successor = false;
     auto replaced = pool.end();
     for (auto it = pool.begin(); it != pool.end(); ++it) {
         if (it->id == tx.id)
             return tx.id;
-        if (tx.sender && it->sender == tx.sender && it->nonce == tx.nonce)
+        if (it->sender != tx.sender)
+            continue;
+        if (it->nonce == tx.nonce)
             replaced = it;
+        else if (ready && it->nonce < tx.nonce && it->nonce + 1 == tx.nonce)
+            promoted = ready->contains(it->id);
+        else if (ready && it->nonce > tx.nonce && tx.nonce + 1 == it->nonce)
+            successor = true;
     }
     if (replaced != pool.end()) {
         auto raised = [](uint256 now, uint256 old) {
@@ -289,6 +303,9 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
             if (!restore)
                 db.save_pending(tx.id, tx.network());
         });
+        if (ready)
+            promoted = ready->erase(replaced->id) != 0;
+        successor = false;
         pool_bytes -= removed;
         pool.erase(replaced);
     } else if (!restore)
@@ -298,15 +315,36 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
     ++pool_generation;
     if (!pending.empty())
         proposal_ready.notify_one();
-    if (auto journal = db.events.lock(); journal && !restore)
-        journal->add({ChainEvent::Pending, pool.back().id, pool.back().raw});
+    if (ready && promoted) {
+        auto announce = [&](const PoolTx &entry) {
+            if (ready->insert(entry.id).second)
+                journal->add({ChainEvent::Pending, entry.id, entry.raw, entry.sender});
+        };
+        const auto &added = pool.back();
+        announce(added);
+        if (successor) {
+            // A filled gap can promote a whole run. Keep the normal admission
+            // path free of additional state reads and unrelated sender scans.
+            std::vector<const PoolTx *> later;
+            for (const auto &entry : pool)
+                if (entry.sender == added.sender && entry.nonce > added.nonce)
+                    later.push_back(&entry);
+            std::sort(later.begin(), later.end(), [](auto a, auto b) { return a->nonce < b->nonce; });
+            auto next = added.nonce;
+            for (auto entry : later) {
+                if (entry->nonce != ++next)
+                    break;
+                announce(*entry);
+            }
+        }
+    }
     return pool.back().id;
 }
 void Node::recover_pool() {
     for (auto &[id, wire] : db.pending_txs()) {
         try {
             if (db.transaction_block(id) == Hash{}) {
-                if (admit(std::move(wire), true) != id)
+                if (admit(std::move(wire), Admission::Restore) != id)
                     throw Missing("pool journal id mismatch");
                 continue;
             }
@@ -316,11 +354,9 @@ void Node::recover_pool() {
         db.save_pending(id, {});
     }
 }
-std::vector<const PoolTx *> Node::executable(const Header &parent) {
+namespace {
+std::vector<const PoolTx *> ordered_pending(const std::deque<PoolTx> &pool, auto state_nonce) {
     std::vector<const PoolTx *> out;
-    if (pool.empty())
-        return out;
-    auto store = db.state();
     // Preserve the relative arrival slots of different senders. Within
     // each sender's slots, issue only a contiguous nonce prefix.
     struct Lane {
@@ -333,9 +369,8 @@ std::vector<const PoolTx *> Node::executable(const Header &parent) {
         if (tx.sender)
             lanes[*tx.sender].txs.push_back(&tx);
     for (auto &[sender, lane] : lanes) {
-        lane.nonce = read_account(store, parent.state_root, sender).value_or(Record{}).info.nonce;
-        std::sort(lane.txs.begin(), lane.txs.end(),
-                  [](auto x, auto y) { return x->nonce < y->nonce; });
+        lane.nonce = state_nonce(sender);
+        std::sort(lane.txs.begin(), lane.txs.end(), [](auto x, auto y) { return x->nonce < y->nonce; });
     }
     for (auto &tx : pool) {
         if (!tx.sender) {
@@ -350,6 +385,15 @@ std::vector<const PoolTx *> Node::executable(const Header &parent) {
         }
     }
     return out;
+}
+} // namespace
+std::vector<const PoolTx *> Node::executable(const Header &parent) {
+    if (pool.empty())
+        return {};
+    auto store = db.state();
+    return ordered_pending(pool, [&](const Address &sender) {
+        return read_account(store, parent.state_root, sender).value_or(Record{}).info.nonce;
+    });
 }
 Json Node::pool_info(const std::string &method, const Json &params) {
     if (method == "txpool_inspect")
@@ -381,8 +425,8 @@ Json Node::pool_info(const std::string &method, const Json &params) {
     }
     return out;
 }
-void Node::pool_remove() {
-    if (pool.empty() && displaced.empty()) {
+void Node::pool_remove(std::vector<bytes> detached) {
+    if (pool.empty() && displaced.empty() && detached.empty()) {
         pool_head = {};
         return;
     }
@@ -462,12 +506,39 @@ void Node::pool_remove() {
     }
     pool_head = id;
     ++pool_generation; // A mined nonce can promote queued transactions, too.
-    for (auto &wire : retry) {
+    auto reinsert = [&](bytes wire) {
         try {
-            admit(std::move(wire));
+            admit(std::move(wire), Admission::Reorg);
         } catch (const Invalid &) {
             // Sidecars, fees and account state must still pass normal admission.
         } catch (const RpcError &) {
+        }
+    };
+    for (auto &wire : retry)
+        reinsert(std::move(wire));
+    for (auto &tx : detached) {
+        auto hash = transaction_id(tx);
+        if (db.transaction_block(hash) != Hash{})
+            continue;
+        auto old = std::find_if(recent_blobs.begin(), recent_blobs.end(),
+                                [&](auto &entry) { return entry.id == hash; });
+        if (old != recent_blobs.end())
+            tx = old->wrapper;
+        else if (tx.front() == 3)
+            continue;
+        reinsert(std::move(tx));
+    }
+    // Compare the final executable set only. A new head may fill gaps,
+    // drop stale nonces or reinject competing replacements in one reset.
+    if (auto journal = db.events.lock()) {
+        if (auto ready = journal->pending.lock()) {
+            EventLog::Pending current;
+            for (auto *tx : ordered_pending(pool, nonce)) {
+                if (!ready->contains(tx->id))
+                    journal->add({ChainEvent::Pending, tx->id, tx->raw, tx->sender});
+                current.insert(tx->id);
+            }
+            ready->swap(current);
         }
     }
 }

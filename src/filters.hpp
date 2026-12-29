@@ -9,12 +9,18 @@ struct ChainEvent {
     Kind kind;
     Hash hash;
     bytes raw;
+    // Preserve the verified sender when the transaction leaves the pool.
+    std::optional<Address> sender{};
 };
 
 // Consumers keep cursors, not copies of the event queue. The last disconnect
 // or uninstall releases the journal when there are no other consumers.
 struct EventLog {
     static constexpr size_t capacity = 8192;
+    // One snapshot of executable hashes shared by pending consumers only.
+    // A new subscription starts at the current cursor without a pool replay.
+    using Pending = std::unordered_set<Hash>;
+    std::weak_ptr<Pending> pending;
     std::deque<ChainEvent> rows;
     uint64_t next = 0;
     size_t bytes_kept = 0;
@@ -30,6 +36,7 @@ struct RpcFilter {
     std::optional<uint64_t> first, last;
     std::optional<Hash> block;
     Json criteria;
+    std::shared_ptr<EventLog::Pending> pending;
     std::unordered_set<Hash> transactions;
     RpcFilter(Kind type, uint64_t next) : kind(type), cursor(next) {}
 };
