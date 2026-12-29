@@ -2,9 +2,15 @@
 #include <simdjson.h>
 namespace eth {
 Report replay(const std::string &path, const Chain &chain, unsigned jobs) {
-    auto input = read_file(path);
-    simdjson::dom::parser parser;
-    auto doc = parser.parse(input).value();
+    // Reuse the DOM and the padded read buffer across witnesses on this worker.
+    thread_local simdjson::dom::parser parser(512 * 1024 * 1024);
+    simdjson::dom::element doc;
+    if (path.ends_with(".gz")) {
+        auto input = read_file(path);
+        doc = parser.parse(input).value();
+    } else {
+        doc = parser.load(path).value();
+    }
     auto w = doc["witness"].get_object().value();
     auto raw = unhex(doc["block"].get_string().value());
     auto b = Block::decode(raw, chain);
@@ -33,6 +39,7 @@ Report replay(const std::string &path, const Chain &chain, unsigned jobs) {
         hash = digest(data);
     });
     Store store;
+    store.witness_only = true;
     store.known.reserve(rows.size());
     for (auto &[hash, data] : rows)
         store.known.try_emplace(hash, std::move(data));

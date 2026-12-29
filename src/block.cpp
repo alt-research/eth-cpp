@@ -35,6 +35,17 @@ Chain Chain::fixture(const Json &test) {
     auto parse = [&](std::string name) {
         if (name == "BPOIncrease" || name == "BPODecrease")
             name = "Amsterdam" + name;
+        static const std::map<std::string, R> early{{"Frontier", R::FRONTIER},
+                                                    {"Homestead", R::HOMESTEAD},
+                                                    {"TangerineWhistle", R::TANGERINE_WHISTLE},
+                                                    {"SpuriousDragon", R::SPURIOUS_DRAGON},
+                                                    {"Byzantium", R::BYZANTIUM},
+                                                    {"ConstantinopleFix", R::PETERSBURG},
+                                                    {"Istanbul", R::ISTANBUL},
+                                                    {"Berlin", R::BERLIN},
+                                                    {"London", R::LONDON}};
+        if (auto it = early.find(name); it != early.end())
+            return Rules{it->second, {0, 0, 1}};
         R rev;
         if (name == "Paris")
             rev = R::PARIS;
@@ -78,8 +89,9 @@ bytes Header::encode() const {
     bytes b;
     auto append = [&](const auto &...x) { ((b += rlp::encode(x)), ...); };
     append(parent_hash, ommers_hash, coinbase, state_root, tx_root, receipt_root, View(bloom),
-           difficulty, number, gas_limit, gas_used, timestamp, extra_data, prev_randao, nonce,
-           base_fee);
+           difficulty, number, gas_limit, gas_used, timestamp, extra_data, prev_randao, nonce);
+    if (rev >= R::LONDON)
+        append(base_fee);
     if (rev >= R::SHANGHAI)
         append(withdrawal_root);
     if (rev >= R::CANCUN)
@@ -100,7 +112,7 @@ Header Header::decode(View raw, const Chain &c) {
     uint64_t diff, n, gl, gu, t;
     require(rlp::decode_multi(v, h.parent_hash, h.ommers_hash, h.coinbase, h.state_root, h.tx_root,
                               h.receipt_root, h.bloom.bytes, diff, n, gl, gu, t, h.extra_data,
-                              h.prev_randao, h.nonce, h.base_fee),
+                              h.prev_randao, h.nonce),
             "malformed header");
     h.difficulty = narrow(diff);
     h.number = narrow(n);
@@ -108,6 +120,8 @@ Header Header::decode(View raw, const Chain &c) {
     h.gas_limit = narrow(gl);
     h.timestamp = std::bit_cast<int64_t>(t);
     h.rev = c.at(t).rev;
+    if (h.rev >= R::LONDON)
+        require(rlp::decode(v, h.base_fee), "missing base fee");
     h.chain_id = c.id;
     if (h.rev >= R::SHANGHAI)
         require(rlp::decode(v, h.withdrawal_root), "withdrawals root");
@@ -137,8 +151,9 @@ static Header common(const Json &j, const Chain &c, bool engine) {
     h.timestamp = std::bit_cast<int64_t>(u64(j.at("timestamp")));
     h.extra_data = data_of(j.at("extraData"));
     h.prev_randao = field<Bytes32>(j.at(engine ? "prevRandao" : "mixHash"));
-    h.base_fee = u64(j.at("baseFeePerGas"));
     h.rev = c.at(h.timestamp).rev;
+    if (h.rev >= R::LONDON)
+        h.base_fee = u64(j.at("baseFeePerGas"));
     h.chain_id = c.id;
     if (h.rev >= R::CANCUN) {
         h.blob_gas_used = u64(j.at("blobGasUsed"));
@@ -223,7 +238,18 @@ Block Block::decode(View raw, const Chain &c) {
                 "bad transaction envelope");
         b.txs.emplace_back(tx.is_list ? tx.raw : tx.payload);
     }
-    require(sublist(body).empty(), "post-merge ommers");
+    auto uncles = take(body);
+    require(uncles.is_list && digest(uncles.raw) == b.h.ommers_hash, "ommers hash");
+    if (b.h.rev >= R::PARIS)
+        require(uncles.payload.empty(), "post-merge ommers");
+    while (!uncles.payload.empty()) {
+        auto u = Header::decode(take(uncles.payload).raw, c);
+        require(b.uncles.size() < 2 && u.number < b.h.number && b.h.number - u.number <= 6 &&
+                    (b.uncles.empty() || b.uncles.front().hash != u.hash),
+                "ommer age or duplicate");
+        b.h.ommers.push_back({u.coinbase, uint32_t(b.h.number - u.number)});
+        b.uncles.push_back(std::move(u));
+    }
     if (b.h.rev >= R::SHANGHAI) {
         auto ws = sublist(body);
         while (!ws.empty()) {
@@ -247,7 +273,10 @@ bytes Block::encode() const {
             t += rlp::encode(tx);
     }
     body += list(t);
-    body += uint8_t(0xc0);
+    bytes ommers;
+    for (auto &u : uncles)
+        ommers += u.encode();
+    body += list(ommers);
     if (h.rev >= R::SHANGHAI)
         body += rlp::encode(h.withdrawals);
     return list(body);
@@ -266,6 +295,12 @@ Block Block::payload(const Json &params, const Chain &c, unsigned version) {
                                                  : want == 3 ? 3
                                                              : 1),
             "wrong payload version or arity");
+    auto supplied = [&](const char *name) { return j.contains(name) && !j.at(name).is_null(); };
+    require(want >= 5 || (!supplied("slotNumber") && !supplied("blockAccessList")),
+            "premature Amsterdam fields");
+    require(want >= 3 || (!supplied("blobGasUsed") && !supplied("excessBlobGas")),
+            "premature Cancun fields");
+    require(want >= 2 || !supplied("withdrawals"), "premature withdrawals");
     require(j.at("transactions").is_array(), "transactions array");
     for (auto &tx : j.at("transactions")) {
         b.txs.push_back(data_of(tx));
@@ -305,16 +340,47 @@ Block Block::payload(const Json &params, const Chain &c, unsigned version) {
         require(b.encode().size() <= 8388608, "block too large");
     return b;
 }
+// Frontier through London fixed-fork test rules. Historical Ethash seals are outside
+// the scope of the transition runner. Keep bomb arithmetic bounded on bad inputs.
+static int64_t difficulty(const Header &h, const Header &parent) {
+    const auto elapsed = uint64_t(h.timestamp) - uint64_t(parent.timestamp);
+    int64_t factor;
+    int64_t delay = 0;
+    if (h.rev == R::FRONTIER)
+        factor = elapsed < 13 ? 1 : -1;
+    else if (h.rev < R::BYZANTIUM)
+        factor = 1 - int64_t(std::min<uint64_t>(100, elapsed / 10));
+    else {
+        factor = std::max<int64_t>(-99, (parent.ommers_hash == EmptyListHash ? 1 : 2) -
+                                            int64_t(std::min<uint64_t>(101, elapsed / 9)));
+        delay = h.rev == R::BYZANTIUM ? 3000000
+                : h.rev < R::BERLIN   ? 5000000
+                : h.rev == R::BERLIN  ? 9000000
+                                      : 9700000;
+    }
+    const int64_t exponent = (std::max<int64_t>(h.number - delay, 0) / 100000) - 2;
+    require(exponent < 63, "difficulty bomb overflow");
+    auto adjustment = (parent.difficulty / 2048) * factor;
+    require(adjustment < 0 || parent.difficulty <= INT64_MAX - adjustment, "difficulty overflow");
+    auto d = std::max<int64_t>(131072, parent.difficulty + adjustment);
+    auto bomb = exponent < 0 ? 0 : int64_t{1} << exponent;
+    require(d <= INT64_MAX - bomb, "difficulty overflow");
+    return d + bomb;
+}
 void validate_header(const Header &h, const Header &p, const Chain &c) {
     require(h.parent_hash == p.hash && h.number > 0 && h.number - 1 == p.number, "wrong parent");
     require(uint64_t(h.timestamp) > uint64_t(p.timestamp), "timestamp");
-    require(h.extra_data.size() <= 32 && h.difficulty == 0 && h.nonce == bytes(8, 0) &&
-                h.ommers_hash == EmptyListHash,
-            "PoS header");
+    require(h.extra_data.size() <= 32, "extra data too long");
+    if (h.rev < R::PARIS)
+        require(h.difficulty == difficulty(h, p), "difficulty");
+    else
+        require(h.difficulty == 0 && h.nonce == bytes(8, 0) && h.ommers_hash == EmptyListHash,
+                "PoS header");
     require(p.gas_limit >= 5000 && h.gas_limit >= 5000 && h.gas_used <= h.gas_limit &&
                 std::abs(h.gas_limit - p.gas_limit) < p.gas_limit / 1024,
             "gas limit");
-    require(calc_base_fee(p.gas_limit, p.gas_used, p.base_fee) == h.base_fee, "wrong base fee");
+    if (h.rev >= R::LONDON)
+        require(calc_base_fee(p.gas_limit, p.gas_used, p.base_fee) == h.base_fee, "wrong base fee");
     if (h.rev >= R::CANCUN) {
         auto bp = c.at(h.timestamp).blob;
         auto prev = p.excess_blob_gas.value_or(0);

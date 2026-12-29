@@ -30,6 +30,7 @@ struct Header : BlockInfo {
 struct Block {
     Header h;
     std::vector<bytes> txs;
+    std::vector<Header> uncles;
     std::optional<std::vector<Hash>> expected_blobs;
     static Block decode(View, const Chain &);
     static Block payload(const Json &params, const Chain &, unsigned version);
@@ -41,7 +42,9 @@ struct History : BlockHashes {
     Hash get_block_hash(int64_t n) const noexcept override;
     void check() const;
 };
+Transaction signed_transaction(View raw);
 struct Result {
+    uint256 value{};
     std::vector<bytes> receipts;
     std::vector<Requests> requests;
     bytes bal;

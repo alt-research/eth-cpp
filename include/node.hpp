@@ -1,0 +1,63 @@
+#pragma once
+#include "block.hpp"
+#include <sqlite3.h>
+#include <deque>
+
+namespace eth {
+class Database {
+    sqlite3 *db = nullptr;
+    sqlite3_stmt *query = nullptr, *write = nullptr;
+    void sql(const char *);
+    void check(int code);
+    bytes object(const std::string &k);
+    std::optional<bytes> get(const std::string &k);
+    void put(const std::string &k, View data);
+    void mark(const std::string &k, const Hash &h);
+
+  public:
+    explicit Database(const std::string &path);
+    ~Database();
+    Database(const Database &) = delete;
+    Database &operator=(const Database &) = delete;
+    Chain chain;
+    Header start(const Json &spec);
+    Store state();
+    bool has(const Hash &id);
+    Header header(const Hash &id);
+    Block block(const Hash &id);
+    bytes receipts(const Hash &id);
+    History history(const Header &parent);
+    void save(const Block &b, const Result &result, const Store &s, Hash config = {});
+    Hash tag(const std::string &name);
+    Hash canonical(int64_t n);
+    Hash transaction_block(const Hash &tx);
+    std::vector<bytes> choose(const Header &head, const Hash &safe, const Hash &finalized);
+};
+struct RpcError : std::runtime_error {
+    int code;
+    RpcError(int c, const std::string &text) : std::runtime_error(text), code(c) {}
+};
+class Node {
+    Database db;
+    unsigned jobs;
+    std::deque<std::pair<std::string, Json>> pending;
+    std::deque<bytes> pool;
+    size_t pool_bytes = 0;
+    Json transaction(const Hash &, bool);
+    Json logs(const Json &);
+    Json submit(const Json &, unsigned);
+    Json choose(const Json &, unsigned);
+    Json build(const Header &, const Json &, unsigned);
+    void pool_remove(const Block &);
+    Hash resolve_tag(const Json &);
+
+  public:
+    explicit Node(const Json &fixture);
+    Node(const std::string &path, const Json &genesis, unsigned workers);
+    Json request(const std::string &method, const Json &params);
+};
+Json tx_json(View raw, const Header *header = nullptr, size_t index = 0);
+Json receipt_list(const Block &b, View raw, bool detailed);
+void reorg_case(const Json &test);
+int serve(int argc, char **argv);
+} // namespace eth

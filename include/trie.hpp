@@ -3,6 +3,8 @@
 namespace eth {
 // Only content-addressed bytes enter the store. A new block owns its writes until validated.
 struct Store {
+    const Store *base = nullptr;
+    bool witness_only = false;
     Data known;
     Data writes;
     std::function<bytes(const Hash &)> load;

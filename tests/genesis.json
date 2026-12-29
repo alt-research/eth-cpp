@@ -1,0 +1,18 @@
+{
+  "config": {
+    "chainId": 31337,
+    "londonBlock": 0,
+    "terminalTotalDifficulty": 0,
+    "shanghaiTime": 0,
+    "cancunTime": 0
+  },
+  "nonce": "0x0",
+  "timestamp": "0x0",
+  "gasLimit": "0x1c9c380",
+  "baseFeePerGas": "0x3b9aca00",
+  "alloc": {
+    "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf": {
+      "balance": "1000000000000000000"
+    }
+  }
+}

@@ -6,6 +6,12 @@ const bytes &Store::get(const Hash &key) {
         return it->second;
     if (auto it = known.find(key); it != known.end())
         return it->second;
+    if (base) {
+        if (auto it = base->writes.find(key); it != base->writes.end())
+            return it->second;
+        if (auto it = base->known.find(key); it != base->known.end())
+            return it->second;
+    }
     if (!load)
         throw Missing("missing node or code " + hex_data(key));
     auto raw = load(key);
@@ -180,6 +186,19 @@ bytes lookup(Store &s, const Hash &root, View path) {
         return {};
     View raw = s.get(root);
     for (;;) {
+        // A full branch of 16 hashed children occupies 529 payload bytes.
+        // Most high-level lookups traverse several. Check the fixed layout before indexing.
+        if (raw.size() == 532 && raw[0] == 0xf9 && raw[1] == 2 && raw[2] == 17 && raw.back() == 0x80) {
+            bool full = true;
+            for (unsigned i = 0; i < 16; ++i)
+                full &= (raw[3 + i * 33] == 0xa0);
+            if (full) {
+                require(!path.empty() && path.front() < 16, "unexpected branch");
+                raw = s.get(fixed<Hash>(raw.substr(4 + 33 * path.front(), 32)));
+                path.remove_prefix(1);
+                continue;
+            }
+        }
         Node node(raw);
         if (node.branch) {
             require(!path.empty(), "unexpected branch");

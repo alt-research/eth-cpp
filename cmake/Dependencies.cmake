@@ -39,3 +39,9 @@ target_compile_options(vm PRIVATE -Wno-attributes -Wno-unknown-attributes -Wno-i
 target_link_libraries(vm PRIVATE blst secp256k1)
 add_library(simd STATIC ${simdjson_SOURCE_DIR}/singleheader/simdjson.cpp)
 target_include_directories(simd SYSTEM PUBLIC ${simdjson_SOURCE_DIR}/singleheader)
+
+# Use evmone's recommended inlining limits for the baseline dispatch loop.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_source_files_properties("${evm}/lib/evmone/baseline_execution.cpp" PROPERTIES
+        COMPILE_OPTIONS "--param=inline-unit-growth=100;--param=large-function-growth=200")
+endif()

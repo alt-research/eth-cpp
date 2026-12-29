@@ -1,0 +1,131 @@
+"""Loopback integration test. Uses an offline transfer signed for the local chain only."""
+import base64
+from contextlib import contextmanager
+import hashlib
+import hmac
+import http.client
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+ZERO = "0x" + "00" * 32
+TO = "0x" + "00" * 19 + "42"
+SENDER = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf"
+RAW = ("0xf8688084773594008252089400000000000000000000000000000000000000428301e2408082f4f5"
+       "a04c3ffd50016f2cbdea4e72203b2b156b8b7a3feae0d2af2bb2467071ee52439e"
+       "a05a3a6bf329eec3b046a114cdeb168562b441c180af9408023dcec4d3b2bce2bd")
+
+
+def enc(value):
+    return base64.urlsafe_b64encode(value).rstrip(b"=")
+
+
+@contextmanager
+def start(directory):
+    path = Path(__file__).with_name("genesis.json")
+    cmd = [sys.argv[1], "serve", "--genesis", str(path), "--data", str(directory), "--port", "0"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
+    try:
+        line = proc.stdout.readline()
+        assert line.startswith("listening"), line
+        port = int(line.rsplit(":", 1)[1])
+        key = bytes.fromhex((directory / "jwt.hex").read_text()[2:])
+        assert (directory / "jwt.hex").stat().st_mode & 0o077 == 0
+
+        def call(method, *params, age=0, forged=False, error=None):
+            claims = json.dumps({"iat": int(time.time()) - age}).encode()
+            msg = enc(b'{"alg":"HS256","typ":"JWT"}') + b"." + enc(claims)
+            tag = hmac.digest(b"wrong" if forged else key, msg, "sha256")
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            body = json.dumps(dict(jsonrpc="2.0", id=5, method=method, params=params))
+            conn.request("POST", "/", body, {"Authorization": "Bearer " + (msg + b"." + enc(tag)).decode(),
+                                           "Content-Type": "application/json"})
+            resp = conn.getresponse()
+            data = resp.read()
+            conn.close()
+            if age or forged:
+                assert resp.status == 401
+                return
+            assert resp.status == 200, data
+            reply = json.loads(data)
+            assert reply["id"] == 5
+            if error is not None:
+                assert reply["error"]["code"] == error, reply
+                return
+            assert "result" in reply, reply
+            return reply["result"]
+
+        yield call
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def fc(head, finalized=ZERO):
+    return dict(headBlockHash=head, safeBlockHash=finalized, finalizedBlockHash=finalized)
+
+
+def check(directory):
+    with start(directory) as rpc:
+        rpc("eth_chainId", age=120)
+        rpc("eth_chainId", forged=True)
+        assert rpc("eth_chainId") == "0x7a69"
+        genesis = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        assert rpc("engine_forkchoiceUpdatedV3", fc("0x" + "aa" * 32), None)["payloadStatus"]["status"] == "SYNCING"
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient="0x" + "11" * 20,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+
+        def build():
+            choice = rpc("engine_forkchoiceUpdatedV3", fc(genesis), attrs)
+            proposal = rpc("engine_getPayloadV3", choice["payloadId"])
+            block = proposal["executionPayload"]
+            assert rpc("engine_newPayloadV3", dict(block, stateRoot=ZERO), [], ZERO)["status"] == "INVALID"
+            assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+            assert rpc("engine_newPayloadV3", block, [ZERO], ZERO)["status"] == "INVALID"
+            return block
+
+        original = attrs.copy()
+        attrs.update(timestamp="0xd", withdrawals=[dict(index="0x0", validatorIndex="0x1", address=TO, amount="0x2")])
+        b = build()
+        assert b["transactions"] == []
+        second = b["blockHash"]
+        attrs = original
+        tx = rpc("eth_sendRawTransaction", RAW)
+        assert rpc("eth_getTransactionByHash", tx)["blockHash"] is None
+        a = build()
+        assert a["transactions"] == [RAW] and a["gasUsed"] == "0x5208", a
+        assert rpc("eth_blockNumber") == "0x0"
+        first = a["blockHash"]
+        assert rpc("engine_forkchoiceUpdatedV3", fc(first), None)["payloadStatus"]["status"] == "VALID"
+        assert rpc("eth_getBlockByHash", first, False)["transactions"] == [tx]
+        receipt = rpc("eth_getTransactionReceipt", tx)
+        assert receipt["status"] == "0x1" and receipt["gasUsed"] == "0x5208" and receipt["from"] == SENDER
+        assert receipt["transactionHash"] == tx and receipt["blockHash"] == first
+        assert rpc("eth_getBlockReceipts", "latest") == [receipt]
+        assert rpc("eth_getBlockByNumber", "latest", True)["transactions"] == [rpc("eth_getTransactionByHash", tx)]
+        assert rpc("eth_getLogs", {"fromBlock": "earliest"}) == []
+        assert rpc("eth_getBalance", TO, "latest") == hex(123456)
+        assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x1"
+        assert rpc("eth_getBalance", TO, "earliest") == "0x0"
+        rpc("engine_forkchoiceUpdatedV3", fc(second, first), None, error=-38002)
+        rpc("engine_forkchoiceUpdatedV3", fc(second, second), None)
+        rpc("engine_forkchoiceUpdatedV3", fc(first), None, error=-38006)
+        stale = rpc("engine_forkchoiceUpdatedV3", fc(genesis), attrs)
+        assert stale["payloadStatus"]["status"] == "VALID" and stale["payloadId"] is None
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == second
+        assert rpc("eth_getTransactionReceipt", tx) is None
+        assert rpc("eth_getTransactionByHash", tx)["blockHash"] is None
+        assert rpc("eth_getBalance", TO, "finalized") == hex(2_000_000_000)
+    with start(directory) as rpc:
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == second
+        assert rpc("eth_getBalance", TO, {"blockHash": first}) == hex(123456)
+        assert rpc("eth_getBalance", TO, "latest") == hex(2_000_000_000)
+        assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x0"
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        check(Path(folder))

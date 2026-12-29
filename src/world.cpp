@@ -119,23 +119,35 @@ void World::apply(const StateDiff &d) {
         c.changed = true;
     }
 }
-Hash World::commit() {
+Hash World::commit(unsigned jobs) {
     check();
     std::vector<Edit> edits;
+    std::vector<Cached *> changes;
     for (auto &[addr, c] : accounts) {
         if (!c.changed)
             continue;
-        auto &edit = edits.emplace_back(Edit{path_of(addr), {}});
-        if (!c.record)
-            continue;
-        auto &r = *c.record;
-        std::vector<Edit> slots;
-        slots.reserve(c.dirty.size());
-        for (auto &[k, v] : c.dirty)
-            slots.push_back({slot_path(k), slot_value(v)});
-        r.storage = update(store, r.storage, slots);
-        edit.value = encode_record(r);
+        edits.push_back({path_of(addr), {}});
+        changes.push_back(&c);
     }
+    // Storage tries are disjoint. During witness replay workers read one immutable
+    // store and produce independent roots. Only block import needs to retain nodes.
+    const bool split = jobs > 1 && store.witness_only && changes.size() >= 32;
+    parallel_for(changes.size(), split ? jobs : 1, [&](size_t i) {
+        auto &c = *changes[i];
+        if (!c.record)
+            return;
+        auto &r = *c.record;
+        if (!c.dirty.empty()) {
+            std::vector<Edit> slots;
+            slots.reserve(c.dirty.size());
+            for (auto &[k, v] : c.dirty)
+                slots.push_back({slot_path(k), slot_value(v)});
+            Store local;
+            local.base = &store;
+            r.storage = update(split ? local : store, r.storage, slots);
+        }
+        edits[i].value = encode_record(r);
+    });
     return update(store, root, edits);
 }
 } // namespace eth

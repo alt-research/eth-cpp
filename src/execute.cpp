@@ -41,6 +41,12 @@ void verify_hash(const Hash &actual, const Hash &expected, const char *name) {
                       hex_data(expected));
 }
 } // namespace
+Transaction signed_transaction(View raw) {
+    auto tx = decode_transaction(raw);
+    require(tx.has_value(), "invalid transaction encoding");
+    tx->sender = sender(*tx, raw);
+    return std::move(*tx);
+}
 Result execute(Store &store, History &history, const Header &parent, Block &block, const Chain &c,
                unsigned jobs, bool build) {
     auto &h = block.h;
@@ -52,7 +58,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     const bool amsterdam = h.rev >= Revision::AMSTERDAM;
     if (h.rev >= Revision::CANCUN)
         h.blob_base_fee = compute_blob_gas_price(bp, *h.excess_blob_gas);
-    auto tx_root = ordered_root(block.txs);
+    auto tx_root = build ? Hash{} : ordered_root(block.txs);
     auto withdrawals = withdrawal_root(h.withdrawals);
     if (!build) {
         verify_hash(tx_root, h.tx_root, "transactions root");
@@ -60,12 +66,8 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
             verify_hash(withdrawals, h.withdrawal_root, "withdrawals root");
     }
     std::vector<Transaction> txs(block.txs.size());
-    parallel_for(txs.size(), txs.size() < 12 ? 1 : jobs, [&](size_t i) {
-        auto tx = decode_transaction(block.txs[i]);
-        require(tx.has_value(), "invalid transaction encoding");
-        tx->sender = sender(*tx, block.txs[i]);
-        txs[i] = std::move(*tx);
-    });
+    parallel_for(txs.size(), txs.size() < 12 ? 1 : jobs,
+                 [&](size_t i) { txs[i] = signed_transaction(block.txs[i]); });
     if (block.expected_blobs) {
         std::vector<Hash> hashes;
         for (auto &tx : txs)
@@ -85,22 +87,39 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         }
         world.apply(diff);
     };
+    // Before EIP-4399 opcode 0x44 reads difficulty. Preserve the original mix digest
+    // in the header for hashing and use a separate context only on those forks.
+    std::optional<BlockInfo> historical;
+    if (h.rev < Revision::PARIS) {
+        historical = h;
+        historical->prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
+    }
+    const BlockInfo &env = historical ? *historical : static_cast<const BlockInfo &>(h);
     apply(0, system_call_block_start(world, h, history, h.rev, vm, context));
     int64_t regular = h.gas_limit, state_left = h.gas_limit, cumulative = 0;
     int64_t blobs = max_blob_gas_per_block(bp);
     std::vector<TransactionReceipt> receipts;
     receipts.reserve(txs.size());
     Result out;
+    std::vector<bytes> selected;
     out.receipts.reserve(txs.size());
     for (size_t i = 0; i < txs.size(); ++i) {
         auto &tx = txs[i];
         auto valid = validate_transaction(world, h, tx, h.rev, regular, state_left, blobs);
         world.check();
-        if (auto err = std::get_if<std::error_code>(&valid))
+        if (auto err = std::get_if<std::error_code>(&valid)) {
+            if (build)
+                continue;
             throw Invalid("tx " + std::to_string(i) + " " + err->message());
-        auto r = transition(world, h, history, tx, h.rev, vm, context,
+        }
+        auto r = transition(world, env, history, tx, h.rev, vm, context,
                             std::get<TransactionProperties>(valid));
-        apply(i + 1, r.state_diff);
+        apply(receipts.size() + 1, r.state_diff);
+        if (build) {
+            selected.push_back(std::move(block.txs[i]));
+            out.value += uint256{uint64_t(r.gas_used)} *
+                         std::min(tx.max_priority_gas_price, tx.max_gas_price - h.base_fee);
+        }
         r.output = {};
         r.state_diff = {};
         regular -= r.block_gas_used - r.state_gas_used;
@@ -108,11 +127,23 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         blobs -= static_cast<int64_t>(tx.blob_gas_used());
         cumulative += r.gas_used;
         r.cumulative_gas_used = cumulative;
+        if (h.rev < Revision::BYZANTIUM)
+            r.post_state = world.commit();
         out.receipts.push_back(rlp_encode(r));
         receipts.push_back(std::move(r));
     }
-    const auto end = txs.size() + 1;
-    apply(end, finalize(world, h.rev, h.coinbase, std::nullopt, {}, h.withdrawals));
+    if (build) {
+        block.txs = std::move(selected);
+        tx_root = ordered_root(block.txs);
+    }
+    const auto end = receipts.size() + 1;
+    std::optional<uint64_t> reward;
+    if (h.rev < Revision::PARIS)
+        reward = (h.rev < Revision::BYZANTIUM    ? 5
+                  : h.rev < Revision::PETERSBURG ? 3
+                                                 : 2) *
+                 1000000000000000000ULL;
+    apply(end, finalize(world, h.rev, h.coinbase, reward, h.ommers, h.withdrawals));
     if (h.rev >= Revision::PRAGUE) {
         // The EVM library's deposit decoder uses mainnet's contract. Filter by chain first.
         auto deposit = DEPOSIT_CONTRACT_ADDRESS;
@@ -150,7 +181,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     auto bloom = compute_bloom_filter(receipts);
     auto receipt_root = ordered_root(out.receipts);
     auto requests = calculate_requests_hash(out.requests);
-    auto state_root = world.commit();
+    auto state_root = world.commit(jobs);
     if (build) {
         h.tx_root = tx_root;
         h.withdrawal_root = withdrawals;

@@ -1,10 +1,76 @@
-#include "block.hpp"
+#include "node.hpp"
 #include <atomic>
+#include <evmone/vm.hpp>
+#include <evmone/vm_context.hpp>
 #include <filesystem>
 #include <iostream>
 #include <mutex>
 namespace eth {
 namespace {
+// State-test BLOCKHASH uses the hash of a decimal block height.
+struct TestHistory final : BlockHashes {
+    Hash get_block_hash(int64_t n) const noexcept override {
+        auto s = std::to_string(n);
+        return keccak256({reinterpret_cast<const uint8_t *>(s.data()), s.size()});
+    }
+};
+Rules state_rules(const std::string &fork, const Json &cfg, uint64_t timestamp) {
+    return Chain::fixture(Json{{"network", fork}, {"config", cfg}}).at(timestamp);
+}
+void state_case(const Json &test, const Json &expected, const Rules &rules) {
+    const auto &env = test.at("env");
+    BlockInfo h;
+    h.chain_id = u64(test.at("config").at("chainid"));
+    h.number = u64(env.at("currentNumber"));
+    h.timestamp = std::bit_cast<int64_t>(u64(env.at("currentTimestamp")));
+    h.coinbase = field<Address>(env.at("currentCoinbase"));
+    h.gas_limit = u64(env.at("currentGasLimit"));
+    if (env.contains("currentBaseFee"))
+        h.base_fee = u64(env.at("currentBaseFee"));
+    if (env.contains("currentRandom"))
+        h.prev_randao = field<Bytes32>(env.at("currentRandom"));
+    if (env.contains("currentDifficulty"))
+        h.difficulty = u64(env.at("currentDifficulty"));
+    if (rules.rev < Revision::PARIS)
+        h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
+    if (env.contains("currentExcessBlobGas")) {
+        h.excess_blob_gas = u64(env.at("currentExcessBlobGas"));
+        h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);
+    }
+    if (env.contains("slotNumber"))
+        h.slot_number = u64(env.at("slotNumber"));
+    thread_local VM vm;
+    thread_local VMContext ctx;
+    Store store;
+    auto root = allocate(store, test.at("pre"));
+    World world(store, root);
+    TestHistory history;
+    std::optional<Transaction> tx;
+    try {
+        tx = signed_transaction(data_of(expected.at("txbytes")));
+    } catch (const Invalid &) {
+        if (!expected.contains("expectException"))
+            throw;
+    }
+    bool accepted = false;
+    Hash logs = EmptyListHash;
+    if (tx) {
+        auto valid = validate_transaction(world, h, *tx, rules.rev, h.gas_limit, h.gas_limit,
+                                          max_blob_gas_per_block(rules.blob));
+        world.check();
+        if (auto props = std::get_if<TransactionProperties>(&valid)) {
+            accepted = true;
+            auto r = transition(world, h, history, *tx, rules.rev, vm, ctx, *props);
+            world.apply(r.state_diff);
+            logs = digest(rlp::encode(r.logs));
+        } else if (!expected.contains("expectException"))
+            throw Invalid(std::get<std::error_code>(valid).message());
+    }
+    require(accepted != expected.contains("expectException"),
+            "unexpected state transaction acceptance");
+    require(world.commit() == field<Hash>(expected.at("hash")), "state test root mismatch");
+    require(logs == field<Hash>(expected.at("logs")), "state test log hash mismatch");
+}
 void check_case(const Json &test, const Chain &c, bool engine) {
     Store db;
     auto genesis = Header::from_json(test.at("genesisBlockHeader"), c);
@@ -16,6 +82,7 @@ void check_case(const Json &test, const Chain &c, bool engine) {
     }
     auto last = genesis.hash;
     std::unordered_map<Hash, Header> heads{{last, genesis}};
+    std::unordered_map<Hash, std::vector<Hash>> included;
     for (auto &entry : test.at(engine ? "engineNewPayloads" : "blocks")) {
         bool reject = entry.contains("expectException") || entry.contains("validationError") ||
                       entry.contains("errorCode");
@@ -32,6 +99,18 @@ void check_case(const Json &test, const Chain &c, bool engine) {
                 history.hashes.emplace(ancestor->second.number, ancestor->first);
                 ancestor = heads.find(ancestor->second.parent_hash);
             }
+            for (auto &ommer : b.uncles) {
+                require(ommer.number > 0 && history.hashes.contains(ommer.number - 1) &&
+                            history.hashes.at(ommer.number - 1) == ommer.parent_hash &&
+                            history.hashes.at(ommer.number) != ommer.hash,
+                        "ommer ancestry");
+                validate_header(ommer, heads.at(ommer.parent_hash), c);
+                for (auto height = ommer.number + 1; height < b.h.number; ++height) {
+                    auto &past = included[history.hashes.at(height)];
+                    require(std::find(past.begin(), past.end(), ommer.hash) == past.end(),
+                            "already included ommer");
+                }
+            }
             execute(db, history, it->second, b, c, 1);
         } catch (const Invalid &) {
             if (reject)
@@ -44,6 +123,8 @@ void check_case(const Json &test, const Chain &c, bool engine) {
         }
         require(!reject, "accepted a block expected to fail");
         last = b.h.hash;
+        for (auto &u : b.uncles)
+            included[last].push_back(u.hash);
         heads.emplace(last, std::move(b.h));
     }
     require(last == field<Hash>(test.at("lastblockhash")), "last block hash mismatch");
@@ -72,6 +153,40 @@ int fixtures(const std::string &dir, unsigned jobs) {
         try {
             auto file = Json::parse(read_file(paths[i].string()));
             for (auto &[name, test] : file.items()) {
+                if (test.contains("steps")) {
+                    try {
+                        reorg_case(test);
+                        ++passed;
+                    } catch (const std::exception &e) {
+                        fail(name, e);
+                    }
+                    continue;
+                }
+                if (test.contains("post") && test.contains("env") && test.contains("config")) {
+                    for (auto &[fork, rows] : test.at("post").items()) {
+                        for (auto &entry : rows) {
+                            if (!entry.contains("txbytes")) {
+                                ++skipped;
+                                continue;
+                            }
+                            try {
+                                Rules rules;
+                                try {
+                                    rules = state_rules(fork, test.at("config"),
+                                                        u64(test.at("env").at("currentTimestamp")));
+                                } catch (const Missing &) {
+                                    ++skipped;
+                                    continue;
+                                }
+                                state_case(test, entry, rules);
+                                ++passed;
+                            } catch (const std::exception &e) {
+                                fail(name, e);
+                            }
+                        }
+                    }
+                    continue;
+                }
                 bool engine = test.contains("engineNewPayloads");
                 if (!engine && !test.contains("blocks")) {
                     ++skipped;

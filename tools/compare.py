@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Alternate whole CLI invocations on the same uncompressed witnesses and compare all results."""
+"""Alternate CLI invocations on the same uncompressed witnesses and compare every result."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -11,15 +12,31 @@ import subprocess
 import time
 
 
-def run(cmd, files):
-    start = time.perf_counter()
+def invoke(cmd, files):
     result = subprocess.run(cmd + files, capture_output=True, text=True)
-    elapsed = time.perf_counter() - start
     if result.returncode:
         raise RuntimeError(result.stderr[-1600:] + result.stdout[-500:])
     rows = re.findall(r"^(\d+) (0x[0-9a-f]{64}) is valid, with (\d+) gas$", result.stdout, re.M)
-    if len(rows) != len(files) or len(set(x[0] for x in rows)) != len(files):
-        raise RuntimeError("Expected one unique validated block per file. " + result.stdout[-400:])
+    if len(rows) != len(files):
+        raise RuntimeError("Expected one validated block per file. " + result.stdout[-400:])
+    return rows
+
+
+def run(cmd, files, cpus):
+    start = time.perf_counter()
+    if cpus:
+        # Mirror the client's round-robin scheduling with a process per core.
+        rows = [None] * len(files)
+        with ThreadPoolExecutor(len(cpus)) as executor:
+            futures = [executor.submit(invoke, ["taskset", "-c", cpu] + cmd, files[i::len(cpus)])
+                       for i, cpu in enumerate(cpus)]
+            for i, future in enumerate(futures):
+                rows[i::len(cpus)] = future.result()
+    else:
+        rows = invoke(cmd, files)
+    elapsed = time.perf_counter() - start
+    if len(set(x[0] for x in rows)) != len(files):
+        raise RuntimeError("duplicate output block")
     return elapsed, rows
 
 
@@ -32,18 +49,26 @@ def main():
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--batch", action="store_true")
     p.add_argument("--cpus", help="Linux CPU affinity, e.g. 2,3,4,5")
+    p.add_argument("--reference-name", default="eth-rattle", choices=["eth-rattle", "geth"])
+    p.add_argument("--shard-reference", action="store_true",
+                   help="For batch comparisons use one reference process per CPU")
     args = p.parse_args()
-    if args.cpus:
-        os.sched_setaffinity(0, set(map(int, args.cpus.split(","))))
+    cpus = args.cpus.split(",") if args.cpus else []
+    if cpus:
+        os.sched_setaffinity(0, set(map(int, cpus)))
     if args.rounds < 1 or any(not f.endswith(".json") for f in args.files):
         p.error("need positive rounds and uncompressed .json files")
+    if args.shard_reference and (not args.batch or len(cpus) != args.jobs or len(cpus) > len(args.files)):
+        p.error("sharding needs --batch with one CPU per job and at least one file per job")
+    ref = args.reference_name
     commands = {"eth-cpp": [args.client, "replay", "--jobs", str(args.jobs)] + (["--batch"] if args.batch else []),
-                "eth-rattle": [args.reference]}
+                ref: [args.reference]}
     times = {k: [] for k in commands}
     expected = None
     for i in range(args.rounds + 1):
         for name in (list(commands) if i % 2 else list(reversed(commands))):
-            seconds, rows = run(commands[name], args.files)
+            shards = cpus if name == ref and args.shard_reference else []
+            seconds, rows = run(commands[name], args.files, shards)
             if expected is None:
                 expected = rows
             if rows != expected:
@@ -54,9 +79,11 @@ def main():
     medians = {k: statistics.median(v) for k, v in times.items()}
     print(json.dumps(dict(first=expected[0][0], last=expected[-1][0], count=len(expected), gas=gas,
         jobs=args.jobs, batch=args.batch, cpus=args.cpus, rounds=args.rounds, seconds=times,
+        sharded_reference=args.shard_reference,
+        inputs_sha256=hashlib.sha256(b"".join(hashlib.sha256(Path(f).read_bytes()).digest() for f in args.files)).hexdigest(),
         binary_sha256={k: hashlib.sha256(Path(v[0]).read_bytes()).hexdigest() for k, v in commands.items()},
         median_mgas_s={k: gas / 1e6 / v for k, v in medians.items()},
-        throughput_ratio=medians["eth-rattle"] / medians["eth-cpp"]), indent=2))
+        throughput_ratio=medians[ref] / medians["eth-cpp"]), indent=2))
 
 
 if __name__ == "__main__":

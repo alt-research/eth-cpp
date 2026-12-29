@@ -1,4 +1,5 @@
 #include "block.hpp"
+#include "node.hpp"
 #include <iostream>
 #include <chrono>
 namespace eth {
@@ -6,6 +7,8 @@ int run(int argc, char **argv) {
     if (argc < 2)
         throw Invalid("use replay, fixtures or serve");
     std::string cmd = argv[1];
+    if (cmd == "serve")
+        return serve(argc, argv);
     std::vector<std::string> paths;
     unsigned jobs = 1;
     Chain c;
