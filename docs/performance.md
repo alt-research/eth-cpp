@@ -1,5 +1,54 @@
 # Execution and RPC performance
 
+## Cross-client replay
+
+The [Linux conformance build](conformance.json) processed 115 mainnet witnesses, blocks 26,687,151 through 26,687,265, with 3,345,712,583 gas. [All timed rounds](replay-vs-clients.json) contain the input and binary digests. Rates are millions of gas per second, calculated from median wall time. Each row is a separate paired measurement.
+
+| Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
+| --- | --- | ---: | ---: | ---: |
+| Ordered | Ethrex | 345.16 | 151.84 | 2.27× |
+| Ordered | eth-rattle | 336.09 | 220.96 | 1.52× |
+| Ordered | Geth | 348.30 | 85.90 | 4.05× |
+| Batch | Ethrex | 1,499.16 | 1,113.03 | 1.35× |
+| Batch | eth-rattle | 1,465.82 | 1,057.77 | 1.39× |
+| Batch | Geth | 1,483.87 | 379.00 | 3.92× |
+
+The shared x86-64 Linux dev VM restricted both programs to logical CPUs 4–11. [The harness](../tools/compare.py) used one warmup per binary and three timed rounds in alternating order. It includes process startup, input parsing and verification, and compares every height, hash and gas count. Ordered replay uses an eight-job C++ pipeline and a single reference CLI process with its own concurrency. In batch mode the harness distributes independent inputs to eight reference processes by file size. Each process gets one CPU. The C++ client uses one process with eight workers.
+
+The C++ mainnet execution path uses evmone. The [Ethrex adapter](../tools/ethrex/main.rs) calls the pinned Ethrex guest program's stateless validation with LEVM. The Geth and eth-rattle references use their respective stateless workflows. These comparisons describe one offline workload on a shared host. They do not establish a live sync speed ranking, a per-core execution advantage, or performance against every client.
+
+To reproduce, use the [reference build instructions](results.md#reproduce-the-comparison), a Bogota build and the same uncompressed witness files. The Ethrex command builds against the Rust dependency pinned by that build.
+
+```bash
+bash tools/ethrex/build.sh build
+files=("$BLOCKS"/266871{51..99}.json "$BLOCKS"/266872{00..65}.json)
+for ref in ethrex eth-rattle geth; do
+  case "$ref" in
+    ethrex) exe=build/ethrex-replay-check ;;
+    eth-rattle) exe=.cache/cargo/release/stateless ;;
+    geth) exe=.cache/geth-check ;;
+  esac
+  for mode in ordered batch; do
+    options=()
+    if [[ "$mode" == batch ]]; then options=(--batch --shard-reference); fi
+    python3 tools/compare.py "${options[@]}" --rounds 3 --reference-name "$ref" \
+      --jobs 8 --cpus 4,5,6,7,8,9,10,11 build/eth-cpp "$exe" "${files[@]}"
+  done
+done
+```
+
+## Persistent Orbit import
+
+With six jobs on arm64 macOS, importing the first 600 Orbit blocks into a fresh SQLite database took **13.10 s** versus **28.33 s** for [442fe25](https://github.com/jiayaoqijia/eth-cpp/commit/442fe25), a **2.16×** throughput increase. Median peak resident memory fell from 452.55 to 334.55 MiB. All import rows were identical across runs, covering 145,984 transactions and 11,092,581,121 gas.
+
+The [measurements](orbit-import.json) used a populated RLP cache, a new database on each run, one warmup and three timed rounds per version. They predate the last tracing, peer and fixture changes. The candidate groups up to 32 block imports per durable transaction and records the transaction index within each block. Several changes were measured together. The test excludes peer downloads and the later database audit.
+
+```sh
+python3 tools/import_bench.py build/eth-cpp path/to/442fe25/eth-cpp --jobs 6 --rounds 3
+```
+
+## Earlier optimization measurements
+
 On 115 mainnet witnesses outside the tuning sample, [dc1e7df](https://github.com/jiayaoqijia/eth-cpp/commit/dc1e7df99ae6904665a94609905e75e2c0d9cd65) processed **40.9% more gas per second in ordered replay** and **23.9% more in batch** than [128bb3a](https://github.com/jiayaoqijia/eth-cpp/commit/128bb3a048bc96d8bbdaf63aa32d87cead00fc33). The two executables reported identical heights, block hashes and gas use for every run. [Raw measurements](performance.json) include per-round results, CPU selection and binary and input digests.
 
 ## How the changes were chosen

@@ -1,0 +1,54 @@
+{
+  "height": 600,
+  "hash": "0xb70ea45adb906daa98ea77f03d2947744d7d6c2d6f9f871a414052ada55e9690",
+  "jobs": 6,
+  "rounds": 3,
+  "transactions": 145984,
+  "gas": 11092581121,
+  "rows_sha256": "d9b90e7a8a562cb44b64dc2e105cc1040d418639309bb0b509e737702fffdc0a",
+  "binaries": {
+    "previous": "51966276aed50b384ad37e197885b9ddd38e014d4f256da28b835aa67ac000ae",
+    "candidate": "06a119efbc5842fb04aec22538aabf12fff1b38fb46c242c5d65346cdecb678e"
+  },
+  "samples": {
+    "previous": [
+      {
+        "seconds": 28.292340165999995,
+        "peak_mib": 452.546875,
+        "db_bytes": 292544512
+      },
+      {
+        "seconds": 28.334388000000004,
+        "peak_mib": 452.546875,
+        "db_bytes": 292573184
+      },
+      {
+        "seconds": 28.608682083000005,
+        "peak_mib": 453.796875,
+        "db_bytes": 292458496
+      }
+    ],
+    "candidate": [
+      {
+        "seconds": 12.918313749999996,
+        "peak_mib": 332.5,
+        "db_bytes": 293306368
+      },
+      {
+        "seconds": 13.102995834000012,
+        "peak_mib": 334.546875,
+        "db_bytes": 293507072
+      },
+      {
+        "seconds": 13.21980504199999,
+        "peak_mib": 334.625,
+        "db_bytes": 293072896
+      }
+    ]
+  },
+  "median_seconds": {
+    "previous": 28.334388000000004,
+    "candidate": 13.102995834000012
+  },
+  "speedup": 2.1624358550490537
+}

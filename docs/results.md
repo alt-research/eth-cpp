@@ -1,6 +1,6 @@
 # Validation and benchmarks
 
-See [performance changes](performance.md) for the subsequent replay, Engine and RPC comparisons and conformance rerun.
+See [current conformance results](conformance.md) and [performance changes](performance.md) for the subsequent comparisons. This page records the earlier build.
 
 Measured 29 December 2026. The benchmark source revision is [fb860ef](https://github.com/jiayaoqijia/eth-cpp/commit/fb860ef37b18a3081ff453c6d83b0c728d54ea9b). The six-suite run used the client sources in [19a7a38](https://github.com/jiayaoqijia/eth-cpp/commit/19a7a38), which add the transaction and sync drivers, execution witness export and historical signature rules.
 

@@ -2,11 +2,11 @@
 
 A C++23 Ethereum execution client for post-Merge chains, execution fixtures and stateless replay. It runs an authenticated Engine API, executes blocks, builds proposals, tracks competing branches and syncs [orb-devnet-1 from peers](docs/orbit.md). The C++ core owns block validation, trie updates, storage, fork choice, RPC and the eth/69 downloader. It uses [evmone](https://github.com/ipsilon/evmone) and an optional [Ethrex LEVM](https://github.com/lambdaclass/ethrex) backend for Bogota.
 
-**Experimental and unaudited.** Keep funded validators disconnected. Peer sync targets Orbit. The client relies on external fork choice and lacks production pruning, transaction gossip and a blob sidecar pool. See the [design notes](docs/design.md).
+**Experimental and unaudited.** Keep funded validators disconnected. The client relies on external fork choice. Peer sync has been exercised on Orbit. General Snap sync, production pruning and full RPC coverage remain open. See the [design notes](docs/design.md).
 
-[Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
+[Specification and cross-client tests](docs/conformance.md) · [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
-On 115 mainnet witnesses, ordered replay reached **371 Mgas/s** on eight logical CPUs. Independent batch replay reached **1,561 Mgas/s**. These are offline measurements on a shared Linux VM. See the [paired results and variability](docs/performance.md#overlapping-transaction-recovery).
+On 115 mainnet witnesses, this client processed **336–348 Mgas/s** in ordered replay and **1,466–1,499 Mgas/s** in independent batches on eight logical CPUs. The [paired runs against Ethrex, eth-rattle and Geth](docs/performance.md#cross-client-replay) measure offline verification. A separate [600-block Orbit import](docs/performance.md#persistent-orbit-import) took 13.10 seconds, down from 28.33 seconds.
 
 ## Build and test
 
@@ -26,7 +26,11 @@ Leave `NATIVE` off for binaries that need to work on other CPUs. The local tests
 build/eth-cpp serve --data data/dev --genesis tests/genesis.json --jobs 4 --port 8551
 ```
 
-The sample genesis is a Cancun development chain with ID 31337 and public test accounts. Keep the same genesis and configuration on restart. A new data directory gets a SQLite database and an owner-only `jwt.hex`. The server binds to IPv4 loopback and requires an HS256 JWT with a recent `iat` on **every** request. Configure a local consensus driver with that file, or pass an existing secret file with `--jwt FILE`. Never publish the secret.
+The sample genesis is a Cancun development chain with ID 31337 and public test accounts. Keep the same genesis and configuration on restart. A new data directory gets a SQLite database and an owner-only `jwt.hex`. The Engine listener binds to IPv4 loopback and requires an HS256 JWT with a recent `iat` on every request. Configure a local consensus driver with that file, or pass an existing secret file with `--jwt FILE`. Never publish the secret.
+
+Optional `--rpc-port 8545` adds a separate loopback endpoint without JWT for local applications. Anyone on that host can submit transactions through it. The Engine and tracing methods remain restricted. See [peer and RPC options](docs/design.md#rpc-scope) before enabling it.
+
+**Upgrading an existing database** — back it up first. New transaction locations include the position in the block. This version reads old locations too. Earlier builds cannot read the new entries.
 
 [tests/engine.py](tests/engine.py) is a runnable example using Python's standard library. It supplies the fork choice, obtains a proposal, submits it for validation, then selects it as the canonical head. Running it creates a disposable node on a free port.
 
@@ -60,7 +64,7 @@ cmake --build build -j 6
 python3 tools/orbit_sync.py build/eth-cpp --jobs 6 --audit > imports.txt
 ```
 
-The helper pins the chain and fork choice, downloads blocks over RLPx, executes from genesis, checks the resulting head against the public RPC and verifies the finalized block against the beacon API. Rerun to catch up. The [run report](docs/orbit-run.json) covers **6,555 blocks and 1,982,747 transactions**. See [the Orbit guide](docs/orbit.md) for serving, optional discv4 discovery, cache verification, native replay and fork coverage.
+The helper pins the chain and fork choice, downloads blocks over RLPx, executes from genesis, checks the resulting head against the public RPC and verifies the finalized block against the beacon API. Rerun to catch up. The [run report](docs/orbit-run.json) covers **7,052 blocks and 2,133,448 transactions**. See [the Orbit guide](docs/orbit.md) for serving, optional discv4 discovery, cache verification, native replay and fork coverage.
 
 ## Reproduce conformance results
 
@@ -69,7 +73,7 @@ build/eth-cpp fixtures --jobs 4 fixtures/blockchain_tests_engine_reorg
 python3 tools/eest.py build/eth-cpp fixtures --jobs 8
 ```
 
-The second command enforces the expected counts of six suites from [execution-specs tests@v21.0.3](https://github.com/ethereum/execution-specs/releases/tag/tests%40v21.0.3). See [results](docs/results.md) for the archive digest, coverage, limitations and comparison commands.
+The second command enforces the expected counts of seven suites from [execution-specs tests@v21.0.3](https://github.com/ethereum/execution-specs/releases/tag/tests%40v21.0.3). See the [test matrix and commands](docs/conformance.md) for Hegotá, RPC, peer and external client tests. The [earlier results](docs/results.md) include the archive digest.
 
 ## Download the reference sources
 
