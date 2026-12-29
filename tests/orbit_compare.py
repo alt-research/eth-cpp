@@ -5,11 +5,12 @@ from io import StringIO
 from pathlib import Path
 import json
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from compare_orbit import compare
+from compare_orbit import compare, compare_rpc
 import orbit_sync
 
 
@@ -30,6 +31,29 @@ class Comparison(unittest.TestCase):
 
     def test_matches(self):
         self.check(self.origin, self.one, self.two)
+
+    def test_checked_cache(self):
+        snapshot = dict(self.snapshot, chainId=708091751)
+        with tempfile.TemporaryDirectory() as folder, patch.object(orbit_sync.orbit, "ANCHOR", "genesis"), \
+                patch.object(orbit_sync.orbit, "batch") as batch, redirect_stdout(StringIO()):
+            cache = Path(folder)
+            def run():
+                compare_rpc(snapshot, StringIO(self.rows), StringIO(self.rows), cache, True)
+            batch.return_value = [self.origin, self.one, dict(self.two, parentHash="orphan")]
+            with self.assertRaisesRegex(ValueError, "RPC mismatch"):
+                run()
+            self.assertFalse(list(cache.rglob("*.json")))
+            batch.return_value = [self.origin, self.one, self.two]
+            run()
+            self.assertEqual(sorted(p.name for p in cache.rglob("*.json")), ["000000.json", "000001.json"])
+            self.assertFalse((cache / "blocks").exists())
+            batch.reset_mock()
+            batch.return_value = [self.two]
+            run()
+            batch.assert_called_once_with([("eth_getBlockByNumber", ["0x2", False])])
+            (cache / "checked-headers/000001.json").write_text(json.dumps(dict(self.one, hash="bad")))
+            with self.assertRaisesRegex(ValueError, "RPC mismatch at height 1"):
+                run()
 
     def test_inconsistent_tags(self):
         self.snapshot["safe"]["stateRoot"] = "wrong"

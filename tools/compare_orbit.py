@@ -4,12 +4,13 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import tempfile
 import time
 
 import orbit
 
 
-def rpc_blocks(snapshot, cache=None):
+def rpc_blocks(snapshot, cache=None, staging=None):
     """Use cached finalized RPC captures when available. Query the rest by height."""
     if snapshot["chainId"] != 708091751 or snapshot["genesis"] != orbit.ANCHOR:
         raise ValueError("snapshot belongs to a different network")
@@ -20,13 +21,18 @@ def rpc_blocks(snapshot, cache=None):
         while height <= finalized:
             path = cache / "blocks" / f"{height:06d}.json"
             if not path.is_file():
+                path = cache / "checked-headers" / path.name
+            if not path.is_file():
                 break
             yield json.loads(path.read_bytes())
             height += 1
     for start in range(height, total + 1, 16):
         end = min(total + 1, start + 16)
         calls = [("eth_getBlockByNumber", [hex(n), False]) for n in range(start, end)]
-        yield from orbit.batch(calls)
+        for n, block in enumerate(orbit.batch(calls), start):
+            if staging and n <= finalized:
+                (staging / f"{n:06d}.json").write_text(json.dumps(block, separators=(",", ":")))
+            yield block
         if end <= total:
             time.sleep(0.35)
 
@@ -88,6 +94,21 @@ def compare(snapshot, first, second, blocks=None):
         print(f"RPC matched genesis and every block through {total} {parent}")
 
 
+def compare_rpc(snapshot, first, second, cache=None, save=False):
+    if not save:
+        return compare(snapshot, first, second, rpc_blocks(snapshot, cache))
+    # Public RPC returns transaction hashes here. orbit.py's replay cache
+    # holds full transactions, so keep the two formats separate.
+    checked = cache / "checked-headers"
+    checked.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=checked) as scratch:
+        staging = Path(scratch)
+        compare(snapshot, first, second, rpc_blocks(snapshot, cache, staging))
+        # Never publish a response before both replays and the snapshot agree.
+        for path in staging.iterdir():
+            path.replace(checked / path.name)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("snapshot", type=Path)
@@ -95,9 +116,16 @@ if __name__ == "__main__":
     p.add_argument("second", type=Path)
     p.add_argument("--check-rpc", action="store_true", help="also compare each height with public Orbit RPC")
     p.add_argument("--rpc-cache", type=Path, help="reuse finalized captures from tools/orbit.py")
+    p.add_argument("--save-finalized", action="store_true",
+                   help="cache newly checked finalized blocks in a separate hash-only directory")
     args = p.parse_args()
+    if args.save_finalized and not args.rpc_cache:
+        p.error("--save-finalized requires --rpc-cache")
     if args.rpc_cache and not args.check_rpc:
         p.error("--rpc-cache requires --check-rpc")
     snapshot = json.loads(args.snapshot.read_bytes())
     with args.first.open() as first, args.second.open() as second:
-        compare(snapshot, first, second, rpc_blocks(snapshot, args.rpc_cache) if args.check_rpc else None)
+        if args.check_rpc:
+            compare_rpc(snapshot, first, second, args.rpc_cache, args.save_finalized)
+        else:
+            compare(snapshot, first, second)
