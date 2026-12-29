@@ -373,6 +373,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     Json *moves = nullptr;
 #ifdef ETHCPP_BOGOTA
     Json dispatch;
+    bool blob_override = false;
     if (rules.bogota)
         moves = &dispatch;
     auto bogota_input = [&](uint64_t gas) {
@@ -388,6 +389,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         args["call"] = std::move(input);
         if (!dispatch.empty())
             args["dispatch"] = dispatch;
+        if (blob_override)
+            args["blobBaseFee"] = qty(*h.blob_base_fee);
         return args;
     };
 #endif
@@ -437,9 +440,10 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 h.parent_hash = h.hash;
                 h.parent_timestamp = h.timestamp;
             }
-            if (rules.bogota && overrides.contains("blobBaseFee"))
-                throw RpcError(-32000, "Bogota blobBaseFee override unavailable");
             override_block(h, overrides);
+#ifdef ETHCPP_BOGOTA
+            blob_override = overrides.contains("blobBaseFee");
+#endif
             const auto target = db.chain.at(h.timestamp);
             if (target.bogota != rules.bogota ||
                 (!trace &&

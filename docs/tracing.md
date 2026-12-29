@@ -186,10 +186,25 @@ If multiple moves share a destination, the numerically highest source
 address wins. Warmth and the `4byteTracer` and `flatCallTracer` display
 filters still use the fork's original precompile addresses.
 
-Current limits apply to the Bogota path.
+## Overriding the blob base fee
 
-* Direct `blobBaseFee` overrides and unsigned `authority` entries in block
-  simulations are unsupported. A trace timestamp override cannot cross
+`eth_call`, `eth_estimateGas`, `debug_traceCall` and `eth_simulateV1` accept
+`blobBaseFee` in the block overrides. Both backends apply its exact unsigned
+256-bit value, including zero. As in [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/simulate.go#L364-L375),
+this changes the execution context for one call or simulated block.
+`excessBlobGas` still follows the parent header. The next simulated block
+derives its fee normally. A zero blob fee cap on a relaxed blob call
+disables blob fees. Strict simulation checks the cap against the block fee.
+
+The [LEVM build adapter](../cmake/LevmOverrides.cmake) creates private copies
+of the two pinned VM crates in the build directory. The request's VM carries
+the fee through call setup, frame pricing and validation. Consensus execution
+always derives it from the header. This avoids the rounding inherent in
+[inverting the blob gas price function](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a5194d10958c0822286b0fba4cd/crates/networking/rpc/types/block_override.rs#L7-L17).
+
+## Bogota limits
+
+* Block simulations require signed authorization tuples. A trace timestamp override cannot cross
   the Bogota activation. Use a simulated block to execute across that
   fork boundary.
 * The simulator uses zeroed signature scalars for ordinary call envelopes.
@@ -241,7 +256,8 @@ state, receipt, request and block access list commitments with simulation.
 It checks trace interruption and recovery on one connection, exact response
 size boundaries, 4,096-step and 64-step capture limits, nested calls to a
 relocated precompile, conflicts, replacement code, combined block and
-state overrides, and isolation between requests and simulated blocks. The
+state overrides, full-width blob fees and isolation between requests and
+simulated blocks. The
 optional eth-rattle check reads its original `KEY_REQUEST` and
 `genesis-1.json`, imports four blocks, and reproduces block four from block
 three with `eth_simulateV1`. It checks the full block, transaction identifiers,

@@ -68,7 +68,6 @@ def test_calls(rpc):
     assert check(**diff)["post"][SENDER]["nonce"] == 2
     assert check(tracer="prestateTracer", tracerConfig={"disableCode": True})[LOG_CONTRACT].get("code") is None
     rpc("debug_traceCall", call, "latest", dict(txIndex="0x2"), error=-32000)
-    rpc("debug_traceCall", call, "latest", dict(blockOverrides={"blobBaseFee": "0x1"}), error=-32000)
     rpc("debug_traceCall", call, "latest", dict(blockOverrides={"time": "0x1"}), error=-32000)
     rpc("debug_traceCall", call, "latest", dict(tracer="unknown"), error=-32000)
     # An unrelated valid precompile override must leave ordinary code alone.
@@ -157,8 +156,64 @@ def test_simulation(rpc):
     invalid(dict(call, chainId="0x7a68"), -32000)
     invalid(call, -38012, True)
     invalid(dict(call, authorizationList=[dict(authority=SENDER)]), -32602)
-    rpc("eth_simulateV1", dict(blockStateCalls=[dict(blockOverrides=dict(blobBaseFee="0x1"))]),
-        "latest", error=-32000)
+
+
+def test_blob_overrides(rpc):
+    head = rpc("eth_getBlockByNumber", "latest", False)
+    call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x186a0", "gasPrice": "0x77359400"}
+    state = {LOG_CONTRACT: {"code": "0x4a5f5260205ff3"}}  # Return BLOBBASEFEE.
+    row = dict(stateOverrides=state, calls=[call])
+    ordinary = rpc("eth_call", call, "latest", state)
+    assert int(ordinary, 16) == 1 and head["excessBlobGas"] == "0x0"
+    baseline = {}
+    for strict in (False, True):
+        plan = dict(blockStateCalls=[row], validation=strict)
+        baseline[strict], = rpc("eth_simulateV1", plan, "latest")
+        assert baseline[strict]["calls"][0]["returnData"] == ordinary
+
+    # No EIP-4844 excess value produces zero. Large fees must also survive
+    # without rounding to the nearest representable exponential step.
+    for fee in (0, 1, 42, (1 << 192) + 123, (1 << 256) - 1):
+        env = dict(blobBaseFee=hex(fee))
+        word = "0x" + format(fee, "064x")
+        gas = rpc("eth_estimateGas", call, "latest", state, env)
+        assert rpc("eth_call", dict(call, gas=gas), "latest", state, env) == word
+        opts = dict(stateOverrides=state, blockOverrides=env)
+        assert rpc("debug_traceCall", call, "latest", opts)["returnValue"] == word
+        trace = rpc("debug_traceCall", call, "latest", dict(opts, tracer="callTracer", txIndex="0x1"))
+        assert trace["output"] == word
+        for strict in (False, True):
+            rows = [dict(row, blockOverrides=env), dict(calls=[call])]
+            one, two = rpc("eth_simulateV1", dict(blockStateCalls=rows, validation=strict), "latest")
+            assert one["calls"][0]["returnData"] == word
+            assert two["calls"][0]["returnData"] == ordinary
+            # A read-only call changes its return data, leaving the block
+            # header, receipts, state and resulting hash identical.
+            assert one["hash"] == baseline[strict]["hash"]
+            assert one["excessBlobGas"] == two["excessBlobGas"] == "0x0"
+
+    # Apply the fee to transaction validation, including the distinction
+    # between an explicitly free call and a zero cap in strict simulation.
+    env = dict(blobBaseFee="0x2a")
+    priced = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x186a0",
+              "maxFeePerGas": "0x77359400", "maxPriorityFeePerGas": "0x0",
+              "blobVersionedHashes": ["0x01" + "00" * 31], "maxFeePerBlobGas": "0x2a"}
+    assert int(rpc("eth_call", priced, "latest", state, env), 16) == 42
+    assert rpc("eth_call", dict(priced, maxFeePerBlobGas="0x0"), "latest", state, env) == ZERO
+    underpriced = dict(priced, maxFeePerBlobGas="0x29")
+    for method in ("eth_call", "eth_estimateGas"):
+        rpc(method, underpriced, "latest", state, env, error=-32000)
+    rpc("debug_traceCall", underpriced, "latest", dict(blockOverrides=env), error=-32000)
+    for cap in ("0x0", "0x29"):
+        item = dict(row, calls=[dict(priced, maxFeePerBlobGas=cap)], blockOverrides=env)
+        rpc("eth_simulateV1", dict(blockStateCalls=[item], validation=True), "latest", error=-38012)
+
+    overflow = dict(blobBaseFee=hex(1 << 256))
+    rpc("debug_traceCall", call, "latest", dict(blockOverrides=overflow), error=-32602)
+    rpc("eth_simulateV1", dict(blockStateCalls=[dict(blockOverrides=overflow)]),
+        "latest", error=-32602)
+    assert rpc("eth_call", call, "latest", state) == ordinary
+    assert rpc("eth_getBlockByNumber", "latest", False) == head
 
 
 def test_precompile_dispatch(rpc):
@@ -348,6 +403,8 @@ if __name__ == "__main__":
             print("Bogota block, transaction, call, overrides and transaction index passed")
             test_simulation(rpc)
             print("Bogota fork boundary, access lists and multi-block simulations passed")
+            test_blob_overrides(rpc)
+            print("Bogota full-width blob fee overrides, fee caps and header isolation passed")
             test_precompile_dispatch(rpc)
             print("Bogota precompile relocation, nested calls and override isolation passed")
         check_response_budget(Path(root), args.binary, genesis())

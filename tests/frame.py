@@ -255,6 +255,15 @@ def policy(root, client):
         # The relocated implementation now occupies the other address.
         rpc("debug_traceCall", request, "latest", dict(stateOverrides=override), error=-32000)
         rpc("eth_call", swapped, "latest", error=-32000)
+        # A priced execution frame also sees the exact override.
+        execution = dict(approval, mode="0x2", flags="0x0", target=verifier)
+        test = dict(request, frames=[approval, execution])
+        price = (1 << 200) + 7
+        frame_opts = dict(stateOverrides={verifier: dict(code="0x4a5000")},
+                          blockOverrides=dict(blobBaseFee=hex(price)))
+        steps = rpc("debug_traceCall", test, "latest", frame_opts)["structLogs"]
+        fee = next(i for i, step in enumerate(steps) if step["op"] == "BLOBBASEFEE")
+        assert int(steps[fee + 1]["stack"][-1], 16) == price
         # Tracing a verifier still enforces its timeout after the prefix
         # has filled. Aborting must leave the original approval unaffected.
         looping = dict(request, frames=[dict(proof, executionGas="0x400000"), approval])

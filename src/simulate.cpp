@@ -363,8 +363,6 @@ Json Node::simulate_blocks(const Json &args) {
                                              field<Address>(w.at("address")), u64(w.at("amount"))});
                 overrides.erase("withdrawals");
             }
-            if (rules.bogota && overrides.contains("blobBaseFee"))
-                throw RpcError(-32000, "Bogota blobBaseFee override unavailable");
             override_block(h, overrides);
             require(uint64_t(h.timestamp) == t && h.number == parent.number + 1,
                     "inconsistent block overrides");
@@ -433,6 +431,8 @@ Json Node::simulate_blocks(const Json &args) {
             Json plan = {{"calls", row.value("calls", Json::array())}};
             if (!dispatch.empty())
                 plan["dispatch"] = std::move(dispatch);
+            if (row.contains("blockOverrides") && row.at("blockOverrides").contains("blobBaseFee"))
+                plan["blobBaseFee"] = qty(*h.blob_base_fee);
             auto [senders, result] =
                 simulate_bogota_block(store, history, root, block, rules.blob, std::move(plan), strict,
                                       budget, trie_log ? &reads : nullptr);
@@ -570,6 +570,10 @@ Json Node::simulate_blocks(const Json &args) {
                 env.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
             std::map<size_t, Address> authorities;
             auto tx = parse_call(call, env, state, false, rules.bogota ? nullptr : &authorities);
+            // A zero blob cap disables fees for relaxed calls only. Strict
+            // simulation always validates it against the block context.
+            if (strict && tx.type == Transaction::Type::blob)
+                env.blob_base_fee = h.blob_base_fee;
             if (tx.nonce == UINT64_MAX)
                 throw RpcError(-32603, "nonce has max value");
             if (call.contains("nonce") && strict)

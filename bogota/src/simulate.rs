@@ -120,6 +120,9 @@ impl Call {
     pub(super) fn rpc_args(&self, vm: &mut Evm) -> Result<Value, Failure> {
         let args: Value =
             serde_json::from_slice(unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) })?;
+        if let Some(fee) = args.get("blobBaseFee") {
+            vm.db.rpc_blob_base_fee = Some(serde_json::from_value(fee.clone())?);
+        }
         if let Some(entries) = args.get("dispatch") {
             self.configure_precompiles(vm, entries)?;
         }

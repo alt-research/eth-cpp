@@ -9,7 +9,7 @@ crate-type = ["staticlib"]
 
 [dependencies]
 serde_json = "1"
-ethrex-vm = { path = "@ethrex_SOURCE_DIR@/crates/vm", default-features = false, features = ["leansphincs","secp256k1","c-kzg"] }
+ethrex-vm = { path = "ethrex/crates/vm", default-features = false, features = ["leansphincs","secp256k1","c-kzg"] }
 ethrex-common = { path = "@ethrex_SOURCE_DIR@/crates/common", default-features = false }
 ethrex-crypto = { path = "@ethrex_SOURCE_DIR@/crates/common/crypto", default-features = false, features = ["std","secp256k1","blst","c-kzg","leansphincs"] }
 ethrex-rlp = { path = "@ethrex_SOURCE_DIR@/crates/common/rlp" }
