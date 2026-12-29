@@ -5,6 +5,26 @@
 #include <test/state/state.hpp>
 
 namespace eth {
+// Scoped to an individual simulated block. Passing the mapping on the
+// BlockHashes interface keeps it out of consensus and other RPC requests.
+struct SimulationHashes final : evmone::state::BlockHashes {
+    const BlockHashes &source;
+    uint64_t base_fee = 0;
+    mutable int64_t peak = 0;
+    std::map<evmone::Address, evmone::Address> overrides;
+    explicit SimulationHashes(const BlockHashes &history) : source(history) {}
+    evmone::Hash get_block_hash(int64_t n) const noexcept override { return source.get_block_hash(n); }
+};
+// The fast path with no overrides is the common case for real block execution.
+inline thread_local const SimulationHashes *simulation_map = nullptr;
+inline evmone::Address precompile_target(const evmone::state::BlockHashes &hashes,
+                                         const evmone::Address &addr) noexcept {
+    if (simulation_map && simulation_map == &hashes) {
+        if (auto it = simulation_map->overrides.find(addr); it != simulation_map->overrides.end())
+            return it->second;
+    }
+    return addr;
+}
 /// Explicit opt-in carried through nested EVM calls, independent of the chain ID.
 struct OrbitHashes final : evmone::state::BlockHashes {
     const BlockHashes &source;

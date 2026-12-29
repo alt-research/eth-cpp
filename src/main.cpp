@@ -13,8 +13,8 @@ int run(int argc, char **argv) {
         throw Invalid("use replay, sync, audit, orbit, fixtures or serve");
     std::string cmd = argv[1];
     if (cmd == "rpc-fixtures") {
-        require(argc == 4, "usage: eth-cpp rpc-fixtures GENESIS CHAIN.rlp");
-        return rpc_fixtures(argv[2], argv[3]);
+        require(argc == 4||argc==5, "usage: eth-cpp rpc-fixtures GENESIS CHAIN.rlp [RLPX]");
+        return rpc_fixtures(argv[2], argv[3],argc==5?argv[4]:"");
     }
     if (cmd == "audit") {
         require(argc == 4, "usage: eth-cpp audit DB GENESIS");

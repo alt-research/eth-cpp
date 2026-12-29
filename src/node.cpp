@@ -219,7 +219,8 @@ void Node::resume_payloads() {
         }
     }
 }
-Json Node::build(const Header &p, const Json &a, unsigned version) {
+Json Node::build(const Header &p, const Json &a, unsigned version, const Json *transactions,
+                 bytes extra, bool commit) {
     Block b;
     auto &h = b.h;
     auto t = u64(a.at("timestamp"));
@@ -259,15 +260,23 @@ Json Node::build(const Header &p, const Json &a, unsigned version) {
     }
     auto history = db.history(p);
     auto store = db.state();
-    size_t available = rule.blob.max;
-    for (auto entry : executable(p)) {
-        auto &tx = *entry;
-        if (tx.blobs.size() > available)
-            continue;
-        if (!tx.blobs.empty() && (h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty())
-            continue;
-        b.txs.push_back(tx.raw);
-        available -= tx.blobs.size();
+    h.extra_data = std::move(extra);
+    auto explicit_list = transactions && !transactions->is_null();
+    if (explicit_list) {
+        require(transactions->is_array(), "expected transaction list");
+        for (auto &item : *transactions)
+            b.txs.push_back(data_of(item));
+    } else {
+        size_t available = rule.blob.max;
+        for (auto entry : executable(p)) {
+            auto &tx = *entry;
+            if (tx.blobs.size() > available)
+                continue;
+            if (!tx.blobs.empty() && (h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty())
+                continue;
+            b.txs.push_back(tx.raw);
+            available -= tx.blobs.size();
+        }
     }
     // A pool entry can become invalid between admission and proposal. LEVM
     // validates an entire candidate at once. Bound retries logarithmically
@@ -279,7 +288,7 @@ Json Node::build(const Header &p, const Json &a, unsigned version) {
             r = execute(store, history, p, b, db.chain, jobs, true);
             break;
         } catch (const Invalid &) {
-            if (!rule.bogota || b.txs.empty())
+            if (explicit_list || !rule.bogota || b.txs.empty())
                 throw;
             b.txs.resize(b.txs.size() / 2);
             h = initial;
@@ -287,10 +296,20 @@ Json Node::build(const Header &p, const Json &a, unsigned version) {
             history = db.history(p);
         }
     }
+    if (explicit_list && b.txs.size() != transactions->size())
+        throw RpcError(-32000, "unapplicable transaction in explicit list");
+    if (commit) {
+        db.save(b, r, store);
+        db.choose(h, db.tag("safe"), db.tag("finalized"));
+        pool_remove();
+        return hex_data(h.hash);
+    }
     const auto id = hex_data({h.hash.bytes, 8});
     auto response = payload(b, r);
     if (h.rev >= R::CANCUN)
         response["blobsBundle"] = blob_bundle(b);
+    if (transactions)
+        return response;
     pending.emplace_back(id, Json::array({get_version(h.rev), std::move(response)}));
     if (pending.size() > 8)
         pending.pop_front();
@@ -301,8 +320,9 @@ Json Node::choose(const Json &params, unsigned version) {
     const Json empty = nullptr;
     auto &a = params.size() > 1 ? params.at(1) : empty;
     auto head = field<Hash>(f.at("headBlockHash"));
-    require(params.size() == 1 || params.size() == 2 || (version == 4 && params.size() == 3 &&
-                                   (params.at(2).is_null() || data_of(params.at(2)).size() == 16)),
+    require(params.size() == 1 || params.size() == 2 ||
+                (version == 4 && params.size() == 3 &&
+                 (params.at(2).is_null() || data_of(params.at(2)).size() == 16)),
             "invalid forkchoice parameters");
     Json response = {{"payloadStatus", status("SYNCING")}, {"payloadId", nullptr}};
     if (auto bad = invalid_ancestor(head)) {
@@ -399,10 +419,33 @@ Json Node::bodies(const Json &params, bool range, unsigned version) {
     return out;
 }
 Json Node::request(const std::string &method, const Json &params) {
+    // The testing namespace can advance forkchoice, so expose it only on
+    // the isolated in-memory fixture driver. Never on either HTTP listener.
+    if (fixture_mode && (method == "testing_buildBlockV1" || method == "testing_commitBlockV1")) {
+        const bool commit = method == "testing_commitBlockV1";
+        const size_t i = commit ? 0 : 1;
+        require(params.is_array() && params.size() == i + 3,
+                "expected attributes, transactions and extraData");
+        auto id = commit ? db.tag("latest") : field<Hash>(params.at(0));
+        if (!db.has(id))
+            throw RpcError(-32000, "unknown parent");
+        auto &a = params.at(i);
+        auto rev = db.chain.at(u64(a.at("timestamp"))).rev;
+        auto extra = data_of(params.at(i + 2));
+        require(extra.size() <= 32, "extraData too long");
+        try {
+            return build(db.header(id), a, attributes_version(rev), &params.at(i + 1), std::move(extra),
+                         commit);
+        } catch (const Invalid &e) {
+            throw RpcError(-32000, e.what());
+        }
+    }
     require(params.is_array(), "params must be an array");
     if (method == "engine_getClientVersionV1") {
         require(params.size() == 1 && params.at(0).is_object(), "expected client identity");
-        return Json::array({Json{{"code", "EC"}, {"name", "eth-c++"}, {"version", ETHCPP_VERSION},
+        return Json::array({Json{{"code", "EC"},
+                                 {"name", "eth-c++"},
+                                 {"version", ETHCPP_VERSION},
                                  {"commit", "0x" ETHCPP_REVISION}}});
     }
     if (method == "engine_exchangeCapabilities") {
@@ -431,11 +474,17 @@ Json Node::request(const std::string &method, const Json &params) {
         return bodies(params, false, v);
     if (auto v = version("engine_getPayloadBodiesByRangeV", '2'))
         return bodies(params, true, v);
+    if (method == "eth_config") {
+        require(params.empty(), "unexpected arguments");
+        return db.configuration();
+    }
     if (method == "eth_feeHistory" || method == "eth_baseFee" || method == "eth_blobBaseFee" ||
         method == "eth_gasPrice" || method == "eth_maxPriorityFeePerGas")
         return fees(method, params);
     if (method == "eth_getProof")
         return proof(params);
+    if (method == "eth_simulateV1")
+        return simulate_blocks(params);
     if (method == "debug_traceCall") {
         require(params.size() >= 1 && params.size() <= 3, "expected call, block and options");
         auto options = params.size() == 3 ? params.at(2) : Json::object();
@@ -474,7 +523,7 @@ Json Node::request(const std::string &method, const Json &params) {
     if (method == "net_peerCount")
         return qty(connected);
     if (method == "net_listening")
-        return false; // Outbound sessions only.
+        return listening;
     if (method == "net_version")
         return std::to_string(db.chain.id);
     if (method == "eth_syncing") {
@@ -495,8 +544,9 @@ Json Node::request(const std::string &method, const Json &params) {
     if (method == "eth_getTransactionReceipt" || method == "eth_getTransactionByHash" ||
         method == "eth_getRawTransactionByHash") {
         require(params.size() == 1, "need a transaction hash");
-        auto kind = method == "eth_getTransactionReceipt" ? Lookup::Receipt
-                    : method == "eth_getRawTransactionByHash" ? Lookup::Raw : Lookup::Transaction;
+        auto kind = method == "eth_getTransactionReceipt"     ? Lookup::Receipt
+                    : method == "eth_getRawTransactionByHash" ? Lookup::Raw
+                                                              : Lookup::Transaction;
         return transaction(field<Hash>(params.at(0)), kind);
     }
     if (method == "eth_getBlockTransactionCountByHash" ||
@@ -508,7 +558,7 @@ Json Node::request(const std::string &method, const Json &params) {
         bool count = method.starts_with("eth_getBlockTransactionCount");
         require(params.size() == (count ? 1 : 2), "invalid block transaction arguments");
         auto id = method.find("Hash") != std::string::npos ? field<Hash>(params.at(0))
-                                                         : resolve_tag(params.at(0));
+                                                           : resolve_tag(params.at(0));
         auto index = count ? 0 : u64(params.at(1));
         if (!db.has(id))
             return nullptr;
@@ -534,11 +584,12 @@ Json Node::request(const std::string &method, const Json &params) {
         require(params.size() == 1, "expected one transaction");
         return hex_data(admit(data_of(params.at(0))));
     }
-    if (method == "txpool_status" || method == "txpool_content" ||
-        method == "txpool_contentFrom" || method == "eth_pendingTransactions")
+    if (method == "txpool_status" || method == "txpool_content" || method == "txpool_contentFrom" ||
+        method == "eth_pendingTransactions")
         return pool_info(method, params);
     if (method == "eth_getHeaderByHash" || method == "eth_getHeaderByNumber") {
-        auto id = method == "eth_getHeaderByHash" ? field<Hash>(params.at(0)) : resolve_tag(params.at(0));
+        auto id =
+            method == "eth_getHeaderByHash" ? field<Hash>(params.at(0)) : resolve_tag(params.at(0));
         return db.has(id) ? db.header(id).json() : Json(nullptr);
     }
     if (method == "eth_getBlockByNumber" || method == "eth_getBlockByHash" ||
@@ -585,7 +636,8 @@ Json Node::request(const std::string &method, const Json &params) {
     }
     if (method == "eth_getStorageValues") {
         require((params.size() == 1 || params.size() == 2) && params[0].is_object() &&
-                    params[0].size() <= 1024, "expected storage map and optional block");
+                    params[0].size() <= 1024,
+                "expected storage map and optional block");
         auto hash = params.size() == 1 ? db.tag("latest") : resolve_tag(params.at(1));
         if (!db.has(hash))
             throw RpcError(-32001, "Unknown block");
@@ -610,7 +662,8 @@ Json Node::request(const std::string &method, const Json &params) {
         auto addr = field<Address>(params.at(0));
         size_t n = method == "eth_getStorageAt" ? 2 : 1;
         require(params.size() == n || params.size() == n + 1, "expected optional block");
-        bool next_nonce = method == "eth_getTransactionCount" && params.size() > n && params.at(n) == "pending";
+        bool next_nonce =
+            method == "eth_getTransactionCount" && params.size() > n && params.at(n) == "pending";
         auto hash = params.size() == n || next_nonce ? db.tag("latest") : resolve_tag(params.at(n));
         if (!db.has(hash))
             throw RpcError(-32001, "Unknown block");

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -52,14 +53,52 @@ func dial(url string) (*rlpx.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	return handshake(conn, node.Pubkey(), key)
+}
+
+// Accepted TCP sockets come from the C++ listener. The ephemeral key is
+// shared by its workers over a private socketpair, never via argv or a file.
+func inbound(identity bool) error {
+	var packet [37]byte
+	if _, err := io.ReadFull(os.Stdin, packet[:]); err != nil {
+		return err
+	}
+	if packet[0] != 255 || binary.BigEndian.Uint32(packet[1:5]) != 32 {
+		return errors.New("invalid key frame")
+	}
+	key, err := crypto.ToECDSA(packet[5:])
+	clear(packet[:])
+	if err != nil {
+		return err
+	}
+	if identity {
+		_, err = os.Stdout.Write(append([]byte{255, 0, 0, 0, 64}, crypto.FromECDSAPub(&key.PublicKey)[1:]...))
+		return err
+	}
+	file := os.NewFile(3, "peer")
+	if file == nil {
+		return errors.New("missing TCP socket")
+	}
+	conn, err := net.FileConn(file)
+	file.Close()
+	if err != nil {
+		return err
+	}
+	c, err := handshake(conn, nil, key)
+	if err != nil {
+		return err
+	}
+	return relay(c)
+}
+func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*rlpx.Conn, error) {
 	ok := false
 	defer func() {
 		if !ok {
 			conn.Close()
 		}
 	}()
-	c := rlpx.NewConn(conn, node.Pubkey())
-	if err = c.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	c := rlpx.NewConn(conn, target)
+	if err := c.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		return nil, err
 	}
 	remote, err := c.Handshake(key)
@@ -235,6 +274,12 @@ func main() {
 	}
 	if len(os.Args) != 2 {
 		log.Fatal("usage: eth-rlpx ENODE | --discover BOOTNODE...")
+	}
+	if os.Args[1] == "--identity" || os.Args[1] == "--accept" {
+		if err := inbound(os.Args[1] == "--identity"); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	c, err := dial(os.Args[1])
 	if err != nil {

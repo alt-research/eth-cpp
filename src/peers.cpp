@@ -1,4 +1,6 @@
 #include "peer.hpp"
+#include <arpa/inet.h>
+#include <openssl/rand.h>
 #include <thread>
 #include <unordered_set>
 
@@ -142,12 +144,16 @@ bytes Node::serve_query(uint8_t code, View data) {
 }
 
 void Node::peer_session(const std::string &binary, const std::string &url, std::mutex &lock,
-                        std::stop_token stop) {
+                        std::stop_token stop, int accepted, View key) {
     std::unique_lock guard(lock);
     auto genesis = db.header(db.canonical(0));
     auto tip = db.header(db.tag("latest"));
+    auto config = db.configuration();
+    auto sum = data_of(config.at("current").at("forkId"));
+    auto activation = config.at("next").is_null() ? uint64_t{0} : u64(config.at("next").at("activationTime"));
     guard.unlock();
-    wire::Peer peer(binary, url, genesis, db.chain.id, &tip);
+    wire::Peer peer(binary, url, genesis, db.chain.id, &tip, accepted, key,
+                    rlp::encode_tuple(sum, activation));
     SessionCount active(connected, lock);
     auto &stream = peer.transport;
     std::unordered_set<Hash> known;
@@ -211,8 +217,8 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         if (code == 17) {
             uint64_t first, last;
             Hash hash;
-            require(rlp::decode_multi(fields, first, last, hash) && fields.empty() &&
-                        first <= last && hash != Hash{},
+            require(rlp::decode_multi(fields, first, last, hash) && fields.empty() && first <= last &&
+                        hash != Hash{},
                     "bad BlockRangeUpdate");
         } else if (code == 8) {
             auto types = take(fields);
@@ -314,5 +320,81 @@ void Node::run_peers(const std::string &binary, const std::vector<std::string> &
     } catch (const std::exception &e) {
         std::cerr << "peer worker: " << e.what() << "\n";
     }
+}
+} // namespace eth
+
+namespace eth {
+struct PeerListener {
+    int fd = -1;
+    bytes secret = bytes(32, 0);
+    std::vector<std::jthread> workers;
+    ~PeerListener() {
+        for (auto &worker : workers)
+            worker.request_stop();
+        workers.clear();
+        if (fd >= 0)
+            close(fd);
+        OPENSSL_cleanse(secret.data(), secret.size());
+    }
+};
+std::shared_ptr<PeerListener> Node::listen_peers(const std::string &binary, int port, unsigned count,
+                                                 std::mutex &lock) {
+    require(!binary.empty() && count > 0 && count <= 8, "invalid inbound peer settings");
+    std::signal(SIGPIPE, SIG_IGN);
+    auto listener = std::make_shared<PeerListener>();
+    auto p = listener.get();
+    require(RAND_priv_bytes(p->secret.data(), 32) == 1, "could not initialize peer key");
+    bytes pub;
+    {
+        wire::Transport identity(binary, "--identity");
+        identity.send(255, p->secret);
+        pub = identity.receive(255);
+        require(pub.size() == 64, "invalid RLPx public key");
+    }
+    p->fd = socket(AF_INET, SOCK_STREAM, 0);
+    require(p->fd >= 0 && fcntl(p->fd, F_SETFD, FD_CLOEXEC) == 0 &&
+                fcntl(p->fd, F_SETFL, O_NONBLOCK) == 0,
+            "listener socket");
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(uint16_t(port));
+    socklen_t length = sizeof(addr);
+    require(bind(p->fd, reinterpret_cast<sockaddr *>(&addr), length) == 0 && listen(p->fd, 16) == 0 &&
+                getsockname(p->fd, reinterpret_cast<sockaddr *>(&addr), &length) == 0,
+            "cannot bind loopback P2P listener");
+    for (unsigned i = 0; i < count; i++) {
+        p->workers.emplace_back([this, p, binary, &lock](std::stop_token stop) {
+            while (!stop.stop_requested()) {
+                pollfd fd{p->fd, POLLIN, 0};
+                auto n = poll(&fd, 1, 200);
+                if (n < 0 && errno == EINTR)
+                    continue;
+                if (n < 0 || fd.revents & (POLLERR | POLLHUP | POLLNVAL))
+                    break;
+                if (!n)
+                    continue;
+                auto client = accept(p->fd, nullptr, nullptr);
+                if (client < 0) {
+                    if (errno != EWOULDBLOCK && errno != EAGAIN && errno != EINTR)
+                        std::this_thread::sleep_for(100ms);
+                    continue;
+                }
+                if (fcntl(client, F_SETFD, FD_CLOEXEC) == 0) {
+                    try {
+                        peer_session(binary, "--accept", lock, stop, client, p->secret);
+                    } catch (const std::exception &e) {
+                        if (!stop.stop_requested())
+                            std::cerr << "inbound peer: " << e.what() << "\n";
+                    }
+                }
+                close(client);
+            }
+        });
+    }
+    listening = true;
+    std::cerr << "RLPx listening enode://" << hex_data(pub).substr(2)
+              << "@127.0.0.1:" << ntohs(addr.sin_port) << "\n";
+    return listener;
 }
 } // namespace eth

@@ -5,6 +5,13 @@ exe=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 api="${2:-$root/.cache/refs/execution-apis}"
 out="$root/.cache/rpc-spec"
 mkdir -p "$out"
+(
+  cd "$root/.cache/refs/go-ethereum"
+  expected=$(awk '$1=="ethereum/go-ethereum"{print $2}' "$root/references.lock")
+  test "$(git rev-parse HEAD)" = "$expected"
+  go build -mod=readonly -o "$out/eth-rlpx" "$root/tools/geth/rlpx/main.go"
+)
+export ETHCPP_RLPX="$out/eth-rlpx"
 cd "$api"
 expected=$(awk '$1=="ethereum/execution-apis"{print $2}' "$root/references.lock")
 test "$(git rev-parse HEAD)" = "$expected"

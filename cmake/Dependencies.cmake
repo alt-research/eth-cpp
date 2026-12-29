@@ -48,7 +48,20 @@ string(FIND "${host_source}" "${dispatch}" host_offset)
 if(host_offset EQUAL -1)
     message(FATAL_ERROR "evmone precompile dispatch changed, review the Orbit adapter")
 endif()
+patch_evmone("if ((msg.flags & EVMC_DELEGATED) == 0 && is_precompile(m_rev, code_address))"
+    "const auto target = eth::precompile_target(m_block_hashes,code_address);\n    if ((msg.flags & EVMC_DELEGATED) == 0 && is_precompile(m_rev, target))"
+    host_source "${host_source}")
+# In simulation the fork's original precompile addresses still start warm.
+# A free call observes the overridden BASEFEE without charging the sender.
+patch_evmone(".block_base_fee = uint256be{m_block.base_fee}"
+    ".block_base_fee = uint256be{eth::simulation_map == &m_block_hashes ? eth::simulation_map->base_fee : m_block.base_fee}"
+    host_source "${host_source}")
 patch_evmone("${dispatch}" [=[{
+            if (target != code_address) {
+                auto relocated=msg;
+                relocated.code_address=to_evmc_address(target);
+                return call_precompile(m_rev, relocated, m_vm_ctx.precompile_output);
+            }
             if (code_address == 0x0000000000000000000000000000000000000001_address &&
                 dynamic_cast<const eth::OrbitHashes*>(&m_block_hashes))
                 return eth::orbit_recover(m_state, m_rev, msg, m_vm_ctx.precompile_output);
@@ -133,6 +146,12 @@ function(adapt_state unit before after)
     endif()
     string(REPLACE "${before}" "${after}" adapted "${original}")
     if(unit STREQUAL "state")
+        # Peak consumption differs from both billed gas and block gas when
+        # the floor and the storage gas dimension interact.
+        patch_evmone("const auto refund_limit ="
+            "if (eth::simulation_map == &block_hashes) eth::simulation_map->peak = std::max(gas_used_b4_refund, tx_props.min_gas_cost);\n    const auto refund_limit ="
+            adapted "${adapted}")
+        string(PREPEND adapted "#include \"${PROJECT_SOURCE_DIR}/include/orbit_evm.hpp\"\n")
         # A pre-Prague EF0100 prefix is ordinary (invalid) code, including at
         # the top level of a simulated or historical transaction.
         patch_evmone("const auto delegate = get_delegate_address(host, msg.recipient);"

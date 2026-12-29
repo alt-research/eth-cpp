@@ -143,8 +143,8 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true) {
             !method.starts_with("eth_") && !method.starts_with("net_") &&
             !method.starts_with("web3_") && !method.starts_with("txpool_"))
             throw RpcError(-32601, "Method not found");
-        response["result"] = node.request(method,
-                                          req.contains("params") ? req.at("params") : Json::array());
+        response["result"] =
+            node.request(method, req.contains("params") ? req.at("params") : Json::array());
     } catch (const RpcError &e) {
         error(e.code, e.what());
         if (!e.data.is_null())
@@ -163,14 +163,16 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true) {
 // Isolated conformance input. The fixture supplies the historical PoW chain
 // and merge boundary. Execute every transition and check every commitment.
 // This entry point never opens a network listener or a persistent database.
-Node::Node(const Json &spec, View chain_rlp, unsigned workers) : db(":memory:"), jobs(workers) {
+Node::Node(const Json &spec, View chain_rlp, unsigned workers)
+    : db(":memory:"), jobs(workers), fixture_mode(true) {
     auto parent = db.start(spec, false, true);
     uint256 total = uint64_t(parent.difficulty);
     while (!chain_rlp.empty()) {
         try {
             auto b = Block::decode(take(chain_rlp).raw, db.chain);
             if (parent.number == 0 && b.h.number == 0) {
-                require(b.h.hash==parent.hash && b.txs.empty() && b.uncles.empty(),"genesis does not match test chain");
+                require(b.h.hash == parent.hash && b.txs.empty() && b.uncles.empty(),
+                        "genesis does not match test chain");
                 continue;
             }
             require(b.h.parent_hash == parent.hash, "disconnected test chain");
@@ -188,19 +190,24 @@ Node::Node(const Json &spec, View chain_rlp, unsigned workers) : db(":memory:"),
     db.choose(parent, {}, {});
     std::cerr << "fixture head " << parent.number << " " << hex_data(parent.hash) << "\n";
 }
-int rpc_fixtures(const std::string &spec, const std::string &blocks) {
+int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::string &transport) {
     auto raw = read_file(blocks);
-    Node node(Json::parse(read_file(spec)), {reinterpret_cast<const uint8_t *>(raw.data()), raw.size()}, 2);
+    Node node(Json::parse(read_file(spec)), {reinterpret_cast<const uint8_t *>(raw.data()), raw.size()},
+              2);
+    std::mutex lock;
+    auto inbound = transport.empty() ? nullptr : node.listen_peers(transport, 0, 1, lock);
     std::string line;
-    while (std::getline(std::cin, line))
+    while (std::getline(std::cin, line)) {
+        std::lock_guard guard(lock);
         std::cout << dispatch(node, Json::parse(line)).dump() << std::endl;
+    }
     return 0;
 }
 int serve(int argc, char **argv) {
     std::string data, genesis, secret, transport, peers;
     bool orbit = false, gossip = false;
     unsigned jobs = 1, connections = 3;
-    int port = 8551, public_port = -1;
+    int port = 8551, public_port = -1, peer_port = -1;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--gossip") {
@@ -227,7 +234,10 @@ int serve(int argc, char **argv) {
             transport = value;
         else if (arg == "--jwt")
             secret = value;
-        else if (arg == "--rpc-port") {
+        else if (arg == "--p2p-port") {
+            peer_port = std::stoi(value);
+            require(peer_port >= 0 && peer_port <= 65535, "invalid P2P port");
+        } else if (arg == "--rpc-port") {
             public_port = std::stoi(value);
             require(public_port > 0 && public_port <= 65535, "invalid loopback RPC port");
         } else if (arg == "--port")
@@ -245,10 +255,11 @@ int serve(int argc, char **argv) {
             "usage: eth-cpp serve --data DIR --genesis FILE [--port PORT] [--jwt FILE] [--jobs N]");
     auto spec = Json::parse(read_file(genesis));
     std::filesystem::create_directories(data);
-    require((!gossip && peers.empty() && transport.empty()) ||
+    require((peer_port >= 0 && !transport.empty() && peers.empty() && !gossip) ||
+                (peer_port < 0 && !gossip && peers.empty() && transport.empty()) ||
                 ((orbit || gossip) && !peers.empty() && !transport.empty()),
             "peer mode requires --orbit or --gossip, --peers FILE and --transport PATH");
-    if (gossip || !peers.empty()) {
+    if (orbit && !peers.empty()) {
         // Peer::status advertises a fixed fork ID. Do not advertise that
         // identifier on a chain with scheduled fork transitions.
         for (auto &[name, value] : spec.at("config").items())
@@ -264,6 +275,8 @@ int serve(int argc, char **argv) {
     server.set_write_timeout(10, 0);
     std::mutex lock;
     std::condition_variable_any ready;
+    auto inbound =
+        peer_port < 0 ? nullptr : node.listen_peers(transport, peer_port, connections, lock);
     std::jthread sync, sessions;
     if (!peers.empty()) {
         require(std::filesystem::is_regular_file(peers) && std::filesystem::is_regular_file(transport),
@@ -317,9 +330,8 @@ int serve(int argc, char **argv) {
         ready.notify_all();
         res.set_content(out.dump(), "application/json");
     };
-    server.Post("/", [&](const httplib::Request &req, httplib::Response &res) {
-        handle(req, res, true);
-    });
+    server.Post("/",
+                [&](const httplib::Request &req, httplib::Response &res) { handle(req, res, true); });
     if (port == 0)
         port = server.bind_to_any_port("127.0.0.1");
     else if (!server.bind_to_port("127.0.0.1", port))
@@ -336,8 +348,8 @@ int serve(int argc, char **argv) {
         rpc.Post("/", [&](const httplib::Request &req, httplib::Response &res) {
             auto host = req.get_header_value("Host");
             auto port_suffix = ":" + std::to_string(public_port);
-            if (req.has_header("Origin") || (host != "127.0.0.1" + port_suffix &&
-                 host != "localhost" + port_suffix) ||
+            if (req.has_header("Origin") ||
+                (host != "127.0.0.1" + port_suffix && host != "localhost" + port_suffix) ||
                 !req.get_header_value("Content-Type").starts_with("application/json")) {
                 res.status = 403;
                 return;

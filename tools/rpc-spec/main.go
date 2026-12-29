@@ -129,7 +129,11 @@ func main() {
 	root := os.Args[3]
 	tests, err := iofile.LoadDirectory(logger{}, root, regexp.MustCompile(".*"))
 	check(err)
-	proc := exec.Command(os.Args[1], "rpc-fixtures", root+"/genesis.json", root+"/chain.rlp")
+	args := []string{"rpc-fixtures", root + "/genesis.json", root + "/chain.rlp"}
+	if transport := os.Getenv("ETHCPP_RLPX"); transport != "" {
+		args = append(args, transport)
+	}
+	proc := exec.Command(os.Args[1], args...)
 	proc.Stderr = os.Stderr
 	stdin, err := proc.StdinPipe()
 	check(err)

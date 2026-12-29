@@ -46,7 +46,7 @@ class Transport {
     }
 
   public:
-    Transport(const std::string &binary, const std::string &node) {
+    Transport(const std::string &binary, const std::string &node, int accepted = -1) {
         // In concurrent downloads no transport may inherit another session's pipes.
         static std::mutex spawn_lock;
         std::lock_guard lock(spawn_lock);
@@ -66,6 +66,7 @@ class Transport {
                 posix_spawn_file_actions_adddup2(&actions, sockets[1], STDIN_FILENO) ||
                 posix_spawn_file_actions_adddup2(&actions, sockets[1], STDOUT_FILENO) ||
                 posix_spawn_file_actions_addclose(&actions, sockets[1]) ||
+                (accepted >= 0 && posix_spawn_file_actions_adddup2(&actions, accepted, 3)) ||
                 posix_spawn(&pid, binary.c_str(), &actions, nullptr, args, environ);
             posix_spawn_file_actions_destroy(&actions);
         }
@@ -141,13 +142,17 @@ class Transport {
 struct Peer {
     Transport transport;
     uint64_t request = 0;
-    Peer(const std::string &binary, const std::string &url, const Header &genesis,
-         uint64_t network, const Header *tip = nullptr)
-        : transport(binary, url) {
-        // This transport supports fixed-fork chains. EIP-2124 skips those forks.
-        bytes sum(4, 0);
-        intx::be::unsafe::store(sum.data(), uint32_t(crc32(0, genesis.hash.bytes, 32)));
-        auto fork = rlp::encode_tuple(sum, uint64_t{0});
+    Peer(const std::string &binary, const std::string &url, const Header &genesis, uint64_t network,
+         const Header *tip = nullptr, int accepted = -1, View key = {}, bytes fork = {})
+        : transport(binary, url, accepted) {
+        if (accepted >= 0)
+            transport.send(255, bytes{key});
+        // Offline Orbit fetches have a genesis-active fork schedule.
+        if (fork.empty()) {
+            bytes sum(4, 0);
+            intx::be::unsafe::store(sum.data(), uint32_t(crc32(0, genesis.hash.bytes, 32)));
+            fork = rlp::encode_tuple(sum, uint64_t{0});
+        }
         auto status = rlp::encode(uint64_t{69}) + rlp::encode(network) + rlp::encode(genesis.hash) +
                       fork + rlp::encode(uint64_t{0}) + rlp::encode(uint64_t(tip ? tip->number : 0)) +
                       rlp::encode(tip ? tip->hash : genesis.hash);

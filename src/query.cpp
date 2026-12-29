@@ -32,7 +32,8 @@ Json Node::witness(const Hash &hash) {
     return {{"headers", std::move(headers)}, {"codes", std::move(codes)}, {"state", std::move(state)}};
 }
 Json Node::proof(const Json &args) {
-    require((args.size() == 2 || args.size() == 3) && args.at(1).is_array() && args.at(1).size() <= 1024,
+    require((args.size() == 2 || args.size() == 3) && args.at(1).is_array() &&
+                args.at(1).size() <= 1024,
             "expected address, slots and block");
     auto address = field<Address>(args.at(0));
     auto hash = args.size() == 2 ? db.tag("latest") : resolve_tag(args.at(2));
@@ -83,50 +84,7 @@ Address created(const Transaction &tx) {
 }
 } // namespace
 
-Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace) {
-    require(!args.empty() && args.size() <= 2 && args.at(0).is_object(),
-            "expected call and optional block");
-    const auto &call = args.at(0);
-    auto hash = resolve_tag(args.size() == 2 ? args.at(1) : Json("latest"));
-    if (!db.has(hash))
-        throw RpcError(trace ? -32000 : -32001, "Unknown block");
-    auto h = db.header(hash);
-    const auto rules = db.chain.at(h.timestamp);
-    for (auto &[k, v] : call.items()) {
-#ifdef ETHCPP_BOGOTA
-        if (rules.bogota &&
-            (k == "frames" || k == "maxFee" || k == "type" || k == "nonceKeys" ||
-             k == "authorizationList" || k == "blobVersionedHashes" || k == "maxFeePerBlobGas"))
-            continue;
-#endif
-        require(k == "from" || k == "to" || k == "gas" || k == "value" || k == "input" || k == "data" ||
-                    k == "nonce" || k == "chainId" || k == "gasPrice" || k == "maxFeePerGas" ||
-                    k == "maxPriorityFeePerGas" || k == "accessList" || k == "type" ||
-                    k == "maxFeePerBlobGas" || k == "blobVersionedHashes" ||
-                    k == "authorizationList",
-                "unsupported call field");
-    }
-    if (h.excess_blob_gas)
-        h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);
-    History history;
-    if (h.number) {
-        auto parent = db.header(h.parent_hash);
-        h.parent_timestamp = parent.timestamp;
-        history = db.history(parent);
-    }
-    auto store = db.state();
-    World state(store, h.state_root);
-    if (trace) {
-        require(trace->is_object(), "expected trace options");
-        if (trace->contains("stateOverrides"))
-            state.overrides(trace->at("stateOverrides"));
-        if (trace->contains("blockOverrides"))
-            override_block(h, trace->at("blockOverrides"));
-        if (trace->contains("txIndex"))
-            throw Invalid("txIndex not supported");
-    }
-    if (h.rev < Revision::PARIS)
-        h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
+Transaction parse_call(const Json &call, Header &h, World &state, bool access_list) {
     Transaction tx{};
     // RPC calls infer the envelope from the supplied fields. A bare type
     // hint alone does not introduce fees, authorizations, or blobs.
@@ -134,8 +92,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     tx.type = h.rev >= Revision::LONDON ? T::eip1559 : T::legacy;
     if (access_list && h.rev < Revision::BERLIN)
         throw RpcError(-32000, "access lists unavailable before Berlin");
-    if (h.rev < Revision::LONDON && (call.contains("maxFeePerGas") ||
-                                      call.contains("maxPriorityFeePerGas")))
+    if (h.rev < Revision::LONDON &&
+        (call.contains("maxFeePerGas") || call.contains("maxPriorityFeePerGas")))
         throw RpcError(-32000, "dynamic fees unavailable before London");
     if (h.rev < Revision::LONDON && (call.contains("accessList") || access_list))
         tx.type = T::access_list;
@@ -147,8 +105,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         tx.type = T::blob;
         for (auto &entry : call.at("blobVersionedHashes"))
             tx.blob_hashes.push_back(field<Hash>(entry));
-        tx.max_blob_gas_price = call.contains("maxFeePerBlobGas")
-                                    ? quantity(call.at("maxFeePerBlobGas")) : uint256{};
+        tx.max_blob_gas_price =
+            call.contains("maxFeePerBlobGas") ? quantity(call.at("maxFeePerBlobGas")) : uint256{};
         if (tx.max_blob_gas_price == 0)
             h.blob_base_fee = 0;
     }
@@ -161,11 +119,11 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             auto parity = u64(a.at("yParity"));
             require(parity <= 255, "invalid yParity");
             tx.authorization_list.push_back({quantity(a.at("chainId")), field<Address>(a.at("address")),
-                                             u64(a.at("nonce")), uint8_t(parity),
-                                             quantity(a.at("r")), quantity(a.at("s"))});
+                                             u64(a.at("nonce")), uint8_t(parity), quantity(a.at("r")),
+                                             quantity(a.at("s"))});
         }
     }
-    tx.chain_id = call.contains("chainId") ? u64(call.at("chainId")) : db.chain.id;
+    tx.chain_id = call.contains("chainId") ? u64(call.at("chainId")) : h.chain_id;
     if (call.contains("from"))
         tx.sender = field<Address>(call.at("from"));
     if (call.contains("to") && !call.at("to").is_null())
@@ -205,6 +163,54 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     }
     if (tx.max_priority_gas_price > tx.max_gas_price)
         throw RpcError(-32000, "priority fee exceeds max fee");
+    return tx;
+}
+Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace) {
+    require(!args.empty() && args.size() <= 2 && args.at(0).is_object(),
+            "expected call and optional block");
+    const auto &call = args.at(0);
+    auto hash = resolve_tag(args.size() == 2 ? args.at(1) : Json("latest"));
+    if (!db.has(hash))
+        throw RpcError(trace ? -32000 : -32001, "Unknown block");
+    auto h = db.header(hash);
+    const auto rules = db.chain.at(h.timestamp);
+    for (auto &[k, v] : call.items()) {
+#ifdef ETHCPP_BOGOTA
+        if (rules.bogota &&
+            (k == "frames" || k == "maxFee" || k == "type" || k == "nonceKeys" ||
+             k == "authorizationList" || k == "blobVersionedHashes" || k == "maxFeePerBlobGas"))
+            continue;
+#endif
+        require(k == "from" || k == "to" || k == "gas" || k == "value" || k == "input" || k == "data" ||
+                    k == "nonce" || k == "chainId" || k == "gasPrice" || k == "maxFeePerGas" ||
+                    k == "maxPriorityFeePerGas" || k == "accessList" || k == "type" ||
+                    k == "maxFeePerBlobGas" || k == "blobVersionedHashes" || k == "authorizationList",
+                "unsupported call field");
+    }
+    if (h.excess_blob_gas)
+        h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);
+    History history;
+    if (h.number) {
+        auto parent = db.header(h.parent_hash);
+        h.parent_timestamp = parent.timestamp;
+        history = db.history(parent);
+    }
+    auto store = db.state();
+    World state(store, h.state_root);
+    if (trace) {
+        require(trace->is_object(), "expected trace options");
+        if (trace->contains("stateOverrides"))
+            state.overrides(trace->at("stateOverrides"));
+        if (trace->contains("blockOverrides"))
+            override_block(h, trace->at("blockOverrides"));
+        if (trace->contains("txIndex"))
+            throw Invalid("txIndex not supported");
+    }
+    if (h.rev < Revision::PARIS)
+        h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
+    auto tx = parse_call(call, h, state, access_list);
+    auto account = state.get_account(tx.sender);
+    state.check();
     if (rules.bogota && access_list && call.contains("frames"))
         throw RpcError(-32000, "frame access list unavailable");
     // A zero-price simulation does not debit the sender for gas.
@@ -264,8 +270,9 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 }
                 Json out{{"accessList", std::move(items)}, {"gasUsed", qty(result.gas_used)}};
                 if (result.status != EVMC_SUCCESS)
-                    out["error"] = result.status == EVMC_REVERT ? "execution reverted"
-                                                                : evmc_status_code_to_string(result.status);
+                    out["error"] = result.status == EVMC_REVERT
+                                       ? "execution reverted"
+                                       : evmc_status_code_to_string(result.status);
                 return out;
             }
             tx.access_list = std::move(next);

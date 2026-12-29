@@ -211,6 +211,7 @@ Hash Database::tag(const std::string &name) {
     return v ? fixed<Hash>(*v) : Hash{};
 }
 Header Database::start(const Json &spec, bool orbit_test, bool historical) {
+    config=spec.at("config");
     if (historical) {
         auto cfg = spec.at("config");
         cfg.erase("terminalTotalDifficulty");

@@ -34,6 +34,7 @@ struct AccessRecorder final : StateView {
 
 Json trace_state(AccessRecorder &, const StateDiff &, const Json &, bool);
 Json flat_trace(const Header &, const Hash &, size_t, const Json &, const Json &);
+Transaction parse_call(const Json &, Header &, World &, bool);
 void override_block(Header &, const Json &);
 std::string revert_reason(View);
 Json trace_tx(World &, const Header &, History &, const Transaction &, const BlobParams &, const Json &,
