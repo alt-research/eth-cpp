@@ -235,6 +235,41 @@ def check_terminal_genesis(directory):
     assert run.returncode != 0 and "terminal total difficulty" in run.stderr, run
 
 
+def check_verified_reads(directory):
+    from contextlib import closing
+    import sqlite3
+    from prune import proposal, submit
+
+    # Consecutive imports can share verified reads. A request for a witness
+    # still needs the exact set for this payload, independent of older reads.
+    with start(directory) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        rpc("eth_sendRawTransaction", RAW)
+        first = proposal(rpc, origin, 1)
+        second = proposal(rpc, submit(rpc, first), 2)
+        parent = submit(rpc, second)
+        child = proposal(rpc, parent, 3)
+        hot = rpc("engine_newPayloadWithWitnessV3", child, [], ZERO)
+        assert hot["status"] == "VALID" and hot["witness"]
+    with start(directory) as rpc:
+        assert rpc("engine_newPayloadWithWitnessV3", child, [], ZERO) == hot
+
+    # A newly written node has never been authenticated on a database read.
+    # Damage it during publication and ensure the child cannot use a RAM copy.
+    replica = directory / "damaged"
+    with start(replica):
+        pass
+    root = "73" + first["stateRoot"][2:]
+    with closing(sqlite3.connect(replica / "chain.sqlite")) as db:
+        db.execute(f"""CREATE TRIGGER damage AFTER INSERT ON kv WHEN NEW.k=x'{root}'
+                       BEGIN UPDATE kv SET v=x'c0' WHERE k=NEW.k; END""")
+    with start(replica) as rpc:
+        submit(rpc, first)
+        rpc("engine_newPayloadV3", second, [], ZERO, error=-32603)
+        assert rpc("eth_getBlockByHash", parent, False) is None
+        assert rpc("debug_getBadBlocks") == []
+
+
 def check_checkpoints(directory):
     # At startup the database has an internal genesis anchor. The consensus
     # client has yet to name a safe block or a finalized block.
@@ -1186,6 +1221,8 @@ if __name__ == "__main__":
         check_terminal_genesis(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_checkpoints(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_verified_reads(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_engine_transitions(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

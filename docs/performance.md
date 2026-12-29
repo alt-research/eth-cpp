@@ -409,6 +409,37 @@ Both backends returned `SYNCING`, executed the queued blocks after receiving
 the missing prefix, and reached the same head. Witness replay also matched
 at heights 1, 201 and 256.
 
+### Reusing verified state reads
+
+Consecutive Engine imports can reuse trie nodes and code that were read
+from the database and checked against their content hashes. The next
+block must directly extend the last imported block. The cache keeps at
+most 8,192 objects and 4 MiB of buffer capacity, excluding map overhead.
+A successful save removes every new write before passing on the reads.
+Witness requests, pruning, Snap and branch changes bypass this path.
+An unchanged object already verified in memory can mask a later disk
+failure until the next cold read. [Engine tests](../tests/engine.py)
+check detection of a damaged new root and compare a warm witness with
+the result after restart.
+
+A separate paired experiment compared native C++ at
+[13b0850](https://github.com/jiayaoqijia/eth-cpp/commit/13b0850443c1493f3f664075b1074a3e58c15177)
+with the same revision plus this cache. Each macOS arm64 process used
+a fresh in-memory SQLite database and one execution worker. The two
+processes alternated first position every 60 Geth or eight Orbit blocks.
+Times cover first submissions through `Node::request` with parsed input.
+The table reports the median of the paired before/after ratios, excluding
+one warmup. Separate instrumented passes counted database object loads.
+
+| Input | Pairs | CPU ratio | Elapsed ratio | Elapsed wins | Object loads before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Geth, 600 blocks and 612 transactions | 12 | 1.142× | 1.144× | 12 | 20,618 → 10,332 |
+| Orbit, 256 blocks and 39,245 transactions | 7 | 1.032× | 1.031× | 5 | 279,219 → 209,731 |
+
+The paired elapsed ratios for repeated submissions were 1.008× and
+0.994× respectively. These runs show no consistent gain on retries.
+The comparison measures two C++ revisions on the same inputs.
+
 ## Transaction and receipt lookups
 
 [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/blockchain_reader.go#L222-L277)

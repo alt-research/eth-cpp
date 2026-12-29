@@ -378,6 +378,14 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
     }
     auto history = db.history(p);
     auto store = db.state();
+    // Only consecutive Engine imports can reuse hash-verified database reads.
+    // Never seed the read set for witness generation or a prunable chain.
+    const bool handoff = !raw_witness && !retain_states && !pruning && !db.state_floor && !use_snap;
+    if (parent_reads) {
+        if (handoff && parent_reads->block == p.hash)
+            store.known.swap(parent_reads->objects);
+        parent_reads.reset();
+    }
     std::unordered_set<Hash> programs;
     if (raw_witness)
         store.code_reads = &programs;
@@ -404,6 +412,17 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         satisfied = appendable(snapshot, p, b, result, *listed, false).empty();
     }
     db.save(b, result, store, {}, satisfied);
+    // Never propagate new writes. They must be verified on their first
+    // read from disk. Publish the read set only after a successful commit.
+    if (handoff && !store.known.empty() && store.known.size() <= 8192) {
+        for (const auto &[id, value] : store.writes)
+            store.known.erase(id);
+        size_t total = 0;
+        for (const auto &[id, value] : store.known)
+            total += value.capacity();
+        if (total <= (4u << 20))
+            parent_reads.emplace(b.h.hash, std::move(store.known));
+    }
     recent = ValidatedPayload{b.h.hash, list, satisfied};
     auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     ++valid_blocks;
@@ -860,6 +879,9 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness) {
         if (previous != head && previous != h.parent_hash &&
             db.canonical(db.header(previous).number) != previous)
             ++reorgs;
+        if (parent_reads &&
+            (parent_reads->block != head || (previous != head && previous != h.parent_hash)))
+            parent_reads.reset();
         pool_remove(std::move(removed));
     } catch (const Invalid &e) {
         throw RpcError(-38002, e.what());

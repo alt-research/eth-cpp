@@ -186,6 +186,13 @@ class Node {
         std::optional<bool> satisfied;
     };
     std::array<std::optional<ValidatedPayload>, 64> validated_payloads;
+    // Only verified database reads follow a parent to its direct child.
+    // A witness must always collect its own exact set of reads.
+    struct ParentReads {
+        Hash block;
+        Data objects;
+    };
+    std::optional<ParentReads> parent_reads;
     std::deque<Waiting> waiting;
     size_t waiting_bytes = 0;
     std::deque<std::pair<Hash, Hash>> rejected;
