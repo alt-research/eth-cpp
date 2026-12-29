@@ -310,8 +310,13 @@ Json parity_result(World &world, const Header &h, const Hash &id, size_t index,
         for (auto &row : rows) {
             if (!row.contains("result"))
                 row["result"] = nullptr;
-            if (row.value("error", "") == "write protection")
+            const auto error = row.value("error", "");
+            if (error == "write protection")
                 row["error"] = "Mutable Call In Static Context";
+            else if (error == "nonce uint64 overflow")
+                row["error"] = "Nonce overflow";
+            else if (error == "insufficient balance for transfer")
+                row["error"] = "Insufficient balance for transfer";
             if (!opts.located)
                 for (auto key : {"transactionHash", "transactionPosition", "blockHash", "blockNumber"})
                     row.erase(key);

@@ -320,6 +320,7 @@ class Trace final : public Tracer {
         size_t offset, size;
     };
     std::optional<PendingCall> pending;
+    bool parity = false;
     std::optional<ParityVM> parity_vm;
     std::optional<int64_t> root_gas_left;
     std::vector<Op> ops;
@@ -415,17 +416,19 @@ class Trace final : public Tracer {
                 frames.back().addr = addr;
         });
     }
-    // A failed endowment check returns to the caller before Host::call.
-    // Reconstruct only this branch, without touching storage or warming the
-    // prospective recipient. Gas is forwarded after memory and initcode cost.
+    // A failed endowment or nonce check returns before Host::call.
+    // Reconstruct the attempt without warming the prospective recipient.
+    // Gas is forwarded after memory and initcode cost.
     void create_attempt(const Op &op, uint8_t byte, const uint256 *s, int height, int64_t gas,
                         const ExecutionState &st) {
         auto create2 = byte == 0xf5;
         auto cost = instr::gas_costs[st.rev][byte];
-        if (cost < 0 || st.in_static_mode() || height < (create2 ? 4 : 3) || !*s || gas < cost ||
+        if (cost < 0 || st.in_static_mode() || height < (create2 ? 4 : 3) || gas < cost ||
             (st.rev < Revision::OSAKA && st.msg->depth >= 1024))
             return;
-        if (intx::be::load<uint256>(st.host.get_balance(st.msg->recipient)) >= *s)
+        const bool insufficient =
+            *s && intx::be::load<uint256>(st.host.get_balance(st.msg->recipient)) < *s;
+        if (!insufficient && (!parity || st.host.get_nonce(st.msg->recipient) != MAX_NONCE))
             return;
         if (s[-2] > (32u << 20) || (s[-2] && s[-1] > (32u << 20)))
             return;
@@ -456,13 +459,15 @@ class Trace final : public Tracer {
             reads->note(target);
         }
         if (!top) {
-            frames.back().value["calls"].push_back({{"type", create2 ? "CREATE2" : "CREATE"},
-                                                    {"from", hex_data(op.address)},
-                                                    {"input", hex_data(data)},
-                                                    {"value", qty(*s)},
-                                                    {"gas", qty(gas)},
-                                                    {"gasUsed", "0x0"},
-                                                    {"error", "insufficient balance for transfer"}});
+            frames.back().value["calls"].push_back(
+                {{"type", create2 ? "CREATE2" : "CREATE"},
+                 {"from", hex_data(op.address)},
+                 {"input", hex_data(data)},
+                 {"value", qty(*s)},
+                 {"gas", qty(gas)},
+                 {"gasUsed", "0x0"},
+                 {"error",
+                  insufficient ? "insufficient balance for transfer" : "nonce uint64 overflow"}});
         }
     }
     // CALL and CALLCODE check the endowment inside the VM, after charging
@@ -831,7 +836,8 @@ class Trace final : public Tracer {
     AccessRecorder *reads = nullptr;
     Trace(const Transaction &tx, const Json &opts, Revision rev, TraceExecution execution)
         : revision(rev), bogota(execution.bogota), frame_tx(!execution.frame.empty()) {
-        if (execution.parity && execution.parity->vm_trace)
+        parity = execution.parity != nullptr;
+        if (parity && execution.parity->vm_trace)
             parity_vm.emplace(bogota);
         require(opts.is_object(), "expected trace options");
         auto tracer = opts.value("tracer", std::string{});

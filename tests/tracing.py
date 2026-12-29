@@ -97,6 +97,9 @@ def check_parity_calls(folder):
     spec["alloc"][REVERT] = {"balance": "0x0", "code": "0x5f5ffd"}
     spec["alloc"][DEST] = {"balance": "0x0", "code": "0x" + subcall(REVERT, 0) + "00"}
     spec["alloc"][EMPTY] = {"balance": "0x0", "code": "0x5f5f5500", "storage": {ZERO: "0x1"}}
+    exhausted = "0x" + "da" * 20
+    spec["alloc"][exhausted] = {"balance": "0x0", "nonce": "0xffffffffffffffff",
+                               "code": "0x5f5f5ff000"}
     with start(folder, genesis=spec, keep_alive=True) as rpc:
         call = {"from": SENDER, "to": CONTRACT}
         flags = ["trace", "stateDiff", "vmTrace"]
@@ -142,6 +145,17 @@ def check_parity_calls(folder):
         jump = init_steps("60035600")[-1]
         assert jump["op"] == "JUMP" and jump["ex"] is None and jump["cost"] == 8
         assert init_steps("5f5ffd")[-1]["ex"]["push"] == []
+        # A host call to empty code gets an empty subtrace. A locally
+        # rejected CALL or CREATE has a call frame but no child program.
+        assert init_steps("5f5f5f5f5f5f5af100")[-2]["sub"] == {"code": "0x", "ops": []}
+        failed = rpc("trace_call", {"from": SENDER, "input": "0x5f5f5f5f60015f5af100"}, flags)
+        assert failed["trace"][1]["error"] == "Insufficient balance for transfer"
+        assert failed["vmTrace"]["ops"][-2]["sub"] is None
+        attempted = rpc("trace_call", dict(call, to=exhausted), flags)
+        assert attempted["trace"][1]["error"] == "Nonce overflow"
+        assert attempted["trace"][1]["result"] is None
+        assert attempted["vmTrace"]["ops"][-2]["sub"] is None
+        assert rpc("trace_call", dict(call, to=exhausted), ["trace"])["trace"] == attempted["trace"]
         assert rpc("eth_getTransactionCount", SENDER, "latest") == nonce
 
 

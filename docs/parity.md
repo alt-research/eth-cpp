@@ -72,9 +72,11 @@ The adapter reads [Nimbus trace fixtures](https://github.com/status-im/nimbus-et
 
 ### Erigon instruction tests
 
-The [Erigon adapter](../tools/erigon_vm_trace.py) reads two [pinned Go fixture tables](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc_test.go#L1876-L2041). Each test installs the supplied bytecode in a fresh genesis, calls `trace_call` over the fixture RPC and compares the same ordered `vmTraceSteps` fields as Erigon. A rejected opcode or stack operation is absent from the list. An instruction that ran and halted exceptionally remains with null effects. The overflow test compares the length and last two steps.
+The [Erigon adapter](../tools/erigon_vm_trace.py) reads four [pinned Go tests](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc_test.go#L1541-L2041). Each case installs the supplied bytecode in a fresh genesis and invokes `trace_call` over the fixture RPC. The adapter compares the same ordered `vmTraceSteps` fields or individual assertions as Erigon. A rejected opcode or stack operation is absent from the list. An instruction that ran and halted exceptionally remains with null effects. The overflow test compares the length and last two steps.
 
-The native build matched all 14 Osaka cases and six Amsterdam cases, up from six of 20 before the fault handling change. The same inputs passed on native Bogota. The latter run repeats the inputs on a later fork. These comparisons check execution order, opcode names, push values, memory windows, storage changes and subcalls. The independent gas checks are in [bogota_tracing.py](../tests/bogota_tracing.py).
+The subcall tests distinguish an attempted call from entry into a child. An endowment or nonce failure before entry has `sub: null`. Calls to empty code and creation collisions reach the host and keep a subtrace with an empty instruction list.
+
+The native build matched all 21 Osaka cases and six Amsterdam cases, up from ten of 27 before the fault and subcall fixes. The same inputs passed on native Bogota. The latter run repeats the inputs on a later fork. These comparisons check execution order, opcode names, push values, memory windows, storage changes and subcalls. The independent gas checks are in [bogota_tracing.py](../tests/bogota_tracing.py).
 
 ```sh
 python3 tools/erigon_vm_trace.py build/eth-cpp --erigon .cache/refs/erigon

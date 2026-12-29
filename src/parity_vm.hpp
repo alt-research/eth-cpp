@@ -108,6 +108,14 @@ class ParityVM {
     void returned(const evmc_message &msg, const evmc_result &result) {
         auto &frame = frames.back();
         const bool create = msg.kind == EVMC_CREATE || msg.kind == EVMC_CREATE2;
+        // Only an actual host call gets a subtrace. Empty code, a precompile
+        // or a creation collision can return without an interpreter callback.
+        if (frame.pending.at("sub").is_null()) {
+            charge(32 + (create ? 2 * msg.input_size : 0));
+            frame.pending["sub"] = {
+                {"code", create ? hex_data({msg.input_data, msg.input_size}) : "0x"},
+                {"ops", Json::array()}};
+        }
         frame.returned = result.gas_left - (create ? msg.gas : 0);
         if (bogota) {
             // Parent counters absorb the child's state cost and spill.
@@ -198,7 +206,6 @@ class ParityVM {
         case OP_STATICCALL: {
             const int i = opcode == OP_CALL || opcode == OP_CALLCODE ? -5 : -4;
             window(stack[i], stack[i - 1]);
-            frame.pending["sub"] = {{"code", "0x"}, {"ops", Json::array()}};
             break;
         }
         case OP_SSTORE:

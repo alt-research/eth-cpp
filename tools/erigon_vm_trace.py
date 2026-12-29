@@ -22,13 +22,17 @@ def extract(pattern, text):
     return match[1]
 
 
+def account(code=b"", nonce=0):
+    return dict(balance="0x0", code="0x" + code.hex(), nonce=hex(nonce))
+
+
 def cases(source):
     # Expand only byte literals, opcode names and byte-slice appends used
     # by the pinned table. No Go code from the checkout is executed.
     ops = {"STOP": 0x00, "ADD": 0x01, "POP": 0x50, "SSTORE": 0x55, "JUMP": 0x56,
-           "JUMPDEST": 0x5b, "PUSH0": 0x5f, "PUSH1": 0x60, "PUSH2": 0x61, "PUSH20": 0x73,
-           "DUPN": 0xe6, "SWAPN": 0xe7, "EXCHANGE": 0xe8, "CREATE": 0xf0, "CALL": 0xf1,
-           "STATICCALL": 0xfa, "REVERT": 0xfd, "INVALID": 0xfe}
+           "GAS": 0x5a, "JUMPDEST": 0x5b, "PUSH0": 0x5f, "PUSH1": 0x60, "PUSH2": 0x61,
+           "PUSH20": 0x73, "DUPN": 0xe6, "SWAPN": 0xe7, "EXCHANGE": 0xe8, "CREATE": 0xf0,
+           "CALL": 0xf1, "STATICCALL": 0xfa, "REVERT": 0xfd, "INVALID": 0xfe, "SELFDESTRUCT": 0xff}
     body = extract(r"func TestTraceCallVmTraceExecutedOps\(.*?\{(.*?)\n\}", source)
     check("executed ops fork", extract(r"fundedBankGenesis\(t, chain\.(\w+)", body),
           "TestChainOsakaConfig")
@@ -39,7 +43,7 @@ def cases(source):
     def program(expr):
         expr = re.sub(r"byte\(vm\.(\w+)\)", lambda m: str(ops[m[1]]), expr)
         expr = expr.replace("[]byte", "").replace("append(", "").replace("[:]...", "")
-        expr = expr.replace("...", "")
+        expr = expr.replace("...", "").replace("hexutil.Bytes", "")
         result = bytearray()
         for item in re.split(r"[\s,{}()]+", expr.strip()):
             if item in names:
@@ -61,9 +65,9 @@ def cases(source):
         name = extract(r'name:\s*"([^"]*)"', row)
         inputs, expected = row.split("want:")
         code = extract(r"code:\s*(.*?),\s*(?:childCode:|$)", inputs)
-        overrides = {target: program(code)}
+        overrides = {target: account(program(code))}
         if "childCode:" in inputs:
-            overrides[child] = program(inputs.split("childCode:")[1])
+            overrides[child] = account(program(inputs.split("childCode:")[1]))
         want = re.findall(r'"([^"]*)"', expected)
         if "staticCallSteps(" in expected:
             want = static + ["  " + s for s in want] + [suffix]
@@ -74,7 +78,7 @@ def cases(source):
     code = program(extract(r"code := hexutil.Bytes\{(.*?)\}", overflow))
     tail = re.findall(r'"([^"]*)"', extract(r"require.Equal\(t, \[\]string\{(.*?)\}", overflow))
     check("overflow count", extract(r"require.Len\(t, steps, ([^)]*)\)", overflow), "1023*4+2")
-    yield "osaka", "stack overflow", {target: code}, (1023 * 4 + 2, tail)
+    yield "osaka", "stack overflow", {target: account(code)}, (1023 * 4 + 2, tail)
 
     body = extract(r"func TestTraceCallVmTraceImmediateOpsHalt\(.*?\{(.*?)\n\}", source)
     check("immediate ops fork", extract(r"fundedBankGenesis\(t, chain\.(\w+)", body),
@@ -85,7 +89,44 @@ def cases(source):
     for op in re.findall(r"vm\.(\w+)", extract(r"\[\]vm.OpCode\{([^}]+)\}", body)):
         for label, imm in re.findall(r'name: "([^"]+)", immediate: (0x\w+)', body):
             code = bytes((ops[op], int(imm, 0)))
-            yield "amsterdam", f"{op} {label}", {target: code}, [f"0 {op} halted"]
+            yield "amsterdam", f"{op} {label}", {target: account(code)}, [f"0 {op} halted"]
+
+    body = extract(r"func TestTraceCallVmTraceSubs\(.*?\{(.*?)\n\}", source)
+    check("case fork", extract(r"fundedBankGenesis\(t, chain\.(\w+)", body), "TestChainOsakaConfig")
+    target = extract(r'HexToAddress\("(0x[0-9a-f]+)"\)', body)
+    check("subcall target", target, "0x" + "00" * 16 + "cafe0004")
+    for row in re.findall(r"\n\t\t\{\n(.*?)\n\t\t\},", body, re.S):
+        name = extract(r'name:\s*"([^"]*)"', row)
+        code = program(extract(r"code:\s*\[\]byte\{(.*?)\}", row))
+        nonce = 2**64 - 1 if "math.MaxUint64" in row else 0
+        overrides = {target: account(code, nonce)}
+        if "extra:" in row:
+            # types.CreateAddress(target, 0), the last 20 bytes of Keccak(RLP([target, 0])).
+            check("collision recipient", "types.CreateAddress(target, 0)" in row, True)
+            overrides["0xbae3575fe4a9596e7a95b816ebaa02645f37f6d1"] = account(nonce=1)
+        frame = extract(r"frame:\s*(\w+)", row).lower()
+        pc = int(extract(r"pc:\s*(\d+)", row))
+        sub = bool(re.search(r"hasSub:\s*true", row))
+        yield "osaka", name, overrides, dict(frames=2, kind=frame, pc=pc, sub=sub)
+
+    body = extract(r"func TestTraceCallVmTraceOperationMembers\(.*?\{(.*?)\n\}", source)
+    check("case fork", extract(r"fundedBankGenesis\(t, chain\.(\w+)", body), "TestChainOsakaConfig")
+    target, child = re.findall(r'HexToAddress\("(0x[0-9a-f]+)"\)', body)
+    names["child"] = bytes.fromhex(child[2:])
+    parent = program(extract(r"code := (append\(.*?\))\n", body))
+    nested = program(extract(r"childCode := hexutil.Bytes\{(.*?)\}", body))
+    fields = extract(r"require.ElementsMatch\(t, \[\]string\{(.*?)\}, members", body)
+    members = sorted(re.findall(r'"([^"]*)"', fields))
+    count = int(extract(r"require.Equal\(t, (\d+), countOps", body))
+    yield "osaka", "operation members", {target: account(parent), child: account(nested)}, {
+        "members": [members] * count}
+
+
+def operation_keys(trace):
+    for op in trace["ops"]:
+        yield sorted(op)
+        if op["sub"] is not None:
+            yield from operation_keys(op["sub"])
 
 
 def steps(trace):
@@ -107,7 +148,7 @@ def steps(trace):
                 yield "  " + inner
 
 
-def run(client, root, fork, overrides):
+def run(client, root, fork, overrides, want):
     # Put each fixture's override code in a fresh genesis. The trace RPC
     # executes against this isolated post-state over stdin/stdout.
     config = dict(chainId=1337, terminalTotalDifficulty=0, shanghaiTime=0, cancunTime=0,
@@ -116,13 +157,15 @@ def run(client, root, fork, overrides):
         config.update(bpo1Time=0, bpo2Time=0, amsterdamTime=0)
     if fork == "bogota":
         config["bogotaTime"] = 0
-    alloc = {k: dict(balance="0x0", code="0x" + v.hex()) for k, v in overrides.items()}
+    alloc = overrides.copy()
     alloc[BANK] = dict(balance=str(10**20))
     genesis, chain = root / "genesis.json", root / "chain.rlp"
     genesis.write_text(json.dumps(dict(config=config, alloc=alloc, gasLimit=30000000)))
     chain.write_bytes(b"")
+    subcheck = isinstance(want, dict) and "pc" in want
+    flags = ["trace", "vmTrace"] if subcheck else ["vmTrace"]
     request = dict(jsonrpc="2.0", id=1, method="trace_call",
-                   params=[{"from": BANK, "to": next(iter(overrides))}, ["vmTrace"]])
+                   params=[{"from": BANK, "to": next(iter(overrides))}, flags])
     result = subprocess.run([client, "rpc-fixtures", genesis, chain], input=json.dumps(request) + "\n",
                             capture_output=True, text=True, timeout=30)
     if result.returncode:
@@ -131,7 +174,16 @@ def run(client, root, fork, overrides):
     check("response", (response["id"], response["jsonrpc"]), (1, "2.0"))
     if "error" in response:
         raise RuntimeError(response["error"])
-    return list(steps(response["result"]["vmTrace"]))
+    result = response["result"]
+    vm = result["vmTrace"]
+    if subcheck:
+        frames = result["trace"]
+        op = next((o for o in vm["ops"] if o["pc"] == want["pc"]), {})
+        return dict(frames=len(frames), kind=frames[1]["type"] if len(frames) > 1 else None,
+                    pc=op.get("pc"), sub=op.get("sub") is not None)
+    if isinstance(want, dict):
+        return dict(members=list(operation_keys(vm)))
+    return list(steps(vm))
 
 
 def main():
@@ -142,14 +194,14 @@ def main():
     args = parser.parse_args()
     pin = reference_pins()["erigontech/erigon"]
     inputs = list(cases(read_blob(args.erigon, pin, SOURCE)))
-    check("total cases", len(inputs), 20)
+    check("total cases", len(inputs), 27)
     print("Erigon", pin)
     total, failed = Counter(), Counter()
     with tempfile.TemporaryDirectory() as root:
         for fork, name, overrides, want in inputs:
             fork = "bogota" if args.bogota else fork
             total[fork] += 1
-            actual = run(args.client.resolve(), Path(root), fork, overrides)
+            actual = run(args.client.resolve(), Path(root), fork, overrides, want)
             if isinstance(want, tuple):
                 actual = (len(actual), actual[-2:])
             if actual != want:
