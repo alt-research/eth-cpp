@@ -2,7 +2,7 @@
 use super::Call;
 use ethrex_common::{U256, types::Block};
 use ethrex_crypto::NativeCrypto;
-use ethrex_vm::Evm;
+use ethrex_vm::{Evm, tracing::OpcodeTracerConfig};
 use std::io;
 
 // Charge UTF-8 bytes while serializing, including cumulative storage and
@@ -28,6 +28,170 @@ impl TraceBuffer {
     fn emit(&mut self, call: &Call) {
         call.send(14, &self.bytes);
         self.bytes.clear();
+    }
+}
+
+const STEP_LIMIT: usize = 4096;
+const PREIMAGES: &str = "keccak256PreimageTracer";
+
+// LEVM has no separate no-op hook. Execute in the usual trace mode,
+// retain one step without snapshots, then discard the result.
+fn minimal_trace() -> OpcodeTracerConfig {
+    OpcodeTracerConfig {
+        disable_stack: true,
+        disable_storage: true,
+        limit: 1,
+        ..Default::default()
+    }
+}
+
+// LEVM snapshots either every instruction or none. Scan stack operands
+// first, then copy memory only for transactions with a live range to read.
+// Keep one independent cursor through the block, including system calls
+// and any transaction prefix already applied by the request owner.
+struct Preimages {
+    replay: Evm,
+    next: usize,
+}
+
+impl Preimages {
+    fn collect(
+        &mut self,
+        vm: &mut Evm,
+        block: &Block,
+        call: Option<&ethrex_common::types::GenericTransaction>,
+        index: usize,
+        cancel: &(dyn Fn() -> bool + Sync),
+        buffer: &mut TraceBuffer,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use ethrex_common::{serde_utils::encode_hex_prefixed, utils::keccak};
+        use std::collections::{BTreeMap, btree_map::Entry};
+
+        const MEMORY_LIMIT: u64 = 32 << 20;
+        let trace = |vm: &mut Evm, cfg| match call {
+            Some(tx) => vm.trace_call_opcodes_with_cancel(&block.header, tx, cfg, Some(cancel)),
+            None => vm.trace_tx_opcodes_with_cancel(block, index, cfg, Some(cancel)),
+        };
+        let scan = trace(
+            vm,
+            OpcodeTracerConfig {
+                disable_storage: true,
+                limit: STEP_LIMIT + 1,
+                ..Default::default()
+            },
+        )?;
+        if cancel() {
+            return Err("execution timeout".into());
+        }
+        if scan.steps.len() > STEP_LIMIT {
+            return Err("trace exceeds step budget".into());
+        }
+        let mut reads = Vec::new();
+        let mut memory_work = 0u64;
+        let mut last_live = None;
+        for (i, step) in scan.steps.iter().enumerate() {
+            // The collector visits memory even after its output limit.
+            memory_work = memory_work.saturating_add(step.mem_size);
+            if step.op != 0x20 {
+                continue;
+            }
+            let Some([.., length, offset]) = step.stack.as_deref() else {
+                continue;
+            };
+            // Geth skips ranges requiring more than 1 MiB of zero padding.
+            let ceiling = U256::from(step.mem_size) + U256::from(1 << 20);
+            if *offset > ceiling || *length > ceiling - *offset {
+                continue;
+            }
+            let offset = usize::try_from(*offset)?;
+            let length = usize::try_from(*length)?;
+            let live = length.min(usize::try_from(step.mem_size)?.saturating_sub(offset));
+            if live > 0 {
+                last_live = Some(i);
+            }
+            reads.push((i, offset, length, live));
+        }
+        drop(scan);
+        let memory = if let Some(last) = last_live {
+            if memory_work > MEMORY_LIMIT {
+                return Err("trace exceeds memory snapshot budget".into());
+            }
+            // Transactions with no reads need no memory pass. Advance
+            // through them only if a later transaction needs a snapshot.
+            while self.next < index {
+                if cancel() {
+                    return Err("execution timeout".into());
+                }
+                self.replay.trace_tx_opcodes_with_cancel(
+                    block,
+                    self.next,
+                    minimal_trace(),
+                    Some(cancel),
+                )?;
+                self.next += 1;
+            }
+            if cancel() {
+                return Err("execution timeout".into());
+            }
+            let result = trace(
+                &mut self.replay,
+                OpcodeTracerConfig {
+                    disable_stack: true,
+                    disable_storage: true,
+                    enable_memory: true,
+                    limit: last + 1,
+                    ..Default::default()
+                },
+            )?;
+            self.next = index + 1;
+            Some(result)
+        } else {
+            None
+        };
+
+        let mut input = Vec::new();
+        let mut result = BTreeMap::new();
+        // Compact nonempty maps use 74 bytes per digest plus hex data
+        // and one final byte. Bound allocations before serialization.
+        let mut room = buffer.remaining.saturating_sub(1);
+        for (i, offset, length, live) in reads {
+            if cancel() {
+                return Err("execution timeout".into());
+            }
+            if length > buffer.remaining / 2 {
+                return Err("trace exceeds response budget".into());
+            }
+            input.clear();
+            input.reserve(length);
+            if live > 0 {
+                let chunks = memory
+                    .as_ref()
+                    .and_then(|trace| trace.steps.get(i))
+                    .filter(|step| step.op == 0x20)
+                    .and_then(|step| step.memory.as_deref())
+                    .ok_or("missing KECCAK256 memory snapshot")?;
+                input.extend(
+                    chunks
+                        .iter()
+                        .skip(offset / 32)
+                        .flat_map(|chunk| chunk.0.iter().copied())
+                        .skip(offset % 32)
+                        .take(live),
+                );
+                if input.len() != live {
+                    return Err("short KECCAK256 memory snapshot".into());
+                }
+            }
+            input.resize(length, 0);
+            if let Entry::Vacant(entry) = result.entry(keccak(&input)) {
+                room = room
+                    .checked_sub(74 + 2 * length)
+                    .ok_or("trace exceeds response budget")?;
+                entry.insert(encode_hex_prefixed(&input));
+            }
+        }
+        serde_json::to_writer(buffer, &result)?;
+        Ok(())
     }
 }
 
@@ -97,7 +261,6 @@ impl Call {
             tracing::{PrestateResult, StructLoggerEmit, StructLoggerResult},
             types::GenericTransaction,
         };
-        use ethrex_vm::tracing::OpcodeTracerConfig;
 
         let started = std::time::Instant::now();
         let args = self.rpc_args(vm)?;
@@ -126,7 +289,7 @@ impl Call {
         };
         let mut buffer = TraceBuffer {
             bytes: Vec::new(),
-            remaining: if self.mode == Self::PARITY {
+            remaining: if self.mode == Self::PARITY || tracer == PREIMAGES {
                 args["maxBytes"]
                     .as_u64()
                     .ok_or("missing trace budget")?
@@ -188,11 +351,21 @@ impl Call {
                 log_base += receipt.logs.len() as u64;
             }
         }
+        let mut preimages = (tracer == PREIMAGES).then(|| Preimages {
+            replay: vm.clone(),
+            next: start,
+        });
         for i in start..end {
             if cancel() {
                 return Err("execution timeout".into());
             }
             match tracer {
+                PREIMAGES => {
+                    preimages
+                        .as_mut()
+                        .ok_or("missing preimage tracer")?
+                        .collect(vm, block, call.as_ref(), i, &cancel, &mut buffer)?;
+                }
                 "callTracer" => {
                     let frames = if let Some(tx) = &call {
                         vm.trace_call_calls_with_cancel(
@@ -235,15 +408,7 @@ impl Call {
                     }
                 }
                 "noopTracer" => {
-                    // LEVM has no separate no-op hook. Retain only the first
-                    // step without snapshots, execute in the usual trace mode,
-                    // and discard the result (including EVM reverts).
-                    let cfg = OpcodeTracerConfig {
-                        disable_stack: true,
-                        disable_storage: true,
-                        limit: 1,
-                        ..Default::default()
-                    };
+                    let cfg = minimal_trace();
                     if let Some(tx) = &call {
                         vm.trace_call_opcodes_with_cancel(&block.header, tx, cfg, Some(&cancel))?;
                     } else {
@@ -256,7 +421,7 @@ impl Call {
                     let cap = if cfg.enable_memory || cfg.enable_return_data {
                         64
                     } else {
-                        4096
+                        STEP_LIMIT
                     };
                     if cfg.limit == 0 || cfg.limit > cap {
                         cfg.limit = cap + 1;

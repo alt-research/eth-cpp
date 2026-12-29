@@ -7,6 +7,7 @@ import re
 import tempfile
 from unittest.mock import patch
 
+from bogota_preimages import check_preimages
 from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
 from tracing import PREIMAGE, check_budgets, check_mux, check_response_budget, check_simulation_validation
@@ -137,24 +138,15 @@ def test_calls(rpc, backend):
     def check(**options):
         return rpc("debug_traceCall", call, "latest", dict(opts, **options))
 
-    # The current LEVM interface exposes no KECCAK256 input hook. Reject
-    # unsupported mux children instead of silently returning partial results.
     if backend:
         for options in [dict(tracer=PREIMAGE),
                         dict(tracer="muxTracer", tracerConfig={PREIMAGE: {}, "noopTracer": {}})]:
-            for method, args in [("debug_traceCall", (call, "latest")),
-                                 ("debug_traceTransaction", (txs[0],)),
-                                 ("debug_traceBlockByNumber", ("latest",)),
-                                 ("debug_traceBlockByHash", (block["hash"],))]:
-                if backend == "levm":
-                    err = rpc(method, *args, options, error=-32000)
-                    assert "unsupported Bogota tracer" in err["message"]
-                else:
-                    result = rpc(method, *args, options)
-                    want = {} if options["tracer"] == PREIMAGE else {PREIMAGE: {}, "noopTracer": {}}
-                    if method.startswith("debug_traceBlock"):
-                        want = [{"txHash": tx, "result": want} for tx in txs]
-                    assert result == want
+            want = {} if options["tracer"] == PREIMAGE else {PREIMAGE: {}, "noopTracer": {}}
+            assert rpc("debug_traceCall", call, "latest", options) == want
+            assert rpc("debug_traceTransaction", txs[0], options) == want
+            rows = [dict(txHash=tx, result=want) for tx in txs]
+            assert rpc("debug_traceBlockByNumber", "latest", options) == rows
+            assert rpc("debug_traceBlockByHash", block["hash"], options) == rows
 
     assert check(tracer="4byteTracer") == {"0x01234567-2": 1}
     assert check(**mux) == {k: check(tracer=k, tracerConfig=v) for k, v in children.items()}
@@ -1280,6 +1272,8 @@ if __name__ == "__main__":
         print("Bogota simulation base fees, refunds and request gas cap passed")
         test_step_limits(args.binary)
         print("Bogota trace timeouts, step limits, response sizes and recovery passed")
+    check_preimages(args.binary, args.backend, install)
+    print("Bogota KECCAK256 input replay, mux, overrides and bounds passed")
     if args.backend == "native":
         test_frame_vm(args.binary)
         print("Bogota Parity frame opcodes, flat calls, signed rollback, refills and step limit passed")

@@ -523,22 +523,20 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
     require(opts.is_object(), "expected trace options");
     auto tracer = opts.value("tracer", "");
     if (tracer == "muxTracer") {
-        // LEVM exposes separate state and call hooks. At most one call-tree
-        // pass and one prestate pass replay the same parent independently.
+        // State, call and opcode observers each start at the same parent.
         auto children = mux_options(opts);
-        if (children.contains("keccak256PreimageTracer"))
-            throw RpcError(-32000, "unsupported Bogota tracer");
         bool single = call || index;
         auto out = single ? Json::object() : Json::array();
         if (!single)
             for (auto &raw : block.txs)
                 out.push_back({{"txHash", hex_data(transaction_id(raw))}, {"result", Json::object()}});
-        size_t remaining = 32u << 20;
         auto collect = [&](const char *name, Json config, auto &&process) {
             auto options = opts;
             options["tracer"] = name;
             options["tracerConfig"] = std::move(config);
             auto rows = trace_bogota(store, history, root, block, bp, options, call, index);
+            // Charge the accumulated result once per pass, including previous children.
+            size_t remaining = TraceBudget::response_limit();
             for (size_t i = 0; i < (single ? 1 : block.txs.size()); ++i) {
                 TraceBudget::check();
                 auto &item = single ? rows : rows.at(i).at("result");
@@ -547,6 +545,10 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
                 TraceBudget::charge(remaining, target);
             }
         };
+        if (children.contains("keccak256PreimageTracer"))
+            collect("keccak256PreimageTracer", Json::object(), [](Json &result, Json &row, size_t) {
+                result["keccak256PreimageTracer"] = std::move(row);
+            });
         if (children.contains("prestateTracer"))
             collect("prestateTracer", children.at("prestateTracer"), [](Json &result, Json &row, size_t) {
                 result["prestateTracer"] = std::move(row);
@@ -566,8 +568,6 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
             auto cfg = children.value("callTracer", Json::object());
             const bool full = children.contains("flatCallTracer") || children.contains("4byteTracer");
             Json capture = full ? Json{{"withLog", cfg.value("withLog", false)}} : cfg;
-            // Recount the complete aggregate, including any prestate rows.
-            remaining = 32u << 20;
             collect("callTracer", std::move(capture), [&](Json &result, Json &tree, size_t i) {
                 if (children.contains("4byteTracer")) {
                     auto &selectors = result["4byteTracer"] = Json::object();
@@ -594,6 +594,8 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
         return out;
     }
     auto config = opts.value("tracerConfig", Json::object());
+    if (tracer == "keccak256PreimageTracer" && config.is_null())
+        config = Json::object();
     require(config.is_object(), "expected tracer config");
     for (auto name : {"onlyTopCall", "withLog", "includeEmpty", "diffMode", "disableStorage",
                       "disableCode", "includePrecompiles", "convertParityErrors"})
@@ -604,7 +606,9 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
     for (auto name : {"stateOverrides", "blockOverrides", "txIndex"})
         args["options"].erase(name);
     const bool named_opcode = tracer == "opcodeTracer";
-    if (tracer.empty() || named_opcode)
+    if (tracer == "keccak256PreimageTracer")
+        args["maxBytes"] = TraceBudget::response_limit();
+    else if (tracer.empty() || named_opcode)
         args["options"] = opcode_options(opts);
     else if (tracer == "flatCallTracer" || tracer == "4byteTracer") {
         args["options"]["tracer"] = "callTracer";
@@ -623,6 +627,8 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
         ctx.run(block, bp, Mode::Trace, args.dump());
     } catch (const Invalid &e) {
         history.check();
+        if (std::string_view(e.what()).find("trace output limit") != std::string_view::npos)
+            throw RpcError(-32000, "trace exceeds response budget");
         throw RpcError(-32000, e.what());
     }
     history.check();

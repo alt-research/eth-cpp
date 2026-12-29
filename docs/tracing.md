@@ -52,7 +52,7 @@ This request traces a call immediately before transaction 1 of the latest block.
 | `flatCallTracer` | `convertParityErrors` and `includePrecompiles` (default false) |
 | `prestateTracer` | `diffMode`, `includeEmpty`, `disableStorage` and `disableCode`. The first two are mutually exclusive. |
 | `4byteTracer` | Returns selector and trailing input length counts. Contract creations and precompiles are excluded. |
-| `keccak256PreimageTracer` | Returns a map from each KECCAK256 digest to the bytes read by that opcode. Native execution only. No options. |
+| `keccak256PreimageTracer` | Returns a map from each KECCAK256 digest to the bytes read by that opcode. No options. |
 | `noopTracer` | Executes and validates the request, then returns an empty object per transaction. |
 | `muxTracer` | A map from the supported tracer names above to their option objects. An empty map returns an empty object. |
 | `opcodeTracer` | An Ethrex-style standalone opcode trace. Put step capture options inside `tracerConfig`. |
@@ -74,8 +74,16 @@ Like [Geth's native tracer](https://github.com/ethereum/go-ethereum/blob/3c308e7
 the observer reads memory before the instruction runs. It includes zero
 padding beyond allocated memory and skips operations with fewer than two
 stack arguments or more than [1 MiB of padding](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/internal/util.go#L26-L51).
-The Bogota LEVM backend returns `-32000` for this tracer, including inside
-`muxTracer`. The existing deadline and response size limits apply.
+
+Bogota LEVM scans up to 4,096 opcode steps per transaction for stack
+arguments. When a read includes allocated memory, it replays that transaction
+on a separate view of the same state to capture memory. For block traces this
+view advances through earlier transactions as needed. [Pinned LEVM](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/vm/levm/src/vm.rs#L5615-L5622)
+copies live memory at every step when enabled, including after a capture
+limit. The adapter rejects a memory pass if these copies would exceed
+32 MiB per transaction. Exceeding either limit returns `-32000` for the
+whole request, including `muxTracer`. The usual deadline and response size
+limits apply.
 
 ## Time, step and response limits
 
@@ -145,10 +153,10 @@ wrap each combined result in the usual `txHash` and `result` fields.
 The native VM executes each transaction once. The call and flat views share
 the complete call tree and apply their options separately. The Bogota LEVM
 adapter requests the call tree once for call, flat and selector views. It
-requests prestate separately against the same parent when needed. The
-combined output has a 32 MiB budget. Nested mux requests and unknown child
-tracers return an invalid-parameters error. Child configurations can be
-empty objects or `null` to use defaults.
+requests prestate and KECCAK256 inputs separately against the same parent
+when needed. The combined output has a 32 MiB budget. Nested mux requests
+and unknown child tracers return an invalid-parameters error. Child
+configurations can be empty objects or `null` to use defaults.
 
 ## Simulation behavior
 
