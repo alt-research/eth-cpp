@@ -53,7 +53,7 @@ def await_value(getter, expected):
 
 
 @contextmanager
-def node(root, client, version, wallet=False, genesis=None, count=1):
+def node(root, client, version, wallet=False, genesis=None, count=1, *, keep_alive=False):
     root.mkdir()
     genesis = genesis or extended_genesis()
     flags = ["--mux"]
@@ -95,7 +95,7 @@ while True:
             keyfile.write_text(DEV_FILE)
             keyfile.chmod(0o600)
             extra += ["--wallet-key", keyfile]
-        rpc = stack.enter_context(start(root, client, genesis, extra))
+        rpc = stack.enter_context(start(root, client, genesis, extra, keep_alive=keep_alive))
         connected = [stack.enter_context(server.accept()[0]) for server in servers]
         for peer in connected:
             peer.settimeout(10)

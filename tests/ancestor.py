@@ -28,7 +28,7 @@ def build(rpc, count=3):
 
 def skeleton(root, client, spec):
     # Geth requests a full 512-header skeleton segment, starting at a hash.
-    with node(root / 'skeleton', client, 71, genesis=spec) as (rpc, peer):
+    with node(root / 'skeleton', client, 71, genesis=spec, keep_alive=True) as (rpc, peer):
         send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc('net_peerCount'), '0x1')
         blocks = build(rpc, 512)
