@@ -442,7 +442,12 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
             if (!query.empty()) {
                 // Keep an unresponsive provider from blocking a complementary
                 // offer. The deadline spans the envelope and all cell replies.
-                bool blob = peer.version >= 72 && requested.front().kind == 3;
+                const bool blob = peer.version >= 72 && requested.front().kind == 3;
+                // Initialize KZG once, outside the node lock and before sending
+                // the request. A cold setup can otherwise consume the entire
+                // peer deadline before a second batch of cells is requested.
+                if (blob)
+                    wire::prepare_cell_verifier();
                 deadline = Clock::now() + (blob ? 5s : wire::timeout);
                 requested_cell_proofs = cell_proofs;
                 tx_request = ++peer.request;

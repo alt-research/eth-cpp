@@ -15,6 +15,7 @@ struct Custody {
 };
 using Columns = std::array<bytes, 128>;
 bytes recover_blob(const Columns &);
+void prepare_cell_verifier();
 void verify_columns(View envelope, const Custody &mask, const std::vector<Columns> &);
 
 // Only authenticated batches enter the shared cache. The Node's transaction

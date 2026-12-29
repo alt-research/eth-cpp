@@ -241,7 +241,7 @@ def provider(root, client, geth):
     return cells
 
 
-def download(root, client, cells, case):
+def download(root, client, cells, case, *, slow_split=False):
     mask = ODD if case in ("partial", "extra", "split") else FULL
     body = bytearray(wrapper(case != "unelided"))
     if case == "proof":
@@ -251,6 +251,10 @@ def download(root, client, cells, case):
         send(sock, 8, announcement(len(body), bytes(16)))
         send(sock, 8, announcement(len(body), mask))
         assert receive(sock, 9) == group(integer(1), group(HASH))
+        if case == "split" and slow_split:
+            # A single five-second deadline covers the envelope and both cell
+            # replies. The first local KZG setup must precede that deadline.
+            time.sleep(3.65)
         send(sock, 10, group(integer(1), group(encode(body))))
         if case != "unelided":
             assert receive(sock, 20) == group(integer(2), group(HASH), encode(mask))
@@ -495,6 +499,8 @@ if __name__ == "__main__":
     parser.add_argument("client", type=Path)
     parser.add_argument("--helper", type=Path)
     parser.add_argument("--geth", type=Path)
+    parser.add_argument("--slow-split", action="store_true",
+                        help="delay the initial ETH/72 envelope before two timely cell replies")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp)
@@ -503,7 +509,7 @@ if __name__ == "__main__":
         cells = provider(root, args.client, args.geth)
         for case in ("full", "partial", "split", "omitted", "proof", "extra", "short", "parity",
                      "wrong-id", "unelided"):
-            download(root, args.client, cells, case)
+            download(root, args.client, cells, case, slow_split=args.slow_split)
         print("Full, sparse, split and retried recovery plus six invalid ETH/72 cases passed")
         complementary(root, args.client, cells, args.geth)
         capacity(root, args.client, cells)

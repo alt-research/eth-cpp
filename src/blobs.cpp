@@ -238,6 +238,11 @@ Json TransactionSidecar::result(View raw, const Transaction &tx) const {
     return {{"raw", hex_data(wrapper)}, {"tx", std::move(shown)}};
 }
 
+// Use the same process-wide setup as admission and cell proof verification.
+void wire::prepare_cell_verifier() {
+    (void)settings();
+}
+
 // Check every selected cell in the batch before any partial state is shared.
 // The signed transaction already bound each commitment to a versioned hash.
 void wire::verify_columns(View envelope, const Custody &mask, const std::vector<Columns> &columns) {

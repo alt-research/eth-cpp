@@ -32,6 +32,15 @@ The peer requests columns using `GetCells` (`0x14`). A `Cells` reply (`0x15`) gr
 
 The client checks request IDs, hashes, masks, cell count and width. It verifies partial cell proofs against the commitments bound to the signed transaction before sharing them across connections. Peers can supply complementary columns. Later requests omit already verified columns. Once the client has 64 distinct columns per blob it reconstructs the full transaction using c-kzg and checks any additional columns. Only a full transaction passing ordinary admission and sidecar verification enters the journal, Engine API or gossip path.
 
+On the first usable ETH/72 blob offer the node loads the shared KZG setup
+outside the node lock. It then requests the envelope and starts one
+five-second deadline for the envelope and all its cell replies. Sending
+a partial batch does not reset that deadline. To test a cold node with a
+slow first reply, run `python3 tests/cells.py build/eth-cpp --slow-split`.
+The peer waits 3.65 seconds, then returns the envelope and two batches of
+32 columns. The transaction must remain out of the pool until recovery
+and proof verification finish.
+
 The in-memory partial cache holds up to 32 transactions and 64 incomplete blobs. Each incomplete blob has at most 63 cells of 2 KiB each, keeping the retained cell payload below 8 MiB. Entries expire 60 seconds after the first verified delivery, and the oldest entry is evicted when either limit is reached. An interrupted process discards partial state. The client always uses the [full-blob strategy](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L157-L169) with probability one.
 
 [Amsterdam FCU V4](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_forkchoiceupdatedv4) and [Bogota FCU V5](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/bogota.md#engine_forkchoiceupdatedv5) accept an omitted or null `custodyColumns`, or exactly 16 bytes encoded as `0x` followed by 32 hex digits. Invalid values return `-32602` before fork choice can change. The obligation to adopt a consensus client's custody set applies to samplers. This full provider retains and advertises all verified columns regardless of the mask. `engine_getBlobsV4` requires the same 16-byte encoding and returns the requested subset in ascending index order.
