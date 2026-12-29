@@ -4,7 +4,9 @@ A C++23 Ethereum execution client for **local post-Merge chains, execution fixtu
 
 **Experimental and unaudited.** Use an isolated test chain. There is no peer discovery, network sync, production pruning or blob sidecar pool. Do not connect this client to a funded validator. The [design notes](docs/design.md) describe where validation stops.
 
-[Validation and benchmarks](docs/results.md) · [Raw timings](docs/benchmarks.json) · [Pinned references](references.lock)
+[Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
+
+On 115 mainnet witnesses, the optimized client reached **350 Mgas/s ordered** and **1,545 Mgas/s in independent batch replay** on eight logical CPUs. These are offline measurements on a shared Linux VM. The [paired results](docs/performance.md#mainnet-witness-replay) include the previous build, the exact workload and the memory tradeoff.
 
 ## Build and test
 
@@ -16,7 +18,7 @@ cmake --build build -j 6
 ctest --test-dir build --output-on-failure
 ```
 
-Leave `NATIVE` off for binaries that need to work on other CPUs. The local tests include trie updates, malformed inputs, an HTTP Engine session, proposals, a signed transfer, reorgs, restart, simulations and export followed by database-free replay.
+Leave `NATIVE` off for binaries that need to work on other CPUs. The local tests cover cache collisions and eviction, trie updates, malformed inputs, authenticated Engine sessions, signed calls and transfers, filtered logs, reorgs, restart and simulation. They also export witnesses from both sides of a fork and replay them without the database.
 
 ## Run an isolated node
 

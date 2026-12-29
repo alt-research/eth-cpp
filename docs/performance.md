@@ -1,0 +1,112 @@
+# Execution and RPC performance
+
+On 115 mainnet witnesses outside the tuning sample, [dc1e7df](https://github.com/jiayaoqijia/eth-cpp/commit/dc1e7df99ae6904665a94609905e75e2c0d9cd65) processed **40.9% more gas per second in ordered replay** and **23.9% more in batch** than [128bb3a](https://github.com/jiayaoqijia/eth-cpp/commit/128bb3a048bc96d8bbdaf63aa32d87cead00fc33). The two executables reported identical heights, block hashes and gas use for every run. [Raw measurements](performance.json) include per-round results, CPU selection and binary and input digests.
+
+## How the changes were chosen
+
+A three-second macOS CPU sample showed repeated analysis of the same contracts. With one worker replaying the same four witnesses in a loop, evmone's bytecode analyzer appeared at the top of the stack in 347 samples before the changes and 100 afterward. This short profile helped locate the cost. The throughput measurements below use separate Linux runs and distinct witnesses within each run.
+
+| Source studied | Change in this client |
+| --- | --- |
+| [Silkworm's baseline interpreter](https://github.com/erigontech/silkworm/blob/aeb2302151d9212637f42d85de1cfade8fa5d879/silkworm/core/execution/evm.cpp#L277), [Geth's jump destination cache](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/vm/jumpdests.go#L27) and [Nethermind's code repository](https://github.com/NethermindEth/nethermind/blob/c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878/src/Nethermind/Nethermind.Evm/CacheCodeInfoRepository.cs) | Cache immutable analysis per worker. Verify all bytes on a hit because the VM callback receives no trusted code hash. Retain active callers through nested eviction. |
+| [evmone state diff](https://github.com/ipsilon/evmone/blob/be2bba83c76e1caabbdbfa239e2c5580e06be60a/test/state/state_diff.hpp#L23) | Suppress unchanged account writes while preserving creation, explicit code changes, storage changes and prior writes in the same block. |
+| [Geth's DeriveSha](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/types/hashing.go#L108) and [Reth's receipt root task](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/engine/tree/src/tree/payload_processor/receipt_root_task.rs) | Visit indices in encoded key order, immediately reduce finished subtrees and overlap receipt hashing with block finalization when there are enough jobs. |
+| [Geth's GetHashFn](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/evm.go#L98) and [header cache](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/headerchain.go#L37) | Follow parent hashes on demand and cache verified headers separately from canonical mappings. |
+| [Erigon's WriteSenders](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/db/rawdb/accessors_chain.go#L763) and [Geth's bloom filter](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/filters/filter.go#L535) | Store verified senders with imported blocks, decode just the requested receipt and eliminate impossible log matches before constructing JSON. Check exact fields on all candidates. |
+
+These are combined measurements. The table identifies design influences, and the runs do not isolate each change's speedup. The [design notes](design.md) describe cache limits, validation boundaries and storage costs.
+
+## Mainnet witness replay
+
+All paired measurements used a shared x86-64 Ubuntu 24.04.5 VM reporting an Intel Xeon at 2.20 GHz on December 29, 2026. Both C++ builds used GCC 13.3, Release and `NATIVE=ON`. CPU affinity was limited to logical CPUs 4–11. The comparison harness alternated launch order, discarded one warmup per executable, and timed the whole CLI including process startup, file reads, parsing and validation. The rate is total gas divided by median elapsed seconds, expressed in millions of gas per second.
+
+| Mainnet range | Mode | Timed rounds | Previous Mgas/s | New Mgas/s | Gain |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 26,687,119–26,687,150 | Ordered | 5 | 246.07 | 345.86 | 40.5% |
+| 26,687,119–26,687,150 | Batch | 5 | 1,167.92 | 1,390.29 | 19.0% |
+| 26,687,151–26,687,265 | Ordered | 3 | 248.60 | 350.29 | 40.9% |
+| 26,687,151–26,687,265 | Batch | 3 | 1,246.86 | 1,544.59 | 23.9% |
+
+The 32 tuning blocks total 944,145,290 gas. The next 115 total 3,345,712,583 gas. Ordered mode overlaps input preparation with execution and validates one block at a time. Batch runs validate independent files across eight workers. Both modes use the supplied witness for each block. The measurements exclude consensus and peer sync, and the replay sample alone gives no independent proof of canonicality.
+
+Peak resident memory in three separate 115-block batch runs per executable had a median of **570.3 MiB** for the previous binary and **580.3 MiB** for the new one. This measures the entire process, including eight concurrent witnesses. The new cache can retain up to 8 MiB of raw bytecode per execution thread plus jump maps and allocation overhead. Actual usage depends on code diversity.
+
+## Cross-client comparison
+
+For each pairing, the harness measured both programs again on the first 32 blocks with one warmup and three timed rounds. The reference executables match the binary digests from the [earlier comparison](benchmarks.json).
+
+| Mode | Reference | C++ Mgas/s | Reference Mgas/s | C++ / reference |
+| --- | --- | ---: | ---: | ---: |
+| Ordered | eth-rattle stateless | 344.73 | 224.40 | 1.536× |
+| Batch | eth-rattle stateless | 1,348.47 | 996.72 | 1.353× |
+| Ordered | Geth adapter | 346.64 | 74.99 | 4.623× |
+| Batch | Geth adapter | 1,423.62 | 196.29 | 7.253× |
+
+The eth-rattle stateless binary and the [Geth adapter](../tools/geth/main.go) have different parsing and validation paths. Ordered runs use one process per invocation. In batch mode, C++ distributes work dynamically across eight threads. Each reference uses eight processes pinned one per CPU with files balanced by input size. Startup costs, shard imbalance, file caching and VM load affect these numbers. They apply to these offline workloads only.
+
+## Persistent execution and historical RPC
+
+The [Engine harness](../tools/engine_bench.py) ran five alternating pairs on disposable SQLite databases. Each process built 256 warmup blocks and 128 timed blocks. Each block had eight withdrawals rotating through 128 addresses and no user transactions. A cycle covered four authenticated loopback RPCs to build, get, validate and select the payload. The harness checked all generated hashes, final heads and `BLOCKHASH` at distances 0, 1, 255, 256 and 257. Dividing the timed block count by median total cycle time gave **111.12 → 154.11 cycles/s** (+38.7%). These blocks exercise storage and header lookups with little EVM work.
+
+The [RPC harness](../tools/rpc_bench.py) imported a block containing 128 signed calls from distinct test accounts. Each call emitted two events. After warming each method, the harness timed 32 authenticated loopback requests per query in each of five alternating rounds. Values below are medians of the per-round mean latencies including the Python client, HTTP and JSON. All decoded responses matched across versions and repetitions.
+
+| Query | Previous ms | New ms | Latency reduction |
+| --- | ---: | ---: | ---: |
+| Full block with transactions | 10.666 | 3.009 | 71.8% |
+| All block receipts | 13.764 | 6.306 | 54.2% |
+| Final transaction receipt | 11.239 | 0.676 | 94.0% |
+| One matching log | 2.353 | 0.546 | 76.8% |
+| Absent topic | 2.307 | 0.435 | 81.1% |
+
+The sender index adds 20 bytes per transaction plus SQLite overhead. Blocks already present on upgrade continue to recover senders on demand. The RPC timings use newly imported blocks. The single-receipt path still reads the block and counts earlier logs to preserve global indices.
+
+## Correctness checks
+
+- All 273,338 cases in the [six fixture suites](results.md#execution-fixtures) passed on Linux, with zero failures or skips. The same exclusions and scope apply.
+- All 767 mainnet and 64 Sepolia successes matched the earlier height, hash and gas records. Of those, 620 mainnet records were previously checked against the eth-rattle manifest. The [four incomplete witnesses](results.md#chain-data) still reported unchecked and returned failure status.
+- Native macOS and Linux builds passed CTest. A portable macOS build and the macOS AddressSanitizer and UndefinedBehaviorSanitizer build passed CTest, four local mainnet witnesses and 416 reorg scenarios. The sanitizer build also passed 750 transaction and 18 sync cases.
+- Regression tests exercise forced bytecode cache collisions and eviction, unchanged account writes, ordered trie roots against generic edits, divergent histories after a reorg, incomplete ancestor witnesses, receipt gas, global log indices and exact topic matches. The signed log test also passed with the old binary writing and the new binary reading, and vice versa. The development genesis file is unchanged.
+
+## Reproduce the paired runs
+
+Use Bash on Linux and [build the client](../README.md#build-and-test) at the new revision. Set `BLOCKS` to the directory holding the original uncompressed JSON witnesses. The Engine workload needs only the two local binaries. To generate the signed RPC calls, also download the [pinned sources](../README.md#download-the-reference-sources) and install Go.
+
+```bash
+mkdir -p .cache/previous
+git archive 128bb3a048bc96d8bbdaf63aa32d87cead00fc33 | tar -x -C .cache/previous
+cmake -S .cache/previous -B .cache/previous/build -DCMAKE_BUILD_TYPE=Release -DNATIVE=ON
+cmake --build .cache/previous/build -j 6
+current=build/eth-cpp
+previous=.cache/previous/build/eth-cpp
+short=("$BLOCKS"/266871{19..50}.json)
+long=("$BLOCKS"/266871{51..99}.json "$BLOCKS"/266872{00..65}.json)
+opts=(--jobs 8 --cpus 4,5,6,7,8,9,10,11 --reference-name previous)
+for mode in ordered batch; do
+  extra=()
+  if [[ "$mode" = batch ]]; then extra=(--batch); fi
+  python3 tools/compare.py "${opts[@]}" "${extra[@]}" --rounds 5 "$current" "$previous" "${short[@]}"
+  python3 tools/compare.py "${opts[@]}" "${extra[@]}" --rounds 3 "$current" "$previous" "${long[@]}"
+done
+taskset -c 4-11 python3 tools/engine_bench.py "$current" "$previous" --rounds 5
+(cd .cache/refs/go-ethereum && go run -mod=readonly ../../../tools/geth/logs/main.go) > .cache/calls.json
+taskset -c 4-11 python3 tools/rpc_bench.py "$current" "$previous" .cache/calls.json --rounds 5 --repeat 32
+```
+
+For the cross-client comparison, follow the [reference build and run commands](results.md#reproduce-the-comparison) with `--rounds 3`. For peak memory, use a fresh Python process per measurement so the child resource count resets. The three pairs alternate first executable. Compare the six output digests.
+
+```bash
+for first in new previous new; do
+  order=("$current" "$previous")
+  if [[ "$first" = previous ]]; then order=("$previous" "$current"); fi
+  for exe in "${order[@]}"; do
+    taskset -c 4-11 python3 - "$exe" "${long[@]}" <<'PY'
+import hashlib, resource, subprocess, sys
+exe, *files = sys.argv[1:]
+run = subprocess.run([exe, 'replay', '--batch', '--jobs', '8'] + files,
+                     capture_output=True, check=True)
+assert len(run.stdout.splitlines()) == len(files) == 115
+print(exe, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss, hashlib.sha256(run.stdout).hexdigest())
+PY
+  done
+done
+```
