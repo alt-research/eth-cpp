@@ -53,9 +53,16 @@ class Vouches {
     std::map<evmc::address, evmc::address> pending;
     std::vector<std::pair<evmc::address, evmc::address>> changes;
     Vouches *previous;
+    static void write_indicator(evmc::bytes &result, const evmc::address &target) {
+        result.resize(3 + sizeof(target.bytes));
+        result[0] = 0xef;
+        result[1] = 0x01;
+        result[2] = 0x01;
+        std::copy_n(target.bytes, sizeof(target.bytes), result.begin() + 3);
+    }
     static evmc::bytes indicator(const evmc::address &target) {
-        evmc::bytes result{0xef, 0x01, 0x01};
-        result.append(target.bytes, 20);
+        evmc::bytes result;
+        write_indicator(result, target);
         return result;
     }
     template <class Pos, class State>
@@ -140,7 +147,7 @@ class Vouches {
                 });
             if (it == diff.modified_accounts.end())
                 throw std::runtime_error("missing delegation account");
-            it->code = indicator(target);
+            write_indicator(it->code.emplace(), target);
         }
     }
     struct Checkpoint {

@@ -204,7 +204,7 @@ void check_secp(const Frame &f) {
 struct FrameReceipt {
     uint64_t status = 0;
     int64_t gas = 0, state = 0;
-    std::vector<Log> logs;
+    std::vector<Log> logs{};
 };
 struct Approval {
     bool execution = false;
