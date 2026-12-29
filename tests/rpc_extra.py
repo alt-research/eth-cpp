@@ -510,6 +510,46 @@ def check(directory):
         rpc("eth_getFilterChanges", heads, error=-32000)
 
 
+def check_bal_selectors(rpc, origin, block, rows):
+    # execution-apis BlockNumberOrTagOrHash and Geth's
+    # TestBlockNumberOrHash_UnmarshalJSON reject padded quantities.
+    invalid = ["0x", "0x00", "0x01", "0xA", "invalidtag", 0, True, None, [], {},
+               {"blockNumber": 0}, {"blockNumber": "0"}, {"blockNumber": "0x00"},
+               {"blockNumber": "0x0", "requireCanonical": False},
+               {"blockHash": origin, "blockNumber": "0x0"}, {"blockHash": origin, "extra": 0},
+               {"blockHash": origin[2:]}, {"blockHash": "0x" + "AA" * 32},
+               {"blockHash": origin, "requireCanonical": False, "extra": 0},
+               {"blockHash": ZERO, "requireCanonical": "false"},
+               {"blockHash": ZERO, "requireCanonical": 0}, {"blockHash": ZERO, "requireCanonical": None}]
+    methods = [("eth_getBlockAccessList", [], rows),
+               ("debug_getRawBlockAccessList", "0xc0", block["blockAccessList"])]
+    side = dict(blockHash=block["blockHash"])
+    strict = dict(side, requireCanonical=True)
+    for method, empty, expected in methods:
+        rpc(method, error=-32602)
+        rpc(method, "latest", "0x0", error=-32602)
+        for selector in invalid:
+            rpc(method, selector, error=-32602)
+        for selector in ("earliest", dict(blockNumber="0x0"), dict(blockHash=origin, requireCanonical=True)):
+            assert rpc(method, selector) == empty
+        # A number beyond the chain's index range cannot resolve to a low
+        # block by truncation. The raw getter has no nullable result.
+        for selector in ("pending", "safe", "finalized", ZERO, "0x10000000000000000",
+                         dict(blockNumber="0x10000000000000001"), dict(blockNumber="0x" + "f" * 64)):
+            if method == "eth_getBlockAccessList":
+                assert rpc(method, selector) is None
+            else:
+                rpc(method, selector, error=-32001)
+        assert rpc(method, side) == rpc(method, dict(side, requireCanonical=False)) == expected
+        rpc(method, strict, error=-32000)
+    # Resolving a hash depends on canonicality at request time.
+    rpc("engine_forkchoiceUpdatedV4", fc(block["blockHash"], block["blockHash"]), None)
+    for method, _, expected in methods:
+        for selector in (strict, "safe", "finalized", "latest", {"blockNumber": "0x1"}):
+            assert rpc(method, selector) == expected
+    print("BAL selectors, pending, out-of-range numbers and canonicality passed")
+
+
 def amsterdam(directory):
     directory.mkdir()
     g = extended_genesis()
@@ -522,7 +562,7 @@ def amsterdam(directory):
     # Store 42 in existing slot 1 and read slot 2. Both arrive in the BAL
     # as short RLP integers but are 32-byte data in the JSON response.
     g["alloc"][LOG_CONTRACT].update(code="0x602a6001556002545000", storage={"0x1": "0x7"})
-    with start(directory, genesis=g) as rpc:
+    with start(directory, genesis=g, keep_alive=True) as rpc:
         origin = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
         assert rpc("debug_getRawBlockAccessList", origin) == "0xc0"
         assert rpc("eth_getBlockAccessList", "0x0") == []
@@ -542,6 +582,7 @@ def amsterdam(directory):
         assert account["storageChanges"] == [
             {"key": "0x" + "00" * 31 + "01", "changes": [
                 {"index": "0x1", "value": "0x" + "00" * 31 + "2a"}]}]
+        check_bal_selectors(rpc, origin, block, rows)
 
 
 @contextmanager
