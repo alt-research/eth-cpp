@@ -2,6 +2,7 @@
 #include "block.hpp"
 #include <sqlite3.h>
 #include <condition_variable>
+#include <chrono>
 #include <deque>
 #include <mutex>
 #include <stop_token>
@@ -139,7 +140,17 @@ class Node {
     Json process_payload(Block &, const std::optional<std::vector<bytes>> &,
                          std::string *raw_witness = nullptr);
     void resume_payloads();
-    std::deque<std::pair<std::string, Json>> pending;
+    struct Proposal {
+        std::string id;
+        unsigned version;
+        Json envelope;
+        Header parent, initial;
+        std::vector<bytes> listed;
+        uint64_t generation;
+        std::chrono::steady_clock::time_point expires;
+    };
+    std::deque<std::shared_ptr<Proposal>> pending;
+    std::condition_variable_any proposal_ready;
     std::deque<PoolTx> pool, recent_blobs;
     struct DisplacedTx {
         Address sender;
@@ -189,6 +200,7 @@ class Node {
     Json choose(const Json &, unsigned);
     Json build(const Header &, const Json &, unsigned, const Json *transactions = nullptr,
                bytes extra = {}, bool commit = false);
+    void select_transactions(const Header &, Block &, const Rules &);
     void pool_remove();
     std::vector<const PoolTx *> executable(const Header &);
     Json pool_info(const std::string &, const Json &);
@@ -200,6 +212,7 @@ class Node {
         prune_interval = interval;
     }
     void run_pruner(std::mutex &, std::condition_variable_any &, std::stop_token);
+    void run_builder(std::mutex &, std::stop_token);
     void recover_snapshot_prefix(const std::string &cache);
     void enable_snap(uint64_t history) {
         use_snap = true;

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 
 from engine import ZERO, TO, fc, start
 from wallet import DEV_FILE, DYNAMIC
@@ -75,7 +76,19 @@ def check_selection(root, client, fixture, genesis, blob, wire, large):
             rpc("eth_sendRawTransaction", wrapper)
             used += len(data(wrapper))
             entries.append(raw)
+        # Hive's multiple-client case allows time for the final peer offer
+        # between forkchoiceUpdated and getPayload. Already served proposals
+        # remain stable even if they share a parent with the active build.
+        old_id = rpc(method, fc(head), dict(attrs, prevRandao=marker))["payloadId"]
+        old = rpc("engine_getPayloadV3", old_id)
+        assert old["executionPayload"]["transactions"] == [entries[0]]
+        pid = rpc(method, fc(head), attrs)["payloadId"]
         assert rpc("eth_sendRawTransaction", wire) == fixture["txHash"]
+        time.sleep(0.75)
+        updated = rpc("engine_getPayloadV3", pid)
+        assert rpc("engine_getPayloadV3", old_id) == old
+        assert updated["executionPayload"]["transactions"] == [entries[0], fixture["payload"]]
+        assert len(updated["blobsBundle"]["blobs"]) == 6
         if large:
             # The Hive parallel case queues 50 six-blob transactions. Keep
             # filling to the journal boundary and check one rejected entry.
@@ -92,6 +105,7 @@ def check_selection(root, client, fixture, genesis, blob, wire, large):
         assert rpc("txpool_status") == dict(pending=count, queued="0x0")
         pid = rpc(method, fc(head), attrs)["payloadId"]
         block = rpc("engine_getPayloadV3", pid)["executionPayload"]
+        assert block == updated["executionPayload"]
         assert block["transactions"] == [entries[0], fixture["payload"]]
         assert block["blobGasUsed"] == hex(6 * 131072)
     with start(root, client, genesis) as rpc:

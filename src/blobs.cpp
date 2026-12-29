@@ -227,6 +227,8 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
     pool_bytes += tx.network().size();
     pool.push_back(std::move(tx));
     ++pool_generation;
+    if (!pending.empty())
+        proposal_ready.notify_one();
     if (auto journal = db.events.lock(); journal && !restore)
         journal->add({ChainEvent::Pending, pool.back().id, pool.back().raw});
     return pool.back().id;

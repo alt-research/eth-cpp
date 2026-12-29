@@ -343,6 +343,87 @@ void Node::resume_payloads() {
         }
     }
 }
+void Node::select_transactions(const Header &p, Block &b, const Rules &rule) {
+    size_t available = rule.blob.max;
+    std::unordered_set<Address> blocked;
+    for (auto entry : executable(p)) {
+        auto &tx = *entry;
+        if (!blocked.empty() && tx.sender && blocked.contains(*tx.sender))
+            continue;
+        // LEVM consumes a complete candidate. For incremental execution
+        // the actual successful transitions determine remaining blob gas.
+        // Reserving gas for an ineligible nonce can starve other senders.
+        if ((rule.bogota && tx.blobs.size() > available) ||
+            (!tx.blobs.empty() && (b.h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty())) {
+            if (tx.sender)
+                blocked.insert(*tx.sender);
+            continue;
+        }
+        b.txs.push_back(tx.raw);
+        if (rule.bogota)
+            available -= tx.blobs.size();
+    }
+}
+namespace {
+Result assemble(Store &store, History &history, const Header &p, Block &b, const Chain &chain,
+                unsigned jobs, const std::vector<bytes> &listed, bool explicit_list) {
+    const auto load = store.load;
+    const auto ancestry = history;
+    auto &h = b.h;
+    auto reset = [&] {
+        store = {};
+        store.load = load;
+        history = ancestry;
+    };
+    // A pool entry can become invalid between admission and proposal. LEVM
+    // validates an entire candidate at once. Bound retries logarithmically
+    // and rebuild each smaller candidate from the unmodified parent.
+    Result r;
+    const auto initial = h;
+    for (;;) {
+        try {
+            r = execute(store, history, p, b, chain, jobs, true);
+            break;
+        } catch (const Invalid &) {
+            if (explicit_list || !chain.at(h.timestamp).bogota || b.txs.empty())
+                throw;
+            b.txs.resize(b.txs.size() / 2);
+            h = initial;
+            reset();
+        }
+    }
+    while (!listed.empty()) {
+        auto add = appendable(store, p, b, r, listed, true);
+        if (add.empty())
+            break;
+        const auto prefix = b.txs.size();
+        for (;;) {
+            b.txs.resize(prefix);
+            b.txs.insert(b.txs.end(), add.begin(), add.end());
+            h = initial;
+            reset();
+            try {
+                r = execute(store, history, p, b, chain, jobs, true);
+                if (b.txs.size() <= prefix)
+                    throw Invalid("listed transaction could not be appended");
+                break;
+            } catch (const Invalid &) {
+                if (add.size() == 1)
+                    throw;
+                add.resize(add.size() / 2);
+            }
+        }
+    }
+    return r;
+}
+Json envelope(const Block &b, const Result &r) {
+    auto response = payload(b, r);
+    // Paris builds can be retrieved using both getPayloadV1 and V2.
+    if (b.h.rev < R::SHANGHAI)
+        return {{"executionPayload", std::move(response)}, {"blockValue", qty(r.value)}};
+    return response;
+}
+} // namespace
 Json Node::build(const Header &p, const Json &a, unsigned version, const Json *transactions,
                  bytes extra, bool commit) {
     Block b;
@@ -419,68 +500,10 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
     auto history = db.history(p);
     auto store = db.state();
     h.extra_data = std::move(extra);
-    if (!explicit_list) {
-        size_t available = rule.blob.max;
-        std::unordered_set<Address> blocked;
-        for (auto entry : executable(p)) {
-            auto &tx = *entry;
-            if (!blocked.empty() && tx.sender && blocked.contains(*tx.sender))
-                continue;
-            // LEVM consumes a complete candidate. For incremental execution
-            // the actual successful transitions determine remaining blob gas.
-            // Reserving gas for an ineligible nonce can starve other senders.
-            if ((rule.bogota && tx.blobs.size() > available) ||
-                (!tx.blobs.empty() && (h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty())) {
-                if (tx.sender)
-                    blocked.insert(*tx.sender);
-                continue;
-            }
-            b.txs.push_back(tx.raw);
-            if (rule.bogota)
-                available -= tx.blobs.size();
-        }
-    }
-    // A pool entry can become invalid between admission and proposal. LEVM
-    // validates an entire candidate at once. Bound retries logarithmically
-    // and rebuild each smaller candidate from the unmodified parent.
-    Result r;
+    if (!explicit_list)
+        select_transactions(p, b, rule);
     const auto initial = h;
-    for (;;) {
-        try {
-            r = execute(store, history, p, b, db.chain, jobs, true);
-            break;
-        } catch (const Invalid &) {
-            if (explicit_list || !rule.bogota || b.txs.empty())
-                throw;
-            b.txs.resize(b.txs.size() / 2);
-            h = initial;
-            store = db.state();
-            history = db.history(p);
-        }
-    }
-    while (!listed.empty()) {
-        auto add = appendable(store, p, b, r, listed, true);
-        if (add.empty())
-            break;
-        const auto prefix = b.txs.size();
-        for (;;) {
-            b.txs.resize(prefix);
-            b.txs.insert(b.txs.end(), add.begin(), add.end());
-            h = initial;
-            store = db.state();
-            history = db.history(p);
-            try {
-                r = execute(store, history, p, b, db.chain, jobs, true);
-                if (b.txs.size() <= prefix)
-                    throw Invalid("listed transaction could not be appended");
-                break;
-            } catch (const Invalid &) {
-                if (add.size() == 1)
-                    throw;
-                add.resize(add.size() / 2);
-            }
-        }
-    }
+    auto r = assemble(store, history, p, b, db.chain, jobs, listed, explicit_list);
     if (explicit_list && b.txs.size() != transactions->size())
         throw RpcError(-32000, "unapplicable transaction in explicit list");
     if (commit) {
@@ -489,20 +512,77 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
         pool_remove();
         return hex_data(h.hash);
     }
-    const auto id = hex_data({h.hash.bytes, 8});
-    auto response = payload(b, r);
+    auto response = envelope(b, r);
     if (h.rev >= R::CANCUN)
         response["blobsBundle"] = blob_bundle(b);
     if (transactions)
-        return response;
-    // Cache Paris builds as a V2 envelope so either getPayloadV1 or V2
-    // can retrieve the same proposal, including its actual priority fees.
-    if (h.rev < R::SHANGHAI)
-        response = {{"executionPayload", std::move(response)}, {"blockValue", qty(r.value)}};
-    pending.emplace_back(id, Json::array({get_version(h.rev), std::move(response)}));
+        return h.rev < R::SHANGHAI ? std::move(response.at("executionPayload")) : std::move(response);
+    auto id = hex_data({h.hash.bytes, 8});
+    std::erase_if(pending, [&](auto &item) { return item->id == id; });
+    pending.push_back(std::make_shared<Proposal>(Proposal{
+        id, get_version(h.rev), std::move(response), p, initial, std::move(listed), pool_generation,
+        std::chrono::steady_clock::now() + std::chrono::seconds(12)}));
     if (pending.size() > 8)
         pending.pop_front();
     return id;
+}
+void Node::run_builder(std::mutex &lock, std::stop_token stop) {
+    using Clock = std::chrono::steady_clock;
+    std::unique_lock guard(lock);
+    auto dirty = [&](const auto &item) {
+        return item->generation != pool_generation && item->expires > Clock::now();
+    };
+    while (proposal_ready.wait(guard, stop, [&] {
+        return std::any_of(pending.begin(), pending.end(), dirty);
+    })) {
+        // Coalesce bursts of announcements. A getPayload during this wait
+        // returns the last complete proposal and closes its update window.
+        proposal_ready.wait_for(guard, stop, std::chrono::milliseconds(50), [] { return false; });
+        if (stop.stop_requested())
+            return;
+        auto next = std::find_if(pending.rbegin(), pending.rend(), dirty);
+        if (next == pending.rend())
+            continue;
+        auto job = *next;
+        job->generation = pool_generation;
+        try {
+            if (db.tag("latest") != job->parent.hash) {
+                job->expires = {};
+                continue;
+            }
+            Block b;
+            b.h = job->initial;
+            const auto chain = db.chain;
+            select_transactions(job->parent, b, chain.at(b.h.timestamp));
+            auto store = db.state();
+            auto history = db.history(job->parent);
+            // Execution reads immutable trie nodes and ancestors. Protect the
+            // SQLite statements on cache misses, but run the EVM, signature
+            // recovery and trie computations outside the RPC lock.
+            store.load = [&lock, load = std::move(store.load)](const Hash &id) {
+                std::lock_guard read(lock);
+                return load(id);
+            };
+            history.parent_of = [&lock, lookup = std::move(history.parent_of)](const Hash &id, int64_t n) {
+                std::lock_guard read(lock);
+                return lookup(id, n);
+            };
+            guard.unlock();
+            auto result = assemble(store, history, job->parent, b, chain, jobs, job->listed, false);
+            auto response = envelope(b, result);
+            guard.lock();
+            if (stop.stop_requested() || job->expires <= Clock::now() ||
+                job->generation != pool_generation || db.tag("latest") != job->parent.hash)
+                continue;
+            if (b.h.rev >= R::CANCUN)
+                response["blobsBundle"] = blob_bundle(b);
+            job->envelope = std::move(response);
+        } catch (const std::exception &e) {
+            if (!guard.owns_lock())
+                guard.lock();
+            std::cerr << "proposal refresh: " << e.what() << '\n';
+        }
+    }
 }
 Json Node::choose(const Json &params, unsigned version) {
     auto &f = params.at(0);
@@ -770,13 +850,12 @@ Json Node::request(const std::string &method, const Json &params) {
         return response;
     }
     if (auto v = version("engine_getPayloadV", '6')) {
-        for (auto &[id, obj] : pending)
-            if (params.at(0) == id) {
-                if (v == 1 && obj.at(0) == 1)
-                    return obj.at(1).at("executionPayload");
-                if (v != obj.at(0) && !(v == 2 && obj.at(0) == 1))
+        for (auto &item : pending)
+            if (params.at(0) == item->id) {
+                if (v != item->version && !(v == 2 && item->version == 1))
                     throw RpcError(-38005, "Unsupported fork");
-                return obj.at(1);
+                item->expires = {};
+                return v == 1 ? item->envelope.at("executionPayload") : item->envelope;
             }
         throw RpcError(-38001, "Unknown payload");
     }

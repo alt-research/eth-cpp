@@ -745,7 +745,9 @@ int serve(int argc, char **argv) {
             throw Missing("RPC port unavailable");
         listener = std::jthread([&] { rpc.listen_after_bind(); });
     }
-    std::jthread pruner;
+    std::jthread pruner, builder;
+    if (!archive)
+        builder = std::jthread([&](std::stop_token stop) { node.run_builder(lock, stop); });
     if (prune_interval)
         pruner = std::jthread([&](std::stop_token stop) { node.run_pruner(lock, ready, stop); });
     std::cout << "listening 127.0.0.1:" << port << std::endl;
