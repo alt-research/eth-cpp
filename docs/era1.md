@@ -66,7 +66,7 @@ limit bounds child processes, so a timeout may interrupt an import. SQLite
 keeps committed batches. Each batch publishes the blocks and canonical
 index together with full synchronization enabled. For a regular file and
 multiple workers, one batch of PoW checks can overlap execution. The
-importer requests a 64 MiB page cache and a WAL checkpoint every 16,384
+importer requests a 64 MiB page cache and a WAL checkpoint every 65,536
 pages. Keep the data directory on a filesystem supporting SQLite locking.
 
 ### Local import timings
@@ -75,7 +75,9 @@ Three alternating runs on isolated copies of each mainnet database used
 six workers on macOS. Median wall time compares the previous C++ importer
 with the pipelined version. Hashes, state roots, total difficulty, counters
 and database sizes matched. Peak memory in the first range increased from
-about 58 MiB to 114 MiB. These figures measure import alone.
+about 58 MiB to 114 MiB. These figures measure import alone with the initial 16,384-page checkpoint
+setting. See the [Geth comparison](benchmark-history.md) for the updated
+checkpoint interval, its disk cost and timings against another client.
 
 | Blocks | Transactions | Previous | Pipelined | Speedup |
 | --- | ---: | ---: | ---: | ---: |
