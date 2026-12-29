@@ -167,11 +167,13 @@ History prepare(Database &db, Header &h, const Rules &rules) {
 
 const Json trace_config = {{"tracer", "flatCallTracer"}};
 
-// The Bogota call tracer has a fork-specific aggregate gas result. A
-// single legacy vmTrace would lose frame boundaries and state gas.
+// LEVM's Parity bridge exposes the call tree and state diff only.
 void validate_types(const Rules &rules, const ParityOptions &opts) {
-    if (rules.bogota && opts.vm_trace)
-        throw RpcError(-32000, "vmTrace unavailable on Bogota");
+    if (!rules.bogota || !opts.vm_trace)
+        return;
+#ifdef ETHCPP_BOGOTA
+    throw RpcError(-32000, "vmTrace unavailable on Bogota with LEVM");
+#endif
 }
 
 Transaction decode_trace_tx(View raw, const Header &h, bool bogota) {
@@ -213,9 +215,12 @@ Json run_trace([[maybe_unused]] Store &store, World &world, History &history, co
     TraceExecution execution{.bogota = rules.bogota, .parity = &opts};
     CallValidation validation(world, tx.sender);
     if (rules.bogota) {
-        if (!raw.empty() && raw.front() == 6)
+        if (!raw.empty() && raw.front() == 6) {
+            // A frame transaction has multiple independently metered roots.
+            if (opts.vm_trace)
+                throw RpcError(-32000, "vmTrace unavailable for EIP-8141 frames");
             execution.frame = raw;
-        else if (call)
+        } else if (call)
             execution.call_validation = &validation;
     }
     try {

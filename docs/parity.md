@@ -45,7 +45,13 @@ Historical replay requires the retained block body and parent state for transact
 
 ## Bogota execution
 
-The nine methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. A Parity `vmTrace` cannot describe the separate frame boundaries and state gas. Requests for that component on Bogota return `-32000`.
+The nine methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. The native build also supports `vmTrace` for ordinary Bogota transactions. LEVM lacks the necessary opcode callbacks in the Parity bridge. Both builds reject `vmTrace` on EIP-8141 transactions with separate frame budgets. These unsupported requests return `-32000`, including a batch or block replay that selects such a transaction.
+
+For native Bogota traces, the [Erigon gas fields](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc.go#L193-L209) distinguish execution and state charges. `cost` records execution gas. `stateGasCost` records a signed state charge, including any amount covered by execution gas when the reservoir is empty. A refill appears as a negative charge. `ex.used` and `ex.stateUsed` give the remaining execution and state gas just after the instruction. Zero-valued state fields are omitted.
+
+For example, a cold first write of a new storage slot costs 12,100 execution gas and 97,920 state gas. With an empty reservoir, the remaining execution gas falls by 110,020. Nested calls report the child's storage charges in `sub`. A `REVERT` step shows the meters before rollback. Use `trace` or the receipt to check the transaction charge. Summing opcode costs across frames would count forwarded gas twice.
+
+A faulting instruction has `ex: null`. The recorder preserves the attempted charge for a failed storage allocation. For other exceptional halts it can report only the known base or access cost if the dynamic charge is unavailable.
 
 Historical replay runs the system calls at the start of the selected block and advances from the parent state through the requested transaction. `trace_call`, `trace_callMany` and `trace_rawTransaction` start at a block's post-state without running system calls again. A raw transaction traced at the head before inclusion can have a different fee debit from historical replay because the base fee or fee recipient may change in the next block.
 
@@ -63,3 +69,14 @@ python3 tools/nimbus_trace.py build/eth-cpp --nimbus .cache/refs/nimbus-eth1
 ```
 
 The adapter reads [Nimbus trace fixtures](https://github.com/status-im/nimbus-eth1/tree/3aff763823ae669b5f832daabe73abe4c985f773/tests/trace_compat) from the revision in `references.lock`. Nimbus identifies their origin as [execution-apis PR 895](https://github.com/ethereum/execution-apis/pull/895). It imports the supplied genesis and 60-block chain, checks the expected tip and compares the entire parsed JSON response to each original expectation. The adapter keeps exact hex strings, error messages, field presence, numeric types and array order. At [029b53e](https://github.com/jiayaoqijia/eth-cpp/commit/029b53ee3a4118af59d8ddd39a53dc1cadfc41d6), both builds on Linux x86-64 and macOS arm64 each passed all 26 cases across the nine methods. The suite exercises a single opcode-level reference trace and does not establish compatibility for every opcode, exceptional halt or fork.
+
+### Erigon instruction tests
+
+The [Erigon adapter](../tools/erigon_vm_trace.py) reads two [pinned Go fixture tables](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc_test.go#L1876-L2041). Each test installs the supplied bytecode in a fresh genesis, calls `trace_call` over the fixture RPC and compares the same ordered `vmTraceSteps` fields as Erigon. A rejected opcode or stack operation is absent from the list. An instruction that ran and halted exceptionally remains with null effects. The overflow test compares the length and last two steps.
+
+The native build matched all 14 Osaka cases and six Amsterdam cases, up from six of 20 before the fault handling change. The same inputs passed on native Bogota. The latter run repeats the inputs on a later fork. These comparisons check execution order, opcode names, push values, memory windows, storage changes and subcalls. The independent gas checks are in [bogota_tracing.py](../tests/bogota_tracing.py).
+
+```sh
+python3 tools/erigon_vm_trace.py build/eth-cpp --erigon .cache/refs/erigon
+ETHCPP_NATIVE_BOGOTA=1 python3 tools/erigon_vm_trace.py build-native/eth-cpp --bogota
+```

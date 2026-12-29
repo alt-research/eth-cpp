@@ -73,6 +73,7 @@ creation gas and the minimum replacement fee.
 | [Besu Engine acceptance](upstream-vectors.md#besu-engine-acceptance) | 43 / 81 | 56 / 81 binding opaque payload IDs. With the same 60 million gas target, 67 / 81 including all 11 successful payload builds. Both builds accepted all 10 valid submissions and rejected 10 altered hashes. |
 | [Besu block access lists](upstream-vectors.md#besu-block-access-lists) | 15 / 22 | All 45 raw blocks and 11 list commitments matched. Four diagnostics, two genesis queries and one pending query differed. |
 | [Nimbus Parity RPC](parity.md) | 26 / 26 | Nine trace methods using the signed 60-block chain, with one opcode-level reference case |
+| [Erigon Parity instruction traces](parity.md#erigon-instruction-tests) | 20 / 20 | Native execution on 14 Osaka and six Amsterdam inputs, repeated on Bogota |
 | [Geth native tracers](../tools/trace_vectors.py) | 65 / 81 | 81 / 81 through the original Go types |
 | [Erigon native tracers](../tools/trace_vectors.py) | 63 / 77 | 77 / 77 through the original Go types, with some overlap with Geth |
 | Reth rpc-compat | 20 / 24 | 24 / 24 with legacy log output |

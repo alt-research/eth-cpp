@@ -131,6 +131,19 @@ def check_parity_calls(folder):
         assert rpc("eth_getStorageAt", CONTRACT, ZERO, "latest") == ZERO
         assert rpc("trace_call", call, flags) == first
 
+        # Erigon's vmTrace excludes rejected opcodes. An instruction
+        # that actually executed and failed is present with null effects.
+        def init_steps(program):
+            create = {"from": SENDER, "input": "0x" + program}
+            return rpc("trace_call", create, ["vmTrace"])["vmTrace"]["ops"]
+
+        for bad in ("0c", "fe", "01", "e601"):  # undefined, INVALID, underflow, pre-Amsterdam DUPN
+            assert [op["op"] for op in init_steps("6001" + bad)] == ["PUSH1"]
+        jump = init_steps("60035600")[-1]
+        assert jump["op"] == "JUMP" and jump["ex"] is None and jump["cost"] == 8
+        assert init_steps("5f5ffd")[-1]["ex"]["push"] == []
+        assert rpc("eth_getTransactionCount", SENDER, "latest") == nonce
+
 
 def check_parity_history(rpc, block, ids):
     # Genesis has no block reward or transaction execution.

@@ -581,7 +581,67 @@ def test_precompile_dispatch(rpc):
     assert rpc("eth_call", moved, "latest") == "0x"
 
 
-def test_parity(binary):
+def test_vm_gas(binary):
+    # Erigon TestOeTracerStateGasRemaining and TestOeTracerStateGasAfterCall
+    # exercise EIP-8037 depletion, spill and repayment on the VM interface.
+    # Signed transactions retain the reservoir, unlike simulated calls.
+    from wallet import DEV_FILE, LEGACY
+    slot, refill, revert, caller, vouch = ("0x" + x * 20 for x in ("b1", "b2", "b3", "b4", "b5"))
+    spec = genesis()
+    for target, program in [(slot, "6001600055"), (refill, "60016000556000600055"),
+                            (revert, "60016000555f5ffd"), (vouch, "60015fa500"),
+                            (caller, "5f5f5f5f5f73" + slot[2:] + "5af15000")]:
+        spec["alloc"][target] = {"balance": "0x0", "code": "0x" + program}
+    with tempfile.TemporaryDirectory() as root:
+        root = Path(root)
+        key = root / "dev.wallet"
+        key.write_text(DEV_FILE)
+        key.chmod(0o400)
+        with start(root, binary, spec, extra=("--wallet-key", str(key)), keep_alive=True) as rpc:
+            head = rpc("eth_getBlockByNumber", "latest", False)
+            install(rpc, head["hash"], attrs(1, []))
+            cap, allocation = 2**24, 64 * 1530
+
+            def steps(target, gas):
+                tx = dict(LEGACY, to=target, value="0x0", gas=hex(gas))
+                raw = rpc("eth_signTransaction", tx)["raw"]
+                return rpc("trace_rawTransaction", raw, ["vmTrace"])["vmTrace"]["ops"]
+
+            for budget in (0, allocation // 2, 2 * allocation):
+                gas = cap + budget
+                ops = steps(slot, gas)
+                assert [s["op"] for s in ops] == ["PUSH1", "PUSH1", "SSTORE"]
+                write = ops[2]
+                assert (write["cost"], write["stateGasCost"]) == (12100, allocation)
+                assert write["ex"]["store"] == {"key": "0x0", "val": "0x1"}
+                assert write["ex"]["used"] == ops[1]["ex"]["used"] - 12100 - max(0, allocation - budget)
+                remaining = max(0, budget - allocation)
+                assert write["ex"].get("stateUsed") == (remaining or None)
+                clear = steps(refill, gas)[-1]
+                assert (clear["cost"], clear["stateGasCost"]) == (100, -allocation)
+                assert clear["ex"].get("stateUsed") == (budget or None)
+                assert clear["ex"]["used"] == ops[1]["ex"]["used"] - 12100 - 6 - 100
+                # A child's state cost must appear once, on its SSTORE.
+                call = steps(caller, gas)[-3]
+                assert call["op"] == "CALL" and "stateGasCost" not in call
+                assert call["ex"].get("stateUsed") == (remaining or None)
+                assert call["sub"]["ops"][-1]["stateGasCost"] == allocation
+                # The REVERT step is observed before the frame is rolled back.
+                end = steps(revert, gas)[-1]
+                assert end["op"] == "REVERT" and end["cost"] == 0 and "stateGasCost" not in end
+                assert end["ex"].get("stateUsed") == (remaining or None)
+                assert end["ex"]["used"] == write["ex"]["used"] - 4
+
+            failed = steps(slot, 34000)[-1]
+            assert failed["op"] == "SSTORE" and failed["ex"] is None
+            assert (failed["cost"], failed["stateGasCost"]) == (12100, allocation)
+            special = steps(vouch, 50000)[2]
+            assert (special["op"], special["cost"]) == ("VOUCH", 100)
+            assert rpc("eth_getStorageAt", slot, ZERO, "latest") == ZERO
+            assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x0"
+
+
+def test_parity(binary, backend):
     history = "0x0000f90827f1c53a10cb7a02335b175320002935"
     counter = "0x" + "c1" * 20
     reverter = "0x" + "c2" * 20
@@ -660,15 +720,34 @@ def test_parity(binary):
             assert following["output"] == word(1)
             assert rpc("eth_getStorageAt", reverter, ZERO, "latest") == ZERO
             rpc("trace_call", dict(tx, chainId="0x1"), flags, error=-32000)
-            for method, params in (("trace_call", [tx, ["vmTrace"]]),
-                                   ("trace_replayTransaction", [txs[0], ["vmTrace"]]),
-                                   ("trace_callMany", [[[tx, flags], [tx, ["vmTrace"]]]])):
-                assert "vmTrace unavailable" in rpc(method, *params, error=-32000)["message"]
+            if backend == "levm":
+                for method, params in (("trace_call", [tx, ["vmTrace"]]),
+                                       ("trace_replayTransaction", [txs[0], ["vmTrace"]]),
+                                       ("trace_callMany", [[[tx, flags], [tx, ["vmTrace"]]]])):
+                    assert "vmTrace unavailable" in rpc(method, *params, error=-32000)["message"]
+            elif backend == "native":
+                types = flags + ["vmTrace"]
+                traced = rpc("trace_replayBlockTransactions", "latest", types)
+                for i, txid in enumerate(txs):
+                    assert traced[i] == rpc("trace_replayTransaction", txid, types)
+                    assert dict(traced[i], vmTrace=None) == results[i]
+                    step = next(s for s in traced[i]["vmTrace"]["ops"] if s["op"] == "STATICCALL")
+                    assert step["sub"]["code"] == spec["alloc"][history]["code"]
+                    assert step["ex"]["mem"] == {"off": 0, "data": word(2)}
+                batch = rpc("trace_callMany", [[tx, types], [tx, types]])
+                assert batch[0] == rpc("trace_call", tx, types)
+                assert [dict(row, vmTrace=None) for row in batch] == sequence
+                writes = [next(s for s in row["vmTrace"]["ops"] if s["op"] == "SSTORE")
+                          for row in batch]
+                assert writes[0]["stateGasCost"] == 64 * 1530 and "stateGasCost" not in writes[1]
             assert rpc("trace_call", tx, flags) == one
 
             rpc("engine_forkchoiceUpdatedV5", fc(sibling), None)
             assert rpc("trace_block", "latest") == [] and rpc("trace_transaction", txs[0]) is None
-            rpc("trace_replayBlockTransactions", "latest", ["vmTrace"], error=-32000)
+            if backend == "levm":
+                rpc("trace_replayBlockTransactions", "latest", ["vmTrace"], error=-32000)
+            elif backend == "native":
+                assert rpc("trace_replayBlockTransactions", "latest", ["vmTrace"]) == []
             assert rpc("trace_filter", {"blockHash": block["hash"]}) == rows
             assert rpc("trace_rawTransaction", raws[0], flags)["output"] == word(2)
             rpc("engine_forkchoiceUpdatedV5", fc(block["hash"]), None)
@@ -686,6 +765,11 @@ def check_parity_frame(rpc, tx_id, call, raw, receipt, parent):
     flags = ["trace", "stateDiff"]
     prior = rpc("eth_getBlockByNumber", "0x3", False)
     current = rpc("eth_getBlockByHash", parent, False)
+    for method, params in (("trace_call", [call, ["vmTrace"], "0x3"]),
+                           ("trace_callMany", [[[call, ["vmTrace"]]], "0x3"]),
+                           ("trace_replayTransaction", [tx_id, ["vmTrace"]]),
+                           ("trace_replayBlockTransactions", ["latest", ["vmTrace"]])):
+        assert "vmTrace unavailable" in rpc(method, *params, error=-32000)["message"]
     assert rpc("trace_call", call, flags, "0x3") == raw
     assert rpc("trace_callMany", [[call, flags]], "0x3") == [raw]
     replay = rpc("trace_replayTransaction", tx_id, flags)
@@ -738,6 +822,8 @@ def test_frame(root, binary, source):
                 parent = block["executionPayload"]["blockHash"]
             else:
                 if slot == 4:
+                    err = rpc("trace_rawTransaction", constant("KEY_REQUEST"), ["vmTrace"], error=-32000)
+                    assert "vmTrace unavailable" in err["message"]
                     raw_trace = rpc("trace_rawTransaction", constant("KEY_REQUEST"),
                                     ["trace", "stateDiff"])
                     tx_id = rpc("eth_sendRawTransaction", constant("KEY_REQUEST"))
@@ -831,7 +917,10 @@ if __name__ == "__main__":
         print("Bogota simulation base fees, refunds and request gas cap passed")
         test_step_limits(args.binary)
         print("Bogota trace timeouts, step limits, response sizes and recovery passed")
-    test_parity(args.binary)
+    if args.backend == "native":
+        test_vm_gas(args.binary)
+        print("Bogota Parity opcode costs, child calls and state gas spill and refill passed")
+    test_parity(args.binary, args.backend)
     print("Bogota Parity system calls, gas, storage, sibling reorg and limits passed")
     if args.rattle:
         with tempfile.TemporaryDirectory() as root:

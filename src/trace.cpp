@@ -615,7 +615,7 @@ class Trace final : public Tracer {
             pending.reset();
             auto &last = ops.back();
             if (parity_vm)
-                parity_vm->end(r.gas_left);
+                parity_vm->end(r);
             if (ops.size() == 1)
                 root_gas_left = r.gas_left;
             if (!calls) {
@@ -741,10 +741,8 @@ class Trace final : public Tracer {
         if (t.top && result.status_code != EVMC_SUCCESS)
             t.log_index = start;
         t.guard([&] {
-            if (t.parity_vm) {
-                const bool create = m->kind == EVMC_CREATE || m->kind == EVMC_CREATE2;
-                t.parity_vm->returned(result.gas_left - (create ? m->gas : 0));
-            }
+            if (t.parity_vm)
+                t.parity_vm->returned(*m, result);
             if (t.calls && !t.top)
                 t.leave(*m, result);
             else if (!t.calls) {
@@ -808,6 +806,24 @@ class Trace final : public Tracer {
         proxy.call = call;
         proxy.selfdestruct = destruct;
         proxy.emit_log = emit;
+        if (active->bogota && active->parity_vm) {
+            // Observe the two original host results. Extra storage reads here
+            // would change warming and could affect the execution being traced.
+            proxy.access_storage = [](evmc_host_context *c, const evmc_address *a,
+                                      const evmc_bytes32 *k) noexcept {
+                auto &t = *active;
+                auto access = t.original.access_storage(c, a, k);
+                t.guard([&] { t.parity_vm->storage_access(access); });
+                return access;
+            };
+            proxy.set_storage = [](evmc_host_context *c, const evmc_address *a, const evmc_bytes32 *k,
+                                   const evmc_bytes32 *v) noexcept {
+                auto &t = *active;
+                auto status = t.original.set_storage(c, a, k, v);
+                t.guard([&] { t.parity_vm->storage_write(status); });
+                return status;
+            };
+        }
         return baseline::execute(vm, context, &proxy, ctx, rev, msg, code, size);
     }
 
@@ -816,7 +832,7 @@ class Trace final : public Tracer {
     Trace(const Transaction &tx, const Json &opts, Revision rev, TraceExecution execution)
         : revision(rev), bogota(execution.bogota), frame_tx(!execution.frame.empty()) {
         if (execution.parity && execution.parity->vm_trace)
-            parity_vm.emplace();
+            parity_vm.emplace(bogota);
         require(opts.is_object(), "expected trace options");
         auto tracer = opts.value("tracer", std::string{});
         if (tracer == "4byteTracer")
