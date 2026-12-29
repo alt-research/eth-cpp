@@ -23,14 +23,47 @@ to submit signed transactions. Signing keys stay behind the Engine JWT.
 
 The supported [Ethereum GraphQL](https://eips.ethereum.org/EIPS/eip-1767)
 subset includes one operation per request, variables, aliases, nested
-selections, `__typename`, `@include` and `@skip`. Fragments, subscription
-operations and schema introspection are outside this implementation.
+selections, named and inline fragments, `__typename`, `@include` and `@skip`.
+Subscriptions and schema introspection are outside this implementation.
 Validation and execution errors return HTTP 400 with an errors array. Limits
-include a 512 KiB request, 128 KiB query, 128 blocks per range, 4,096 syntax
-nodes, 1,024 RPC reads and eight simulations. The limits are shared across
-all fields of an operation.
+include a 512 KiB request, 128 KiB query, 128 blocks per range, 1,024 RPC
+reads and eight simulations. Parsing and fragment expansion each have a
+4,096 node budget. Expanded selections allow 15 levels, 256 response keys
+per selection set and 16 MiB of argument data across the operation.
+
+## Reusing selections
+
+This example selects the header once at each height. Set `withParent` to
+`true` to read the same fields for each parent.
+
+```graphql
+query Recent($withParent: Boolean = false) {
+  blocks(from: 0, to: 2) {
+    ...Header
+    ... on Block @include(if: $withParent) {
+      parent { ...Header }
+    }
+  }
+}
+fragment Header on Block { number hash timestamp }
+```
+
+Named fragments can appear before or after the operation. A fragment's
+type must match the object where it is used. The resolver checks skipped
+selections, unused definitions, cycles and argument conflicts before
+executing any mutation. Selections that share a response key must use the
+same field and arguments. Their subfields merge, and a repeated mutation
+under that key executes once. Distinct aliases execute separately and
+retain their individual execution cost.
 
 ## Block and pending queries
+
+As in [Geth's range resolver](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/graphql.go#L1348-L1392),
+`blocks` requires `from` and includes both endpoints. Omit `to` to read
+through the current head. An explicit range that extends beyond the head
+stops there. A negative `block(number: …)` returns `null`. Unavailable
+positive block numbers and unknown block hashes return HTTP 400, following
+the pinned Hive cases.
 
 The [pinned Geth schema](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/schema.go#L279-L283)
 adds two nullable Amsterdam fields. `slotNumber` is the consensus slot and

@@ -1,5 +1,7 @@
 #include "graphql.hpp"
+#include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <map>
 #include <set>
 #include <string_view>
@@ -39,61 +41,129 @@ bool scalar(Text type) {
     return type == "Long" || type == "BigInt" || type == "Bytes" || type == "Bytes32" ||
            type == "Address" || type == "Boolean" || type == "String";
 }
-void validate(Text type, Json &v) {
-    if (v.is_null()) {
-        require(!type.ends_with('!'), "missing required value");
-        return;
+bool input_object(Text type) {
+    return type == "CallData" || type == "FilterCriteria" || type == "BlockFilterCriteria";
+}
+// The execution API has only concrete object types, no interfaces or unions.
+Text object_type(Text name) {
+    for (const auto &f : fields)
+        if (f.owner == name && !input_object(name))
+            return f.owner;
+    throw Invalid("invalid fragment type");
+}
+bool compatible(Text declared, Text expected, bool has_default) {
+    if (expected.ends_with('!')) {
+        if (!declared.ends_with('!') && !has_default)
+            return false;
+        expected.remove_suffix(1);
     }
-    if (type.ends_with('!'))
-        type.remove_suffix(1);
-    if (type.starts_with('[')) {
-        require(v.is_array() && v.size() <= 1024, "invalid input list");
-        for (auto &entry : v)
-            validate(type.substr(1, type.size() - 2), entry);
-    } else if (type == "Address")
-        field<Address>(v);
-    else if (type == "Bytes32")
-        field<Hash>(v);
-    else if (type == "Bytes")
-        data_of(v);
-    else if (type == "Long")
-        v = qty(u64(v));
-    else if (type == "BigInt")
-        v = qty(quantity(v));
-    else if (type == "Boolean")
-        require(v.is_boolean(), "expected Boolean");
-    else {
-        require(v.is_object() &&
-                    (type == "CallData" || type == "FilterCriteria" || type == "BlockFilterCriteria"),
-                "expected input object");
-        for (auto &[k, value] : v.items()) {
-            auto &f = definition(type, k);
-            require(f.owner == type, "invalid input field");
-            validate(f.type, value);
-        }
-        for (auto it = v.begin(); it != v.end();) {
-            if (it->is_null())
-                it = v.erase(it);
-            else
-                ++it;
-        }
-    }
+    if (declared.ends_with('!'))
+        declared.remove_suffix(1);
+    if (declared.starts_with('[') && expected.starts_with('['))
+        return compatible(declared.substr(1, declared.size() - 2),
+                          expected.substr(1, expected.size() - 2), false);
+    return declared == expected;
 }
 struct Selection {
+    // A spread has no response key. An inline fragment also has no name.
     std::string key, name;
     Json args = Json::object();
     std::vector<Selection> children;
     Text type;
     bool omit = false;
+    Json directives = nullptr;
+    size_t arg_bytes = 0;
+};
+struct Fragment {
+    Text type;
+    std::vector<Selection> fields;
+    bool used = false, visiting = false;
+};
+struct Variable {
+    std::string type;
+    Json value;
+    size_t bytes;
+    bool has_default, used = false;
 };
 
-// Parse and check the entire selection before dispatching a mutation. Limit
-// request complexity separately from the number of returned rows.
+// Parse the whole document before expanding its fragments. Merge by response
+// key before binding arguments, so distinct variables cannot hide a conflict
+// and a repeated mutation is executed only once.
 class Parser {
     Text text;
     Json variables;
-    std::set<std::string> declared;
-    unsigned nodes = 0;
+    std::map<std::string, Variable> declared;
+    std::map<std::string, Fragment> fragments;
+    unsigned nodes = 0, expanded = 0;
+    size_t input_left = 16u << 20;
+    void charge(size_t bytes) {
+        require(bytes <= input_left, "expanded input too large");
+        input_left -= bytes;
+    }
+    void validate(Text type, Json &v, bool literal = true, bool allow_negative = false) {
+        // Only parser-built values can carry these markers. Neither '$' nor
+        // '#' can be a GraphQL input field name. Never expand supplied JSON.
+        if (literal && v.contains("$")) {
+            auto it = declared.find(str(v.at("$")));
+            require(it != declared.end(), "undeclared variable");
+            auto &var = it->second;
+            require(compatible(var.type, type, var.has_default), "incompatible variable type");
+            var.used = true;
+            charge(var.bytes);
+            v = var.value;
+            literal = false;
+        }
+        if (literal && v.contains("#"))
+            v = Json(v.at("#"));
+        if (v.is_null()) {
+            require(!type.ends_with('!'), "missing required value");
+            return;
+        }
+        if (type.ends_with('!'))
+            type.remove_suffix(1);
+        if (type.starts_with('[')) {
+            require(v.is_array() && v.size() <= 1024, "invalid input list");
+            for (auto &entry : v)
+                validate(type.substr(1, type.size() - 2), entry, literal);
+        } else if (type == "Address")
+            field<Address>(v);
+        else if (type == "Bytes32")
+            field<Hash>(v);
+        else if (type == "Bytes")
+            data_of(v);
+        else if (type == "Long") {
+            if (v.is_number_integer() && v < 0)
+                v = v.dump();
+            if (v.is_string() && str(v).starts_with('-')) {
+                const auto &n = str(v);
+                int64_t number;
+                auto [end, error] = std::from_chars(n.data(), n.data() + n.size(), number);
+                require(allow_negative && error == std::errc{} && end == n.data() + n.size(),
+                        "invalid block number");
+                v = number < 0 ? Json(number) : Json("0x0");
+            } else
+                v = qty(u64(v));
+        } else if (type == "BigInt")
+            v = qty(quantity(v));
+        else if (type == "Boolean")
+            require(v.is_boolean(), "expected Boolean");
+        else if (type == "String")
+            require(v.is_string(), "expected String");
+        else {
+            require(v.is_object() && input_object(type), "expected input object");
+            for (auto &[k, value] : v.items()) {
+                auto &f = definition(type, k);
+                require(f.owner == type, "invalid input field");
+                validate(f.type, value, literal);
+            }
+            for (auto it = v.begin(); it != v.end();) {
+                if (it->is_null())
+                    it = v.erase(it);
+                else
+                    ++it;
+            }
+        }
+    }
     void skip() {
         while (!text.empty()) {
             char ch = text.front();
@@ -127,19 +197,18 @@ class Parser {
         text.remove_prefix(n);
         return s;
     }
-    Json value(int depth = 0) {
+    Json value(int depth = 0, bool constant = false) {
         require(depth < 20 && ++nodes <= 4096, "input too complex");
         if (eat('$')) {
-            auto key = name();
-            require(declared.contains(key), "undeclared variable");
-            return variables.value(key, Json(nullptr));
+            require(!constant, "variable in default value");
+            return Json{{"$", name()}};
         }
         if (eat('{'))
-            return pairs('}', depth + 1);
+            return pairs('}', depth + 1, constant);
         if (eat('[')) {
             Json a = Json::array();
             while (!eat(']'))
-                a.push_back(value(depth + 1));
+                a.push_back(value(depth + 1, constant));
             return a;
         }
         require(!text.empty(), "missing input");
@@ -157,6 +226,9 @@ class Parser {
             }
             throw Invalid("unterminated string");
         }
+        bool negative = text.starts_with('-');
+        if (negative)
+            text.remove_prefix(1);
         auto n = text.find_first_not_of("0123456789");
         if (n == Text::npos)
             n = text.size();
@@ -164,8 +236,9 @@ class Parser {
             require(n <= 78 && (n == 1 || text[0] != '0'), "bad integer");
             std::string number(text.substr(0, n));
             text.remove_prefix(n);
-            return number;
+            return Json{{"#", negative ? "-" + number : number}};
         }
+        require(!negative, "bad integer");
         auto key = name();
         if (key == "null")
             return nullptr;
@@ -175,13 +248,13 @@ class Parser {
             return false;
         throw Invalid("unsupported input");
     }
-    Json pairs(char end, int depth = 0) {
+    Json pairs(char end, int depth = 0, bool constant = false) {
         Json args = Json::object();
         while (!eat(end)) {
             auto key = name();
             expect(':');
             require(!args.contains(key), "duplicate field or argument");
-            args[key] = value(depth);
+            args[key] = value(depth, constant);
         }
         return args;
     }
@@ -193,53 +266,143 @@ class Parser {
             expect(']');
         } else {
             t = name();
-            require(scalar(t) || t == "FilterCriteria" || t == "BlockFilterCriteria" || t == "CallData",
-                    "invalid input type");
+            require(scalar(t) || input_object(t), "invalid input type");
         }
         if (eat('!'))
             t += '!';
         return t;
     }
+    void directives(Selection &f) {
+        while (eat('@')) {
+            auto dir = name();
+            require(dir == "include" || dir == "skip", "unsupported directive");
+            require(!f.directives.contains(dir), "duplicate directive");
+            expect('(');
+            auto args = pairs(')');
+            require(args.size() == 1 && args.contains("if"), "invalid directive");
+            f.directives[dir] = std::move(args.at("if"));
+        }
+    }
     std::vector<Selection> selection(Text type, int depth = 0) {
         require(depth < 15, "selection too deep");
-        std::set<std::string> keys;
         std::vector<Selection> selections;
         expect('{');
         while (!eat('}')) {
             require(++nodes <= 4096 && selections.size() < 256, "too many fields");
-            Selection f;
+            auto &f = selections.emplace_back();
+            if (text.starts_with("...")) {
+                text.remove_prefix(3);
+                skip();
+                f.type = type;
+                if (!text.starts_with('{') && !text.starts_with('@')) {
+                    auto target = name();
+                    if (target == "on")
+                        require(name() == type, "incompatible inline fragment");
+                    else
+                        f.name = std::move(target);
+                }
+                directives(f);
+                if (f.name.empty())
+                    f.children = selection(type, depth + 1);
+                continue;
+            }
             f.key = name();
             f.name = eat(':') ? name() : f.key;
-            require(keys.insert(f.key).second, "duplicate response key");
-            auto &def = definition(type, f.name);
-            if (eat('('))
+            f.type = strip(definition(type, f.name).type);
+            if (eat('(')) {
+                auto start = text.size();
                 f.args = pairs(')');
+                require(!f.args.empty(), "empty arguments");
+                f.arg_bytes = start - text.size();
+            }
+            directives(f);
+            if (!scalar(f.type))
+                f.children = selection(f.type, depth + 1);
+        }
+        require(!selections.empty(), "empty selection");
+        return selections;
+    }
+    void merge(std::vector<Selection> &out, const std::vector<Selection> &items, bool hidden = false,
+               int depth = 0) {
+        require(depth < 15, "expanded selection too deep");
+        for (const auto &f : items) {
+            require(++expanded <= 4096, "expanded selection too complex");
+            bool omit = hidden;
+            for (auto &[dir, condition] : f.directives.items()) {
+                auto flag = condition;
+                validate("Boolean!", flag);
+                omit |= (dir == "skip") == flag.get<bool>();
+            }
+            if (f.key.empty()) {
+                if (f.name.empty())
+                    merge(out, f.children, omit, depth + 1);
+                else {
+                    auto it = fragments.find(f.name);
+                    require(it != fragments.end(), "unknown fragment");
+                    auto &frag = it->second;
+                    require(frag.type == f.type, "incompatible fragment");
+                    require(!frag.visiting, "cyclic fragment");
+                    frag.used = frag.visiting = true;
+                    merge(out, frag.fields, omit, depth + 1);
+                    frag.visiting = false;
+                }
+                continue;
+            }
+            charge(f.arg_bytes);
+            auto pos = std::find_if(out.begin(), out.end(), [&](auto &s) { return s.key == f.key; });
+            if (pos == out.end()) {
+                require(out.size() < 256, "too many expanded fields");
+                out.push_back({f.key, f.name, f.args, {}, f.type, omit});
+                pos = out.end() - 1;
+            } else {
+                require(pos->name == f.name && pos->args == f.args, "conflicting response key");
+                // Serial mutation order follows the first included occurrence.
+                if (pos->omit && !omit) {
+                    std::rotate(pos, pos + 1, out.end());
+                    pos = out.end() - 1;
+                    pos->omit = false;
+                }
+            }
+            // Hidden branches participate in validation but never contribute
+            // visible children when a sibling selects the same parent.
+            if (!f.children.empty())
+                merge(pos->children, f.children, omit, depth + 1);
+        }
+    }
+    void bind(Text type, std::vector<Selection> &fields) {
+        for (auto &f : fields) {
+            const auto &def = definition(type, f.name);
             for (auto &[k, v] : f.args.items()) {
                 auto it = def.args.find(k);
                 require(it != def.args.end(), "unknown argument");
-                validate(it->second, v);
+                validate(it->second, v, true, type == "Query" && f.name == "block" && k == "number");
             }
             for (auto [k, t] : def.args) {
                 require(!t.ends_with('!') || f.args.contains(k), "missing required argument");
                 if (f.args.contains(k) && f.args.at(k).is_null())
                     f.args.erase(std::string(k));
             }
-            while (eat('@')) {
-                auto dir = name();
-                require(dir == "include" || dir == "skip", "unsupported directive");
-                expect('(');
-                auto args = pairs(')');
-                require(args.size() == 1 && args.contains("if") && args["if"].is_boolean(),
-                        "invalid directive");
-                f.omit |= (dir == "skip") == args["if"].get<bool>();
-            }
-            f.type = strip(def.type);
-            if (!scalar(f.type))
-                f.children = selection(f.type, depth + 1);
-            selections.push_back(std::move(f));
+            bind(f.type, f.children);
         }
-        require(!selections.empty(), "empty selection");
-        return selections;
+    }
+    void variable() {
+        require(++nodes <= 4096, "too many variables");
+        expect('$');
+        auto key = name();
+        expect(':');
+        auto type = variable_type();
+        Json fallback;
+        if (eat('=')) {
+            fallback = value(0, true);
+            validate(type, fallback, true, true);
+        }
+        bool has_default = !fallback.is_null();
+        auto supplied = variables.find(key);
+        auto input = supplied == variables.end() ? std::move(fallback) : std::move(*supplied);
+        validate(type, input, false, true);
+        size_t bytes = input.dump().size();
+        require(declared.emplace(key, Variable{type, std::move(input), bytes, has_default}).second,
+                "duplicate variable");
     }
 
   public:
@@ -250,36 +413,43 @@ class Parser {
         require(text.size() <= 131072 && variables.is_object(), "invalid query or variables");
     }
     std::pair<Text, std::vector<Selection>> parse(const Json &request) {
-        Text root = "Query";
+        Text root;
         std::string op;
-        skip();
-        if (!text.starts_with('{')) {
-            auto kind = name();
+        std::vector<Selection> operation;
+        for (skip(); !text.empty(); skip()) {
+            require(++nodes <= 4096, "too many definitions");
+            auto kind = text.starts_with('{') ? "query" : name();
+            if (kind == "fragment") {
+                auto key = name();
+                require(key != "on" && name() == "on", "invalid fragment definition");
+                auto type = object_type(name());
+                require(fragments.emplace(key, Fragment{type, selection(type)}).second,
+                        "duplicate fragment");
+                continue;
+            }
+            require(root.empty(), "expected one operation");
             require(kind == "query" || kind == "mutation", "expected a query or mutation");
-            if (kind == "mutation")
-                root = "Mutation";
+            root = kind == "mutation" ? "Mutation" : "Query";
             skip();
             if (!text.starts_with('(') && !text.starts_with('{'))
                 op = name();
             if (eat('(')) {
-                while (!eat(')')) {
-                    expect('$');
-                    auto key = name();
-                    expect(':');
-                    auto t = variable_type();
-                    auto fallback = eat('=') ? value() : Json(nullptr);
-                    require(declared.insert(key).second, "duplicate variable");
-                    if (!variables.contains(key))
-                        variables[key] = std::move(fallback);
-                    validate(t, variables[key]);
-                }
+                do {
+                    variable();
+                } while (!eat(')'));
             }
+            operation = selection(root);
         }
+        require(!root.empty(), "missing operation");
         if (request.contains("operationName") && !request.at("operationName").is_null())
             require(request.at("operationName") == op, "unknown operation");
-        auto result = selection(root);
-        skip();
-        require(text.empty(), "expected one operation");
+        std::vector<Selection> result;
+        merge(result, operation);
+        for (const auto &[_, frag] : fragments)
+            require(frag.used, "unused fragment");
+        bind(root, result);
+        for (const auto &[_, var] : declared)
+            require(var.used, "unused variable");
         return {root, std::move(result)};
     }
 };
@@ -311,6 +481,8 @@ class Executor {
     }
     Json block(const Json &arg) {
         require(!(arg.contains("hash") && arg.contains("number")), "supply either hash or number");
+        if (arg.contains("number") && arg.at("number").is_number_integer() && arg.at("number") < 0)
+            return nullptr;
         Json result = arg.contains("hash")
                           ? rpc("eth_getBlockByHash", {arg.at("hash"), true})
                           : rpc("eth_getBlockByNumber", {arg.value("number", "latest"), true});
@@ -409,10 +581,12 @@ class Executor {
             if (k == "block")
                 return block(args);
             if (k == "blocks") {
+                require(args.contains("from"), "from block number must be specified");
                 auto tip = u64(rpc("eth_blockNumber"));
-                auto first = args.contains("from") ? u64(args.at("from")) : tip;
+                auto first = u64(args.at("from"));
                 auto last = args.contains("to") ? u64(args.at("to")) : tip;
-                require(first <= last && last <= tip && last - first < 128, "invalid block range");
+                require(first <= last && last - first < 128, "invalid block range");
+                last = std::min(last, tip);
                 Json out = Json::array();
                 for (auto i = first; i <= last; ++i)
                     out.push_back(project("Block", block({{"number", qty(i)}}), s.children));
