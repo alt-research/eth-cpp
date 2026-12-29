@@ -1169,12 +1169,12 @@
     }
   },
   "mainnetHistory": {
-    "number": 794623,
-    "hash": "0x8487d210df5ef170025d5ef76a3bd09885a089a5b4d6971c9ec2d8d1c1e8ff44",
-    "stateRoot": "0xba485fa5efceee0f771bb2e4aa65fe983f920aa5f83a21012fc4403411b6488a",
-    "totalDifficulty": "0x4682c374d066493c",
-    "transactions": 1074002,
-    "ommers": 64897,
+    "number": 827391,
+    "hash": "0x0bbf015fdc8bdc35b350bd3c30d31749287007e5d7726f1615b5418f6abb0ddb",
+    "stateRoot": "0x870a2a7b131fa4f79fcc685bc20c5d32f38830d5cada40235526d5d1ede60573",
+    "totalDifficulty": "0x4a4cb2d04deb1046",
+    "transactions": 1167042,
+    "ommers": 68481,
     "linuxAndMacMatched": true,
     "linuxAlreadyPresentOnRestart": 98304,
     "linuxRestartTestHeight": 204799
@@ -1247,17 +1247,17 @@
     }
   },
   "linuxBackendRetest": {
-    "source": "ecd78ea92b765754d58d965c54db20e4a659493d",
+    "source": "12ae4e14c67761ff0232e7323f33c776c6cf4728",
     "platform": "Linux x86-64",
     "levm": {
-      "linuxBinarySHA256": "3fa50b3db9f48f99031f7fb5a24bf9501adcfea39975e0aae74177e2556d848f",
+      "linuxBinarySHA256": "158e39277efb4cd90deb889a6195653cca1e0bf29d3bb6041614c2593e446df7",
       "ctestsPassed": 19,
       "executionSpecRuns": 925991,
       "failed": 0,
       "skipped": 0
     },
     "native": {
-      "linuxBinarySHA256": "600a979dc965f7a8874740ab5194c12457b093496e54177028811496a03dbca3",
+      "linuxBinarySHA256": "16e1fc130f66c50cc1adacf81f3ebf27c3cffe0d3eb0ec1273b7ed2ac091dab4",
       "ctestsPassed": 19,
       "executionSpecRuns": 925991,
       "failed": 0,
@@ -1367,5 +1367,39 @@
     "linuxBinarySHA256": "7d9f821b6b4f78a5e7f21e6ace0e3111485b36018d000054d9ee84fe2aa97062",
     "source": "2ae4356",
     "backend": "standalone C++ evmone"
+  },
+  "dockerHiveEngineRetest": {
+    "dateUTC": "2026-12-29",
+    "source": "ecd78ea92b765754d58d965c54db20e4a659493d",
+    "platform": "Linux x86-64",
+    "binarySHA256": "3fa50b3db9f48f99031f7fb5a24bf9501adcfea39975e0aae74177e2556d848f",
+    "transportSHA256": "9b3ac6b6dee0d0d77a47774dc9f22515859c21baf3ab30b2048eb071604c5da0",
+    "resultsIncludeLoaders": true,
+    "suites": {
+      "rpc-compat": {
+        "passed": 471,
+        "failed": 0
+      },
+      "engine-api": {
+        "passed": 119,
+        "failed": 0
+      },
+      "engine-auth": {
+        "passed": 8,
+        "failed": 0
+      },
+      "engine-exchange-capabilities": {
+        "passed": 5,
+        "failed": 0
+      },
+      "engine-withdrawals": {
+        "passed": 35,
+        "failed": 0
+      },
+      "engine-cancun": {
+        "passed": 216,
+        "failed": 0
+      }
+    }
   }
 }

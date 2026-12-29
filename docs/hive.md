@@ -59,6 +59,13 @@ state transfer from full execution in the successful cases.
 
 ## Engine reruns
 
+The December 29 Linux rerun at [ecd78ea](https://github.com/jiayaoqijia/eth-cpp/commit/ecd78ea92b765754d58d965c54db20e4a659493d)
+passed **854/854** entries across the five unfiltered Engine suites and RPC
+compatibility. Excluding five Engine loaders and the RPC launcher leaves
+848 passing cases. This run exercised proposal reuse and stricter payload
+ID checks. It omitted GraphQL and both sync suites. The binary digests and
+counts are in [dockerHiveEngineRetest](conformance.json).
+
 For a targeted Engine rerun, set `HIVE_ENGINE_CASE` to a case-insensitive
 Go regular expression matching the test name. The runner records the
 filter in the result directory and fails if the simulator ran only its loader.
