@@ -873,7 +873,7 @@ class Trace final : public Tracer {
         : revision(rev), bogota(execution.bogota), frame_tx(!execution.frame.empty()) {
         parity = execution.parity != nullptr;
         if (parity && execution.parity->vm_trace)
-            parity_vm.emplace(bogota);
+            parity_vm.emplace(bogota, execution.parity->vm_budget);
         require(opts.is_object(), "expected trace options");
         auto tracer = opts.value("tracer", std::string{});
         if (tracer == "4byteTracer")

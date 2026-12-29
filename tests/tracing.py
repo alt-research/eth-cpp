@@ -234,6 +234,19 @@ def check_parity_calls(folder):
         assert rpc("trace_call", dict(call, to=exhausted), ["trace"])["trace"] == attempted["trace"]
         assert rpc("eth_getTransactionCount", SENDER, "latest") == nonce
 
+    # Reth shares the recording cap across the whole batch. One loop fits
+    # at 4 MiB. Two fit on the wire but require too many recorded steps.
+    loop = [{"to": CONTRACT, "gas": hex(100000)}, ["vmTrace"]]
+    override = {CONTRACT: {"code": "0x5b600056"}}
+    with patch.dict(os.environ, ETHCPP_TRACE_BYTES=str(4 << 20)):
+        with start(folder, genesis=spec, keep_alive=True) as rpc:
+            result = rpc("trace_callMany", [loop], "latest", override)
+            assert result[0]["vmTrace"]["ops"]
+            assert len(json.dumps(result * 2, separators=(",", ":"))) < 4 << 20
+            err = rpc("trace_callMany", [loop, loop], "latest", override, error=-32000)
+            assert "response budget" in err["message"]
+            assert rpc("trace_callMany", [loop], "latest", override) == result
+
 
 def check_parity_history(rpc, block, ids):
     # Genesis has no block reward or transaction execution.

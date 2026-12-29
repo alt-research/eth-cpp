@@ -5,9 +5,9 @@
 
 namespace eth {
 namespace {
-ParityOptions trace_options(const Json &types) {
+ParityOptions trace_options(const Json &types, size_t &vm_budget) {
     require(types.is_array() && types.size() <= 3, "expected at most three trace types");
-    ParityOptions opts;
+    ParityOptions opts{vm_budget};
     for (const auto &type : types) {
         if (type == "trace")
             opts.trace = true;
@@ -334,7 +334,10 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
                                        " not found");
         return id;
     };
-    const ParityOptions located{.trace = true, .located = true};
+    // Charge instruction recording across all calls and replayed transactions.
+    // The compact JSON wire size is checked independently by TracePage.
+    auto vm_budget = TraceBudget::response_limit();
+    const ParityOptions located{.vm_budget = vm_budget, .trace = true, .located = true};
     TracePage out;
     if (method == "trace_filter") {
         require(args.size() == 1, "expected trace filter");
@@ -365,13 +368,14 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
     } else if (method == "trace_block" || method == "trace_replayBlockTransactions") {
         bool replay_all = method != "trace_block";
         require(args.size() == (replay_all ? 2 : 1), "expected block and trace options");
-        auto opts = replay_all ? trace_options(args.at(1)) : located;
+        auto opts = replay_all ? trace_options(args.at(1), vm_budget) : located;
         replay(db, block_id(args.at(0)), {}, opts, out);
     } else if (method == "trace_transaction" || method == "trace_get" ||
                method == "trace_replayTransaction") {
         require(args.size() == (method == "trace_transaction" ? 1 : 2),
                 "expected transaction and trace options");
-        auto opts = method == "trace_replayTransaction" ? trace_options(args.at(1)) : located;
+        auto opts =
+            method == "trace_replayTransaction" ? trace_options(args.at(1), vm_budget) : located;
         Json path = Json::array();
         if (method == "trace_get") {
             const auto &parts = args.at(1);
@@ -436,7 +440,7 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
         auto run = [&](const Json &entry) {
             TraceBudget::check();
             auto h = header;
-            auto opts = trace_options(entry.at(1));
+            auto opts = trace_options(entry.at(1), vm_budget);
             auto &call = entry.at(0);
             validate_types(rules, opts);
             Transaction tx{};

@@ -72,6 +72,7 @@ creation gas and the minimum replacement fee.
 | Besu testing_buildBlockV1 | 11 / 11 | Historical headers and seeded pool as described below |
 | [Besu Engine acceptance](upstream-vectors.md#besu-engine-acceptance) | 43 / 81 | 56 / 81 binding opaque payload IDs. With the same 60 million gas target, 67 / 81 including all 11 successful payload builds. Both builds accepted all 10 valid submissions and rejected 10 altered hashes. |
 | [Besu block access lists](upstream-vectors.md#besu-block-access-lists) | 15 / 22 | All 45 raw blocks and 11 list commitments matched. Four diagnostics, two genesis queries and one pending query differed. |
+| [Reth call batches](parity.md#reth-call-batches) | 4 / 4 | Default block, overrides, deployment and aggregate recording limit adapted from the Rust tests |
 | [Nimbus Parity RPC](parity.md) | 26 / 26 | Nine trace methods using the signed 60-block chain, with one opcode-level reference case |
 | [Erigon Parity instruction traces](parity.md#erigon-instruction-tests) | 27 / 27 | Native execution on 21 Osaka and six Amsterdam inputs, repeated on Bogota |
 | [Geth native tracers](../tools/trace_vectors.py) | 65 / 81 | 81 / 81 through the original Go types |
@@ -162,6 +163,7 @@ refs=.cache/refs
     "$refs/reth/crates/rpc/rpc-e2e-tests/testdata/rpc-compat"
 python3 tools/reth_logs.py build/eth-cpp
 python3 tools/client_vectors.py build/el-vectors
+python3 tools/reth_trace.py build/eth-cpp --reth .cache/refs/reth
 python3 tools/nimbus_trace.py build/eth-cpp --nimbus .cache/refs/nimbus-eth1
 python3 tools/trace_vectors.py build/trace-vectors
 python3 tools/typed_trace_vectors.py build/trace-vectors

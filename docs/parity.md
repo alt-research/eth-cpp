@@ -70,6 +70,16 @@ The following pair returns the values 42 and 43 as 32-byte words. A separate req
 
 Historical replay requires the retained block body and parent state for transaction execution. It applies block-start system calls and replays earlier transactions once. The methods share a five-second request deadline and the existing trace response limit, normally 32 MiB.
 
+### Reth call batches
+
+```sh
+python3 tools/reth_trace.py build/eth-cpp --reth .cache/refs/reth
+```
+
+[The adapter](../tools/reth_trace.py) reads the bytecode, addresses and overrides from [four pinned Reth scenarios](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/trace.rs#L964-L1197). It runs them through JSON-RPC at height one on a local Cancun chain. Both builds passed the default and pending block checks, overrides, deployment over seeded storage and the shared recording limit.
+
+Each request now shares one instruction recording budget across all calls or block transactions. A separate size check covers the compact JSON response. The fixture's 100,000-gas loop produced a 1,939,540-byte result. Its smallest passing power-of-two recording budget was 4 MiB. Before the fix, two recordings fit because each received a fresh budget. The batch now fails with `-32000` and a subsequent single call succeeds.
+
 ## Bogota execution
 
 The nine methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. The native build also supports `vmTrace` for ordinary and EIP-8141 transactions. On Bogota the LEVM Parity bridge lacks opcode callbacks and returns `-32000` for `vmTrace`, including batch and block replays.

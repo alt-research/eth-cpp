@@ -98,6 +98,7 @@ struct CallValidation final : StateView {
 };
 
 struct ParityOptions {
+    size_t &vm_budget;
     bool trace = false, state_diff = false, located = false, vm_trace = false;
     uint64_t *remaining_gas = nullptr;
 };

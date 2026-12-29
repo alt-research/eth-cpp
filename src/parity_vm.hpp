@@ -21,7 +21,7 @@ class ParityVM {
     };
     const bool bogota;
     std::vector<Frame> frames;
-    size_t remaining = TraceBudget::response_limit();
+    size_t &remaining;
     size_t steps = 0;
     std::optional<size_t> tx_frame;
     size_t next_sibling = 0;
@@ -98,7 +98,7 @@ class ParityVM {
     }
 
   public:
-    explicit ParityVM(bool bogota) : bogota(bogota) {}
+    ParityVM(bool bogota, size_t &budget) : bogota(bogota), remaining(budget) {}
     // Erigon groups executed EIP-8141 frames under a synthetic code-less
     // root. Precompiles have a subtrace but no interpreter callbacks.
     void enter_frame(size_t index, bool precompile) {
