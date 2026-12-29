@@ -118,17 +118,25 @@ void Database::check(int code) {
 void Database::sql(const char *q) {
     check(sqlite3_exec(db, q, nullptr, nullptr, nullptr));
 }
-Database::Database(const std::string &path, bool read_only) {
+Database::Database(const std::string &path, bool read_only, Layout layout) {
     try {
         int flags = read_only ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
         check(sqlite3_open_v2(path.c_str(), &db, flags, nullptr));
         if (read_only)
             sql("BEGIN");
-        else
-            sql("PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;"
-                "CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;"
-                "CREATE TABLE IF NOT EXISTS pending_tx(seq INTEGER PRIMARY KEY,id BLOB UNIQUE NOT "
+        else {
+            sql("PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+            // Archive inserts use random hashes for mostly immutable rows.
+            // Append the values in rowid order and update a compact key index.
+            // IF NOT EXISTS preserves the layout of existing databases.
+            if (layout == Layout::History)
+                sql("CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY NOT NULL, v BLOB NOT NULL);");
+            else
+                sql("CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT "
+                    "ROWID;");
+            sql("CREATE TABLE IF NOT EXISTS pending_tx(seq INTEGER PRIMARY KEY,id BLOB UNIQUE NOT "
                 "NULL,raw BLOB NOT NULL);");
+        }
         check(sqlite3_prepare_v2(db, "SELECT v FROM kv WHERE k=?", -1, &query, nullptr));
         if (!read_only)
             check(sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv VALUES(?,?)", -1, &write, nullptr));

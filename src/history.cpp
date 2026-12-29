@@ -188,7 +188,7 @@ int import_history(int argc, char **argv) {
     std::ifstream in(path, std::ios::binary);
     require(in.good(), "cannot open history file");
     std::filesystem::create_directories(dir);
-    Database db(dir + "/chain.sqlite");
+    Database db(dir + "/chain.sqlite", false, Database::Layout::History);
     auto head = open_history(db, spec);
     db.historical_archive = true;
     auto total = db.historical_difficulty(head);

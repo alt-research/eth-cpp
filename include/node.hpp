@@ -35,7 +35,8 @@ class Database {
     void mark(const std::string &k, const Hash &h);
 
   public:
-    explicit Database(const std::string &path, bool read_only = false);
+    enum class Layout { Default, History };
+    explicit Database(const std::string &path, bool read_only = false, Layout layout = Layout::Default);
     ~Database();
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;

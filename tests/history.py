@@ -14,10 +14,62 @@ import tempfile
 from frame import rlp
 
 
-def test(client, work):
+def repack(client, work, genesis):
+    source = work / 'db'
+    target = work / 'repacked'
+    database = source / 'chain.sqlite'
+
+    def convert(folder=source, spec=genesis, error=None):
+        proc = subprocess.run(['python3', 'tools/repack_history.py', client, '--genesis', spec,
+                               '--source', folder, '--output', target],
+                              text=True, capture_output=True, timeout=30)
+        if error:
+            assert proc.returncode and error in proc.stderr, proc.stderr
+            return
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    with closing(sqlite3.connect(database)) as db:
+        db.execute('CREATE TABLE extra(k)')
+        db.commit()
+        convert(error='nonempty WAL')
+    convert(error='expected a legacy history database')
+    assert not target.exists()
+    with closing(sqlite3.connect(database)) as db:
+        db.execute('DROP TABLE extra')
+        db.commit()
+        rows = db.execute('SELECT k,v FROM kv ORDER BY k').fetchall()
+    wrong = work / 'wrong.json'
+    wrong.write_text(json.dumps(dict(json.loads(genesis.read_text()), nonce='0x43')))
+    convert(spec=wrong, error='archive validation failed')
+    assert not target.exists()
+
+    original = hashlib.sha256(database.read_bytes()).digest()
+    info = convert()
+    assert info['head']['number'] == 129 and info['kvRows'] == len(rows) and info['pendingRows'] == 0
+    copied = target / 'chain.sqlite'
+    checksum = hashlib.sha256(copied.read_bytes()).digest()
+    convert(error='File exists')
+    assert hashlib.sha256(database.read_bytes()).digest() == original
+    assert hashlib.sha256(copied.read_bytes()).digest() == checksum
+    with closing(sqlite3.connect(copied)) as db:
+        schema, = db.execute("SELECT sql FROM sqlite_master WHERE name='kv'").fetchone()
+        assert 'WITHOUT ROWID' not in schema.upper()
+        assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == rows
+    return target
+
+
+def test(client, work, legacy=False):
+    database = work / 'db' / 'chain.sqlite'
+    if legacy:
+        # Preexisting archives keep their original primary-key layout.
+        database.parent.mkdir()
+        with closing(sqlite3.connect(database)) as db:
+            db.execute('CREATE TABLE kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID')
     genesis, segment = work / 'genesis.json', work / 'segment.rlp'
-    subprocess.run(['python3', 'tools/era1.py', '--genesis', genesis, '--chain', segment,
-                    '--end', '130'], check=True)
+    if not legacy:
+        subprocess.run(['python3', 'tools/era1.py', '--genesis', genesis, '--chain', segment,
+                        '--end', '130'], check=True)
     spec = json.loads(genesis.read_bytes())
     raw = segment.read_bytes()
     rows = []
@@ -29,9 +81,9 @@ def test(client, work):
         raw = raw[length:]
     assert len(rows) == 130
 
-    def run(chunk, error=None, jobs=4):
+    def run(chunk, error=None, jobs=4, data=work / 'db'):
         segment.write_bytes(chunk)
-        res = subprocess.run([client, 'history', '--genesis', genesis, '--data', work / 'db',
+        res = subprocess.run([client, 'history', '--genesis', genesis, '--data', data,
                               '--jobs', str(jobs), '--chain', segment], capture_output=True, text=True,
                              timeout=45)
         if error:
@@ -59,8 +111,9 @@ def test(client, work):
     # Abort partway through publishing the next 128 canonical mappings,
     # after all blocks, trie updates and TD records have been written.
     # A restart must see the exact original key/value set.
-    database = work / 'db' / 'chain.sqlite'
     with closing(sqlite3.connect(database)) as db:
+        schema, = db.execute("SELECT sql FROM sqlite_master WHERE name='kv'").fetchone()
+        assert ('WITHOUT ROWID' in schema.upper()) == legacy
         before = db.execute('SELECT k,v FROM kv ORDER BY k').fetchall()
         db.execute("""CREATE TRIGGER abort_publish BEFORE INSERT ON kv
                       WHEN NEW.k=CAST('n64' AS BLOB)
@@ -78,7 +131,12 @@ def test(client, work):
     run(invalid_next, 'Ethash seal')
     assert run(rows[128], jobs=1)['alreadyPresent'] == 1
     run(b''.join(rows[1:-1])+rows[-1][:-2], 'truncated block')
+    if legacy:
+        converted = repack(client, work, genesis)
+        resumed = run(b''.join(rows), data=converted)
     last = run(b''.join(rows))
+    if legacy:
+        assert resumed == last
     assert last['number'] == 130 and last['imported'] == 1 and last['alreadyPresent'] == 129, last
     replay = run(b''.join(rows))
     assert replay['alreadyPresent'] == 130 and replay['imported'] == 0
@@ -90,7 +148,9 @@ def test(client, work):
     for invalid in (["--chain", "missing"], ["--status"], ["--data", work / "no-archive"]):
         assert subprocess.run([*status, *invalid], capture_output=True, timeout=10).returncode
     assert not (work / "no-archive").exists()
-    print('Mainnet history validated 130 blocks, interruption, invalid seals and idempotent restart')
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+        return db.execute('SELECT k,v FROM kv ORDER BY k').fetchall()
 
 
 def archive(client, work):
@@ -225,6 +285,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('client', type=Path)
     client = parser.parse_args().client.resolve()
-    with tempfile.TemporaryDirectory() as folder:
-        test(client, Path(folder))
+    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as legacy:
+        current = test(client, Path(folder))
+        for name in ('genesis.json', 'segment.rlp'):
+            (Path(legacy) / name).write_bytes((Path(folder) / name).read_bytes())
+        original = test(client, Path(legacy), legacy=True)
+        assert original == current
+        print('Mainnet history validated both layouts, repack, rollback and restart,', len(current), 'rows')
         archive(client, Path(folder))
