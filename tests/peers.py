@@ -54,11 +54,14 @@ def await_value(getter, expected):
 
 
 @contextmanager
-def node(root, client, version, wallet=False, genesis=None, count=1, *, keep_alive=False):
+def node(root, client, version, wallet=False, genesis=None, count=1, *, keep_alive=False,
+         fixture_chain=None):
     root.mkdir()
     genesis = genesis or extended_genesis()
     flags = ["--mux"]
-    if genesis["config"].get("osakaTime", 1) != 0:
+    # The pinned Geth packet fixture ends after Osaka even though genesis
+    # predates activation. Other mock peers start from the supplied genesis.
+    if fixture_chain is None and genesis["config"].get("osakaTime", 1) != 0:
         flags.append("--eth71")
     transport = root / "transport"
     transport.write_text(f"""#!{sys.executable}
@@ -91,6 +94,8 @@ while True:
             servers.append(server)
         peers.write_text("".join("enode://" + path + "\n" for path in paths))
         extra = ["--gossip", "--peers", peers, "--transport", transport, "--connections", str(count)]
+        if fixture_chain is not None:
+            extra += ["--testing", "--fixture-chain", fixture_chain]
         if wallet:
             keyfile = root / "dev.wallet"
             keyfile.write_text(DEV_FILE)
@@ -397,6 +402,14 @@ def check(root, client, version):
         send(first, 9, pull)
         reply = receive(first, 10)
         assert reply == group(integer(1), group(raw))
+        # Unknown pooled hashes are gaps, not a reason to stop. Check
+        # both sides of the 4096-lookup bound used by the pinned Geth.
+        misses = b"".join(encode(i.to_bytes(32, "big")) for i in range(4095))
+        match = encode(data(tid))
+        send(first, 9, group(integer(2), group(misses, match)))
+        assert receive(first, 10) == group(integer(2), group(raw))
+        send(first, 9, group(integer(3), group(misses, encode(bytes(32)), match)))
+        assert receive(first, 10) == group(integer(3), group())
         send(second, 10, reply)
         await_value(lambda: b("eth_getRawTransactionByHash", tid), LOG_CALLS[0][1])
         stats, entries = "txpool_besuStatistics", "txpool_besuTransactions"
@@ -433,6 +446,12 @@ def check(root, client, version):
         _, block, _ = take(data(b("debug_getRawBlock", head)))
         _, _, body = take(block)
         assert receive(second, 6) == group(integer(15), group(group(body)))
+        # Pinned Geth's GetBlockBodies tests stop at the first missing
+        # body, before a later result can shift into the wrong header slot.
+        unknown = encode(bytes(32))
+        for order, expected in [([unknown, key], []), ([key, unknown, key], [group(body)])]:
+            send(second, 5, group(integer(16), group(*order)))
+            assert receive(second, 6) == group(integer(16), group(*expected))
         rows = []
         for receipt in b("debug_getRawReceipts", head):
             _, fields, _ = take(data(receipt))
@@ -443,7 +462,6 @@ def check(root, client, version):
             rows.append(group(integer(0), status, gas, logs))
         # An unknown block ends the response. Only ETH/70+ includes a
         # receipt offset and continuation flag. The offset applies once.
-        unknown = encode(bytes(32))
         for offset in ([0, 1, 2] if version >= 70 else [0]):
             fields = integer(offset) if version >= 70 else b""
             flag = integer(0) if version >= 70 else b""

@@ -35,6 +35,22 @@ Before Osaka, inbound and outbound sessions cap ETH at version 71 so Cancun and 
 
 New connections offer ETH/72 once the canonical head reaches Osaka. Existing ETH/71 sessions can still send complete Osaka wrappers. The wire version stays fixed for the life of a connection. If fork choice rewinds behind Osaka, an active ETH/72 gossip session disconnects and configured peers can reconnect using ETH/71.
 
+## ETH packet checks
+
+The [downloader](../src/sync.cpp) matches block bodies to consecutive headers. The server stops at the first unavailable body, following [Geth's gap cases](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handler_test.go#L426-L447). [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L429-L455) skips the gap. Missing pooled transactions can safely be skipped because the recipient can identify each signed transaction. The [recommended request size](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L547-L581) is 256 hashes. Like [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handler.go#L65-L69), the server examines at most 4,096 hashes, subject to the 2 MiB soft response limit.
+
+Run the sparse request tests and the [Geth packet replay](../tools/geth_packets.py) from the repository root with the pinned Geth checkout, Go toolchain and module cache available locally.
+
+```sh
+python3 tests/peers.py build/eth-cpp
+python3 tools/geth_packets.py build/eth-cpp --geth .cache/refs/go-ethereum
+python3 tools/geth_packets.py build/eth-cpp --version 72 --rounds 8
+```
+
+Each version imports Geth's 600-block test chain into a temporary database. The replay compares the raw body RLP for all 600 blocks. It uses [Geth's receipt decoders and trie calculation](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/cmd/devp2p/internal/ethtest/suite.go#L617-L690) to check the roots against the pinned payloads, including genesis. On ETH/70–72 the verifier reconstructs all 601 roots, resuming block 14 at receipt index 55. ETH/69 cannot split the oversized block. The check requires an empty reply to that request and verifies the other 600 roots. ETH/71–72 also compare 565 access lists byte for byte and check the [empty-string placeholder](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L636-L660) at 36 earlier heights and for unknown hashes.
+
+The optional timing measures repeated requests for the first large partial reply. It includes database access, C++ serving and transfer through the local Unix socket test transport. It excludes fixture import, trie verification and live RLPx encryption.
+
 ## Initial state download
 
 For a new database, add `--sync snap` to the server flags above. The consensus client must provide a trusted fork-choice target. Snap is a different validation mode from the full [Orbit replay](orbit.md). The node verifies state against a header in that branch and executes the tail. It cannot attest to execution before the pivot. Use a separate data directory for each mode when comparing them.
@@ -162,3 +178,13 @@ python3 tests/sync.py build/eth-cpp --cache .cache/sync/rlp \
 ```
 
 Peer message formats are defined by the [ETH specification](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md) and [Snap specification](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md).
+
+## Receipt serving measurements
+
+In five paired sessions on a shared arm64 Mac, the median time to serve
+Geth's first 10,452,638-byte partial receipt reply fell from 25.09 ms to
+18.49 ms. The server now writes the receipt fields directly into the reply
+buffer and fills in its list length once. Each session used eight requests
+with `--version 72 --rounds 8` in the [packet replay](../tools/geth_packets.py).
+The candidate was faster in each pair. This test includes the local test
+transport, with no network latency or RLPx encryption.

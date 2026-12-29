@@ -40,10 +40,23 @@ Hash network_id(View raw) {
     return transaction_id(raw);
 }
 
-// EIP-7642 transfers an explicit type and omits the bloom. Frame receipts
-// already contain [cumulativeGas, payer, results] without a bloom.
-bytes network_receipts(View raw, uint64_t first, size_t room, bool split, bool &incomplete) {
-    bytes out;
+bytes list_prefix(size_t size) {
+    return rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(size);
+}
+
+// EIP-7642 transfers an explicit type and omits the bloom. Append directly
+// from the stored RLP, so a multi-MiB log is copied only once per receipt.
+// ETH/70+ may split a block only between complete receipts.
+bool append_receipts(bytes &out, View raw, uint64_t first, bool split, bool &incomplete) {
+    const auto start = out.size();
+    // Reserve the outer packet, response ID, flag and both list headers.
+    // The final response can exceed the soft limit by one block.
+    const auto room = wire::max_message - 40 - start;
+    const auto hint = std::min(raw.size(), room);
+    if (hint > soft_limit)
+        out.reserve(start + hint + 40);
+    out += list_prefix(hint);
+    const auto payload = out.size();
     auto rows = single_list(raw);
     while (!rows.empty()) {
         auto item = take(rows);
@@ -52,26 +65,36 @@ bytes network_receipts(View raw, uint64_t first, size_t room, bool split, bool &
             continue;
         }
         require(item.is_list || !item.payload.empty(), "empty receipt");
-        uint64_t kind = item.is_list ? 0 : item.payload.front();
+        const uint64_t kind = item.is_list ? 0 : item.payload.front();
         auto fields = item.is_list ? item.payload : single_list(item.payload.substr(1));
-        auto wire = rlp::encode(kind);
+        View head;
         if (kind != 6) {
-            wire.append(take(fields).raw);
-            wire.append(take(fields).raw);
+            auto original = fields;
+            take(fields); // Status or pre-Byzantium state root.
+            take(fields); // Cumulative gas.
+            head = original.substr(0, original.size() - fields.size());
             require(take(fields).payload.size() == 256, "receipt bloom");
         }
-        wire.append(fields);
-        auto encoded = list(wire);
-        if (encoded.size() > room - out.size()) {
-            // Never truncate a receipt or claim an empty continuation.
-            if (!split || out.empty())
-                return {};
+        // Frame receipts already contain [cumulativeGas, payer, results].
+        const auto tag = rlp::encode(kind);
+        const auto size = tag.size() + head.size() + fields.size();
+        auto prefix = list_prefix(size);
+        if (prefix.size() + size > room - (out.size() - payload)) {
+            if (!split || out.size() == payload) {
+                out.resize(start);
+                return false;
+            }
             incomplete = true;
             break;
         }
-        out += encoded;
+        out += prefix;
+        out += tag;
+        if (!head.empty())
+            out.append(head);
+        out.append(fields);
     }
-    return list(out);
+    out.replace(start, payload - start, list_prefix(out.size() - payload));
+    return true;
 }
 
 bytes header_segment(Database &db, const Hash &start, uint64_t limit, uint64_t skip, bool reverse) {
@@ -235,14 +258,25 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
         }();
         out = header_segment(db, start, limit, skip, reverse);
     } else {
-        auto cap = code == 9 ? 256 : 128;
+        // As in Geth, count pooled hash lookups separately from the
+        // response byte limit. A long run of misses may precede a hit.
+        const size_t cap = code == 9 ? max_offers : 128;
         std::unordered_map<Hash, const PoolTx *> pending;
-        if (code == 9)
+        if (code == 9) {
+            pending.reserve(pool.size());
             for (auto &tx : pool)
                 pending.emplace(tx.id, &tx);
-        for (int i = 0; i < cap && !args.empty() && out.size() < soft_limit; ++i) {
+        }
+        for (size_t i = 0; i < cap && !args.empty() && out.size() < soft_limit; ++i) {
             Hash hash;
             require(rlp::decode(args, hash), "bad request hash");
+            if (code == 15) {
+                if (!db.receipts_available(hash) ||
+                    !append_receipts(out, db.receipts(hash), i ? 0 : first, split, incomplete) ||
+                    incomplete)
+                    break;
+                continue;
+            }
             bytes item;
             if (code == 9) {
                 auto it = pending.find(hash);
@@ -254,35 +288,27 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
                     continue;
                 item = data.front() >= 0xc0 ? bytes{data} : rlp::encode(bytes{data});
             } else {
-                if (code == 5) {
-                    if (!db.body_available(hash))
-                        continue;
-                    auto raw = db.block(hash).encode();
-                    auto body = single_list(raw);
-                    take(body);
-                    item = list(bytes{body});
-                } else {
-                    if (!db.receipts_available(hash))
-                        break;
-                    // Leave room for the packet, response ID, continuation flag
-                    // and both nested RLP list headers.
-                    item = network_receipts(db.receipts(hash), i ? 0 : first,
-                                            wire::max_message - 40 - out.size(), split, incomplete);
-                    if (item.empty())
-                        break;
-                }
+                // A body has no hash or position on the wire. Preserve the
+                // contiguous prefix for peers matching replies to headers.
+                if (!db.body_available(hash))
+                    break;
+                auto raw = db.block(hash).encode();
+                auto body = single_list(raw);
+                take(body);
+                item = list(bytes{body});
             }
             if (item.size() > wire::max_message - 32 - out.size())
                 break;
             out += item;
-            if (incomplete)
-                break;
         }
     }
     auto prefix = rlp::encode(id);
     if (split)
         prefix += rlp::encode(uint64_t(incomplete));
-    return list(prefix + list(out));
+    prefix += list_prefix(out.size());
+    prefix.insert(0, list_prefix(prefix.size() + out.size()));
+    out.insert(0, prefix);
+    return out;
 }
 
 void Node::peer_session(const std::string &binary, const std::string &url, std::mutex &lock,
