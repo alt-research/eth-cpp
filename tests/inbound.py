@@ -8,6 +8,32 @@ import sys
 from peers import await_value, data, encode, group, integer, receive, send, take
 
 
+def bytecodes(parent, query, root):
+    # Use two deployed contracts whose RLP length prefixes exceed one byte.
+    alloc = json.loads((root / "genesis.json").read_text())["alloc"]
+    contracts = {data(v["code"]) for v in alloc.values() if "code" in v}
+    a, b = sorted((c for c in contracts if len(c) >= 56), key=len)[:2]
+    ka, kb, empty = (data(query("web3_sha3", "0x" + v.hex())) for v in (a, b, b""))
+    # An unknown key sharing the same last byte must not reuse ka's result.
+    missing = bytes([ka[0] ^ 1]) + ka[1:]
+
+    def check(keys, budget, codes):
+        request = group(integer(18), group(*(encode(h) for h in keys)), integer(budget))
+        send(parent, 0x24, request)
+        expected = group(integer(18), group(*(encode(c) for c in codes)))
+        assert receive(parent, 0x25) == expected, (len(keys), budget)
+
+    check([missing] * 256, 0, [])
+    check([missing, ka, kb], 0, [a])
+    # Geth charges the raw code size. The second contract still fits the
+    # soft limit policy even though the first one's RLP exceeds the budget.
+    check([ka, missing, kb, ka], len(a) + 1, [a, b])
+    check([empty, missing, ka, missing, ka, kb, ka], 1 << 20, [b"", a, a, b, a])
+    check([ka] * 4, len(a), [a, a])
+    check([ka, kb] * 513, 1 << 20, [a, b] * 512)
+    print("Sparse, repeated and byte-limited Snap code replies passed")
+
+
 def main(client, helper, root):
     with subprocess.Popen([client, "rpc-fixtures", root / "genesis.json", root / "chain.rlp", helper],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -51,6 +77,7 @@ def main(client, helper, root):
                         send(parent, 3, group(integer(12), group(integer(60), integer(1), integer(0), integer(0))))
                         assert receive(parent, 4) == group(integer(12), group(raw))
                         if snap:
+                            bytecodes(parent, query, root)
                             state = data(query("eth_getBlockByNumber", "latest", False)["stateRoot"])
                             zero, limit = encode(bytes(32)), encode(b"\xff" * 32)
                             # Zero soft limit still returns the first account and

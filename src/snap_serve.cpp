@@ -195,6 +195,45 @@ bytes nodes(Store &s, const Hash &root, View groups, uint64_t budget) {
     }
     return out;
 }
+
+// Repeated hashes keep their positions, including after an intervening
+// miss. Cache only offsets into this reply, never pointers across appends.
+bytes bytecodes(Database &db, View hashes, uint64_t budget) {
+    struct Entry {
+        Hash hash;
+        size_t offset = bytes::npos, encoded = 0, raw = 0;
+    };
+    std::array<Entry, 64> recent{};
+    bytes out;
+    size_t used = 0;
+    for (size_t i = 0; i < max_lookups && !hashes.empty(); ++i) {
+        Hash hash;
+        require(rlp::decode(hashes, hash), "bad code hash");
+        auto &entry = recent[hash.bytes[31] % recent.size()];
+        if (entry.offset != bytes::npos && entry.hash == hash) {
+            if (!entry.encoded)
+                continue;
+            if (entry.encoded > wire::max_message - 32 - out.size())
+                break;
+            out.append(out, entry.offset, entry.encoded);
+        } else {
+            auto value = db.bytecode(hash);
+            entry = {hash, out.size()};
+            if (!value)
+                continue;
+            if (value->size() > wire::max_message - 32 - out.size())
+                break;
+            out += rlp::encode(*value);
+            entry.encoded = out.size() - entry.offset;
+            entry.raw = value->size();
+        }
+        // The soft budget counts code bytes, excluding RLP framing.
+        used += entry.raw;
+        if (used > budget)
+            break;
+    }
+    return out;
+}
 } // namespace
 
 bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
@@ -217,19 +256,7 @@ bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
         size_limit();
         if (code == 8)
             return list(rlp::encode(id) + serve_access_lists(hashes, budget));
-        for (size_t i = 0; i < max_lookups && !hashes.empty(); ++i) {
-            Hash hash;
-            require(rlp::decode(hashes, hash), "bad code hash");
-            auto value = db.bytecode(hash);
-            if (!value)
-                continue;
-            if (value->size() > wire::max_message - 32 - out.size())
-                break;
-            out += rlp::encode(*value);
-            if (out.size() > budget)
-                break;
-        }
-        return response(out);
+        return response(bytecodes(db, hashes, budget));
     }
     require(code == 0 || code == 2 || (code == 6 && version == 1), "unexpected snap message");
     Hash root, origin, limit;
