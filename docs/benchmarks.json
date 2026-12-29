@@ -1,0 +1,163 @@
+{
+  "date": "2026-12-29",
+  "environment": "Ubuntu 24.04.5 LTS, x86-64, Intel Xeon 2.20 GHz, shared VM, GCC 13.3.0, Release, NATIVE=ON",
+  "source": {
+    "eth-cpp": "fb860ef37b18a3081ff453c6d83b0c728d54ea9b",
+    "eth-rattle": "ee5e89af87af2d35f2e61c16bd077180de972c59",
+    "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5"
+  },
+  "comparisons": [
+    {
+      "first": "26687119",
+      "last": "26687150",
+      "count": 32,
+      "gas": 944145290,
+      "jobs": 8,
+      "batch": false,
+      "cpus": "4,5,6,7,8,9,10,11",
+      "rounds": 5,
+      "seconds": {
+        "eth-cpp": [
+          3.8257004630286247,
+          3.832622627960518,
+          4.646291080978699,
+          3.925635521998629,
+          3.9077818209771067
+        ],
+        "eth-rattle": [
+          4.363905959005933,
+          4.2513533780002035,
+          4.53913728002226,
+          4.2746779419831,
+          4.284104186983313
+        ]
+      },
+      "sharded_reference": false,
+      "reference_assignment": "ordered",
+      "inputs_sha256": "5d48e7174ede9e95d392b45adbed718ea57056d8557157adf97cc6e51792164d",
+      "binary_sha256": {
+        "eth-cpp": "f03d22455dabdffd24c6895af22fd832dbb0935dc39d5c0be3656c0ec3f7cfd3",
+        "eth-rattle": "e51bb9ba9d26caef69ff286eeb3c63f7a2ed3a78b5b406a0675be15f1c3c7de5"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 241.60644919626674,
+        "eth-rattle": 220.3833634272157
+      },
+      "throughput_ratio": 1.0963007617226979
+    },
+    {
+      "first": "26687119",
+      "last": "26687150",
+      "count": 32,
+      "gas": 944145290,
+      "jobs": 8,
+      "batch": false,
+      "cpus": "4,5,6,7,8,9,10,11",
+      "rounds": 5,
+      "seconds": {
+        "eth-cpp": [
+          3.945485380012542,
+          3.963031747029163,
+          3.897574700997211,
+          3.9273615020210855,
+          4.030858859012369
+        ],
+        "geth": [
+          12.747927988006268,
+          12.699583449983038,
+          12.739017579006031,
+          12.754210649000015,
+          12.682041951979045
+        ]
+      },
+      "sharded_reference": false,
+      "reference_assignment": "ordered",
+      "inputs_sha256": "5d48e7174ede9e95d392b45adbed718ea57056d8557157adf97cc6e51792164d",
+      "binary_sha256": {
+        "eth-cpp": "f03d22455dabdffd24c6895af22fd832dbb0935dc39d5c0be3656c0ec3f7cfd3",
+        "geth": "c9063ed7be9dd0f484fec016aa346274028938af77edc933e3d0177ecb710393"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 239.29762730409578,
+        "geth": 74.11445067443478
+      },
+      "throughput_ratio": 3.22875802392798
+    },
+    {
+      "first": "26687119",
+      "last": "26687150",
+      "count": 32,
+      "gas": 944145290,
+      "jobs": 8,
+      "batch": true,
+      "cpus": "4,5,6,7,8,9,10,11",
+      "rounds": 5,
+      "seconds": {
+        "eth-cpp": [
+          0.8175540399970487,
+          0.8103810019674711,
+          0.8296924330061302,
+          0.8734823660342954,
+          0.8263622960075736
+        ],
+        "eth-rattle": [
+          0.9445910409558564,
+          0.9480854810099117,
+          0.9461022629984654,
+          0.9470014320104383,
+          0.9524792919983156
+        ]
+      },
+      "sharded_reference": true,
+      "reference_assignment": "size",
+      "inputs_sha256": "5d48e7174ede9e95d392b45adbed718ea57056d8557157adf97cc6e51792164d",
+      "binary_sha256": {
+        "eth-cpp": "f03d22455dabdffd24c6895af22fd832dbb0935dc39d5c0be3656c0ec3f7cfd3",
+        "eth-rattle": "e51bb9ba9d26caef69ff286eeb3c63f7a2ed3a78b5b406a0675be15f1c3c7de5"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 1142.5319070841865,
+        "eth-rattle": 996.9840151092752
+      },
+      "throughput_ratio": 1.14598819015063
+    },
+    {
+      "first": "26687119",
+      "last": "26687150",
+      "count": 32,
+      "gas": 944145290,
+      "jobs": 8,
+      "batch": true,
+      "cpus": "4,5,6,7,8,9,10,11",
+      "rounds": 5,
+      "seconds": {
+        "eth-cpp": [
+          0.8625857619917952,
+          0.8068926479900256,
+          0.8122122179483995,
+          0.8342536200070754,
+          0.8484076259774156
+        ],
+        "geth": [
+          4.902091819036286,
+          4.806391100981273,
+          4.772982855967712,
+          4.77030479098903,
+          4.933019604999572
+        ]
+      },
+      "sharded_reference": true,
+      "reference_assignment": "size",
+      "inputs_sha256": "5d48e7174ede9e95d392b45adbed718ea57056d8557157adf97cc6e51792164d",
+      "binary_sha256": {
+        "eth-cpp": "f03d22455dabdffd24c6895af22fd832dbb0935dc39d5c0be3656c0ec3f7cfd3",
+        "geth": "c9063ed7be9dd0f484fec016aa346274028938af77edc933e3d0177ecb710393"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 1131.7245347907422,
+        "geth": 196.43538575278308
+      },
+      "throughput_ratio": 5.761306856469511
+    }
+  ]
+}

@@ -86,6 +86,19 @@ def check(directory):
         assert proof["address"] == reader and proof["accountProof"]
         assert [row["value"] for row in proof["storageProof"]] == ["0x2a", "0x0"]
         assert all(row["proof"] for row in proof["storageProof"])
+        if len(sys.argv) == 3:
+            # Geth verifies membership and non-membership against the block's state root.
+            empty = rpc("eth_getProof", TO, ["0x0"], "latest")
+            root = rpc("eth_getBlockByNumber", "latest", False)["stateRoot"]
+
+            def verify():
+                bundle = json.dumps(dict(stateRoot=root, proofs=[proof, empty]))
+                return subprocess.run([sys.argv[2]], input=bundle, capture_output=True, text=True, timeout=10)
+
+            verified = verify()
+            assert verified.returncode == 0, verified.stderr
+            proof["storageProof"][0]["value"] = "0x2b"
+            assert verify().returncode == 1
         assert rpc("eth_estimateGas", {"from": SENDER, "to": TO, "value": "0x1"}) == "0x5208"
         genesis = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
         assert rpc("engine_forkchoiceUpdatedV3", fc("0x" + "aa" * 32), None)["payloadStatus"]["status"] == "SYNCING"
