@@ -32,7 +32,10 @@ function(prepare_levm root output)
     foreach(name Cargo.toml levm/Cargo.toml ${top} ${modules})
         list(APPEND inputs "${dest}/${name}")
         if(name STREQUAL "levm/src/db/gen_db.rs" OR name STREQUAL "backends/levm/mod.rs"
-           OR name STREQUAL "levm/src/utils.rs")
+           OR name STREQUAL "levm/src/utils.rs" OR name STREQUAL "levm/src/call_frame.rs"
+           OR name STREQUAL "levm/src/execution_handlers.rs"
+           OR name STREQUAL "levm/src/opcode_handlers/stack_memory_storage_flow.rs"
+           OR name STREQUAL "levm/src/opcode_handlers/system.rs")
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${vm}/${name}")
             file(READ "${vm}/${name}" source)
             if(name STREQUAL "levm/src/db/gen_db.rs")
@@ -48,6 +51,105 @@ function(prepare_levm root output)
                     [=[precompile_moves: None,
             rpc_blob_base_fee: None,
             rpc_authorities: Vec::new(),]=])
+            elseif(name STREQUAL "levm/src/opcode_handlers/stack_memory_storage_flow.rs")
+                # EIP-7928 compares a written slot with its value at the
+                # start of the transaction. Initcode and SSTORE pricing see
+                # the cleared table. Use the general path after a reset.
+                levm_patch([=[if !vm.validation_observer.active
+            && let Some(account) = vm.db.current_accounts_state.get_mut(&to)]=]
+                    [=[if !vm.validation_observer.active && vm.state_journal.displaced_storage.is_empty()
+            && let Some(account) = vm.db.current_accounts_state.get_mut(&to)]=])
+                levm_patch([=[if value != current_value {
+            vm.update_account_storage(to, key, storage_slot_key, value, current_value)?;]=]
+                    [=[if let Some(recorder) = vm.db.bal_recorder.as_mut()
+            && vm.state_journal.displaced_storage.iter()
+                .any(|(address, _, cursor)| *address == to && cursor.is_some())
+        {
+            let before = vm.db.store.get_storage_value(to, key).map_err(InternalError::from)?;
+            recorder.capture_pre_storage(to, storage_slot_key, before);
+            if value == current_value && value != before {
+                recorder.record_storage_write(to, storage_slot_key, value);
+            }
+        }
+        if value != current_value {
+            vm.update_account_storage(to, key, storage_slot_key, value, current_value)?;]=])
+            elseif(name STREQUAL "levm/src/call_frame.rs")
+                # Reverting deployment restores the old table. Never apply
+                # zero baselines from the constructor on top of that table.
+                # A slot cursor distinguishes these writes from earlier ones.
+                # SELFDESTRUCT keeps its original rollback behavior.
+                levm_patch("pub displaced_storage: Vec<(Address, crate::account::AccountStorage)>,"
+                    "pub displaced_storage: Vec<(Address, crate::account::AccountStorage, Option<usize>)>,")
+                levm_patch("self.displaced_storage.push((address, storage));"
+                    "self.displaced_storage.push((address, storage, None));")
+                levm_patch("    pub fn record_displaced_storage("
+                    [=[    fn creation_cursors(&self, start: usize) -> std::collections::BTreeMap<Address, usize> {
+        self.displaced_storage.iter().skip(start)
+            .filter_map(|(address, _, cursor)| cursor.map(|i| (*address, i)))
+            .collect()
+    }
+
+    pub fn record_displaced_storage(]=])
+                levm_patch("for (address, mut storage) in self.displaced_storage.drain(displaced_len..).rev() {"
+                    [=[let cursors = self.creation_cursors(displaced_len);
+        for (address, mut storage, _) in self.displaced_storage.drain(displaced_len..).rev() {]=])
+                levm_patch("for (address, key, value) in self.slots.drain(checkpoint.slots_len..).rev() {"
+                    [=[for (offset, (address, key, value)) in self.slots.drain(checkpoint.slots_len..).enumerate().rev() {
+            if cursors.get(&address).is_some_and(|i| checkpoint.slots_len + offset >= *i) {
+                continue;
+            }]=])
+                levm_patch("for &(address, key, value) in &self.slots {"
+                    [=[let cursors = self.creation_cursors(0);
+        for (index, &(address, key, value)) in self.slots.iter().enumerate() {
+            if cursors.get(&address).is_some_and(|i| index >= *i) {
+                continue;
+            }]=])
+                levm_patch("for (address, storage) in &self.displaced_storage {"
+                    "for (address, storage, _) in &self.displaced_storage {")
+            elseif(name STREQUAL "levm/src/execution_handlers.rs" OR
+                   name STREQUAL "levm/src/opcode_handlers/system.rs")
+                # EELS account_deployable uses nonce and code. As in our
+                # evmone adapter, a pre-existing storage trie is replaced
+                # only inside the new contract's rollback checkpoint.
+                levm_patch("if new_account.create_would_collide() {"
+                    [=[let reset_storage = new_account.has_storage;
+        if new_account.has_code() || new_account.has_nonce() {]=])
+                if(name STREQUAL "levm/src/execution_handlers.rs")
+                    levm_patch("self.increase_account_balance(new_contract_address, value)?;"
+                        [=[if reset_storage {
+            self.reset_create_storage(new_contract_address)?;
+        }
+        self.increase_account_balance(new_contract_address, value)?;]=])
+                    string(APPEND source [=[
+
+impl VM<'_> {
+    #[cold]
+    pub(crate) fn reset_create_storage(&mut self, address: ethrex_common::Address) -> Result<(), VMError> {
+        let account = self.get_account_mut(address)?;
+        account.has_storage = false;
+        account.mark_destroyed();
+        account.mark_modified();
+        let old = core::mem::take(&mut account.storage);
+        for (&key, entry) in &old.entries {
+            if entry.is_warm(self.tx_epoch) {
+                self.substate.has_access_list_slots = true;
+                self.substate.accessed_storage_slots.entry((address, key)).or_default().warm = true;
+            }
+        }
+        self.db.pending_dirty_slots = self.db.pending_dirty_slots.saturating_sub(old.dirty_slots.len());
+        let cursor = self.state_journal.slots.len();
+        self.state_journal.displaced_storage.push((address, old, Some(cursor)));
+        Ok(())
+    }
+}
+]=])
+                else()
+                    levm_patch("self.increment_account_nonce(new_address)?; // 0 -> 1"
+                        [=[if reset_storage {
+            self.reset_create_storage(new_address)?;
+        }
+        self.increment_account_nonce(new_address)?; // 0 -> 1]=])
+                endif()
             elseif(name STREQUAL "levm/src/utils.rs")
                 # Only the current eth_simulateV1 transaction can supply
                 # an authority. Leave all other tuple checks in LEVM.

@@ -29,9 +29,9 @@ Use either a single `blockHash` or an inclusive range of up to 1,024 blocks. Eac
 | --- | --- |
 | `trace_replayTransaction` | transaction hash, types |
 | `trace_replayBlockTransactions` | block number or tag, types |
-| `trace_call` | call object, types, optional block |
-| `trace_callMany` | array of `[call object, types]`, optional block |
-| `trace_rawTransaction` | signed transaction bytes, types |
+| `trace_call` | call object, types, optional block, state overrides, block overrides |
+| `trace_callMany` | array of `[call object, types]`, optional block, state overrides, block overrides |
+| `trace_rawTransaction` | signed transaction bytes, types, optional block |
 
 Choose up to three entries in the types array. The response includes `output`, `trace`, `stateDiff` and `vmTrace`. An unrequested trace array is empty and the other unrequested components are `null`. Replays include `transactionHash`. Batch methods return one result per transaction.
 
@@ -39,7 +39,34 @@ Choose up to three entries in the types array. The response includes `output`, `
 * `stateDiff` compares accounts before and after each execution. It uses `+` for creations, `-` for deletions, `*` for changes and `=` for unchanged fields. Storage reports modified keys. A deleted account does not enumerate its old storage trie.
 * `vmTrace` records executed bytecode, opcode costs, remaining gas, stack outputs, affected memory windows, storage writes and nested execution. It omits implicit end-of-code padding. The recorder limits a transaction to 100,000 instructions and 128 nested execution frames.
 
-Calls start from the selected block's post-state, defaulting to `latest`. A raw transaction executes against `latest` with ordinary transaction validation. Up to 1,024 calls in a sequence share a private working state and the configured RPC gas budget. Each successful transition advances that state for the next call. All changes are discarded at the end of the request, including on errors.
+Calls and signed transactions start from the selected block's post-state. Omit the block or pass `null` to use `latest`. Selecting `pending` builds one candidate and applies its transactions before tracing. Signed transactions use ordinary transaction validation and accept no overrides. Up to 1,024 calls in a sequence share a private working state and the configured RPC gas budget. Each successful transition advances that state for the next call. All changes are discarded at the end of the request, including on errors.
+
+The [Reth positional arguments](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-api/src/trace.rs#L18-L51) apply account overrides once before the first call. Each `stateDiff` describes the next transition from that point. Block overrides apply to the whole sequence. Use `null` to skip an optional argument. The same fields and fork checks as `eth_call` apply, including precompile relocation and a 256-bit `blobBaseFee`.
+
+The following pair returns the values 42 and 43 as 32-byte words. A separate request sees the original account.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "trace_callMany",
+  "params": [
+    [
+      [{"to": "0x0000000000000000000000000000000000000043"}, ["stateDiff"]],
+      [{"to": "0x0000000000000000000000000000000000000043"}, ["stateDiff"]]
+    ],
+    "latest",
+    {
+      "0x0000000000000000000000000000000000000043": {
+        "code": "0x6000546001018060005560005260206000f3",
+        "stateDiff": {
+          "0x0000000000000000000000000000000000000000000000000000000000000000": "0x0000000000000000000000000000000000000000000000000000000000000029"
+        }
+      }
+    }
+  ]
+}
+```
 
 Historical replay requires the retained block body and parent state for transaction execution. It applies block-start system calls and replays earlier transactions once. The methods share a five-second request deadline and the existing trace response limit, normally 32 MiB.
 

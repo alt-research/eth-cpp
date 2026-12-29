@@ -89,6 +89,81 @@ def check_keccak(rpc):
     assert trace("5b5f56", timeout="1ns", error=-32000)["message"] == "execution timeout"
 
 
+def check_parity_overrides(rpc, *, opcodes=True):
+    # Reth trace.rs trace_call_many_{defaults_to_latest,applies_overrides,
+    # created_account_ignores_seeded_storage}, exercised through JSON-RPC.
+    def word(n):
+        return f"0x{n:064x}"
+
+    number, counter, moved = (f"0x{n:040x}" for n in (0x42, 0x43, 0x44))
+    head = rpc("eth_getBlockByNumber", "latest", False)
+    height = int(head["number"], 16)
+    numbers = [[{"to": number}, []]] * 2
+    reader = {number: {"code": "0x4360005260206000f3"}}
+    for tag, expected in ((None, height), ("latest", height), ("pending", height + 1)):
+        pair = rpc("trace_callMany", numbers, tag, reader)
+        assert [x["output"] for x in pair] == [word(expected)] * 2
+    pair = rpc("trace_callMany", numbers, "latest", reader, {"number": "0x1234"})
+    assert [x["output"] for x in pair] == [word(0x1234)] * 2
+    assert rpc("trace_callMany", numbers) == rpc("trace_callMany", numbers, "latest")
+    previous = {"to": HASH_CONTRACT, "input": word(height)}
+    result = rpc("trace_call", previous, [], None, None, {"number": hex(height + 1)})
+    assert result["output"] == head["hash"]
+
+    call = {"to": counter}
+    flags = ["trace", "stateDiff"] + (["vmTrace"] if opcodes else [])
+    code = "0x6000546001018060005560005260206000f3"
+    initial = {counter: {"code": code, "stateDiff": {ZERO: word(41)}}}
+    batch = [[call, flags]] * 2
+    pair = rpc("trace_callMany", batch, "latest", initial)
+    assert pair[0] == rpc("trace_call", call, flags, None, initial, None)
+    for i, result in enumerate(pair, 41):
+        assert result["output"] == word(i + 1)
+        assert result["trace"][0]["result"]["output"] == result["output"]
+        change = result["stateDiff"][counter]
+        assert change["code"] == "="
+        assert change["storage"][ZERO] == {"*": {"from": word(i), "to": word(i + 1)}}
+        if opcodes:
+            assert result["vmTrace"]["code"] == code
+
+    # Dispatch and exact blob fee are request-local, including after an error.
+    dispatch = {IDENTITY: {"movePrecompileToAddress": moved}}
+    echo = {"to": moved, "input": "0x012345"}
+    sequence = [[echo, []], [dict(echo, to=IDENTITY), []]]
+    pair = rpc("trace_callMany", sequence, None, dispatch)
+    assert [x["output"] for x in pair] == [echo["input"], "0x"]
+    rpc("trace_callMany", sequence + [[call, ["invalid"]]], None, dispatch, error=-32602)
+    assert [x["output"] for x in rpc("trace_callMany", sequence)] == ["0x", echo["input"]]
+    price = {counter: {"code": "0x4a60005260206000f3"}}
+    for fee in (0, 2**100 + 42):
+        pair = rpc("trace_callMany", batch, None, price, {"blobBaseFee": hex(fee)})
+        assert [x["output"] for x in pair] == [word(fee)] * 2
+
+    sender = f"0x{17:040x}"
+    target = "0x" + rpc("web3_sha3", "0xd694" + sender[2:] + "80")[-40:]
+    create = {"from": sender, "input": "0x6a60005460005260206000f3600052600b6015f3",
+              "gas": "0x200000"}
+    deploy = [[create, ["trace"]], [{"to": target, "from": sender}, ["trace"]]]
+    seeded = {sender: {"balance": hex(10**18)}, target: {"stateDiff": {ZERO: word(42)}}}
+    first, second = rpc("trace_callMany", deploy, None, seeded)
+    assert first["trace"][0]["result"]["address"] == target
+    assert second["output"] == ZERO
+    # A nonce or existing code still precludes deployment.
+    for collision in ({"nonce": "0x1"}, {"code": "0x00"}):
+        seeded[target].update(collision)
+        assert "error" in rpc("trace_call", create, ["trace"], None, seeded)["trace"][0]
+        seeded[target].pop(next(iter(collision)))
+
+    rpc("trace_call", call, flags, "latest", {counter: {"state": {}, "stateDiff": {}}}, error=-32602)
+    rpc("trace_call", call, flags, None, None, {"bad": True}, error=-32602)
+    rpc("trace_call", call, flags, None, {counter: {"movePrecompileToAddress": moved}}, error=-32000)
+    rpc("trace_callMany", batch, None, 1, error=-32602)
+    rpc("trace_callMany", batch, None, None, {}, {}, error=-32602)
+    assert rpc("eth_getCode", target, "latest") == "0x"
+    assert rpc("eth_getCode", counter, "latest") == "0x"
+    assert rpc("eth_getStorageAt", counter, ZERO, "latest") == ZERO
+
+
 def check_parity_calls(folder):
     spec = extended_genesis()
     # Increment a storage slot. Deliberately omit STOP so that the final
@@ -101,6 +176,7 @@ def check_parity_calls(folder):
     spec["alloc"][exhausted] = {"balance": "0x0", "nonce": "0xffffffffffffffff",
                                "code": "0x5f5f5ff000"}
     with start(folder, genesis=spec, keep_alive=True) as rpc:
+        check_parity_overrides(rpc)
         call = {"from": SENDER, "to": CONTRACT}
         flags = ["trace", "stateDiff", "vmTrace"]
         nonce = rpc("eth_getTransactionCount", SENDER, "latest")

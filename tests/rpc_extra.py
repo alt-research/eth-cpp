@@ -235,6 +235,20 @@ def pending_sample(directory):
         assert proof["storageProof"][0]["value"] == "0x2"
         assert rpc("eth_getMultiProof", [[LOG_CONTRACT, [ZERO]]], tag) == [proof]
         assert rpc("eth_call", call, tag) == word(3)
+        traces = [[call, ["trace", "stateDiff"]]] * 2
+        sequence = rpc("trace_callMany", traces, tag)
+        assert [item["output"] for item in sequence] == [word(3), word(4)]
+        assert rpc("trace_call", *traces[0], tag) == sequence[0]
+        override = {LOG_CONTRACT: {"stateDiff": {ZERO: word(41)}}}
+        changed = rpc("trace_callMany", traces, tag, override)
+        assert [item["output"] for item in changed] == [word(42), word(43)]
+        parent = {"to": HASH_CONTRACT, "input": word(1)}
+        assert rpc("trace_call", parent, [], tag, None, {"number": "0x2"})["output"] == block["hash"]
+        raw = LOG_CALLS[0][1]
+        prior = rpc("trace_rawTransaction", raw, ["trace"], "earliest")
+        assert prior == rpc("trace_rawTransaction", raw, ["trace"])
+        rpc("trace_rawTransaction", raw, ["trace"], tag, error=-32000)
+        rpc("trace_rawTransaction", raw, ["trace"], None, {}, error=-32602)
         fee_args = ("0x2", tag, [0, 50, 100])
         fees = rpc("eth_feeHistory", *fee_args)
         assert len(fees["reward"]) == 2 and int(fees["reward"][1][0], 16) > 0
@@ -271,6 +285,8 @@ def pending_sample(directory):
         assert proposal["blockHash"] == block["hash"]
         set_head(rpc, submit(rpc, proposal))
         assert rpc("eth_getBlockByNumber", "latest", True) == block
+        assert rpc("trace_callMany", traces) == sequence
+        assert rpc("trace_rawTransaction", raw, ["trace"], {"blockHash": origin}) == prior
         assert rpc("eth_simulateV1", plan, "latest") == simulated
         assert rpc("eth_feeHistory", "0x2", "latest", [0, 50, 100]) == fees
         for method, args, expected in observed:
@@ -279,6 +295,7 @@ def pending_sample(directory):
         assert rpc("eth_getBlockByNumber", tag, False)["parentHash"] == block["hash"]
         set_head(rpc, origin)
         assert rpc("eth_getBlockByNumber", tag, True) == block
+        assert rpc("trace_callMany", traces, tag) == sequence
         assert rpc("eth_feeHistory", *fee_args) == fees
         assert rpc("eth_simulateV1", plan, tag) == simulated
         assert rpc("eth_getTransactionReceipt", ids[0]) is None

@@ -478,11 +478,13 @@ void replay_bogota_prefix(Store &store, const Hash &root, World &world, History 
 // the same LEVM execution that produced the call tree, before advancing a
 // private chain of calls. No block finalization or persistent storage writes.
 std::pair<Json, StateDiff> trace_bogota_item(Store &store, History &history, const Hash &root,
-                                             const Header &h, const BlobParams &bp, View raw,
-                                             Json call) {
+                                             const Header &h, const BlobParams &bp, View raw, Json call,
+                                             const Json *environment) {
     Block block;
     block.h = h;
     Json args = {{"options", {{"tracer", "callTracer"}}}, {"maxBytes", TraceBudget::response_limit()}};
+    if (environment && !environment->empty())
+        args.update(*environment);
     if (!raw.empty()) {
         block.txs.emplace_back(raw);
         args["index"] = 0;

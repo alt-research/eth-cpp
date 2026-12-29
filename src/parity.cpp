@@ -1,6 +1,7 @@
 #include "trace.hpp"
 #include "bogota.hpp"
 #include "frame.hpp"
+#include "orbit_evm.hpp"
 
 namespace eth {
 namespace {
@@ -193,7 +194,8 @@ Transaction decode_trace_tx(View raw, const Header &h, bool bogota) {
 
 Json run_trace([[maybe_unused]] Store &store, World &world, History &history, const Header &h,
                const Rules &rules, const Transaction &tx, View raw, const Json *call,
-               const ParityOptions &opts, bool apply, const Hash &id = {}, size_t index = 0) {
+               const ParityOptions &opts, bool apply, const Hash &id = {}, size_t index = 0,
+               [[maybe_unused]] const Json *environment = nullptr) {
 #ifdef ETHCPP_BOGOTA
     if (rules.bogota) {
         // LEVM reads from a trie root. Materialize only pending private
@@ -203,8 +205,8 @@ Json run_trace([[maybe_unused]] Store &store, World &world, History &history, co
             input = *call;
             input["gas"] = qty(tx.gas_limit);
         }
-        auto [tree, changes] =
-            trace_bogota_item(store, history, world.checkpoint(), h, rules.blob, raw, std::move(input));
+        auto [tree, changes] = trace_bogota_item(store, history, world.checkpoint(), h, rules.blob, raw,
+                                                 std::move(input), environment);
         const auto used = u64(tree.at("gasUsed"));
         auto result = parity_result(world, h, id, index, opts, changes, used, std::move(tree));
         if (apply)
@@ -395,16 +397,41 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
     } else {
         const bool many = method == "trace_callMany", raw = method == "trace_rawTransaction";
         const size_t required = many ? 1 : 2;
-        require(args.size() == required || (!raw && args.size() == required + 1),
-                "expected call, trace options and optional block");
-        auto id = block_id(args.size() == required ? Json("latest") : args.at(required));
-        auto header = db.header(id);
-        if (header.number < db.state_floor)
-            throw RpcError(-32000, "state unavailable");
-        auto rules = db.chain.at(header.timestamp);
+        require(args.size() >= required && args.size() <= required + (raw ? 1 : 3),
+                "expected transaction, trace options and optional block or overrides");
+        const auto &tag =
+            args.size() == required || args.at(required).is_null() ? Json("latest") : args.at(required);
+        auto [header, store] = state_at(tag);
+        const auto rules = db.chain.at(header.timestamp);
         auto history = prepare(db, header, rules);
-        auto store = db.state();
         World world(store, header.state_root);
+        // One private overlay for the entire sequence. Each stateDiff is
+        // measured against the preceding call or this initial override.
+        std::optional<SimulationHashes> hashes;
+        Json environment;
+        if (args.size() > required + 1 && !args.at(required + 1).is_null()) {
+            Json *moves = nullptr;
+#ifdef ETHCPP_BOGOTA
+            Json dispatch;
+            if (rules.bogota)
+                moves = &dispatch;
+#endif
+            override_accounts(world, header.rev, args.at(required + 1), hashes.emplace(history), moves);
+#ifdef ETHCPP_BOGOTA
+            if (!dispatch.empty())
+                environment["dispatch"] = std::move(dispatch);
+#endif
+        }
+        if (args.size() > required + 2 && !args.at(required + 2).is_null()) {
+            const auto &opts = args.at(required + 2);
+            override_call_block(db, header, history, rules, opts, tag == "pending", true);
+            if (header.rev < Revision::PARIS)
+                header.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(header.difficulty)});
+#ifdef ETHCPP_BOGOTA
+            if (rules.bogota && opts.contains("blobBaseFee"))
+                environment["blobBaseFee"] = qty(*header.blob_base_fee);
+#endif
+        }
         uint64_t remaining = rpc_gas_budget();
         auto run = [&](const Json &entry) {
             TraceBudget::check();
@@ -456,7 +483,7 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
             if (many)
                 opts.remaining_gas = &remaining;
             return run_trace(store, world, history, h, rules, tx, wire, wire.empty() ? &call : nullptr,
-                             opts, many);
+                             opts, many, {}, 0, &environment);
         };
         if (!many)
             return TraceBudget::finish(run(args));

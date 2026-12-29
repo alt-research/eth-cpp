@@ -69,6 +69,8 @@ Json bogota_authorizations(Json &, bool simulation);
 struct SimulationHashes;
 void override_accounts(World &, Revision, Json, SimulationHashes &, Json *dispatch);
 void override_block(Header &, const Json &);
+void override_call_block(Database &, Header &, History &, const Rules &, const Json &, bool pending,
+                         bool strict);
 inline constexpr size_t max_revert_message = 4096;
 std::optional<std::string> unpack_revert(View);
 std::string revert_reason(View);
@@ -103,7 +105,7 @@ Json parity_result(World &, const Header &, const Hash &, size_t, const ParityOp
                    const StateDiff &, uint64_t, Json);
 #ifdef ETHCPP_BOGOTA
 std::pair<Json, StateDiff> trace_bogota_item(Store &, History &, const Hash &, const Header &,
-                                             const BlobParams &, View, Json);
+                                             const BlobParams &, View, Json, const Json *environment);
 #endif
 struct TraceExecution {
     bool bogota = false;

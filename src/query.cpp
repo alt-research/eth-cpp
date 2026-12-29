@@ -401,6 +401,27 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
         throw RpcError(-32000, "priority fee exceeds max fee");
     return tx;
 }
+void override_call_block(Database &db, Header &h, History &history, const Rules &rules,
+                         const Json &overrides, bool pending, bool strict) {
+    if (overrides.contains("number") && u64(overrides.at("number")) == uint64_t(h.number) + 1) {
+        // Simulating the next block makes the selected block available
+        // to BLOCKHASH, even when the selected block is genesis.
+        if (pending)
+            history.hashes.emplace(h.number, h.hash);
+        else
+            history = db.history(h);
+        h.parent_hash = h.hash;
+        h.parent_timestamp = h.timestamp;
+    }
+    override_block(h, overrides);
+    const auto target = db.chain.at(h.timestamp);
+    if (target.bogota != rules.bogota ||
+        (strict && (db.chain.revision(h.timestamp, h.number) != h.rev ||
+                    target.blob.target != rules.blob.target || target.blob.max != rules.blob.max ||
+                    target.blob.base_fee_update_fraction != rules.blob.base_fee_update_fraction)))
+        throw RpcError(-32000, "block override crosses fork activation");
+}
+
 Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace,
                     const PendingBlock *candidate) {
     std::optional<TraceBudget> request;
@@ -525,28 +546,10 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
 #endif
         }
         if (auto opts = option(3, "blockOverrides")) {
-            const auto &overrides = *opts;
-            if (overrides.contains("number") && u64(overrides.at("number")) == uint64_t(h.number) + 1) {
-                // Simulating the next block makes the selected block available
-                // to BLOCKHASH, even when the selected block is genesis.
-                if (candidate)
-                    history.hashes.emplace(h.number, h.hash);
-                else
-                    history = db.history(h);
-                h.parent_hash = h.hash;
-                h.parent_timestamp = h.timestamp;
-            }
-            override_block(h, overrides);
+            override_call_block(db, h, history, rules, *opts, candidate != nullptr, !trace);
 #ifdef ETHCPP_BOGOTA
-            blob_override = overrides.contains("blobBaseFee");
+            blob_override = opts->contains("blobBaseFee");
 #endif
-            const auto target = db.chain.at(h.timestamp);
-            if (target.bogota != rules.bogota ||
-                (!trace &&
-                 (db.chain.revision(h.timestamp, h.number) != h.rev ||
-                  target.blob.target != rules.blob.target || target.blob.max != rules.blob.max ||
-                  target.blob.base_fee_update_fraction != rules.blob.base_fee_update_fraction)))
-                throw RpcError(-32000, "block override crosses fork activation");
         }
 #ifdef ETHCPP_BOGOTA
         if (rules.bogota && trace) {

@@ -21,9 +21,92 @@ def install(rpc, parent, attributes):
     return rpc("eth_getBlockByHash", head, False)
 
 
+def test_deploy_over_storage(client):
+    """EELS clears storage at CREATE entry and restores it on rollback."""
+    from wallet import DEV_FILE
+
+    code = "60005460005260206000f3"
+    # Copy slot zero to slot one before depositing the storage reader.
+    # Slot two is written back to its old value. Slot three is untouched.
+    init = "60005460015560096002556a" + code + "600052600b6015f3"
+    fail = "600960005560006000fd"
+    factory, salted, outer = ("0x" + f"{n:02x}" * 20 for n in (0xb1, 0xb2, 0xb3))
+    cases = [(None, init), (None, fail), (factory, init), (factory, fail),
+             (salted, init), (salted, fail), (outer, init)]
+    committed = {0, 2, 4}
+    spec = genesis()
+    for addr, op, end in ((factory, "365f5ff0", "00"), (salted, "60ff365f5ff5", "00"),
+                          (outer, "365f5ff0", "5f5ffd")):
+        spec["alloc"][addr] = dict(code="0x365f5f37" + op + end, nonce="0x1", balance="0x0")
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        signer, chain = root / "signer", root / "chain"
+        signer.mkdir()
+        chain.mkdir()
+        key = root / "dev.wallet"
+        key.write_text(DEV_FILE)
+        key.chmod(0o400)
+        with start(signer, client, extra=("--wallet-key", str(key))) as rpc:
+            def digest(data):
+                return rpc("web3_sha3", "0x" + data)[2:]
+
+            def create(addr, nonce):
+                return "0x" + digest("d694" + addr[2:] + (f"{nonce:02x}" if nonce else "80"))[-40:]
+
+            def create2(data):
+                return "0x" + digest("ff" + salted[2:] + f"{255:064x}" + digest(data))[-40:]
+
+            targets = [create(SENDER, 0), create(SENDER, 1), create(factory, 1), create(factory, 2),
+                       create2(init), create2(fail), create(outer, 1)]
+            raws = []
+            for i, (dest, data) in enumerate(cases):
+                tx = {"from": SENDER, "to": dest, "nonce": hex(i), "gas": "0x180000",
+                      "gasPrice": "0x77359400", "input": "0x" + data, "value": "0x0"}
+                raws.append(rpc("eth_signTransaction", tx)["raw"])
+
+        seeded = (42, 77, 9, 33)
+        for target in targets:
+            spec["alloc"][target] = {"balance": "0x7",
+                                     "storage": {hex(i): hex(n) for i, n in enumerate(seeded)}}
+        with start(chain, client, spec, keep_alive=True) as rpc:
+            parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            head = install(rpc, parent, attrs(1, raws))
+            assert len(head["transactions"]) == len(cases)
+            receipts = rpc("eth_getBlockReceipts", "latest")
+            assert [r["status"] for r in receipts] == ["0x0" if i in (1, 6) else "0x1"
+                                                       for i in range(len(cases))]
+        # Reopen the database to check actual persisted state and replay.
+        with start(chain, client, spec, keep_alive=True) as rpc:
+            assert rpc("eth_getBlockByNumber", "latest", False) == head
+            for i, target in enumerate(targets):
+                success = i in committed
+                assert rpc("eth_getBalance", target, "latest") == "0x7"
+                assert rpc("eth_getCode", target, "latest") == ("0x" + code if success else "0x"), i
+                expected = (0, 0, 9, 0) if success else seeded
+                slots = tuple(int(rpc("eth_getStorageAt", target, hex(j), "latest"), 16)
+                              for j in range(4))
+                assert slots == expected, (i, slots, expected)
+            rows = rpc("trace_replayBlockTransactions", "latest", ["trace"])
+            assert [r["transactionHash"] for r in rows] == head["transactions"]
+            # BAL compares the writes with the state at transaction entry.
+            # Clearing slot one is a write. Restoring slot two is a read.
+            bal = {row["address"]: row for row in rpc("eth_getBlockAccessList", "latest")}
+            for i, target in enumerate(targets):
+                row = bal[target]
+                reads = (0, 2) if i in committed else (0, 1, 2) if i == 6 else (0,)
+                assert [int(key, 16) for key in row["storageReads"]] == list(reads)
+                writes = [{"key": f"0x{1:064x}", "changes": [{"index": hex(i + 1), "value": ZERO}]}]
+                assert row["storageChanges"] == (writes if i in committed else [])
+            assert head["hash"] == "0x3ab8cd7eaf17a7cad052ccb160a5ac3b6a4e97150dfb2e857cbc8376359d50c9"
+
+
 def test_calls(rpc, backend):
     parent = rpc("eth_getBlockByNumber", "latest", False)
     block = install(rpc, parent["hash"], attrs(1, [raw for _, raw in LOG_CALLS]))
+    from tracing import check_parity_overrides
+    check_parity_overrides(rpc, opcodes=backend == "native")
+    rpc("trace_call", {"to": TO}, [], "latest", None, {"time": "0xb"}, error=-32000)
     txs = block["transactions"]
     assert len(txs) == 2
     with_logs = dict(tracer="callTracer", tracerConfig={"withLog": True})
@@ -1202,6 +1285,8 @@ if __name__ == "__main__":
         print("Bogota Parity frame opcodes, flat calls, signed rollback, refills and step limit passed")
         test_vm_gas(args.binary)
         print("Bogota Parity opcode costs, child calls and state gas spill and refill passed")
+    test_deploy_over_storage(args.binary)
+    print("Bogota storage resets, reverted creation and block access lists passed")
     test_parity(args.binary, args.backend)
     print("Bogota Parity system calls, gas, storage, sibling reorg and limits passed")
     if args.rattle:
