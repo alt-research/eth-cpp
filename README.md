@@ -1,8 +1,8 @@
 # eth-c++
 
-A C++23 Ethereum execution client for post-Merge chains, execution fixtures and stateless replay. It runs an authenticated Engine API, executes blocks, builds proposals, tracks competing branches and syncs [orb-devnet-1 from peers](docs/orbit.md). The C++ core owns block validation, trie updates, storage, fork choice, RPC and ETH/69–71 peer sessions. It uses [evmone](https://github.com/ipsilon/evmone) and an optional [Ethrex LEVM](https://github.com/lambdaclass/ethrex) backend for Bogota.
+A C++23 Ethereum execution client for post-Merge chains, [mainnet archive import](docs/era1.md), execution fixtures and stateless replay. It runs an authenticated Engine API, executes blocks, builds proposals, tracks competing branches and syncs [orb-devnet-1 from peers](docs/orbit.md). The C++ core owns block validation, trie updates, storage, fork choice, RPC and ETH/69–71 peer sessions. It uses [evmone](https://github.com/ipsilon/evmone), [native frame execution](docs/frames.md) and an optional [Ethrex LEVM](https://github.com/lambdaclass/ethrex) backend for Bogota.
 
-**Experimental and unaudited.** Keep funded validators disconnected. The client relies on external fork choice. Full peer sync has been exercised on Orbit. Snap bootstrap, manual pruning and discovery have local test coverage. Public mainnet bootstrap and full RPC and consensus interoperability remain open. See the [design notes](docs/design.md).
+**Experimental and unaudited.** Keep funded validators disconnected. The client relies on external fork choice. Full peer sync has been exercised on Orbit. Snap bootstrap, [automatic pruning](docs/retention.md) and [signed DNS discovery](docs/dns.md) have local test coverage. Public mainnet bootstrap and full RPC and consensus interoperability remain open. See the [design notes](docs/design.md).
 
 [Feature coverage and gaps](docs/coverage.md) · [Peer sync and retention](docs/peers.md) · [RPC and events](docs/rpc.md) · [Tracing](docs/tracing.md) · [Specification and cross-client tests](docs/conformance.md) · [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
@@ -40,6 +40,8 @@ Optional `--rpc-port 8545` adds a separate loopback endpoint without JWT for loc
 python3 tests/engine.py build/eth-cpp
 ```
 
+For local applications, see [GraphQL](docs/graphql.md), [development account signing](docs/wallet.md), [pool selection and reorgs](docs/txpool.md) and [tracing](docs/tracing.md). These options leave the default Engine listener authenticated. [Mainnet history](docs/era1.md) uses a separate archive import command.
+
 ## Bogota Engine API
 
 Enable `-DBOGOTA=ON` for the pinned Hegotá devnet rules. At the configured Bogota timestamp, submit `engine_newPayloadV6` with the inclusion-list array and build through `engine_forkchoiceUpdatedV5` with `inclusionListTransactions`. Retrieve proposals through `engine_getPayloadV6`. The node can suggest up to 8,192 bytes of eligible pool transactions through `engine_getInclusionListV1`.
@@ -72,7 +74,7 @@ cmake --build build -j 6
 python3 tools/orbit_sync.py build/eth-cpp --jobs 6 --audit > imports.txt
 ```
 
-The helper pins the chain and fork choice, downloads blocks over RLPx, executes from genesis, checks the resulting head against the public RPC and verifies the finalized block against the beacon API. Rerun to catch up. The [run report](docs/orbit-run.json) covers **7,424 blocks and 2,247,180 transactions**. See [the Orbit guide](docs/orbit.md) for serving, optional discv4 discovery, cache verification, native replay and fork coverage.
+The helper pins the chain and fork choice, downloads blocks over RLPx, executes from genesis, checks the resulting head against the public RPC and verifies the finalized block against the beacon API. Rerun to catch up. The [run report](docs/orbit-run.json) covers **7,792 blocks and 2,359,031 transactions**. See [the Orbit guide](docs/orbit.md) for serving, optional discv4 discovery, cache verification, native replay and fork coverage.
 
 ## Reproduce conformance results
 

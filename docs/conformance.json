@@ -1,8 +1,8 @@
 {
   "dateUTC": "2026-12-29",
-  "clientSource": "77ba2e900672bde5348e5ebd0b2d957810b5333f",
+  "clientSource": "99888f35899b74e0a03ba9ac57ea68c585d67fb7",
   "referencesLockSHA256": "25d642a7c602a70cd79029751c8d48943c3ab32b85a87e1d464ae460adc3c105",
-  "linuxBinarySHA256": "a723a56119aacd0c27570520f3569a648a2d5cc3ecb4e9e9bc71e86e34292c5e",
+  "linuxBinarySHA256": "a96978d4aef91ceabeb17a52f584131aef55533e8274c3c4a4d74d918b7275a7",
   "executionSpecs": {
     "tests@v21.0.3": {
       "suites": {
@@ -805,8 +805,8 @@
     "failures": [
       "BlockchainTests/InvalidBlocks/bcExpectSection/filling_unexpectedException.json::filling_unexpectedException_Cancun accepted a block expected to fail",
       "BlockchainTests/InvalidBlocks/bcExpectSection/filling_unexpectedException.json::filling_unexpectedException_Prague accepted a block expected to fail",
-      "lastblockhashException_Istanbul last block hash mismatch",
-      "wrongRLPGenesis_Istanbul genesis RLP"
+      "wrongRLPGenesis_Istanbul genesis RLP",
+      "lastblockhashException_Istanbul last block hash mismatch"
     ]
   },
   "evmoneCliInputs": {
@@ -824,35 +824,35 @@
     }
   },
   "linuxPeerSync": {
-    "observed": "2026-12-29T16:08:04.597024+00:00",
+    "observed": "2026-12-29T17:26:04.463414+00:00",
     "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
     "finalized": {
-      "hash": "0xf86c7ba972906bb76f3a63711863250200968ea26f9762e76b11425b812d3997",
-      "number": "0x1c96",
-      "slotNumber": "0x1e3e",
-      "stateRoot": "0x5a26e6adb85d34cc8df221e20a91b4652c69aa821f127500663e9258dfe1bb1e"
+      "hash": "0x249bdb989aecee2f112b52a0a4cd91fc7f80fc858e6e2e62178a725228ae1701",
+      "number": "0x1e2e",
+      "slotNumber": "0x1fdf",
+      "stateRoot": "0x3711debc43e06bf1c04a16e0b99226eac2ec559ae10160391bc8ea8ce39e4a5e"
     },
     "safe": {
-      "hash": "0xfab8fe49825524935aa0b7564fde2fc6b1301009ca9bddf445a99e3a00329f81",
-      "number": "0x1cb6",
-      "slotNumber": "0x1e5f",
-      "stateRoot": "0xf3708124e558957ca3f878a7fcc7e44ac38f69e463fdf3cc012ea9b848ab333b"
+      "hash": "0x810240c34931778958948a7675d354fe8c5148bdec9fa25439e861f8b3a98065",
+      "number": "0x1e4d",
+      "slotNumber": "0x1fff",
+      "stateRoot": "0x05c18470fd88bb94cf21b323ff493fb7584877303f5d274ef49eeba6ea3cf8fa"
     },
     "latest": {
-      "hash": "0x8a3854729743ad6e21ba7ee5ab36e7a284819bd356521bfec347091e0840e46c",
-      "number": "0x1cf1",
-      "slotNumber": "0x1e9b",
-      "stateRoot": "0x9cea195df65e297a539629b8e5f3db3505152598ceb0793721ce9e6348e57001"
+      "hash": "0xded8efb8a59598dcda4ba2994a6811b368c1d50c04e00d0fcff887b40c4d1ff4",
+      "number": "0x1e6f",
+      "slotNumber": "0x2021",
+      "stateRoot": "0x38bef399b5b3334d1e3dc3d6e75e5998336d5d467d1adcabdc210e66970cb734"
     },
-    "rechecked": "2026-12-29T16:08:07.269365+00:00",
-    "blocksAfterGenesis": 7409,
+    "rechecked": "2026-12-29T17:26:07.154729+00:00",
+    "blocksAfterGenesis": 7791,
     "chainId": 708091751,
-    "gasUsed": 136423166675,
-    "keccak256OfOrderedBlockHashes": "0x03659de00bb4fb28d50dbd5ca3f603f4f1df455bc29dbaf72bbb49bfabee12bf",
-    "transactions": 2242445,
-    "matchingImportRowsSha256": "91f1d2f595e4d0b92ea9127bfc540afb440c65c828ddadeee98b5d488296ddc1",
-    "linuxBinarySHA256": "1d31a63a02fa2ebaca48e9fa45969bf07e89fc2e2e83f51a4a00ee711f85b344",
-    "source": "Development build preceding 5886ce0"
+    "gasUsed": 143301389766,
+    "keccak256OfOrderedBlockHashes": "0x0454c96da0f8c3d9d0ffe64d29e796a0e0769fde82e718481ef9ee37a59d6922",
+    "transactions": 2358473,
+    "matchingImportRowsSha256": "52de5485f567af80b95ed2422e85c9a6b35dc911b14013149b58d15c9e8cffa1",
+    "linuxBinarySHA256": "71bc9a71d3e02887f40fb8d107d51d5f42c0fbc9bcbf42c29b5a6ef60d62b1e6",
+    "source": "2b19f3b"
   },
   "nativeTracerFixtures": {
     "summary": {
@@ -934,6 +934,34 @@
         "failed": 0
       },
       "erigon": {
+        "passed": 77,
+        "failed": 0
+      }
+    },
+    "directRuntimeComparison": {
+      "go-ethereum": {
+        "pin": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+        "mux": false,
+        "passed": 81,
+        "failed": 0
+      },
+      "erigon": {
+        "pin": "017fe428379f516820e72f8b92bd13dee4929737",
+        "mux": false,
+        "passed": 77,
+        "failed": 0
+      }
+    },
+    "muxRuntimeComparison": {
+      "go-ethereum": {
+        "pin": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+        "mux": true,
+        "passed": 81,
+        "failed": 0
+      },
+      "erigon": {
+        "pin": "017fe428379f516820e72f8b92bd13dee4929737",
+        "mux": true,
         "passed": 77,
         "failed": 0
       }
@@ -1102,11 +1130,11 @@
     "linuxBinarySHA256": "ce93b020ab55af83167435ff29049be0d7e6752eff5e212059874a381f76e4ed"
   },
   "suiteSources": {
-    "executionSpecs": "77ba2e9",
-    "rpcTraceAndSimulation": "77ba2e9",
-    "gethChain": "77ba2e9",
-    "ethRattleEngine": "eca0297",
-    "clientVectorsAndLegacy": "5886ce0",
+    "executionSpecs": "99888f3",
+    "rpcTraceAndSimulation": "99888f3",
+    "gethChain": "99888f3",
+    "ethRattleEngine": "99888f3",
+    "clientVectorsAndLegacy": "99888f3",
     "replayBenchmarks": "5886ce0"
   },
   "compilerCache": {
@@ -1123,5 +1151,75 @@
     "sccache": "0.22.0",
     "platform": "AppleClang 21 arm64 macOS",
     "linuxVerifiedCacheHits": 31
+  },
+  "linuxBackends": {
+    "levm": {
+      "linuxBinarySHA256": "a96978d4aef91ceabeb17a52f584131aef55533e8274c3c4a4d74d918b7275a7",
+      "ctestsPassed": 18,
+      "executionSpecRuns": 925991,
+      "failed": 0,
+      "skipped": 0
+    },
+    "native": {
+      "linuxBinarySHA256": "19df83a211db9310ddd1b3d8f0669bff1c5a53c1bcc049ec4e77b51d2e1510ea",
+      "ctestsPassed": 18,
+      "executionSpecRuns": 925991,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "mainnetHistory": {
+    "number": 204799,
+    "hash": "0x8854a3b341c94c08469f347602909b59e214f51caaef7c886547cd2b5b87529a",
+    "stateRoot": "0xbe701b95e227b371ea241807f7d47424f299bf500bb7536068156644dff01d78",
+    "totalDifficulty": "0xad5370a2d98c1a6",
+    "transactions": 127334,
+    "ommers": 15144,
+    "linuxAndMacMatched": true,
+    "linuxAlreadyPresentOnRestart": 98304
+  },
+  "dockerHive": {
+    "binarySHA256": "445f62fec51249ab2b1030e4d4f847150cd35888777ab17291ebb7400bc549b1",
+    "source": "55e9c45",
+    "resultsIncludeLoaders": true,
+    "platform": "Linux x86-64",
+    "suites": {
+      "graphql": {
+        "passed": 49,
+        "failed": 3
+      },
+      "engine-auth": {
+        "passed": 8,
+        "failed": 0
+      },
+      "engine-cancun": {
+        "passed": 216,
+        "failed": 0
+      },
+      "engine-withdrawals": {
+        "passed": 35,
+        "failed": 0
+      },
+      "engine-api": {
+        "passed": 119,
+        "failed": 0
+      },
+      "engine-exchange-capabilities": {
+        "passed": 5,
+        "failed": 0
+      },
+      "rpc-compat": {
+        "passed": 471,
+        "failed": 0
+      },
+      "sync": {
+        "passed": 2,
+        "failed": 0
+      },
+      "snapsync": {
+        "passed": 2,
+        "failed": 0
+      }
+    }
   }
 }

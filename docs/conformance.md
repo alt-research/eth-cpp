@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 29, 2026, the C++ client passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [77ba2e9](https://github.com/jiayaoqijia/eth-cpp/commit/77ba2e900672bde5348e5ebd0b2d957810b5333f). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [99888f3](https://github.com/jiayaoqijia/eth-cpp/commit/99888f35899b74e0a03ba9ac57ea68c585d67fb7). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -20,7 +20,35 @@ On December 29, 2026, the C++ client passed **925,991 execution-spec case runs**
 
 [The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are outside this replay path, as described in the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
 
-Reorg tests use RPC dispatch and check permitted results. The dedicated sync fixtures provide ancestry locally. Peer retrieval was tested separately. The Bogota build uses embedded Ethrex LEVM. The standalone evmone build still lacks complete frame and verifier execution.
+Reorg tests use RPC dispatch and check permitted results. The dedicated sync fixtures provide ancestry locally. Peer retrieval was tested separately. The first build uses embedded Ethrex LEVM for Bogota. The second uses the [opt-in C++ frame and verifier implementation](frames.md) with ETHCPP_NATIVE_BOGOTA=1. Both ran the same seven suites from each release.
+
+## Docker Hive
+
+The [Linux Docker runner](hive.md) exercises real HTTP, authenticated Engine calls and ETH traffic on a private bridge. The full-sync and Snap clients each reached the simulator's block 3,000. The Snap receiver verified the state root at block 2,935 before executing the last 65 blocks. The two processes in each run used the same client binary. This checks interoperability with the Hive simulator and the C++ peer.
+
+The same Linux client binary ran all nine suites across two launcher runs.
+Four Docker image builds conflicted in the first run. The launcher now
+serializes image setup and the affected suites were rerun. Counts in this
+table include each simulator's loader or source test. The [results file](conformance.json)
+records the client digest and per-suite totals.
+
+| Suite | Passed / attempted |
+| --- | ---: |
+| Engine API | 119 / 119 |
+| Engine authentication | 8 / 8 |
+| Capability exchange | 5 / 5 |
+| Withdrawals | 35 / 35 |
+| Cancun | 216 / 216 |
+| RPC compatibility | 471 / 471 |
+| Full sync | 2 / 2 |
+| Snap sync | 2 / 2 |
+| [GraphQL](graphql.md) | 49 / 52 |
+
+The five Engine loaders bring the total to 383 entries for 378 test cases.
+The RPC and GraphQL suites each have one loader. They rerun the 470 RPC
+and 51 GraphQL inputs, so those application cases are counted once when
+comparing interfaces. The three GraphQL differences concern gas price,
+creation gas and the minimum replacement fee.
 
 ## RPC, tracing and node behavior
 
@@ -42,9 +70,11 @@ Besu's simulation genesis uses the spelling `chainID`. The [adapter](../tools/be
 
 The [trace driver](../tests/trace_vectors.cpp) executes signed transactions on their supplied pre-states. It evaluates fork activation for each block and omits flat trace metadata excluded from the upstream structs. The raw comparison reports 28 flat traces with different representations of zero values and two Geth log fixtures that omit the first index. The [typed comparison](../tools/typed_trace_vectors.py) uses each repository's original Go test declarations. All 158 match under those comparison rules. Both runs exclude legacy JavaScript tracers and the ERC-7562 tracer. [Tracing and simulation](tracing.md) documents these checks and the settings used.
 
+The [direct runtime comparison](../tools/native_trace_vectors.py) also reproduced all 81 Geth and 77 Erigon JSON results as emitted by the pinned Go tracers. Running those cases again through `muxTracer` gave the same matches. These runs retain the raw fixture comparisons above.
+
 All four Reth failures report an extra `blockTimestamp` in `eth_getLogs`. The [pinned execution API schema](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/receipt.yaml#L29) includes that field. A [separate diagnostic](../tools/reth_logs.py) checked the block hash and timestamp of every returned log against the corresponding canonical block. After removing only that key in the diagnostic, all four responses matched the archived expectations, covering 25 log entries. The strict results above retain the failures.
 
-The eth-rattle Engine target at client checkpoint `eca0297` drives real HTTP clients with a [CLI translator](../tools/rattle_client.py). It selects the earlier Engine dialect and metrics prefix, and leaves RPC responses unchanged. Passing cases include peer catch-up, Snap range proofs, invalid ancestry, reorgs, subscriptions, inclusion lists, [synchronous transaction receipts](https://eips.ethereum.org/EIPS/eip-7966) and blob exchange. The four remaining failures have distinct causes.
+The eth-rattle Engine target at client checkpoint `99888f3` drives real HTTP clients with a [CLI translator](../tools/rattle_client.py). It selects the earlier Engine dialect and metrics prefix, and leaves RPC responses unchanged. Passing cases include peer catch-up, Snap range proofs, invalid ancestry, reorgs, subscriptions, inclusion lists, [synchronous transaction receipts](https://eips.ethereum.org/EIPS/eip-7966) and blob exchange. The four remaining failures have distinct causes.
 
 * `finds_other_nodes` expects every connected client name to start with `eth-rattle/`. The C++ peer advertises its own name.
 * `snap::gets_rid_of_old_states` expects unauthenticated pruning and checks eth-rattle's files. The C++ node requires explicit retention settings and an authenticated call. [Pruning tests](../tests/prune.py) inspect SQLite retention independently.
@@ -86,7 +116,7 @@ All 68 Erigon mismatches occurred after output validation. The older BLS `-eip` 
 
 The four legacy blockchain failures come from `InvalidBlocks/bcExpectSection`. The fixture comments identify retesteth self-tests. They supply a wrong genesis RLP, a wrong last hash or an unexpected exception expectation in two forks. The six skips are fields of the archive's `.meta/index.json`. Running just that metadata file reproduced the six skips. Historical transaction tests check the isolated envelope, without balance validation. The legacy Constantinople label uses Petersburg rules. Historical imports do not check Ethash seals.
 
-The evmone CLI inputs exercise its own test loader. Some omit chain configuration or signed transaction bytes, use placeholder roots or incomplete headers, or intentionally supply invalid and empty files. The raw attempts above failed to run as full execution fixtures. No missing state or signatures were fabricated. Full Hive, GraphQL, benchmarkoor workloads, an independent consensus client and full mainnet sync remain unverified.
+The evmone CLI inputs exercise its own test loader. Some omit chain configuration or signed transaction bytes, use placeholder roots or incomplete headers, or intentionally supply invalid and empty files. The raw attempts above failed to run as full execution fixtures. No missing state or signatures were fabricated. Further Hive suites, complete GraphQL coverage, benchmarkoor workloads, an independent consensus client and full mainnet sync remain unverified.
 
 ## Reproduce
 
@@ -127,4 +157,4 @@ build/eth-cpp fixtures "$refs/evmone/test/integration/evmone-cli/test/blockchain
 build/eth-cpp fixtures "$refs/evmone/test/integration/evmone-cli/test/statetest"
 ```
 
-All 12 release CTests passed on arm64 macOS and x86-64 Linux at `77ba2e9`. The portable macOS build passed all 10 applicable CTests. A separate macOS evmone build with AddressSanitizer and UndefinedBehaviorSanitizer passed CTest, four mainnet witnesses, 416 reorg cases, the 470 execution API cases and 377 Besu comparisons. The sanitizer runs exclude the Rust backend. The local suite also tested Geth proof verification, two independent RLPx connections and interrupting and resuming a live 201-block sync.
+All 18 release CTests passed with both execution backends on arm64 macOS and x86-64 Linux at `99888f3`. A separate macOS evmone build with AddressSanitizer and UndefinedBehaviorSanitizer passed CTest, four mainnet witnesses, 416 reorg cases, the 470 execution API cases and 377 Besu comparisons. The sanitizer runs exclude the Rust backend. The local suite also tested Geth proof verification, two independent RLPx connections and interrupting and resuming a live 201-block sync.

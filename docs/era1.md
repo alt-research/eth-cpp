@@ -34,21 +34,24 @@ It covers 24,575 blocks and 2,547 ommers, totaling 27,122 Ethash seals. These
 blocks predate the first transaction. Repeating the import against the same
 database checks the stored prefix and reports already present blocks.
 
-## Replay through block 106,495
+## Replay through block 204,799
 
-The macOS run continued with Era1 files 00003 through 00012 from the
+The macOS run continued with Era1 files 00003 through 00024 from the
 [ethPandaOps archive](https://data.ethpandaops.io/era1/mainnet/), checked against
-the published SHA-256 list. A fresh Linux run repeated the entire range.
-Both matched the archive's block hash, the state root and total difficulty.
-The two runs cover the same 106,495 descendants, 30,215 transactions and
-9,311 ommers. This range ends before Homestead. The DAO and later fork tests
-are separate checks.
+the published SHA-256 list. A fresh Linux run imported through 106,495 and
+then continued from that database. Reopening the Linux database and feeding
+the last 98,304 blocks again reported every block already present. Both
+machines agreed on the block hash, state root and total difficulty.
 
-| Field | Value at 106,495 |
+The range covers 204,799 descendants, 127,334 transactions
+and 15,144 ommers. It ends before Homestead. The DAO and later fork
+tests are separate checks.
+
+| Field | Value at 204,799 |
 | --- | --- |
-| Hash | `0xa5a013e663319d8fed2fc069555b195b237ca4b97195b49160e2a51ae67f3cd6` |
-| State root | `0xa517b945f542d42a887fc947773a63b6acaa35a6c95bdb73394cb8731fd79f74` |
-| Total difficulty | `0x2b9352b0ff86f09` |
+| Hash | `0x8854a3b341c94c08469f347602909b59e214f51caaef7c886547cd2b5b87529a` |
+| State root | `0xbe701b95e227b371ea241807f7d47424f299bf500bb7536068156644dff01d78` |
+| Total difficulty | `0xad5370a2d98c1a6` |
 
 ## Use other archives
 

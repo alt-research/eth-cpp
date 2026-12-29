@@ -28,7 +28,9 @@ Additional streams include `newHeads`, `newPendingTransactions`, `transactionRec
 
 `eth_fillTransaction` returns an unsigned envelope and transaction object for types 0 through 4. Sign in your wallet before submission. `txpool_inspect` groups descriptions by pending or queued status, sender and nonce.
 
-The client owns no wallet accounts. `eth_accounts` returns an empty array, and `eth_coinbase` returns the zero address because the consensus client supplies the fee recipient per proposal. Read the block's `miner` field for the actual recipient. The client does not implement `eth_sign`, `eth_signTransaction` or `eth_sendTransaction`. Use `eth_sendRawTransaction` for externally signed transactions.
+By default `eth_accounts` returns an empty array. [Development wallet mode](wallet.md) adds `eth_sign`, `eth_signTransaction` and `eth_sendTransaction` to the JWT-authenticated Engine port only. For externally signed transactions use `eth_sendRawTransaction`. The fee recipient comes from the consensus client per proposal, so `eth_coinbase` returns the zero address. The block's `miner` field identifies the actual recipient.
+
+Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByHash` and `debug_traceBlockByNumber` on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
 
 ## Temporary call overrides
 
@@ -67,7 +69,7 @@ For EIP-1898 state reads, a known side branch can be queried with `{"blockHash":
 
 ## Loopback discovery and reproduction
 
-Build the optional RLPx helper from both Go files against the pinned Geth checkout. No extra CMake flags are required for local discovery or RPC.
+Build the optional RLPx helper from the Go helper sources against the pinned Geth checkout. No extra CMake flags are required for local discovery or RPC.
 
 ```sh
 python3 tools/references.py --only ethereum/go-ethereum

@@ -1,13 +1,13 @@
 # orb-devnet-1 execution and peer sync
 
-The [recorded run](orbit-run.json) reached the live execution head at **block 7,424** on December 29, 2026 at 16:11:20 UTC. The node computed genesis from the allocation and executed all 7,424 descendants in order, including **2,247,180 transactions** and **136,699,306,523 block gas**. The beacon API confirmed the finalized execution block at 7,350. Head and safe blocks can reorganize. The report captures one instant on a moving chain.
+The [recorded run](orbit-run.json) reached the live execution head at **block 7,792** on December 29, 2026 at 17:26:29 UTC. The node computed genesis from the allocation and executed all 7,792 descendants in order, including **2,359,031 transactions** and **143,334,042,545 block gas**. The beacon API confirmed the finalized execution block at 7,726. Head and safe blocks can reorganize. The report captures one instant on a moving chain.
 
 | Checkpoint | Execution block | Hash |
 | --- | ---: | --- |
 | Genesis | 0 | `0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6` |
-| Finalized | 7,350 | `0xfab8fe49825524935aa0b7564fde2fc6b1301009ca9bddf445a99e3a00329f81` |
-| Safe | 7,381 | `0x1e5db9b50845cc36f2ef0f5c1639fa3c7069d41377c81b58340e195b25b27b5f` |
-| Head | 7,424 | `0x03289134c925b735fc48e59a326d897c0374f60fa485a87e2891d8146a074768` |
+| Finalized | 7,726 | `0x249bdb989aecee2f112b52a0a4cd91fc7f80fc858e6e2e62178a725228ae1701` |
+| Safe | 7,757 | `0x810240c34931778958948a7675d354fe8c5148bdec9fa25439e861f8b3a98065` |
+| Head | 7,792 | `0xc89bb1f166f37090841697a89fb2e0b2ebad5ccf9017f31215736c6654a85d88` |
 
 ## Run the client
 
@@ -34,11 +34,11 @@ build/eth-cpp serve --orbit --data "$d" --genesis "$d/genesis.json" --jobs 6 \
 
 ## What the run checks
 
-1. The [public EL RPC](https://rpc.orb-devnet-1.ethpandaops.io/) supplies chain ID 708091751, genesis identity and the finalized, safe and latest anchors. The wrapper rechecks the selected height and latest hash after import. It retries a moving tip for up to six rounds. It also checks the finalized slot, height, hash, state root and finalized/non-optimistic flags in the [beacon payload envelope](https://beacon.orb-devnet-1.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/7775).
+1. The [public EL RPC](https://rpc.orb-devnet-1.ethpandaops.io/) supplies chain ID 708091751, genesis identity and the finalized, safe and latest anchors. The wrapper rechecks the selected height and latest hash after import. The default is six catch-up rounds. During the recorded run, the local and Linux processes allowed up to 40 and 35 rounds respectively while the beacon endpoint reported optimistic execution. It also checks the finalized slot, height, hash, state root and finalized/non-optimistic flags in the [beacon payload envelope](https://beacon.orb-devnet-1.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/8159).
 2. [The C++ downloader](../src/sync.cpp) verifies [ETH/69–71](https://github.com/ethereum/network-specs/blob/master/execution/eth.md) status, network, fork ID and genesis. It follows the requested hash backward to a known ancestor and validates the headers in forward order. It checks transaction and withdrawal roots before caching bodies. The [transport](../tools/geth/rlpx/main.go) uses Geth libraries for RLPx authentication, encryption, compression, devp2p Hello and optional discovery. Neither a Geth node nor a state snapshot is needed.
 3. The client re-executes from the parent trie. It checks header fields, parent links, signatures or frame authorization, transactions, withdrawals, gas and blob gas, receipt root, bloom, execution requests, block access list and state root. Failed imports cannot become canonical. The public RPC supplies no bodies, receipts, post-state or witnesses to the peer import path.
 4. The optional read-only audit walks all canonical entries, verifies the stored headers, bodies, receipt roots, sender counts, access list hashes, root trie objects and fork-choice labels. It reports Keccak-256 of the concatenated 32-byte block hashes in height order, including genesis. This storage check complements execution. It does not traverse every stored trie node.
-5. An independent per-height RPC check matched genesis and every imported block hash, parent link, state root, gas total and transaction count through 7,424. It reused a finalized RPC capture through 7,259 and queried each subsequent block by number. The [signed frame test](../tests/bogota_tracing.py) separately covers EIP-8141.
+5. An independent per-height RPC check matched genesis and every imported block hash, parent link, state root, gas total and transaction count through 7,792. It reused a finalized RPC capture through 7,259 and queried each subsequent block by number. The [signed frame test](../tests/bogota_tracing.py) separately covers EIP-8141.
 
 ## Repeat the comparison
 
@@ -59,8 +59,8 @@ d=.cache/orbit-node
 for b in build build-native
 do
     "$b/eth-cpp" sync --genesis "$d/genesis.json" --cache "$d/blocks" \
-        --db "$d/$b-replay.sqlite" --jobs 6 --height 7424 \
-        --hash 0x03289134c925b735fc48e59a326d897c0374f60fa485a87e2891d8146a074768 \
+        --db "$d/$b-replay.sqlite" --jobs 6 --height 7792 \
+        --hash 0xc89bb1f166f37090841697a89fb2e0b2ebad5ccf9017f31215736c6654a85d88 \
         > "$b.rows" || exit 1
 done
 python3 tools/compare_orbit.py docs/orbit-run.json build.rows build-native.rows
@@ -69,9 +69,9 @@ python3 tools/compare_orbit.py docs/orbit-run.json build.rows build-native.rows 
     --check-rpc --rpc-cache .cache/orbit
 ```
 
-The two import logs matched at every height from 1 through 7,424. The SHA-256 digest of the matching rows was `1eae572b9097f4490f12d47d0581d173f713a042c8e047829d9f9b0f64286bd8`. Each line uses a single space between fields and a final LF. The database report separately commits to the sequence of binary block hashes.
+The two import logs matched at every height from 1 through 7,792. The SHA-256 digest of the matching rows was `f1472aa26c28d3e94f1ec4707ee5d12c645d3bb3d501c352bb34dcbaf22ccab9`. Each line uses a single space between fields and a final LF. The database report separately commits to the sequence of binary block hashes.
 
-A separate x86-64 Linux dev VM started with a fresh database and an empty block cache. A development build preceding `5886ce0` fetched the chain with three outbound connections over ETH/71. The peer import and database audit covered 7,409 descendants at 16:08:07 UTC, including 2,242,445 transactions and 136,423,166,675 gas. All 7,409 rows matched both local paths. The [Linux report](conformance.json) stores its binary digest, independent database audit and import digest.
+A separate x86-64 Linux dev VM started with a fresh database and an empty block cache. The build at `2b19f3b` fetched the chain over ETH/71 with three outbound connections. At 17:26:07 UTC the peer import and database audit covered 7,791 descendants, 2,358,473 transactions and 143,301,389,766 gas. Every row matched both local execution paths. The [Linux report](conformance.json) records the binary digest, checkpoints and import digest.
 
 ## Fork coverage and limits
 
@@ -93,10 +93,12 @@ python3 tools/eest.py build/eth-cpp path/to/v21/fixtures --jobs 10
 | Blockchain | 166,861 | 104,901 |
 | **Passed** | **568,959** | **357,032** |
 
-Both releases completed with zero failures and zero skips. Their coverage overlaps. [Engine X](conformance.md#execution-specifications) replays the payload graphs with shared genesis allocations and separate state overlays. The fixture peer uses supplied blocks. The live test exercises actual network retrieval.
+Both releases completed with zero failures and zero skips on each of the native C++ and LEVM builds. Their coverage overlaps. [Engine X](conformance.md#execution-specifications) replays the payload graphs with shared genesis allocations and separate state overlays. The fixture peer uses supplied blocks. The live test exercises actual network retrieval.
 
 The Bogota build embeds [Ethrex LEVM](https://github.com/lambdaclass/ethrex/tree/4ee3793b10c305a519d10958c0822286b0fba4cd) through a [synchronous interface](../bogota/src/lib.rs). It reads the C++ parent state and returns changes for independent trie application. This covers frame transactions, protocol verifiers, post-quantum verification, system requests and the fork's EVM changes. The C++ client indexes type-6 transactions by their proof-aware identifier, exposes per-frame receipt data and uses LEVM for admission checks, calls and estimates. The comparison with eth-rattle used revision `b4d95b1b028085e20501f8908f556bcd1f804ec1`, especially its frame handling, call journal, execution tests and `crates/p2p/src/eth.rs`.
 
-The standalone C++ path includes the Orbit registration queues, ECRECOVER account checks, SENDALL, VOUCH and delegation handling. Blocks 10, 201, 2,390 and 3,122 exposed differences during development. The standalone path lacks complete frame and verifier execution. Serving Orbit requires the Bogota build and an explicit `--orbit`.
+The standalone C++ path includes the Orbit registration queues, ECRECOVER account checks, SENDALL, VOUCH and delegation handling. Blocks 10, 201, 2,390 and 3,122 exposed differences during development. The [native frame path](frames.md) passed the pinned frame and verifier tests. Serving Orbit uses `--orbit` with either the Bogota build or the experimental standalone build with `ETHCPP_NATIVE_BOGOTA=1`.
+
+The checker records a run only when the beacon envelope matches the execution checkpoint and the beacon endpoint reports finalized, non-optimistic execution. An optimistic response triggers a bounded retry that rechecks fork choice. A mismatched hash or state root fails immediately.
 
 The client depends on external fork choice. It does not independently verify beacon consensus, finality proofs or blob availability. The recorded replay uses full sync with up to three outbound connections. The [peer service](peers.md) also supports ETH/69–71, transaction gossip and a separate Snap bootstrap mode. The proposal builder can trim a stale pool prefix. Production pruning, complete JSON-RPC compatibility and wider network testing remain open. Keep funded validators disconnected.

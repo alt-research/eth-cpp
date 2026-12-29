@@ -31,7 +31,7 @@ This is an initial Snap/1 implementation. It still walks headers back to a known
 
 ## State retention
 
-The default keeps all locally executed states. To opt into manual pruning, start the server with `--retain-states N` and invoke `admin_prune` with empty parameters on the JWT-authenticated Engine listener. Back up a valuable database first. The operation permanently removes state objects and code outside the retained roots. It preserves block and receipt history.
+The default keeps all locally executed states. For automatic pruning use [state retention](retention.md). For peer bootstrap from signed DNS trees see [discovery](dns.md). To opt into manual pruning, start the server with `--retain-states N` and invoke `admin_prune` with empty parameters on the JWT-authenticated Engine listener. Back up a valuable database first. The operation permanently removes state objects and code outside the retained roots. It preserves block and receipt history.
 
 The [pruner](../src/prune.cpp) keeps the most recent N block heights and never advances the retention floor above the finalized checkpoint. It also retains side-branch roots in that interval. Marking, deletion and the new floor share a SQLite transaction. A missing or corrupt reachable object aborts the operation. The call holds the node lock while running. SQLite may reuse freed pages without reducing the file size. Evaluate disk space and pauses before considering a large deployment.
 
