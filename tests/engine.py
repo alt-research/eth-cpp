@@ -54,12 +54,13 @@ def extended_genesis():
 
 
 @contextmanager
-def start(directory, client=None, genesis=None, extra=()):
+def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False):
     path = Path(__file__).with_name("genesis.json")
     if genesis is not None:
         path = directory / "test-genesis.json"
         path.write_text(json.dumps(genesis))
     cmd = [client or sys.argv[1], "serve", "--genesis", str(path), "--data", str(directory), "--port", "0"]
+    shared = None
     proc = subprocess.Popen([*cmd, *extra], stdout=subprocess.PIPE, text=True)
     try:
         line = proc.stdout.readline()
@@ -68,17 +69,22 @@ def start(directory, client=None, genesis=None, extra=()):
         key = bytes.fromhex((directory / "jwt.hex").read_text()[2:])
         assert (directory / "jwt.hex").stat().st_mode & 0o077 == 0
 
+        # Only sequential callers can reuse a single HTTPConnection.
+        if keep_alive:
+            shared = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+
         def call(method, *params, age=0, forged=False, error=None):
             claims = json.dumps({"iat": int(time.time()) - age}).encode()
             msg = enc(b'{"alg":"HS256","typ":"JWT"}') + b"." + enc(claims)
             tag = hmac.digest(b"wrong" if forged else key, msg, "sha256")
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn = shared or http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             body = json.dumps(dict(jsonrpc="2.0", id=5, method=method, params=params))
             conn.request("POST", "/", body, {"Authorization": "Bearer " + (msg + b"." + enc(tag)).decode(),
                                            "Content-Type": "application/json"})
             resp = conn.getresponse()
             data = resp.read()
-            conn.close()
+            if shared is None:
+                conn.close()
             if age or forged:
                 assert resp.status == 401
                 return
@@ -93,6 +99,8 @@ def start(directory, client=None, genesis=None, extra=()):
 
         yield call
     finally:
+        if shared is not None:
+            shared.close()
         proc.terminate()
         proc.wait(timeout=10)
 

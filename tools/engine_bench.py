@@ -13,8 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from engine import HASH_CONTRACT, ZERO, extended_genesis, fc, start
 
 
-def run(client, count, warmup):
-    with tempfile.TemporaryDirectory() as folder, start(Path(folder), client, extended_genesis()) as rpc:
+def run(client, count, warmup, keep_alive=False):
+    with tempfile.TemporaryDirectory() as folder, start(
+            Path(folder), client, extended_genesis(), keep_alive=keep_alive) as rpc:
         head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         chain = [head]
         times = []
@@ -57,6 +58,8 @@ def main():
     parser.add_argument("--warmup", type=int, default=256)
     parser.add_argument("--blocks", type=int, default=128)
     parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--keep-alive", action="store_true",
+                        help="reuse a connection for sequential Engine calls in each round")
     args = parser.parse_args()
     if args.warmup < 256 or args.blocks < 1 or args.rounds < 1:
         parser.error("need at least 256 warmup blocks, one timed block and one round")
@@ -65,7 +68,7 @@ def main():
     reference = None
     for n in range(args.rounds):
         for name in list(clients)[::1 if n % 2 == 0 else -1]:
-            times, chain = run(clients[name], args.blocks, args.warmup)
+            times, chain = run(clients[name], args.blocks, args.warmup, args.keep_alive)
             if reference is None:
                 reference = chain
             if chain != reference:
@@ -75,6 +78,7 @@ def main():
     rates = {name: args.blocks * 1000 / statistics.median(row["elapsed_ms"] for row in runs)
              for name, runs in results.items()}
     print(json.dumps(dict(warmup=args.warmup, blocks=args.blocks, rounds=args.rounds, head=reference[-1],
+                          keep_alive=args.keep_alive,
                           binary_sha256={name: hashlib.sha256(Path(exe).read_bytes()).hexdigest()
                                          for name, exe in clients.items()},
                           times=results, median_cycles_s=rates,

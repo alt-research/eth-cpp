@@ -52,6 +52,13 @@ python3 tools/remote_build.py build-host --name native -j 6 \
 
 `--deps` sets the corresponding `FETCHCONTENT_SOURCE_DIR_<NAME>` overrides for `*-src` directories. These bypass downloads and their hash checks. Use trees from a trusted build with the same dependency pins. For an individual dependency, pass a definition such as `-D 'FETCHCONTENT_SOURCE_DIR_EVMONE=~/verified-build/_deps/evmone-src'`.
 
+On the x86-64 Linux dev VM, two incremental `--target eth-cpp` runs with
+unchanged C++ inputs completed with zero Ninja actions, taking 11.68 and
+12.46 seconds including SSH. A local reproduction of the old tar staging
+step triggered 49 object compilations by resetting modification times.
+With the new helper, touching unchanged inputs compiled zero objects and
+editing one translation unit compiled one. The VM also passed 18/18 CTests.
+
 ## Focus a fixture run
 
 ```sh

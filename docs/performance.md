@@ -173,3 +173,28 @@ PY
   done
 done
 ```
+
+## Engine proposal refresh
+
+The [paired Engine measurements](engine-proposals.json) compare the client at
+`55e9c45` with an earlier build from the `2b19f3b` development cycle on
+arm64 macOS. Each measured cycle builds a proposal, gets it, submits the
+payload and sets fork choice. Both programs produced the same block hash at
+every height within each comparison. Each process had 256 warmup cycles.
+
+| HTTP mode | Rounds × measured cycles | Earlier cycles/s | Current cycles/s | Change |
+| --- | ---: | ---: | ---: | ---: |
+| New connection per request | 5 × 128 | 533.9 | 501.9 | −6.0% |
+| Reuse connections | 9 × 384 | 635.5 | 639.9 | +0.7% |
+
+The table reports the median round throughput. The builds differ in several
+features, and the benchmark uses withdrawals with an empty transaction pool.
+It cannot isolate the cost of the proposal worker or establish a general
+performance gain. A longer fresh-connection attempt exhausted the local TCP
+port range. The keep-alive run exercises the same Engine methods without that
+limit.
+
+```sh
+python3 tools/engine_bench.py "$current" "$previous" --rounds 5
+python3 tools/engine_bench.py "$current" "$previous" --keep-alive --rounds 9 --blocks 384
+```
