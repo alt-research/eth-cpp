@@ -1,7 +1,6 @@
 #include "node.hpp"
 #include <atomic>
-#include <evmone/vm.hpp>
-#include <evmone/vm_context.hpp>
+#include "interpreter.hpp"
 #include <filesystem>
 #include <iostream>
 #include <mutex>
@@ -116,8 +115,7 @@ void state_case(const Json &test, const Json &expected, const Rules &rules) {
     }
     if (env.contains("slotNumber"))
         h.slot_number = u64(env.at("slotNumber"));
-    thread_local VM vm;
-    thread_local VMContext ctx;
+    auto &[vm, ctx] = interpreter();
     Store store;
     auto root = allocate(store, test.at("pre"));
     World world(store, root);

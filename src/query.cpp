@@ -1,6 +1,5 @@
 #include "node.hpp"
-#include <evmone/vm.hpp>
-#include <evmone/vm_context.hpp>
+#include "interpreter.hpp"
 namespace eth {
 namespace {
 Json nodes(const std::vector<bytes> &path) {
@@ -71,11 +70,12 @@ Json Node::simulate(const Json &args, bool estimate) {
     auto h = db.header(hash);
     if (h.excess_blob_gas)
         h.blob_base_fee = compute_blob_gas_price(db.chain.at(h.timestamp).blob, *h.excess_blob_gas);
-    if (h.number)
-        h.parent_timestamp = db.header(h.parent_hash).timestamp;
-    auto history = db.history(h);
-    if (h.number >= 256)
-        history.hashes[h.number - 256] = db.header(history.hashes.at(h.number - 255)).parent_hash;
+    History history;
+    if (h.number) {
+        auto parent = db.header(h.parent_hash);
+        h.parent_timestamp = parent.timestamp;
+        history = db.history(parent);
+    }
     auto store = db.state();
     World state(store, h.state_root);
     Transaction tx{};
@@ -130,8 +130,7 @@ Json Node::simulate(const Json &args, bool estimate) {
         if (affordable < limit)
             limit = uint64_t(affordable);
     }
-    thread_local VM vm;
-    thread_local VMContext context;
+    auto &[vm, context] = interpreter();
     // Every trial starts at the identical root. Never apply the resulting diff.
     auto trial = [&](int64_t gas, bool mandatory) -> std::optional<TransactionReceipt> {
         tx.gas_limit = gas;

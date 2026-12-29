@@ -1,6 +1,6 @@
 #include "block.hpp"
-#include <evmone/vm.hpp>
-#include <evmone/vm_context.hpp>
+#include "interpreter.hpp"
+#include <future>
 #include <test/state/precompiles_libsecp256k1.hpp>
 #include <test/state/system_contracts.hpp>
 #include <test/state/bal.hpp>
@@ -76,8 +76,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
             hashes.insert(hashes.end(), tx.blob_hashes.begin(), tx.blob_hashes.end());
         require(hashes == *block.expected_blobs, "blob versioned hashes");
     }
-    thread_local VM vm;
-    thread_local VMContext context;
+    auto &[vm, context] = interpreter();
     World world(store, parent.state_root), initial(store, parent.state_root);
     BalBuilder builder;
     auto apply = [&](size_t index, const StateDiff &diff) {
@@ -138,6 +137,13 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         block.txs = std::move(selected);
         tx_root = ordered_root(block.txs);
     }
+    // The encoded receipts are immutable from here. Hash them alongside
+    // finalization, request processing and the state trie, within the job limit.
+    std::future<Hash> receipt_task;
+    if (jobs >= 3 && out.receipts.size() >= 64) {
+        receipt_task = std::async(std::launch::async, [&] { return ordered_root(out.receipts); });
+        --jobs;
+    }
     const auto end = receipts.size() + 1;
     std::optional<uint64_t> reward;
     if (h.rev < Revision::PARIS)
@@ -181,9 +187,9 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     auto used = h.gas_limit - std::min(regular, state_left);
     auto blob_used = max_blob_gas_per_block(bp) - blobs;
     auto bloom = compute_bloom_filter(receipts);
-    auto receipt_root = ordered_root(out.receipts);
     auto requests = calculate_requests_hash(out.requests);
     auto state_root = world.commit(jobs);
+    auto receipt_root = receipt_task.valid() ? receipt_task.get() : ordered_root(out.receipts);
     if (build) {
         h.tx_root = tx_root;
         h.withdrawal_root = withdrawals;
@@ -210,6 +216,13 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         if (amsterdam)
             verify_hash(digest(out.bal), h.bal, "block access list");
         verify_hash(state_root, h.state_root, "state root");
+    }
+    // Only persisted imports use this index. Validation and witness generation
+    // always recover every sender from the signed transaction.
+    if (!build && store.load && !store.code_reads) {
+        out.senders.reserve(20 * txs.size());
+        for (auto &tx : txs)
+            out.senders.append(tx.sender.bytes, 20);
     }
     return out;
 }

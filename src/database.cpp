@@ -170,13 +170,21 @@ Store Database::state() {
     s.load = [this](const Hash &h) { return object(key('s', h)); };
     return s;
 }
+std::unique_ptr<Header> &Database::header_slot(const Hash &id) {
+    return headers[std::hash<Hash>{}(id) % headers.size()];
+}
 bool Database::has(const Hash &id) {
-    return get(key('h', id)).has_value();
+    auto &slot = header_slot(id);
+    return (slot && slot->hash == id) || get(key('h', id)).has_value();
 }
 Header Database::header(const Hash &id) {
+    auto &slot = header_slot(id);
+    if (slot && slot->hash == id)
+        return *slot;
     auto h = Header::decode(object(key('h', id)), chain);
     if (h.hash != id)
         throw Missing("damaged header");
+    slot = std::make_unique<Header>(h);
     return h;
 }
 Block Database::block(const Hash &id) {
@@ -188,18 +196,29 @@ Block Database::block(const Hash &id) {
 std::optional<bytes> Database::access_list(const Hash &id) {
     return get(key('a', id));
 }
+bytes Database::senders(const Block &b) {
+    if (b.txs.empty())
+        return {};
+    auto data = get(key('f', b.h.hash));
+    if (!data)
+        return {}; // Existing databases recover the sender on demand.
+    if (data->size() != 20 * b.txs.size())
+        throw Missing("damaged sender index");
+    return std::move(*data);
+}
 bytes Database::receipts(const Hash &id) {
     return object(key('r', id));
 }
 History Database::history(const Header &parent) {
     History path;
-    auto h = parent;
-    for (;;) {
-        path.hashes[h.number] = h.hash;
-        if (!h.number || path.hashes.size() >= 256)
-            break;
-        h = header(h.parent_hash);
-    }
+    path.hashes.emplace(parent.number, parent.hash);
+    path.oldest = parent.number;
+    path.parent_of = [this](const Hash &hash, int64_t number) {
+        auto child = header(hash);
+        if (child.number != number)
+            throw Missing("disconnected stored ancestor");
+        return child.parent_hash;
+    };
     return path;
 }
 Hash Database::canonical(int64_t n) {
@@ -222,6 +241,8 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
                 data += r;
         }
         put(key('r', h.hash), list(data));
+        if (!result.senders.empty())
+            put(key('f', h.hash), result.senders);
         if (!result.bal.empty())
             put(key('a', h.hash), result.bal);
         if (h.number == 0) {

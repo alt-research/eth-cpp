@@ -107,6 +107,11 @@ void World::apply(const StateDiff &d) {
     }
     for (auto &m : d.modified_accounts) {
         auto &c = access(m.addr);
+        // evmone reports balances and nonces for loaded accounts even when
+        // unchanged. An absent account being created must still enter the trie.
+        if (c.record && !m.code && m.modified_storage.empty() && c.record->info.nonce == m.nonce &&
+            c.record->info.balance == m.balance)
+            continue;
         if (!c.record)
             c.record.emplace();
         auto &info = c.record->info;

@@ -1,8 +1,123 @@
 #include "block.hpp"
+#include "interpreter.hpp"
 #include <iostream>
 #include <map>
 #include <random>
 namespace eth {
+void writeback_tests() {
+    Store store;
+    StateDiff diff;
+    Address account{};
+    diff.modified_accounts.push_back({account, 0, 0, {}, {}});
+    // An absent account with zero balance and nonce still has to be created.
+    World genesis(store, EMPTY_MPT_HASH);
+    genesis.apply(diff);
+    auto root = genesis.commit();
+    require(root != EMPTY_MPT_HASH, "absent account ignored");
+    store.known = std::move(store.writes);
+    store.writes.clear();
+    World next(store, root);
+    next.apply(diff);
+    require(next.commit() == root && store.writes.empty(), "unchanged account rewritten");
+
+    auto &entry = diff.modified_accounts.front();
+    entry.code = bytes{0x5b, 0x00};
+    next.apply(diff);
+    entry.code.reset();
+    Bytes32 slot{}, value{};
+    value.bytes[31] = 42;
+    entry.modified_storage.emplace_back(slot, value);
+    next.apply(diff);
+    entry.modified_storage.clear();
+    next.apply(diff); // An unchanged touch must preserve both earlier writes.
+    auto updated = next.commit();
+    World check(store, updated);
+    require(updated != root && check.get_account_code(account) == bytes{0x5b, 0x00} &&
+                check.get_storage(account, slot) == value,
+            "earlier changes lost");
+    check.check();
+    entry.code = bytes{}; // Explicitly clear code without changing balance or nonce.
+    check.apply(diff);
+    World cleared(store, check.commit());
+    require(cleared.get_account_code(account).empty() && cleared.get_storage(account, slot) == value,
+            "code removal ignored");
+    cleared.check();
+}
+void history_tests() {
+    auto hash_at = [](int64_t height) { return digest(rlp::encode(uint64_t(height))); };
+    History history;
+    history.hashes[257] = hash_at(257);
+    history.oldest = 257;
+    int loads = 0;
+    history.parent_of = [&](const Hash &h, int64_t n) {
+        require(h == hash_at(n), "wrong branch");
+        ++loads;
+        return hash_at(n - 1);
+    };
+    require(history.get_block_hash(257) == hash_at(257) && loads == 0, "unnecessary parent read");
+    require(history.get_block_hash(250) == hash_at(250) && loads == 7, "ancestor walk");
+    require(history.get_block_hash(252) == hash_at(252) && loads == 7, "ancestor reread");
+    require(history.get_block_hash(2) == hash_at(2) && loads == 255, "256-block boundary");
+    history.check();
+    require(history.get_block_hash(1) == Hash{} && loads == 255, "history bound");
+    try {
+        history.check();
+        throw Invalid("missing ancestor accepted");
+    } catch (const Missing &) {
+    }
+    History broken;
+    broken.hashes[1] = hash_at(1);
+    broken.oldest = 1;
+    broken.parent_of = [](const Hash &, int64_t) -> Hash { throw Missing("database read failed"); };
+    require(broken.get_block_hash(0) == Hash{}, "failed read");
+    try {
+        broken.check();
+        throw Invalid("database error ignored");
+    } catch (const Missing &) {
+    }
+}
+void analysis_tests() {
+    AnalysisCache cache;
+    require(!cache.get({}) && !cache.get(bytes(AnalysisCache::max_size + 1, 0)),
+            "unbounded code cache");
+    bytes body(512, 0);
+    body[2] = 0x5b;
+    auto first = cache.get(body);
+    require(first && first->check_jumpdest(2), "missing jump destination");
+    require(cache.get(bytes(body)) == first, "identical code was rescanned");
+    // Force equal lengths and identical selector bytes while hiding a JUMPDEST in PUSH1.
+    body[1] = 0x60;
+    auto second = cache.get(body);
+    require(second != first && !second->check_jumpdest(2), "stale code used for a different program");
+    for (uint8_t n = 1; n <= 8; ++n) {
+        body[3] = n;
+        cache.get(body);
+    }
+    require(first->check_jumpdest(2) && first->code()[1] == 0, "evicted live caller was overwritten");
+    require(cache.get(first->code()) != first, "least recently used entry was not evicted");
+}
+void ordered_tests() {
+    std::mt19937 rng(2929);
+    for (size_t size : {0, 1, 2, 15, 16, 17, 63, 127, 128, 129, 130, 255, 256, 257, 1024, 4097}) {
+        std::vector<bytes> items;
+        std::vector<Edit> edits;
+        for (size_t i = 0; i < size; ++i) {
+            items.emplace_back(1 + rng() % 65, uint8_t(rng()));
+            edits.push_back({nibbles(rlp::encode(i)), items.back()});
+        }
+        Store reference;
+        require(ordered_root(items) == update(reference, EMPTY_MPT_HASH, edits), "ordered root");
+        edits.clear();
+        for (size_t i = 0; i < size; ++i) {
+            if (i % 3 == 0)
+                items[i].clear();
+            else
+                edits.push_back({nibbles(rlp::encode(i)), items[i]});
+        }
+        require(ordered_root(items) == update(reference, EMPTY_MPT_HASH, edits),
+                "ordered root with empty entries");
+    }
+}
 void trie_tests() {
     require(ordered_root({}) == EMPTY_MPT_HASH, "empty trie");
     // ethereum/tests TrieTests/trietest_secureTrie.json, emptyValues.
@@ -104,6 +219,10 @@ void invalid_encodings() {
 }
 } // namespace eth
 int main() try {
+    eth::writeback_tests();
+    eth::history_tests();
+    eth::analysis_tests();
+    eth::ordered_tests();
     eth::trie_tests();
     eth::invalid_encodings();
     eth::hex_tests();

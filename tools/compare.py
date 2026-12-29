@@ -58,7 +58,7 @@ def main():
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--batch", action="store_true")
     p.add_argument("--cpus", help="Linux CPU affinity, e.g. 2,3,4,5")
-    p.add_argument("--reference-name", default="eth-rattle", choices=["eth-rattle", "geth"])
+    p.add_argument("--reference-name", default="eth-rattle", choices=["eth-rattle", "geth", "previous"])
     p.add_argument("--shard-reference", action="store_true",
                    help="For batch comparisons use one reference process per CPU")
     args = p.parse_args()
@@ -70,8 +70,11 @@ def main():
     if args.shard_reference and (not args.batch or len(cpus) != args.jobs or len(cpus) > len(args.files)):
         p.error("sharding needs --batch with one CPU per job and at least one file per job")
     ref = args.reference_name
-    commands = {"eth-cpp": [args.client, "replay", "--jobs", str(args.jobs)] + (["--batch"] if args.batch else []),
-                ref: [args.reference]}
+    if ref == "previous" and args.shard_reference:
+        p.error("both C++ clients already use the same batch scheduler")
+    flags = ["replay", "--jobs", str(args.jobs)] + (["--batch"] if args.batch else [])
+    commands = {"eth-cpp": [args.client] + flags,
+                ref: [args.reference] + (flags if ref == "previous" else [])}
     times = {k: [] for k in commands}
     expected = None
     for i in range(args.rounds + 1):
@@ -88,7 +91,7 @@ def main():
     medians = {k: statistics.median(v) for k, v in times.items()}
     print(json.dumps(dict(first=expected[0][0], last=expected[-1][0], count=len(expected), gas=gas,
         jobs=args.jobs, batch=args.batch, cpus=args.cpus, rounds=args.rounds, seconds=times,
-        sharded_reference=args.shard_reference, reference_assignment="size" if args.shard_reference else "ordered",
+        sharded_reference=args.shard_reference, reference_assignment=("size" if args.shard_reference else "client" if ref == "previous" else "ordered"),
         inputs_sha256=hashlib.sha256(b"".join(hashlib.sha256(Path(f).read_bytes()).digest() for f in args.files)).hexdigest(),
         binary_sha256={k: hashlib.sha256(Path(v[0]).read_bytes()).hexdigest() for k, v in commands.items()},
         median_mgas_s={k: gas / 1e6 / v for k, v in medians.items()},

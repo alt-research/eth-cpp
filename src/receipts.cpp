@@ -14,37 +14,92 @@ Json hashes(const auto &list) {
         out.push_back(hex_data(h));
     return out;
 }
-bool matches(const Json &filter, const Json &log) {
-    if (filter.contains("address")) {
-        auto &address = filter.at("address");
-        auto match = [&](const Json &v) {
-            return field<Address>(v) == field<Address>(log.at("address"));
-        };
-        if (address.is_array() ? !address.empty() && !std::any_of(address.begin(), address.end(), match)
-                               : !match(address))
-            return false;
+// Addresses and topic alternatives are ORed within a group. Each group
+// must match. A bloom hit is only a hint; compare the log's fields as well.
+template <class T> struct Group {
+    struct Choice {
+        T value;
+        std::array<unsigned, 3> bits;
+    };
+    std::vector<Choice> choices;
+    void add(const Json &j) {
+        auto value = field<T>(j);
+        auto hash = digest({value.bytes, sizeof(value.bytes)});
+        auto bit = [&](size_t k) { return ((hash.bytes[k] & 7u) << 8) | hash.bytes[k + 1]; };
+        choices.push_back({value, {bit(0), bit(2), bit(4)}});
     }
-    if (filter.contains("topics")) {
-        size_t i = 0;
-        auto &topics = filter.at("topics");
-        require(topics.is_array() && topics.size() <= 4, "bad topics");
-        for (auto &topic : topics) {
-            if (i >= log.at("topics").size())
-                return false;
-            auto match = [&](const Json &v) {
-                return v.is_null() || field<Hash>(v) == field<Hash>(log.at("topics").at(i));
-            };
-            if (topic.is_array() ? !topic.empty() && !std::any_of(topic.begin(), topic.end(), match)
-                                 : !match(topic))
-                return false;
-            ++i;
+    void parse(const Json &j) {
+        if (!j.is_array())
+            add(j);
+        else
+            for (auto &item : j)
+                add(item);
+    }
+    bool possible(const BloomFilter &bloom) const {
+        if (choices.empty())
+            return true;
+        for (auto &c : choices) {
+            auto set = [&](unsigned n) { return bloom.bytes[255 - n / 8] & (1u << (n % 8)); };
+            if (set(c.bits[0]) && set(c.bits[1]) && set(c.bits[2]))
+                return true;
+        }
+        return false;
+    }
+    bool matches(const T &v) const {
+        return choices.empty() ||
+               std::any_of(choices.begin(), choices.end(), [&](auto &c) { return c.value == v; });
+    }
+};
+struct LogFilter {
+    Group<Address> addresses;
+    std::vector<Group<Bytes32>> topics;
+    explicit LogFilter(const Json &j) {
+        if (j.contains("address"))
+            addresses.parse(j.at("address"));
+        if (j.contains("topics")) {
+            auto &list = j.at("topics");
+            require(list.is_array() && list.size() <= 4, "bad topics");
+            for (auto &item : list) {
+                auto &group = topics.emplace_back();
+                if (item.is_null() ||
+                    (item.is_array() && std::find(item.begin(), item.end(), nullptr) != item.end()))
+                    continue;
+                group.parse(item);
+            }
         }
     }
-    return true;
+    bool possible(const BloomFilter &bloom) const {
+        if (std::all_of(std::begin(bloom.bytes), std::end(bloom.bytes),
+                        [](auto byte) { return byte == 0; }))
+            return false;
+        if (!addresses.possible(bloom))
+            return false;
+        for (auto &t : topics)
+            if (!t.possible(bloom))
+                return false;
+        return true;
+    }
+    bool matches(const Address &a, const std::vector<Bytes32> &values) const {
+        if (!addresses.matches(a) || values.size() < topics.size())
+            return false;
+        for (size_t i = 0; i < topics.size(); ++i)
+            if (!topics[i].matches(values[i]))
+                return false;
+        return true;
+    }
+};
+Transaction stored_transaction(View raw, size_t index, View senders) {
+    if (senders.empty())
+        return signed_transaction(raw);
+    auto tx = decode_transaction(raw);
+    if (!tx || index >= senders.size() / 20)
+        throw Missing("inconsistent stored transaction");
+    tx->sender = fixed<Address>(senders.substr(index * 20, 20));
+    return std::move(*tx);
 }
 } // namespace
-Json tx_json(View raw, const Header *header, size_t index) {
-    auto tx = signed_transaction(raw);
+Json tx_json(View raw, const Header *header, size_t index, View senders) {
+    auto tx = stored_transaction(raw, index, senders);
     Json out = {{"hash", hex_data(digest(raw))},
                 {"nonce", qty(tx.nonce)},
                 {"from", hex_data(tx.sender)},
@@ -95,9 +150,10 @@ Json tx_json(View raw, const Header *header, size_t index) {
     }
     return out;
 }
-Json receipt_list(const Block &b, View raw, bool detailed) {
+namespace {
+void decode_receipts(Json &out, const Block &b, View raw, View senders, std::optional<size_t> selected,
+                     const LogFilter *filter) {
     auto items = single_list(raw);
-    auto out = Json::array();
     size_t log_index = 0;
     uint64_t previous = 0;
     for (size_t i = 0; i < b.txs.size(); ++i) {
@@ -108,6 +164,16 @@ Json receipt_list(const Block &b, View raw, bool detailed) {
         require(rlp::decode_multi(v, ok, gas, bloom.bytes), "bad receipt fields");
         auto events = sublist(v);
         require(v.empty(), "bad receipt tail");
+        if ((selected && i < *selected) || (filter && !filter->possible(bloom))) {
+            // Keep cumulative gas and the block-global log index exact without
+            // constructing JSON or recovering senders for skipped receipts.
+            while (!events.empty()) {
+                sublist(events);
+                ++log_index;
+            }
+            previous = gas;
+            continue;
+        }
         Json row = {{"transactionHash", hex_data(digest(b.txs[i]))},
                     {"transactionIndex", qty(i)},
                     {"blockHash", hex_data(b.h.hash)},
@@ -119,16 +185,26 @@ Json receipt_list(const Block &b, View raw, bool detailed) {
             std::vector<Bytes32> topics;
             bytes data;
             require(rlp::decode_multi(event, a, topics, data) && event.empty(), "bad event");
+            auto position = log_index++;
+            if (filter && !filter->matches(a, topics))
+                continue;
             Json log = row;
-            log.update({{"logIndex", qty(log_index++)},
+            log.update({{"logIndex", qty(position)},
                         {"address", hex_data(a)},
                         {"topics", hashes(topics)},
                         {"data", hex_data(data)},
                         {"removed", false}});
-            logs.push_back(std::move(log));
+            if (filter) {
+                if (out.size() >= 10000)
+                    throw RpcError(-32005, "too many logs");
+                out.push_back(std::move(log));
+            } else
+                logs.push_back(std::move(log));
         }
-        if (detailed) {
-            auto tx = signed_transaction(b.txs[i]);
+        if (filter)
+            continue;
+        {
+            auto tx = stored_transaction(b.txs[i], i, senders);
             row.update({{"from", hex_data(tx.sender)},
                         {"to", destination(tx)},
                         {"status", qty(ok)},
@@ -149,9 +225,18 @@ Json receipt_list(const Block &b, View raw, bool detailed) {
         }
         previous = gas;
         row["logs"] = std::move(logs);
+        if (selected) {
+            out = std::move(row);
+            return;
+        }
         out.push_back(std::move(row));
     }
-    require(items.empty(), "extra receipts");
+    require(items.empty() && !selected, "receipt count mismatch");
+}
+} // namespace
+Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index) {
+    auto out = Json::array();
+    decode_receipts(out, b, raw, senders, index, nullptr);
     return out;
 }
 Json Node::transaction(const Hash &id, bool receipt) {
@@ -161,8 +246,8 @@ Json Node::transaction(const Hash &id, bool receipt) {
         for (size_t i = 0; i < b.txs.size(); ++i)
             if (digest(b.txs[i]) == id) {
                 if (receipt)
-                    return receipt_list(b, db.receipts(owner), true).at(i);
-                return tx_json(b.txs[i], &b.h, i);
+                    return receipt_list(b, db.receipts(owner), db.senders(b), i);
+                return tx_json(b.txs[i], &b.h, i, db.senders(b));
             }
         throw Missing("inconsistent transaction index");
     }
@@ -175,15 +260,11 @@ Json Node::transaction(const Hash &id, bool receipt) {
 Json Node::logs(const Json &filter) {
     require(filter.is_object(), "bad filter");
     Json out = Json::array();
+    LogFilter query(filter);
     auto collect = [&](const Hash &h) {
-        auto rows = receipt_list(db.block(h), db.receipts(h), false);
-        for (auto &r : rows)
-            for (auto &log : r.at("logs"))
-                if (matches(filter, log)) {
-                    if (out.size() >= 10000)
-                        throw RpcError(-32005, "too many logs");
-                    out.push_back(std::move(log));
-                }
+        if (!query.possible(db.header(h).bloom))
+            return;
+        decode_receipts(out, db.block(h), db.receipts(h), {}, {}, &query);
     };
     if (filter.contains("blockHash")) {
         require(!filter.contains("fromBlock") && !filter.contains("toBlock"),

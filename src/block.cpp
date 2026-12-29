@@ -394,10 +394,27 @@ void validate_header(const Header &h, const Header &p, const Chain &c) {
 Hash History::get_block_hash(int64_t n) const noexcept {
     if (auto it = hashes.find(n); it != hashes.end())
         return it->second;
+    if (parent_of && !failure && n >= 0 && n < oldest && oldest - n < 256) {
+        try {
+            while (n < oldest && hashes.size() < 256) {
+                auto parent = parent_of(hashes.at(oldest), oldest);
+                hashes.emplace(oldest - 1, parent);
+                --oldest;
+            }
+            if (n == oldest)
+                return hashes.at(n);
+        } catch (...) {
+            // EVMC callbacks cannot propagate exceptions through the interpreter.
+            failure = std::current_exception();
+            return {};
+        }
+    }
     missing = n;
     return {};
 }
 void History::check() const {
+    if (failure)
+        std::rethrow_exception(failure);
     if (missing)
         throw Missing("missing ancestor " + std::to_string(*missing));
 }

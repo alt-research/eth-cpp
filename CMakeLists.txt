@@ -21,7 +21,7 @@ find_package(OpenSSL REQUIRED)
 find_package(ZLIB REQUIRED)
 include(cmake/Dependencies.cmake)
 add_library(execution
-    src/core.cpp src/trie.cpp src/world.cpp src/block.cpp src/execute.cpp
+    src/core.cpp src/trie.cpp src/world.cpp src/block.cpp src/execute.cpp src/interpreter.cpp
     src/replay.cpp src/fixtures.cpp src/reorg.cpp
     src/database.cpp src/node.cpp src/receipts.cpp src/query.cpp src/server.cpp)
 target_include_directories(execution PUBLIC include)

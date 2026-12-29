@@ -238,12 +238,64 @@ Hash update(Store &s, const Hash &root, std::vector<Edit> &entries) {
         return s.save(std::move(ref));
     return fixed<Hash>(View(ref).substr(1));
 }
+namespace {
+// A fresh ordered trie is never queried. Reduce each completed subtree to
+// its parent reference immediately instead of retaining all nodes in a Store.
+struct Leaf {
+    bytes path;
+    View value;
+};
+bytes ordered_node(std::span<const Leaf> leaves, size_t depth) {
+    auto lo = View(leaves.front().path).substr(depth);
+    if (leaves.size() == 1)
+        return list(compact(lo, true) + rlp::encode(leaves.front().value));
+
+    auto child = [&](std::span<const Leaf> group, size_t n) {
+        auto raw = ordered_node(group, depth + n);
+        if (raw.size() < 32)
+            return raw;
+        return rlp::encode(digest(raw));
+    };
+    auto hi = View(leaves.back().path).substr(depth);
+    size_t common = 0;
+    while (common < lo.size() && common < hi.size() && lo[common] == hi[common])
+        ++common;
+    if (common)
+        return list(compact(lo.substr(0, common), false) + child(leaves, common));
+
+    bytes body;
+    body.reserve(529);
+    size_t slot = 0;
+    // RLP-encoded integers are prefix-free, so every leaf has a next nibble here.
+    while (!leaves.empty()) {
+        auto digit = leaves.front().path[depth];
+        size_t count = 1;
+        while (count < leaves.size() && leaves[count].path[depth] == digit)
+            ++count;
+        body.append(digit - slot, 0x80);
+        body += child(leaves.first(count), 1);
+        slot = digit + 1;
+        leaves = leaves.subspan(count);
+    }
+    body.append(17 - slot, 0x80);
+    return list(body);
+}
+} // namespace
 Hash ordered_root(const std::vector<bytes> &values) {
-    Store s;
-    std::vector<Edit> edits;
-    edits.reserve(values.size());
-    for (size_t i = 0; i < values.size(); ++i)
-        edits.push_back({nibbles(rlp::encode(i)), values[i]});
-    return update(s, EMPTY_MPT_HASH, edits);
+    if (values.empty())
+        return EMPTY_MPT_HASH;
+    std::vector<Leaf> leaves;
+    leaves.reserve(values.size());
+    auto append = [&](size_t i) {
+        if (!values[i].empty())
+            leaves.push_back({nibbles(rlp::encode(i)), values[i]});
+    };
+    // RLP(0) is 0x80. Its lexical position is after 1..127 and before 128.
+    for (size_t i = 1; i < values.size() && i < 128; ++i)
+        append(i);
+    append(0);
+    for (size_t i = 128; i < values.size(); ++i)
+        append(i);
+    return leaves.empty() ? EMPTY_MPT_HASH : digest(ordered_node(leaves, 0));
 }
 } // namespace eth

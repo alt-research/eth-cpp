@@ -325,7 +325,8 @@ Json Node::request(const std::string &method, const Json &params) {
         auto id = resolve_tag(params.at(0));
         if (!db.has(id))
             return nullptr;
-        return receipt_list(db.block(id), db.receipts(id), true);
+        auto b = db.block(id);
+        return receipt_list(b, db.receipts(id), db.senders(b));
     }
     if (method == "eth_getLogs")
         return logs(params.at(0));
@@ -375,11 +376,14 @@ Json Node::request(const std::string &method, const Json &params) {
         auto j = b.h.json();
         j["uncles"] = Json::array();
         j["size"] = qty(b.encode().size());
-        j["transactions"] = transactions(b, false);
         if (params.at(1).get<bool>()) {
+            auto senders = db.senders(b);
+            auto full = Json::array();
             for (size_t i = 0; i < b.txs.size(); ++i)
-                j["transactions"][i] = tx_json(b.txs[i], &b.h, i);
-        }
+                full.push_back(tx_json(b.txs[i], &b.h, i, senders));
+            j["transactions"] = std::move(full);
+        } else
+            j["transactions"] = transactions(b, false);
         if (b.h.rev >= R::SHANGHAI)
             j["withdrawals"] = withdrawals(b.h);
         return j;

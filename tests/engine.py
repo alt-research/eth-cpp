@@ -1,4 +1,4 @@
-"""Loopback integration test. Uses an offline transfer signed for the local chain only."""
+"""Loopback integration tests. All offline signatures are for this local chain only."""
 import base64
 from contextlib import contextmanager
 import hashlib
@@ -19,14 +19,46 @@ RAW = ("0xf8688084773594008252089400000000000000000000000000000000000000428301e2
        "a05a3a6bf329eec3b046a114cdeb168562b441c180af9408023dcec4d3b2bce2bd")
 
 
+HASH_CONTRACT = "0x" + "0b" * 20
+HASH_CALL = ("0xf88580847735940082ea60940b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b80a0"
+             + "00" * 31 + "0182f4f5a04990877e984ceebcdd30000a3c07ffcc25276266946993c5a964bddb1d0c23fc"
+             "a005c8ee4a107c19dbcade114bc8185afb3c81cb119675b38aeec0e5b158bc8db7")
+LOG_CONTRACT = "0x" + "0c" * 20
+# Each call emits two LOG1 events, with the caller and then 2 as the topics.
+LOG_CALLS = [
+    ("0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+     "0xf86580847735940082ea60940c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c808082f4f6a05fd10d6cc67d"
+     "6be307e59a9a780e6bbbf05f5636195bc2a9df227a47a6062518a07736fd705ab24b5a096d812457cc1e31a47b"
+     "6ce70f376a502a4b2c32f4350623"),
+    ("0x2b5ad5c4795c026514f8317c7a215e218dccd6cf",
+     "0xf86580847735940082ea60940c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c808082f4f6a0d2ef0c11f42f"
+     "49cd0e37178ac6a244cd87cf020f52f90d2e268e63c1f38be545a0304b82b3094ffbde8e1b7862d1c07a4d569f"
+     "d08d5632961149adab0fd49498d0"),
+]
+
+
 def enc(value):
     return base64.urlsafe_b64encode(value).rstrip(b"=")
 
 
+def extended_genesis():
+    # Leave the shipped development chain and its database fingerprint intact.
+    genesis = json.loads(Path(__file__).with_name("genesis.json").read_text())
+    genesis["alloc"].update({
+        HASH_CONTRACT: {"balance": "0x0", "code": "0x6000354060005260206000f3"},
+        LOG_CALLS[1][0]: {"balance": "1000000000000000000"},
+        LOG_CONTRACT: {"balance": "0x0", "code": "0x3360006000a1600260006000a100"},
+    })
+    return genesis
+
+
 @contextmanager
-def start(directory):
+def start(directory, client=None, genesis=None):
     path = Path(__file__).with_name("genesis.json")
-    cmd = [sys.argv[1], "serve", "--genesis", str(path), "--data", str(directory), "--port", "0"]
+    if genesis is not None:
+        path = directory / "test-genesis.json"
+        path.write_text(json.dumps(genesis))
+    cmd = [client or sys.argv[1], "serve", "--genesis", str(path), "--data", str(directory), "--port", "0"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
     try:
         line = proc.stdout.readline()
@@ -169,6 +201,92 @@ def check(directory):
         assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x0"
 
 
+def check_logs(folder, writer=None, reader=None):
+    with start(folder, writer, extended_genesis()) as rpc:
+        genesis = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient="0x" + "11" * 20,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(genesis), attrs)
+        block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+        assert block["transactions"] == [raw for _, raw in LOG_CALLS]
+        assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+        block_hash = block["blockHash"]
+        rpc("engine_forkchoiceUpdatedV3", fc(block_hash), None)
+    with start(folder, reader, extended_genesis()) as rpc:
+        receipts = rpc("eth_getBlockReceipts", "latest")
+        assert len(receipts) == 2
+        full = rpc("eth_getBlockByHash", block_hash, True)
+        assert [tx["from"] for tx in full["transactions"]] == [addr for addr, _ in LOG_CALLS]
+        for i, tid in enumerate(ids):
+            assert rpc("eth_getTransactionReceipt", tid) == receipts[i]
+            assert rpc("eth_getTransactionByHash", tid) == full["transactions"][i]
+            assert receipts[i]["from"] == LOG_CALLS[i][0]
+        assert [int(r["gasUsed"], 16) for r in receipts] == [22517, 22517]
+        events = rpc("eth_getLogs", {"address": LOG_CONTRACT, "fromBlock": "earliest"})
+        assert events == receipts[0]["logs"] + receipts[1]["logs"]
+        assert [row["logIndex"] for row in events] == ["0x0", "0x1", "0x2", "0x3"]
+        second = "0x" + "00" * 12 + LOG_CALLS[1][0][2:]
+        two = "0x" + "00" * 31 + "02"
+        assert rpc("eth_getLogs", {"blockHash": block_hash, "topics": [second]}) == [events[2]]
+        assert rpc("eth_getLogs", {"topics": [[ZERO, two]], "address": [TO, LOG_CONTRACT]}) == events[1::2]
+        assert rpc("eth_getLogs", {"topics": [None]}) == events
+        assert rpc("eth_getLogs", {"topics": [second, two]}) == []
+        assert rpc("eth_getLogs", {"topics": [ZERO]}) == []
+        assert rpc("eth_getLogs", {"address": TO}) == []
+        rpc("eth_getLogs", {"topics": ["0x12"]}, error=-32602)
+        assert rpc("eth_call", {"to": HASH_CONTRACT, "input": ZERO}, "latest") == genesis
+
+
+def check_history(folder):
+    with start(folder, genesis=extended_genesis()) as rpc:
+        genesis = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+
+        def extend(parent, timestamp):
+            attrs = dict(timestamp=hex(timestamp), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                         parentBeaconBlockRoot=ZERO, withdrawals=[])
+            choice = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)
+            block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+            assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+            return block["blockHash"]
+
+        branches = []
+        for offset in (0, 1):
+            chain = [genesis]
+            for i in range(1, 4):
+                chain.append(extend(chain[-1], 12 * i + offset))
+            branches.append(chain)
+        assert branches[0][1] != branches[1][1]
+        tx = rpc("eth_sendRawTransaction", HASH_CALL)
+        for branch in branches:
+            branch.append(extend(branch[-1], 48))
+            rpc("engine_forkchoiceUpdatedV3", fc(branch[-1]), None)
+            receipt = rpc("eth_getTransactionReceipt", tx)
+            assert receipt["blockHash"] == branch[-1] and receipt["status"] == "0x1"
+        # The first branch is now noncanonical. Parent walks must follow its own hashes.
+        for branch in branches:
+            call = {"to": HASH_CONTRACT, "input": f"0x{1:064x}"}
+            assert rpc("eth_call", call, {"blockHash": branch[-1]}) == branch[1]
+            plain = rpc("debug_executionWitness", branch[3])
+            assert [h["hash"] for h in plain["headers"]] == [branch[2]]
+            witness = rpc("debug_executionWitness", branch[-1])
+            assert [h["hash"] for h in witness["headers"]] == branch[1:4]
+            raw = rpc("debug_getRawBlock", branch[-1])
+            path = folder / "history.json"
+            path.write_text(json.dumps(dict(block=raw, witness=witness)))
+            cmd = [sys.argv[1], "replay", "--genesis", str(folder / "test-genesis.json"), str(path)]
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            assert result.returncode == 0 and branch[-1] in result.stdout, result
+            del witness["headers"][0]
+            path.write_text(json.dumps(dict(block=raw, witness=witness)))
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            assert result.returncode == 1 and "1 unchecked" in result.stderr, result
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_logs(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_history(Path(folder))

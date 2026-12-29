@@ -2,9 +2,14 @@
 #include "block.hpp"
 #include <sqlite3.h>
 #include <deque>
+#include <memory>
 
 namespace eth {
 class Database {
+    // Cache only decoded, hash-verified objects. Canonical mappings and
+    // forkchoice labels must always be read from the current DB transaction.
+    std::array<std::unique_ptr<Header>, 512> headers{};
+    std::unique_ptr<Header> &header_slot(const Hash &id);
     sqlite3 *db = nullptr;
     sqlite3_stmt *query = nullptr, *write = nullptr;
     void sql(const char *);
@@ -26,6 +31,7 @@ class Database {
     Header header(const Hash &id);
     Block block(const Hash &id);
     bytes receipts(const Hash &id);
+    bytes senders(const Block &b);
     std::optional<bytes> access_list(const Hash &id);
     History history(const Header &parent);
     void save(const Block &b, const Result &result, const Store &s, Hash config = {});
@@ -63,8 +69,8 @@ class Node {
     Node(const std::string &path, const Json &genesis, unsigned workers);
     Json request(const std::string &method, const Json &params);
 };
-Json tx_json(View raw, const Header *header = nullptr, size_t index = 0);
-Json receipt_list(const Block &b, View raw, bool detailed);
+Json tx_json(View raw, const Header *header = nullptr, size_t index = 0, View senders = {});
+Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index = {});
 void reorg_case(const Json &test);
 int serve(int argc, char **argv);
 } // namespace eth

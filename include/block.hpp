@@ -38,7 +38,12 @@ struct Block {
     bytes encode() const;
 };
 struct History : BlockHashes {
-    std::unordered_map<int64_t, Hash> hashes;
+    mutable std::unordered_map<int64_t, Hash> hashes;
+    // Stateless input supplies a closed set of headers. Persistent execution
+    // can walk backward lazily from the parent by its immutable block hash.
+    std::function<Hash(const Hash &, int64_t)> parent_of;
+    mutable int64_t oldest = 0;
+    mutable std::exception_ptr failure;
     mutable std::optional<int64_t> missing;
     Hash get_block_hash(int64_t n) const noexcept override;
     void check() const;
@@ -47,6 +52,7 @@ Transaction signed_transaction(View raw, Revision rev = Revision::PARIS);
 struct Result {
     uint256 value{};
     std::vector<bytes> receipts;
+    bytes senders; // Packed 20-byte addresses for the optional historical RPC index.
     std::vector<Requests> requests;
     bytes bal;
 };
