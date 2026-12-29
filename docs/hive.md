@@ -93,6 +93,12 @@ Nethermind served Ethrex for full sync, and Besu served Geth and Nethermind
 in Snap mode. The runner exited nonzero. See `dockerHiveParityRetest` in
 the [results file](conformance.json) for suite totals and binary digests.
 
+The [lookup and RLP build](https://github.com/jiayaoqijia/eth-cpp/commit/aa74f40536dd8e7bd844550de7630da30f1125d9)
+also passed **972/978** entries and all 20 eth-cpp peer pairings. All
+full-sync pairs succeeded. The same three external pairs timed out at
+genesis, this time all in Snap mode. The three GraphQL differences were
+unchanged. See `dockerHiveLookupRetest` for all nine counts.
+
 ## Engine reruns
 
 The December 29 Linux rerun at [682bbed](https://github.com/jiayaoqijia/eth-cpp/commit/682bbed49740d8890ca64340ccb26150b6051023)
