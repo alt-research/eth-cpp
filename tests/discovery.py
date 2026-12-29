@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from engine import start
+from engine import TO, ZERO, extended_genesis, fc, start
 
 
 def wait_for(predicate):
@@ -17,6 +17,42 @@ def wait_for(predicate):
             return
         time.sleep(0.05)
     raise AssertionError("local peer connection timed out")
+
+
+def rewind(root):
+    flags = ("--p2p-port", "0", "--transport", sys.argv[2], "--local-discovery")
+    spec = extended_genesis()
+    spec["config"].update(pragueTime=12, osakaTime=12)
+    for address in ("0x00000961ef480eb55e80d19ad83579a64c007002",
+                    "0x0000bbddc7ce488642fb579f8b00f3a590007251"):
+        spec["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    for name in ("maker", "replica"):
+        (root / name).mkdir()
+    with start(root / "maker", genesis=spec, extra=flags) as a, \
+            start(root / "replica", genesis=spec, extra=flags) as b:
+        genesis = a("eth_getBlockByNumber", "earliest", False)["hash"]
+        method = "engine_forkchoiceUpdatedV3"
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        built = a("engine_getPayloadV5", a(method, fc(genesis), attrs)["payloadId"])
+        block = built["executionPayload"]
+        for rpc in (a, b):
+            assert rpc("engine_newPayloadV4", block, [], ZERO, built["executionRequests"])["status"] == "VALID"
+            assert rpc(method, fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+
+        def negotiated(version):
+            for rpc in (a, b):
+                peers = rpc("admin_peers")
+                if len(peers) != 1 or set(peers[0]["caps"]) != {f"eth/{version}", "snap/2"}:
+                    return False
+            return True
+
+        assert a("admin_addPeer", b("admin_nodeInfo")["enode"])
+        wait_for(lambda: negotiated(72))
+        # Only the dialer rewinds. Its automatic reconnect must cap ETH,
+        # even though the remote peer can still accept 72.
+        assert a(method, fc(genesis), None)["payloadStatus"]["status"] == "VALID"
+        wait_for(lambda: negotiated(71))
 
 
 def check(root):
@@ -67,4 +103,5 @@ def check(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
-    print("Loopback discovery, signed ENRs, mesh, advertisement and reconnect passed")
+        rewind(Path(folder))
+    print("Loopback discovery, signed ENRs, mesh, advertisement and Osaka rewind passed")

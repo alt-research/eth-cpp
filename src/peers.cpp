@@ -256,6 +256,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     std::unique_lock guard(lock);
     auto genesis = db.header(db.canonical(0));
     auto tip = db.header(db.tag("latest"));
+    auto announced_reorgs = reorgs;
     // The advertised full block range must include receipts as well as bodies.
     auto first_block = [&]() -> uint64_t {
         auto floor = std::max(db.block_floor, db.receipt_floor);
@@ -360,7 +361,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         if (now >= next) {
             bytes types, sizes, ids, update;
             {
-                std::lock_guard read(lock);
+                std::unique_lock read(lock);
                 if (now >= range) {
                     auto latest = db.header(db.tag("latest"));
                     if (latest.hash != tip.hash) {
@@ -371,9 +372,20 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 }
                 // Withhold nonce gaps. A pool mutation or new head can make
                 // a whole prefix executable. Idle peers need no state reads.
-                if (announced_generation != pool_generation && sync_target() == Hash{}) {
+                // An empty pool may retain its generation across a reorg.
+                if ((announced_generation != pool_generation || announced_reorgs != reorgs) &&
+                    sync_target() == Hash{}) {
                     announced_generation = pool_generation;
-                    for (auto *tx : executable(db.header(db.tag("latest")))) {
+                    announced_reorgs = reorgs;
+                    auto latest = db.header(db.tag("latest"));
+                    // Message offsets are fixed by Hello. A rewind behind
+                    // Osaka requires renegotiation before relaying full blobs.
+                    if (peer.version >= 72 && latest.rev < Revision::OSAKA) {
+                        read.unlock();
+                        stream.disconnect(0);
+                        return;
+                    }
+                    for (auto *tx : executable(latest)) {
                         if (!known.insert(tx->id).second)
                             continue;
                         bytes scratch;

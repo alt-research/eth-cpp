@@ -19,11 +19,15 @@ The [ETH handler](../src/peers.cpp) negotiates versions 69 through 72. It suppor
 
 The RLPx helper reserves 18 ETH message codes for versions 69 and 70, 20 for version 71 and 22 for version 72. The negotiated Snap range follows the ETH range. The helper translates these offsets for the C++ client. The standalone helper profiles exercised below offer ETH/69 alone, ETH/69–71 with Snap/1 (`--mux-one`) or all implemented versions (`--mux`).
 
+Before Osaka, inbound and outbound sessions cap ETH at version 71 so Cancun and Prague blob transactions can propagate with their original KZG proofs. This applies to gossip and download connections. The helper's `--eth71` modifier works with both `--mux` and `--mux-node` and leaves Snap/2 available. Rebuild the helper with the client when upgrading.
+
+New connections offer ETH/72 once the canonical head reaches Osaka. Existing ETH/71 sessions can still send complete Osaka wrappers. The wire version stays fixed for the life of a connection. If fork choice rewinds behind Osaka, an active ETH/72 gossip session disconnects and configured peers can reconnect using ETH/71.
+
 ## Initial state download
 
 For a new database, add `--sync snap` to the server flags above. The consensus client must provide a trusted fork-choice target. Snap is a different validation mode from the full [Orbit replay](orbit.md). The node verifies state against a header in that branch and executes the tail. It cannot attest to execution before the pivot. Use a separate data directory for each mode when comparing them.
 
-The default `--snap-version 2` allows both Snap/1 and Snap/2. For peers that require a Snap/1-only offer, use `--sync snap --snap-version 1`. This selects the transport's `--mux-one` profile (ETH/69–71 and Snap/1) on outbound bootstrap connections. Inbound serving and ordinary catch-up keep their full protocol set.
+The default `--snap-version 2` allows both Snap/1 and Snap/2. For peers that require a Snap/1-only offer, use `--sync snap --snap-version 1`. This selects the transport's `--mux-one` profile (ETH/69–71 and Snap/1) on outbound bootstrap connections. Inbound serving and ordinary catch-up still offer both Snap versions.
 
 * The [downloader](../src/sync.cpp) selects a pivot 64 blocks behind the requested peer anchor. If the node already has the last payload buffered from the Engine API, that anchor is its parent. Short chains execute from genesis.
 * RLPx negotiates Snap/2 or Snap/1. Both use the same [range verifier](../src/snap_sync.cpp). It checks strict key order, proves boundary paths and reconstructs each interior subtree from the provided leaves. Storage roots come from verified accounts. Bytecode must match the committed hash. Multiple small storage tries can share a request. A partial final trie continues at the successor key.
