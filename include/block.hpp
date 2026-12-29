@@ -12,9 +12,10 @@ struct Chain {
              bpo1 = 1765290071, bpo2 = 1767747671, amsterdam = 1800974423;
     std::optional<Rules> fixed_rules;
     std::optional<Rules> later_rules;
+    bool orbit_devnet_1 = false;
     Rules at(uint64_t time) const;
     static Chain network(std::string_view name);
-    static Chain from_config(const Json &);
+    static Chain from_config(const Json &, bool orbit_test = false);
     static Chain fixture(const Json &test);
 };
 struct Header : BlockInfo {
@@ -74,5 +75,6 @@ struct ReplayInput {
     Report run(const Chain &, unsigned jobs);
 };
 ReplayInput read_witness(const std::string &, const Chain &, unsigned jobs);
+int orbit_replay(const std::string &genesis, const std::vector<std::string> &blocks, unsigned jobs);
 int fixtures(const std::string &, unsigned jobs);
 } // namespace eth

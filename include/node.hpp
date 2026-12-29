@@ -25,7 +25,7 @@ class Database {
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;
     Chain chain;
-    Header start(const Json &spec);
+    Header start(const Json &spec, bool orbit_test = false);
     Store state();
     bool has(const Hash &id);
     Header header(const Hash &id);

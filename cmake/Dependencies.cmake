@@ -31,6 +31,27 @@ set(evm "${evmone_SOURCE_DIR}")
 file(GLOB vm_sources "${evm}/lib/evmone/*.cpp" "${evm}/lib/evmone_precompiles/*.cpp"
      "${evm}/lib/evmone_precompiles/pairing/bn254/*.cpp" "${evm}/test/state/*.cpp")
 list(FILTER vm_sources EXCLUDE REGEX "/(cpu_check|precompiles_gmp).cpp$")
+# The pinned host has no stateful precompile extension point. Generate one
+# call-site adapter in the build tree. Never edit the dependency checkout.
+set(host_path "${evm}/test/state/host.cpp")
+file(READ "${host_path}" host_source)
+set(dispatch "return call_precompile(m_rev, msg, m_vm_ctx.precompile_output);")
+string(FIND "${host_source}" "${dispatch}" host_offset)
+if(host_offset EQUAL -1)
+    message(FATAL_ERROR "evmone precompile dispatch changed, review the Orbit adapter")
+endif()
+string(REPLACE "${dispatch}" [=[{
+            if (code_address == 0x0000000000000000000000000000000000000001_address &&
+                dynamic_cast<const eth::OrbitHashes*>(&m_block_hashes))
+                return eth::orbit_recover(m_state, m_rev, msg, m_vm_ctx.precompile_output);
+            return call_precompile(m_rev, msg, m_vm_ctx.precompile_output);
+        }]=] host_source "${host_source}")
+list(REMOVE_ITEM vm_sources "${host_path}")
+list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp"
+    CONTENT "#include \"${PROJECT_SOURCE_DIR}/include/orbit_evm.hpp\"\n${host_source}")
+set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp" PROPERTIES
+    INCLUDE_DIRECTORIES "${evm}/test/state")
 add_library(vm STATIC ${vm_sources} ${evm}/test/utils/rlp_encode.cpp)
 target_include_directories(vm SYSTEM PUBLIC ${evm} ${evm}/include ${evm}/lib
     ${evm}/evmc/include ${intx_SOURCE_DIR}/include)

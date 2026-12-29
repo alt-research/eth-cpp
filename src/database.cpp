@@ -12,12 +12,19 @@ uint64_t number(const Json &j, const char *k, uint64_t fallback = 0) {
     return j.contains(k) ? u64(j.at(k)) : fallback;
 }
 } // namespace
-Chain Chain::from_config(const Json &cfg) {
+Chain Chain::from_config(const Json &cfg, bool orbit_test) {
     Chain c;
     c.id = u64(cfg.at("chainId"));
     require(number(cfg, "terminalTotalDifficulty") == 0 && number(cfg, "londonBlock") == 0,
             "need post-Merge genesis");
-    require(!cfg.contains("bogotaTime"), "Bogota not supported");
+    if (orbit_test) {
+        require(c.id == 708091751 && u64(cfg.at("bogotaTime")) == 0 &&
+                    u64(cfg.at("amsterdamTime")) == 0 && u64(cfg.at("bpo2Time")) == 0 &&
+                    field<Address>(cfg.at("depositContractAddress")) == DEPOSIT_CONTRACT_ADDRESS,
+                "expected orb-devnet-1 configuration");
+        c.orbit_devnet_1 = true;
+    } else
+        require(!cfg.contains("bogotaTime"), "Bogota not supported");
     c.shanghai = number(cfg, "shanghaiTime", UINT64_MAX);
     c.cancun = number(cfg, "cancunTime", UINT64_MAX);
     c.prague = number(cfg, "pragueTime", UINT64_MAX);
@@ -151,8 +158,8 @@ Hash Database::tag(const std::string &name) {
     auto v = get(name);
     return v ? fixed<Hash>(*v) : Hash{};
 }
-Header Database::start(const Json &spec) {
-    chain = Chain::from_config(spec.at("config"));
+Header Database::start(const Json &spec, bool orbit_test) {
+    chain = Chain::from_config(spec.at("config"), orbit_test);
     auto text = spec.dump();
     auto fingerprint = keccak256({reinterpret_cast<const uint8_t *>(text.data()), text.size()});
     if (auto old = get("config")) {

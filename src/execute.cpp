@@ -1,6 +1,10 @@
 #include "block.hpp"
 #include "interpreter.hpp"
+#include "orbit_evm.hpp"
+#include <atomic>
 #include <future>
+#include <evmone/constants.hpp>
+#include <test/state/host.hpp>
 #include <test/state/precompiles_libsecp256k1.hpp>
 #include <test/state/system_contracts.hpp>
 #include <test/state/bal.hpp>
@@ -37,6 +41,34 @@ Address sender(const Transaction &tx, View raw, Revision rev) {
     auto key_hash = keccak256(pub);
     return fixed<Address>({key_hash.bytes + 12, 20});
 }
+// EIP-8483 on orb-devnet-1. Execute the actual deployed queue bytecode so
+// storage reads and writes are included in the same final BAL index.
+StateDiff orbit_requests(World &world, const Header &h, History &history, std::vector<Requests> &out) {
+    constexpr std::array queues{0x8874c93c00294137fc7f76089058d1cdf40a8483_address,
+                                0xb02e5e352e1abbd14ebb6968110cac90270b8483_address};
+    auto &[vm, ctx] = interpreter();
+    State state{world};
+    Transaction tx{};
+    for (size_t i = 0; i < queues.size(); ++i) {
+        auto addr = queues[i];
+        auto code = state.get_code(addr);
+        world.check();
+        require(!code.empty(), "missing Orbit registration queue");
+        evmc_message msg{};
+        msg.kind = EVMC_CALL;
+        msg.gas = 30'000'000;
+        msg.state_gas = 16 * STORAGE_SET_STATE_GAS;
+        msg.recipient = to_evmc_address(addr);
+        msg.sender = to_evmc_address(SYSTEM_ADDRESS);
+        Host host{h.rev, vm, ctx, state, h, history, tx};
+        auto r = evmone::execute(vm, ctx, host, h.rev, msg, code);
+        world.check();
+        history.check();
+        require(r.status_code == EVMC_SUCCESS, "Orbit registration call failed");
+        out.emplace_back(static_cast<Requests::Type>(5 + i), View{r.output_data, r.output_size});
+    }
+    return state.build_diff(h.rev);
+}
 void verify_hash(const Hash &actual, const Hash &expected, const char *name) {
     if (actual != expected)
         throw Invalid(std::string(name) + " computed " + hex_data(actual) + " expected " +
@@ -60,6 +92,35 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     const bool amsterdam = h.rev >= Revision::AMSTERDAM;
     if (h.rev >= Revision::CANCUN)
         h.blob_base_fee = compute_blob_gas_price(bp, *h.excess_blob_gas);
+    // As in Ethrex's early sender recovery, prioritize the canonical prefix.
+    // Each worker owns a disjoint slice. The caller alone mutates EVM state.
+    // Keep the original barrier for builders and Engine side-input checks.
+    std::vector<Transaction> txs(block.txs.size());
+    auto recover = [&](size_t i) { txs[i] = signed_transaction(block.txs[i], h.rev); };
+    constexpr size_t stride = 8;
+    const bool overlap = !build && !block.expected_blobs && jobs >= 3 && txs.size() >= 48;
+    const auto groups = overlap ? (txs.size() + stride - 1) / stride : 0;
+    std::vector<std::promise<void>> ready(groups);
+    std::atomic<size_t> next{0};
+    // Join before destroying the promises and transaction buffers on any exit.
+    std::deque<Worker> recoverers;
+    for (size_t w = 0; w < std::min<size_t>(groups, jobs - 1); ++w) {
+        recoverers.emplace_back([&] {
+            for (;;) {
+                auto group = next.fetch_add(1, std::memory_order_relaxed);
+                if (group >= groups)
+                    return;
+                try {
+                    auto end = std::min(txs.size(), (group + 1) * stride);
+                    for (auto i = group * stride; i < end; ++i)
+                        recover(i);
+                    ready[group].set_value();
+                } catch (...) {
+                    ready[group].set_exception(std::current_exception());
+                }
+            }
+        });
+    }
     auto tx_root = build ? Hash{} : ordered_root(block.txs);
     auto withdrawals = withdrawal_root(h.withdrawals);
     if (!build) {
@@ -67,9 +128,8 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         if (h.rev >= Revision::SHANGHAI)
             verify_hash(withdrawals, h.withdrawal_root, "withdrawals root");
     }
-    std::vector<Transaction> txs(block.txs.size());
-    parallel_for(txs.size(), txs.size() < 12 ? 1 : jobs,
-                 [&](size_t i) { txs[i] = signed_transaction(block.txs[i], h.rev); });
+    if (!overlap)
+        parallel_for(txs.size(), txs.size() < 12 ? 1 : jobs, recover);
     if (block.expected_blobs) {
         std::vector<Hash> hashes;
         for (auto &tx : txs)
@@ -77,6 +137,8 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         require(hashes == *block.expected_blobs, "blob versioned hashes");
     }
     auto &[vm, context] = interpreter();
+    const OrbitHashes orbit{history};
+    const BlockHashes &hashes = c.orbit_devnet_1 ? static_cast<const BlockHashes &>(orbit) : history;
     World world(store, parent.state_root), initial(store, parent.state_root);
     BalBuilder builder;
     auto apply = [&](size_t index, const StateDiff &diff) {
@@ -105,6 +167,8 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     std::vector<bytes> selected;
     out.receipts.reserve(txs.size());
     for (size_t i = 0; i < txs.size(); ++i) {
+        if (overlap && i % stride == 0)
+            ready[i / stride].get_future().get();
         auto &tx = txs[i];
         auto valid = validate_transaction(world, h, tx, h.rev, regular, state_left, blobs);
         world.check();
@@ -113,7 +177,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
                 continue;
             throw Invalid("tx " + std::to_string(i) + " " + err->message());
         }
-        auto r = transition(world, env, history, tx, h.rev, vm, context,
+        auto r = transition(world, env, hashes, tx, h.rev, vm, context,
                             std::get<TransactionProperties>(valid));
         apply(receipts.size() + 1, r.state_diff);
         if (build) {
@@ -133,6 +197,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         out.receipts.push_back(rlp_encode(r));
         receipts.push_back(std::move(r));
     }
+    recoverers.clear();
     if (build) {
         block.txs = std::move(selected);
         tx_root = ordered_root(block.txs);
@@ -178,10 +243,14 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         apply(end, requests.state_diff);
         for (auto &req : requests.requests)
             out.requests.push_back(std::move(req));
+        if (c.orbit_devnet_1)
+            apply(end, orbit_requests(world, h, history, out.requests));
     }
     if (amsterdam) {
         auto bal = builder.build();
-        require(!bal.exceeds_gas_limit(h.gas_limit), "access list budget");
+        // Hegotá devnet 1 allows 12,000 extra entries for system contracts.
+        const auto extra = c.orbit_devnet_1 ? 12000 * BlockAccessList::GAS_PER_ITEM : 0;
+        require(!bal.exceeds_gas_limit(uint64_t(h.gas_limit) + extra), "access list budget");
         out.bal = bal.rlp_encode();
     }
     auto used = h.gas_limit - std::min(regular, state_left);

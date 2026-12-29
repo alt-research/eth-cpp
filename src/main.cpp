@@ -10,21 +10,25 @@
 namespace eth {
 int run(int argc, char **argv) {
     if (argc < 2)
-        throw Invalid("use replay, fixtures or serve");
+        throw Invalid("use replay, orbit, fixtures or serve");
     std::string cmd = argv[1];
     if (cmd == "serve")
         return serve(argc, argv);
     std::vector<std::string> paths;
     unsigned jobs = 1;
     Chain c;
+    std::string genesis;
     bool batch = false;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--network" && i + 1 < argc)
+        if (arg == "--network" && i + 1 < argc) {
+            require(cmd != "orbit", "orbit requires the orb-devnet-1 genesis");
             c = Chain::network(argv[++i]);
-        else if (arg == "--genesis" && i + 1 < argc)
-            c = Chain::from_config(Json::parse(read_file(argv[++i])).at("config"));
-        else if (arg == "--jobs" && i + 1 < argc) {
+        } else if (arg == "--genesis" && i + 1 < argc) {
+            genesis = argv[++i];
+            if (cmd != "orbit")
+                c = Chain::from_config(Json::parse(read_file(genesis)).at("config"));
+        } else if (arg == "--jobs" && i + 1 < argc) {
             auto n = std::stoul(argv[++i]);
             require(n >= 1 && n <= 64, "jobs must be 1..64");
             jobs = unsigned(n);
@@ -32,6 +36,11 @@ int run(int argc, char **argv) {
             batch = true;
         else
             paths.push_back(arg);
+    }
+    if (cmd == "orbit") {
+        require(!batch && !genesis.empty() && paths.size() >= 2,
+                "usage: eth-cpp orbit --genesis genesis.json [--jobs N] BLOCK0.json BLOCK1.json ...");
+        return orbit_replay(genesis, paths, jobs);
     }
     if (cmd == "fixtures" && paths.size() == 1)
         return fixtures(paths[0], jobs);
