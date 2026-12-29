@@ -28,6 +28,30 @@ Use a trusted, current Ninja build for this measurement. The [benchmark](../tool
 
 At `77ba2e9`, 31 translation units with six jobs took 17.522 seconds to recompile without the launcher on arm64 macOS. Warm runs with sccache 0.22.0 took 0.084, 0.076 and 0.075 seconds, with 93 of 93 hits. The median ratio was 229× for unchanged object retrieval. A Linux x86-64 run also returned 31 hits with identical object bytes. The benchmark excludes linking, modified sources, Rust builds and tests. Ninja normally skips up-to-date objects altogether.
 
+## Incremental builds over SSH
+
+[remote_build.py](../tools/remote_build.py) uses your local SSH configuration. The remote host needs Python 3.9+, CMake, Ninja, sccache and the normal compiler and library dependencies. Use an SSH alias and a separate workspace name for each toolchain.
+
+```sh
+python3 tools/remote_build.py build-host --name native -j 6 -D NATIVE=ON --target eth-cpp
+python3 tools/remote_build.py build-host --name native -j 6 -D NATIVE=ON --test '^(core|engine)$'
+```
+
+The script copies the working versions of tracked files, including staged additions and unstaged edits. It skips untracked files and Git metadata. Stage new source files before running it. A deletion removes the corresponding previously synced file. When contents match, the remote file keeps its timestamp so Ninja can skip it. Each run transfers a compressed snapshot. The remote build uses `~/.cache/eth-cpp-build/native/{src,build}` in this example and refuses an existing unmarked workspace. Runs sharing a name take turns.
+
+Repeat `--target` for individual build targets or omit it to build all default targets. Use `--test` alone for the full CTest suite. The helper defaults to `ETHCPP_SCCACHE=ON`. CMake cache settings persist between builds, so reset a setting explicitly with `-D NAME=VALUE`.
+
+For a custom toolchain, prepend remote search paths and reuse previously verified FetchContent source trees. Quote remote home paths so the remote machine expands `~`. The helper passes arguments directly to CMake.
+
+```sh
+python3 tools/remote_build.py build-host --name native -j 6 \
+  --bin-dir '~/toolchain/bin' --lib-dir '~/toolchain/lib' \
+  --deps '~/verified-build/_deps' -D 'CMAKE_PREFIX_PATH=~/sqlite' \
+  -D NATIVE=ON --target eth-cpp
+```
+
+`--deps` sets the corresponding `FETCHCONTENT_SOURCE_DIR_<NAME>` overrides for `*-src` directories. These bypass downloads and their hash checks. Use trees from a trusted build with the same dependency pins. For an individual dependency, pass a definition such as `-D 'FETCHCONTENT_SOURCE_DIR_EVMONE=~/verified-build/_deps/evmone-src'`.
+
 ## Focus a fixture run
 
 ```sh
