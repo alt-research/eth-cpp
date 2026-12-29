@@ -17,12 +17,20 @@ binary, = [row["executable"] for row in map(json.loads, build.stdout.splitlines(
 cwd = Path("bin/client")
 tests = subprocess.check_output([binary, "--list", "--format", "terse"], cwd=cwd, text=True)
 failed = 0
-for name in [line[:-6] for line in tests.splitlines() if line.endswith(": test")]:
+names = [line[:-6] for line in tests.splitlines() if line.endswith(": test")]
+selected = set(sys.argv[1:])
+if selected.difference(names):
+    sys.exit(f"unknown tests: {sorted(selected.difference(names))}")
+if not names:
+    sys.exit("no upstream tests found")
+for name in names:
+    if selected and name not in selected:
+        continue
     with tempfile.TemporaryDirectory() as scratch:
         log = Path(scratch) / "output"
         env = dict(os.environ, TMPDIR=scratch, TMP=scratch, TEMP=scratch)
         start = time.monotonic()
-        with log.open("wb") as f, subprocess.Popen(
+        with log.open("wb") as f, log.open("rb") as reader, subprocess.Popen(
             [binary, "--exact", name, "--nocapture"], cwd=cwd, env=env,
             stdout=f, stderr=subprocess.STDOUT, start_new_session=True
         ) as proc:
@@ -32,8 +40,10 @@ for name in [line[:-6] for line in tests.splitlines() if line.endswith(": test")
             while proc.poll() is None:
                 if time.monotonic()-start > 95:
                     status = "timeout"
-                elif log.stat().st_size and b"unrecognized arguments:" in log.read_bytes()[:16384]:
-                    status = "unsupported arguments"
+                else:
+                    reader.seek(0)
+                    if b"unrecognized arguments:" in reader.read(16384):
+                        status = "unsupported arguments"
                 if status:
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
@@ -46,5 +56,7 @@ for name in [line[:-6] for line in tests.splitlines() if line.endswith(": test")
         failed += (status != "passed")
         print(json.dumps(dict(test=name, status=status)), flush=True)
         if status != "passed":
-            print(name, log.read_text(errors="replace")[-1600:], file=sys.stderr)
+            with log.open("rb") as reader:
+                reader.seek(max(0, log.stat().st_size - 1600))
+                print(name, reader.read().decode(errors="replace"), file=sys.stderr)
 sys.exit(int(failed > 0))

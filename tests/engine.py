@@ -1,5 +1,6 @@
 """Loopback integration tests. All offline signatures are for this local chain only."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import hmac
@@ -86,7 +87,7 @@ def start(directory, client=None, genesis=None, extra=()):
             assert reply["id"] == 5
             if error is not None:
                 assert reply["error"]["code"] == error, reply
-                return
+                return reply["error"]
             assert "result" in reply, reply
             return reply["result"]
 
@@ -98,6 +99,46 @@ def start(directory, client=None, genesis=None, extra=()):
 
 def fc(head, finalized=ZERO):
     return dict(headBlockHash=head, safeBlockHash=finalized, finalizedBlockHash=finalized)
+
+
+def check_sync_receipt(directory):
+    # Signed by the development account with Geth for chain 31337.
+    one = (
+        "0xf8680184773594008252089400000000000000000000000000000000000000428301e2408082f4f5a0ca3404501e56"
+        "d9379500af12338a8eb6a5c53a27983a3be531d43225927a063ba075015467ed9c7009afce96e6374d19a0112fe649ed"
+        "e4ccc0a535a5bd4c5c12f6")
+    two = (
+        "0xf8680284773594008252089400000000000000000000000000000000000000428301e2408082f4f6a01cc49ee28830"
+        "fa4f3c1675959b00848851f629404b77781e394208f8abee5f5ca029fd6571608ff88533d76ac5caf21e7a1faa98b066"
+        "aeb25930b5bfe42472132a")
+    method = "eth_sendRawTransactionSync"
+    with start(directory) as rpc, ThreadPoolExecutor(max_workers=1) as pool:
+        first = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        assert rpc(method, one, 50, error=6)["data"] == "0x0"
+        assert rpc("txpool_status") == {"pending": "0x0", "queued": "0x0"}
+        waiting = pool.submit(rpc, method, RAW, 5000)
+        end = time.monotonic() + 3
+        while rpc("txpool_status")["pending"] != "0x1":
+            assert time.monotonic() < end
+            time.sleep(0.01)
+        # Saturating the wait slot must leave forkchoice available.
+        rpc(method, one, 50, error=-32005)
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(first), attrs)
+        block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+        assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+        assert not waiting.done()
+        rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        receipt = waiting.result(timeout=3)
+        assert receipt == rpc("eth_getTransactionReceipt", receipt["transactionHash"])
+        assert receipt["blockHash"] == block["blockHash"]
+        assert rpc(method, two, 50, error=6)["data"] == "0x1"
+        assert rpc("txpool_status")["queued"] == "0x0"
+        for raw in (one, two):
+            tx = rpc(method, raw, 20, error=4)["data"]
+            assert rpc("eth_getRawTransactionByHash", tx) == raw
+        assert rpc("txpool_status") == {"pending": "0x2", "queued": "0x0"}
 
 
 def check(directory):
@@ -318,5 +359,7 @@ if __name__ == "__main__":
         check(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_logs(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_sync_receipt(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_history(Path(folder))

@@ -126,7 +126,41 @@ bool authenticated(const bytes &key, std::string token) try {
 } catch (...) {
     return false;
 }
-Json dispatch(Node &node, const Json &req, bool authenticated_api = true) {
+// Keep one worker on each listener available for other calls, including
+// forkchoice. Release the node lock until new canonical receipts can exist.
+struct ReceiptWait {
+    std::unique_lock<std::mutex> &lock;
+    std::condition_variable_any &ready;
+    std::mutex &slot;
+    Json submit(Node &node, const Json &params) const {
+        require(params.is_array() && (params.size() == 1 || params.size() == 2),
+                "expected a transaction and optional timeout");
+        std::unique_lock reserve(slot, std::try_to_lock);
+        if (!reserve)
+            throw RpcError(-32005, "receipt waiter busy");
+        uint64_t ms = 2000;
+        if (params.size() == 2 && params[1].is_number_unsigned()) {
+            auto requested = params[1].get<uint64_t>();
+            if (requested && requested <= 10000)
+                ms = requested;
+        }
+        auto id = node.submit_immediate(data_of(params[0]));
+        using namespace std::chrono;
+        auto end = steady_clock::now() + milliseconds(ms);
+        for (;;) {
+            auto receipt = node.receipt(id);
+            if (!receipt.is_null())
+                return receipt;
+            auto now = steady_clock::now();
+            if (now >= end)
+                throw RpcError(4, "transaction receipt timeout", hex_data(id));
+            // A background peer import can also advance the canonical head.
+            ready.wait_until(lock, std::min(end, now + milliseconds(100)));
+        }
+    }
+};
+Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
+              const ReceiptWait *wait = nullptr) {
     Json response = {{"jsonrpc", "2.0"}, {"id", nullptr}};
     auto error = [&](int code, const char *msg) {
         response["error"] = {{"code", code}, {"message", msg}};
@@ -144,8 +178,11 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true) {
             !method.starts_with("net_") && !method.starts_with("web3_") &&
             !method.starts_with("txpool_"))
             throw RpcError(-32601, "Method not found");
-        response["result"] =
-            node.request(method, req.contains("params") ? req.at("params") : Json::array());
+        if (wait && method == "eth_sendRawTransactionSync")
+            response["result"] = wait->submit(node, req.at("params"));
+        else
+            response["result"] =
+                node.request(method, req.contains("params") ? req.at("params") : Json::array());
     } catch (const RpcError &e) {
         error(e.code, e.what());
         if (!e.data.is_null())
@@ -300,6 +337,7 @@ int serve(int argc, char **argv) {
             }
         });
     }
+    std::mutex engine_waiter, public_waiter;
     auto handle = [&](const httplib::Request &req, httplib::Response &res, bool engine) {
         if (engine && !authenticated(key, req.get_header_value("Authorization"))) {
             res.status = 401;
@@ -312,13 +350,14 @@ int serve(int argc, char **argv) {
                    {"id", nullptr},
                    {"error", {{"code", -32700}, {"message", "Parse error"}}}};
         else {
-            std::lock_guard guard(lock);
+            std::unique_lock guard(lock);
+            ReceiptWait wait{guard, ready, engine ? engine_waiter : public_waiter};
             if (request.is_array() && !request.empty() && request.size() <= 32) {
                 out = Json::array();
                 for (auto &item : request)
-                    out.push_back(dispatch(node, item, engine));
+                    out.push_back(dispatch(node, item, engine, &wait));
             } else
-                out = dispatch(node, request, engine);
+                out = dispatch(node, request, engine, &wait);
         }
         ready.notify_all();
         res.set_content(out.dump(), "application/json");

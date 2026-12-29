@@ -9,9 +9,10 @@ namespace eth {
 namespace {
 Revision fork(const std::string &name) {
     static const std::map<std::string, Revision> revisions{
-        {"byzantium", Revision::BYZANTIUM}, {"istanbul", Revision::ISTANBUL},
-        {"berlin", Revision::BERLIN},       {"cancun", Revision::CANCUN},
-        {"prague", Revision::PRAGUE},       {"osaka", Revision::OSAKA}};
+        {"frontier", Revision::FRONTIER}, {"byzantium", Revision::BYZANTIUM},
+        {"istanbul", Revision::ISTANBUL}, {"berlin", Revision::BERLIN},
+        {"cancun", Revision::CANCUN},     {"prague", Revision::PRAGUE},
+        {"osaka", Revision::OSAKA}};
     return revisions.at(name);
 }
 Json decode_value(View &input, unsigned depth = 0) {
@@ -64,9 +65,36 @@ void check(const Json &test) {
         require(root == field<Hash>(test.at("root")), "secure trie root");
         return;
     }
+    if (test.contains("dump")) {
+        Store store;
+        for (auto &entry : test.at("dump"))
+            require(store.save(data_of(entry.at("val"))) == field<Hash>(entry.at("key")), "node hash");
+        for (auto &entry : test.at("accounts")) {
+            auto key = nibbles(data_of(entry.at("key")));
+            auto encoded = lookup(store, field<Hash>(test.at("root")), key);
+            auto fields = single_list(encoded);
+            auto nonce = take(fields);
+            auto balance = take(fields);
+            auto storage = take(fields);
+            auto code = take(fields);
+            require(nonce.payload.empty() && balance.payload == data_of(entry.at("balance")) &&
+                        storage.payload.empty() && fixed<Hash>(code.payload) == digest(View{}) &&
+                        fields.empty(),
+                    "legacy trie account");
+        }
+        return;
+    }
+    if (test.contains("header")) {
+        Chain c;
+        c.fixed_rules = Rules{Revision::BYZANTIUM, {0, 0, 1}};
+        auto raw = data_of(test.at("header"));
+        auto header = Header::decode(raw, c);
+        require(header.encode() == raw && header.number == test.at("number"), "header round-trip");
+        return;
+    }
     if (test.contains("chain")) {
         Chain c;
-        c.fixed_rules = Rules{Revision::CANCUN, {3, 6, 3338477}};
+        c.fixed_rules = Rules{fork(test.value("fork", "cancun")), {3, 6, 3338477}};
         auto raw = data_of(test.at("chain"));
         View data = raw;
         size_t count = 0;
@@ -75,10 +103,14 @@ void check(const Json &test) {
             auto item = take(data);
             auto b = Block::decode(item.raw, c);
             require(b.encode() == item.raw, "block round-trip");
-            require(b.h.number == int64_t(++count) && (count == 1 || prior == b.h.parent_hash),
+            auto number = test.value("first", int64_t(1)) + int64_t(count++);
+            require(b.h.number == number && (count == 1 || prior == b.h.parent_hash),
                     "disconnected chain");
+            require(ordered_root(b.txs) == b.h.tx_root, "transaction trie");
+            if (test.contains("transactions"))
+                require(b.txs.size() == test.at("transactions"), "transaction count");
             prior = b.h.hash;
-            const auto key = std::to_string(count);
+            const auto key = std::to_string(number);
             if (test.at("hashes").contains(key))
                 require(prior == field<Hash>(test.at("hashes").at(key)), "block hash");
         }
@@ -114,6 +146,8 @@ void check(const Json &test) {
     if (test.at("output").is_null()) {
         // Malformed lengths use GasCostMax in evmone, while malformed
         // points fail in the execution stage. Both must consume all gas.
+        if (test.value("exceeds_gas", false))
+            require(result.status_code == EVMC_OUT_OF_GAS, "expected out of gas");
         require(
             (result.status_code == EVMC_PRECOMPILE_FAILURE || result.status_code == EVMC_OUT_OF_GAS) &&
                 result.gas_left == 0 && result.output_size == 0,

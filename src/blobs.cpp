@@ -121,7 +121,7 @@ void append_proofs(Json &proofs, const BlobData &item) {
         proofs.push_back(hex_data(View{item.proofs}.substr(pos, proof_bytes)));
 }
 } // namespace
-Hash Node::admit(bytes wire, bool restore, const Hash *expected) {
+Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate) {
     auto head = db.header(db.tag("latest"));
     auto rules = db.chain.at(head.timestamp);
     auto tx = unpack(std::move(wire), head.rev);
@@ -152,6 +152,19 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected) {
         tx.tip_cap = signed_tx.max_priority_gas_price;
         auto nonce = state.get_account(signed_tx.sender).value_or(StateView::Account{}).nonce;
         state.check();
+        if (immediate && tx.nonce > nonce) {
+            // Synchronous submissions cannot sit behind a gap. Include any
+            // contiguous prefix already pending for this sender.
+            std::unordered_set<uint64_t> pending_nonces;
+            for (auto &item : pool)
+                if (item.sender == tx.sender)
+                    pending_nonces.insert(item.nonce);
+            auto next = nonce;
+            while (next < tx.nonce && pending_nonces.contains(next))
+                ++next;
+            if (next < tx.nonce)
+                throw RpcError(6, "nonce gap", qty(next));
+        }
         if (tx.nonce < nonce || tx.nonce == UINT64_MAX || tx.nonce - nonce > 1024)
             throw RpcError(-32000, "nonce outside pool window");
         // Check the remaining admission rules even for a future nonce. The

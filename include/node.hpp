@@ -96,7 +96,7 @@ class Node {
     std::deque<std::pair<std::string, Json>> pending;
     std::deque<PoolTx> pool, recent_blobs;
     size_t pool_bytes = 0, recent_count = 0;
-    Hash admit(bytes, bool restore = false, const Hash *expected = nullptr);
+    Hash admit(bytes, bool restore = false, const Hash *expected = nullptr, bool immediate = false);
     void recover_pool();
     unsigned connected = 0;
     std::string enode;
@@ -128,6 +128,8 @@ class Node {
     explicit Node(const Json &fixture);
     Node(const Json &spec, View chain_rlp, unsigned jobs);
     Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);
+    Hash submit_immediate(bytes wire) { return admit(std::move(wire), false, nullptr, true); }
+    Json receipt(const Hash &hash) { return transaction(hash, Lookup::Receipt); }
     Hash sync_target() const;
     std::shared_ptr<PeerListener> listen_peers(const std::string &, int, unsigned, std::mutex &);
     void run_peers(const std::string &binary, const std::vector<std::string> &, unsigned, std::mutex &,
