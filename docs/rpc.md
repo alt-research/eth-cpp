@@ -46,6 +46,16 @@ By default `eth_accounts` returns an empty array. [Development wallet mode](wall
 
 Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByHash` and `debug_traceBlockByNumber` on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
 
+## Fee history and estimates
+
+`eth_feeHistory` returns up to 1,024 blocks of header data, or up to 128 blocks with reward percentiles. Both fee arrays include one extra value for the next block.
+
+* `eth_baseFee` matches the last entry of `baseFeePerGas` for `latest`. The first London block has a base fee of 1 gwei per gas regardless of parent utilization, following [Geth's height check](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasprice/feehistory.go#L92).
+* `eth_blobBaseFee` matches the last entry of `baseFeePerBlobGas` for `latest`. The [execution API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/fee_market.yaml#L29-L38) projects using the newest requested block's timestamp. When the blob schedule changes at the child, its actual fee can differ. A historical query ending at the parent still returns the original projection.
+* After Snap sync, rewards start at the earliest retained block with both a body and receipts. Check `oldestBlock` for a shortened result. If the entire range predates available receipts, the RPC returns error `4444`, consistent with [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/fee_market.rs#L722-L742). Pass `[]` for the percentiles to request just header data across the pivot.
+
+`eth_maxPriorityFeePerGas` uses the gas-weighted median tip of the most recent nonempty block with receipts in the last 20 blocks, or zero when none qualifies. `eth_gasPrice` adds this suggestion to `eth_baseFee`.
+
 ## Account and transaction lookups
 
 These read-only [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs) work on the Engine, application and mainnet archive listeners.

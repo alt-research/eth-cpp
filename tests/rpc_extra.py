@@ -4,14 +4,93 @@ import http.client
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 
 from engine import (HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, RAW, SENDER, TO, ZERO,
                     extended_genesis, fc, start)
+from inclusion import genesis as fork_genesis
+from prune import head as set_head, proposal, submit
+
+
+def fee_forks(directory):
+    directory.mkdir()
+    genesis, blocks = directory / "genesis.json", directory / "empty.rlp"
+    blocks.write_bytes(b"")
+    queries = [("eth_feeHistory", ["0x1", "latest", []]), ("eth_baseFee", []),
+               ("eth_gasPrice", []), ("eth_blobBaseFee", [])]
+    data = "".join(json.dumps(dict(jsonrpc="2.0", id=i, method=m, params=p)) + "\n"
+                   for i, (m, p) in enumerate(queries))
+    # The first London block has a fixed fee even with an empty parent.
+    for height, current, projected in ((2, 0, 0), (1, 0, 10**9), (0, 10**9, 875_000_000)):
+        config = dict(chainId=31337, berlinBlock=0, londonBlock=height, terminalTotalDifficulty=10**15)
+        genesis.write_text(json.dumps(dict(config=config, gasLimit="0x1c9c380",
+                                           difficulty="0x100000", alloc={})))
+        output = subprocess.check_output([sys.argv[1], "rpc-fixtures", genesis, blocks],
+                                         input=data, text=True, timeout=10)
+        history, base, price, blob = [json.loads(line)["result"] for line in output.splitlines()]
+        assert history["baseFeePerGas"] == [hex(current), hex(projected)], (height, history)
+        assert base == price == hex(projected)
+        assert history["baseFeePerBlobGas"] == ["0x0", blob] and blob == "0x0"
+
+    # A timestamp fork uses the parent's schedule for the projection. With
+    # 64 excess blobs, Cancun projects 61 at fraction 3338477. Prague instead
+    # starts with 58 at fraction 5007716, then projects 52 at that fraction.
+    g = fork_genesis()
+    g["config"] = dict(extended_genesis()["config"], pragueTime=12)
+    g["excessBlobGas"] = hex(64 * 131072)
+    with start(directory, genesis=g) as rpc:
+        before = rpc("eth_feeHistory", "0x1", "latest", [])
+        assert before["baseFeePerBlobGas"] == ["0xc", "0xa"]
+        assert rpc("eth_blobBaseFee") == "0xa"
+        head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(head), attrs)
+        result = rpc("engine_getPayloadV4", choice["payloadId"])
+        block = result["executionPayload"]
+        assert block["excessBlobGas"] == hex(58 * 131072)
+        assert rpc("engine_newPayloadV4", block, [], ZERO, result["executionRequests"])["status"] == "VALID"
+        rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        assert rpc("eth_feeHistory", "0x1", "0x0", []) == before
+        after = rpc("eth_feeHistory", "0x2", "latest", [])
+        assert after["baseFeePerBlobGas"] == ["0xc", "0x4", "0x3"]
+        assert rpc("eth_blobBaseFee") == "0x3"
+    print("London and Prague fee projections passed")
+
+
+def fee_retention(directory):
+    directory.mkdir()
+    with start(directory) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        rpc("eth_sendRawTransaction", RAW)
+        pivot = submit(rpc, proposal(rpc, origin, 1))
+        set_head(rpc, pivot)
+        set_head(rpc, submit(rpc, proposal(rpc, pivot, 2)))
+        headers = rpc("eth_feeHistory", "0x3", "latest", [])
+        newest = rpc("eth_feeHistory", "0x1", "latest", [50])
+        assert newest["oldestBlock"] == "0x2" and newest["reward"] == [["0x0"]]
+        assert int(rpc("eth_maxPriorityFeePerGas"), 16) > 0
+
+    # Recreate Snap's retained data at pivot 1. The pivot body survives,
+    # but receipt history begins at 2. No live peer or sync is needed here.
+    with closing(sqlite3.connect(directory / "chain.sqlite")) as db, db:
+        db.execute("INSERT INTO kv VALUES(?, ?)", (b"snapshot", bytes.fromhex("c20101")))
+        receipt = b"r" + bytes.fromhex(pivot[2:])
+        deleted = db.execute("DELETE FROM kv WHERE k=?", (receipt,))
+        assert deleted.rowcount == 1
+    with start(directory) as rpc:
+        assert rpc("eth_capabilities")["receipts"]["oldestBlock"] == "0x2"
+        assert rpc("eth_feeHistory", "0x3", "latest", []) == headers
+        assert rpc("eth_feeHistory", "0x3", "latest", [50]) == newest
+        rpc("eth_feeHistory", "0x1", "0x1", [50], error=4444)
+        assert rpc("eth_maxPriorityFeePerGas") == "0x0"
+        assert rpc("eth_gasPrice") == rpc("eth_baseFee")
+    print("Fee history and suggestions respect the Snap receipt boundary")
 
 
 def overrides(directory):
@@ -382,6 +461,8 @@ def historical(chain):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
+        fee_forks(Path(folder) / "fees")
+        fee_retention(Path(folder) / "fee-retention")
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
         websocket_checks(Path(folder) / "ws")

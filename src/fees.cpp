@@ -2,6 +2,15 @@
 
 namespace eth {
 namespace {
+uint64_t child_base_fee(const Chain &chain, const Header &h) {
+    if (h.rev < Revision::LONDON) {
+        // The first London header uses the initial fee, independent of parent gas usage.
+        const auto next = chain.revision(h.timestamp, uint64_t(h.number) + 1);
+        return next >= Revision::LONDON ? 1'000'000'000 : 0;
+    }
+    return calc_base_fee(h.gas_limit, h.gas_used, h.base_fee);
+}
+
 uint256 child_blob_fee(const Header &h, const BlobParams &bp) {
     if (h.rev < Revision::CANCUN)
         return 0;
@@ -61,18 +70,20 @@ std::vector<uint256> rewards(Database &db, const Hash &id, const std::vector<dou
 } // namespace
 
 Json Node::fees(const std::string &method, const Json &params) {
+    // Snap keeps headers before the pivot but lacks receipts through the pivot.
+    const auto reward_floor = std::max(db.block_floor, db.receipt_floor);
     if (method != "eth_feeHistory") {
         require(params.empty(), "no parameters expected");
         auto h = db.header(db.tag("latest"));
         if (method == "eth_blobBaseFee")
             return qty(child_blob_fee(h, db.chain.at(h.timestamp).blob));
-        auto base = calc_base_fee(h.gas_limit, h.gas_used, h.base_fee);
+        auto base = child_base_fee(db.chain, h);
         if (method == "eth_baseFee")
             return qty(base);
         // The priority fee is a local suggestion. Use the latest nonempty
         // block's gas-weighted median within a bounded lookback.
         uint256 premium{};
-        for (int i = 0; i < 20 && h.number > 0; ++i) {
+        for (int i = 0; i < 20 && h.number > 0 && h.number >= reward_floor; ++i) {
             if (h.tx_root != EMPTY_MPT_HASH) {
                 premium = rewards(db, h.hash, {50}).front();
                 break;
@@ -100,6 +111,11 @@ Json Node::fees(const std::string &method, const Json &params) {
         throw RpcError(-32001, "Unknown block");
     auto h = db.header(id);
     require(db.canonical(h.number) == id, "noncanonical newest block");
+    if (!points.empty()) {
+        if (h.number < reward_floor)
+            throw RpcError(4444, "Pruned history unavailable");
+        count = std::min(count, uint64_t(h.number - reward_floor) + 1);
+    }
     count = std::min<uint64_t>({count, uint64_t(h.number) + 1, points.empty() ? 1024u : 128u});
     auto oldest = uint64_t(h.number) + 1 - count;
     Json out{{"oldestBlock", qty(oldest)}};
@@ -119,7 +135,7 @@ Json Node::fees(const std::string &method, const Json &params) {
             out["reward"].push_back(std::move(values));
         }
     }
-    out["baseFeePerGas"].push_back(qty(calc_base_fee(h.gas_limit, h.gas_used, h.base_fee)));
+    out["baseFeePerGas"].push_back(qty(child_base_fee(db.chain, h)));
     out["baseFeePerBlobGas"].push_back(qty(child_blob_fee(h, db.chain.at(h.timestamp).blob)));
     return out;
 }
