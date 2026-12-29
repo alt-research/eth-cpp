@@ -18,7 +18,7 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-Both Linux builds at [aa37269](https://github.com/jiayaoqijia/eth-cpp/commit/aa3726951ea7c56b8fbe93da25c807d4821ba89d) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 19 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
+Both Linux builds at [682bbed](https://github.com/jiayaoqijia/eth-cpp/commit/682bbed49740d8890ca64340ccb26150b6051023) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 19 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
 
 [The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are outside this replay path, as described in the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
 
@@ -68,6 +68,7 @@ creation gas and the minimum replacement fee.
 | Besu eth/simulateV1 | 8 / 17 | 17 / 17 with the call gas cap set to 150 million |
 | Besu testing_buildBlockV1 | 11 / 11 | Historical headers and seeded pool as described below |
 | [Besu Engine acceptance](upstream-vectors.md#besu-engine-acceptance) | 43 / 81 | 56 / 81 binding opaque payload IDs. With the same 60 million gas target, 67 / 81 including all 11 successful payload builds. Both builds accepted all 10 valid submissions and rejected 10 altered hashes. |
+| [Besu block access lists](upstream-vectors.md#besu-block-access-lists) | 15 / 22 | All 45 raw blocks and 11 list commitments matched. Four diagnostics, two genesis queries and one pending query differed. |
 | [Geth native tracers](../tools/trace_vectors.py) | 65 / 81 | 81 / 81 through the original Go types |
 | [Erigon native tracers](../tools/trace_vectors.py) | 63 / 77 | 77 / 77 through the original Go types, with some overlap with Geth |
 | Reth rpc-compat | 20 / 24 | 24 / 24 with legacy log output |
@@ -148,7 +149,7 @@ build/eth-cpp fixtures .cache/refs/ethrex/tooling/ef_tests/runners/tests/fixture
 ETHCPP_RLPX="$PWD/.cache/rpc-spec/eth-rlpx" bash tools/rattle_tests.sh build/eth-cpp --all
 ```
 
-Run the following checks individually. The strict Reth, raw trace, cross-client vector, default Besu simulation, Besu Engine, full eth-rattle, evmone and legacy blockchain commands exit nonzero on the differences described above.
+Run the following checks individually. The strict Reth, raw trace, cross-client vector, default Besu simulation, Besu Engine, Besu block access lists, full eth-rattle, evmone and legacy blockchain commands exit nonzero on the differences described above.
 
 ```sh
 refs=.cache/refs
@@ -161,6 +162,7 @@ python3 tools/typed_trace_vectors.py build/trace-vectors
 python3 tools/besu_tests.py build/eth-cpp --suite eth/simulateV1
 ETHCPP_RPC_GAS_CAP=150000000 python3 tools/besu_tests.py build/eth-cpp --suite eth/simulateV1
 python3 tools/besu_tests.py build/eth-cpp --suite testing_buildBlockV1
+python3 tools/besu_bal.py build/eth-cpp
 python3 tools/besu_engine.py build/eth-cpp
 python3 tools/besu_engine.py build/eth-cpp --bind-payload-ids --builder-gas-limit 60000000
 build/eth-cpp fixtures --jobs 4 "$refs/tests/TransactionTests"

@@ -1004,6 +1004,35 @@
       "seed public transfer from 06_with_transaction.json"
     ]
   },
+  "besuBlockAccessLists": {
+    "pin": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+    "passed": 15,
+    "failed": 7,
+    "suites": {
+      "pre_amsterdam": {
+        "passed": 5,
+        "failed": 0,
+        "differences": [],
+        "raw_blocks": 35,
+        "bal_commitments": 0
+      },
+      "amsterdam": {
+        "passed": 10,
+        "failed": 7,
+        "differences": [
+          "eth_getBlockAccessList_invalidParams.json",
+          "eth_getBlockAccessList_missingParams.json",
+          "eth_getBlockAccessList_prunedHistory.json",
+          "debug_getRawBlockAccessList_invalidParams.json",
+          "debug_getRawBlockAccessList_missingParams.json",
+          "debug_getRawBlockAccessList_pending.json",
+          "debug_getRawBlockAccessList_prunedHistory.json"
+        ],
+        "raw_blocks": 10,
+        "bal_commitments": 11
+      }
+    }
+  },
   "rethRpcCompatLegacyLogs": {
     "files": 24,
     "passed": 24,
@@ -1171,12 +1200,12 @@
     }
   },
   "mainnetHistory": {
-    "number": 925695,
-    "hash": "0x4b7e2e7fe450f19bcfc06237a205117736eee3af3f334ba785d7dc07daef3341",
-    "stateRoot": "0x19cd28a26156f8a4f133a069fb1b4ffdfea2c91da3022362a388478af59cfc83",
-    "totalDifficulty": "0x5772ae8e568c6531",
-    "transactions": 1424261,
-    "ommers": 75258,
+    "number": 958463,
+    "hash": "0xb0a860398419577792c13530d0a8ebd79cfff1b78cd604cc357625f414c49f1d",
+    "stateRoot": "0xb6ff59eeb59f012cedaab88c45ee10800931937c18a0643e618dcee8913a27c9",
+    "totalDifficulty": "0x5c66aa83a8d6e71d",
+    "transactions": 1518587,
+    "ommers": 77441,
     "linuxAndMacMatched": true,
     "linuxAlreadyPresentOnRestart": 98304,
     "linuxRestartTestHeight": 204799
@@ -1249,17 +1278,17 @@
     }
   },
   "linuxBackendRetest": {
-    "source": "aa3726951ea7c56b8fbe93da25c807d4821ba89d",
+    "source": "682bbed49740d8890ca64340ccb26150b6051023",
     "platform": "Linux x86-64",
     "levm": {
-      "linuxBinarySHA256": "d8d9799c083a8f7ce9bcd467d5a5b1119cc7b91728bbd9c4bff94826e3cc3457",
+      "linuxBinarySHA256": "4b8474fe16b3c1808c83c759989963635fece123d2a3bed819ae0d0605e1cbf2",
       "ctestsPassed": 19,
       "executionSpecRuns": 925991,
       "failed": 0,
       "skipped": 0
     },
     "native": {
-      "linuxBinarySHA256": "8eb897beff156c953f5b113ef757c3638429b5d340f1a04239527a5a9cd02cb5",
+      "linuxBinarySHA256": "e9fc0977bf644dbde1fdbdd149c872a5ccbff1958094fad4ecbb152faae702dd",
       "ctestsPassed": 19,
       "executionSpecRuns": 925991,
       "failed": 0,
