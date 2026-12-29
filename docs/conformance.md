@@ -33,8 +33,8 @@ pairings involving eth-cpp reached the target head at block 3,000. Of its
 nine Snap-mode pairings, seven transferred snapshots and two used full
 execution. Geth and Nethermind timed out receiving from Besu in Snap mode.
 The [receiver logs](hive.md#receiver-paths-at-681ff9f) document each path.
-The [nine-suite retest](hive.md#nine-suite-retest) at `aa37269` reproduced
-all counts and the same five failures.
+The [nine-suite retests](hive.md#nine-suite-retest) at `aa37269` and
+`3172ff7` reproduced all counts and the same five failures.
 
 The table includes simulator setup. Removing 18 setup entries leaves 955 of
 960 passing cases. The [results file](conformance.json) records the client and

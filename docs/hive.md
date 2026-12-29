@@ -59,13 +59,14 @@ state transfer from full execution in the successful cases.
 
 ### Nine-suite retest
 
-The [aa37269](https://github.com/jiayaoqijia/eth-cpp/commit/aa3726951ea7c56b8fbe93da25c807d4821ba89d)
-retest on December 29 UTC reproduced every suite count above. All 11 full
+Two runs on December 29 UTC at [aa37269](https://github.com/jiayaoqijia/eth-cpp/commit/aa3726951ea7c56b8fbe93da25c807d4821ba89d)
+and [3172ff7](https://github.com/jiayaoqijia/eth-cpp/commit/3172ff7d00843711f70436978d454399e35c8d57)
+reproduced every suite count above. In each run all 11 full
 sync pairings and all nine Snap-mode pairings involving the C++ client
 passed. Each client pair counts once even when both ends run eth-cpp.
 The same three GraphQL cases and two Besu-source Snap cases failed, so
 the runner exited nonzero. The [results file](conformance.json) records
-the executable and transport digests under `dockerHiveMatrixRetest`.
+the latest executable and transport digests under `dockerHiveMatrixRetest`.
 The receiver path breakdown below describes the earlier run.
 
 ## Engine reruns

@@ -1200,12 +1200,12 @@
     }
   },
   "mainnetHistory": {
-    "number": 991231,
-    "hash": "0xda25b7bcf7290a7373eeeb23f62a4c91e203f50e9890625cbb8414232a33fd16",
-    "stateRoot": "0x8a4d69d02ac95c55b19827da5a53f4cdd21744a71a5b2892bf3c426a8de7b5a8",
-    "totalDifficulty": "0x61944e8f3525b725",
-    "transactions": 1641754,
-    "ommers": 79726,
+    "number": 1023999,
+    "hash": "0x68d2f6c41f7cba74da11b396d32f1f82f8280015be381db7e7518fc34e9c2c07",
+    "stateRoot": "0x21aedee63418d65b1baec1c2d4d514c99319ab47cbbb3cc71b204b902b458faa",
+    "totalDifficulty": "0x6738bb81c0631ad5",
+    "transactions": 1759023,
+    "ommers": 82072,
     "linuxAndMacMatched": true,
     "linuxAlreadyPresentOnRestart": 98304,
     "linuxRestartTestHeight": 204799
@@ -1484,10 +1484,10 @@
   },
   "dockerHiveMatrixRetest": {
     "dateUTC": "2026-12-29",
-    "source": "aa3726951ea7c56b8fbe93da25c807d4821ba89d",
+    "source": "3172ff7d00843711f70436978d454399e35c8d57",
     "platform": "Linux x86-64",
-    "binarySHA256": "d8d9799c083a8f7ce9bcd467d5a5b1119cc7b91728bbd9c4bff94826e3cc3457",
-    "transportSHA256": "e834fa31eb3be081e20e13b605fd0f996fc5aff85cd7d69bf88c5d554fcf9d0d",
+    "binarySHA256": "5341d7064ac3367d9aaa5306a081e253d6f9c7edbc53a14a83c555e07febf7b4",
+    "transportSHA256": "64b86c490669d83fd22ce336a055f3e3b66c14757595d9f57340741c9b3c1a55",
     "resultsIncludeLoaders": true,
     "suites": {
       "sync": {
