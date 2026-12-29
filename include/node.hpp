@@ -171,6 +171,14 @@ class Node {
         std::optional<std::vector<bytes>> listed;
         size_t size;
     };
+    // Only fully executed, durably saved Engine submissions enter this table.
+    // A different block at the same height simply replaces the older entry.
+    struct ValidatedPayload {
+        Hash hash;
+        std::optional<Hash> list;
+        std::optional<bool> satisfied;
+    };
+    std::array<std::optional<ValidatedPayload>, 64> validated_payloads;
     std::deque<Waiting> waiting;
     size_t waiting_bytes = 0;
     std::deque<std::pair<Hash, Hash>> rejected;

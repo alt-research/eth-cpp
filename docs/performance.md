@@ -341,3 +341,46 @@ execution. The full-cycle results were close.
 python3 tools/engine_bench.py "$current" "$previous" --keep-alive --warmup 32 --rounds 12 --retries 384
 python3 tools/engine_bench.py "$current" "$previous" --keep-alive --warmup 256 --rounds 8 --blocks 128
 ```
+
+### Repeating validated payloads
+
+Both backends now reuse successful Engine submissions in a 64-entry
+table indexed by height. Each retry must pass [payload decoding](../src/block.cpp)
+and the full header hash check. The [importer](../src/node.cpp) checks
+the ordered blob hashes separately, as required by the [Cancun Engine API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3).
+Like [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L2751-L2777),
+the node requires evidence of execution for this exact block. A successful
+SQLite commit populates the entry. A snapshot header alone cannot do so.
+
+A changed V6 inclusion list forces another execution, following
+[eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/node.rs#L1220-L1240).
+The key covers the eligible transactions in order after removing duplicates.
+Witness requests always execute. Restarting clears the table and preserves
+the last durable inclusion result. The [restart and write tests](../tests/inclusion.py)
+counted four writes for nine valid submissions, including two changes of list
+and one witness request. Before this change the same sequence wrote nine times.
+
+The [benchmark](../tools/engine_bench.py) imported two signed log-producing
+calls in one block and submitted that block again over authenticated loopback
+HTTP with connection reuse. V6 included both transactions in its list. Every
+reply had to equal the first and the canonical head had to remain unchanged.
+Both builds produced the same block for each fork.
+
+| macOS arm64, median requests/s | Earlier (`029b53e`) | Updated | Ratio |
+| --- | ---: | ---: | ---: |
+| Cancun V3, LEVM-enabled build | 4,171 | 9,421 | 2.26× |
+| Cancun V3, standalone C++ | 4,126 | 9,171 | 2.22× |
+| Bogota V6, LEVM | 3,937 | 8,520 | 2.16× |
+| Bogota V6, standalone C++ | 3,391 | 8,472 | 2.50× |
+
+The updated builds were faster in all 32 paired rounds. A control with fresh
+blocks and eight withdrawals per block measured 624.3 versus 623.9 complete
+Engine cycles per second on the LEVM-enabled build. This gain applies to
+retries. Both builds use evmone on Cancun. Other verification jobs ran during
+the test. [Raw timings](engine-retries.json) include both executable digests.
+
+```sh
+python3 tools/engine_bench.py "$current" "$previous" --keep-alive --rounds 8 --warmup 32 --payload-retries 256
+python3 tools/engine_bench.py "$current" "$previous" --keep-alive --rounds 8 --warmup 32 --payload-retries 256 --bogota
+python3 tools/engine_bench.py "$current" "$previous" --keep-alive --rounds 6 --blocks 128
+```

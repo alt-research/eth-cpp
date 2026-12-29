@@ -218,7 +218,13 @@ def check(root, client, fixture, fork):
         submit = "engine_newPayloadV" + ("5" if amsterdam else "4" if modern else "3")
         extra = [response["executionRequests"]] if modern else []
         assert rpc(submit, block, [ZERO], ZERO, *extra)["status"] == "INVALID"
-        assert rpc(submit, block, [versioned], ZERO, *extra)["status"] == "VALID"
+        accepted = rpc(submit, block, [versioned], ZERO, *extra)
+        assert accepted["status"] == "VALID"
+        # Versioned hashes are separate from the verified execution block.
+        for hashes in ([], [ZERO], [versioned, versioned]):
+            bad = rpc(submit, block, hashes, ZERO, *extra)
+            assert bad["status"] == "INVALID" and bad["latestValidHash"] is None
+        assert rpc(submit, block, [versioned], ZERO, *extra) == accepted
         assert rpc(method, fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
         assert rpc("txpool_status")["pending"] == "0x0"
         assert rpc("eth_getTransactionReceipt", txid)["blobGasUsed"] == "0x20000"

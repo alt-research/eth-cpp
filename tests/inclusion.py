@@ -104,6 +104,47 @@ def check(root):
         assert choice["payloadStatus"]["inclusionListSatisfied"] is False, choice
 
 
+def retry(root):
+    # Count writes on this disposable chain to distinguish a fast response
+    # from a correct response obtained by running and saving the block again.
+    with start(root, genesis=genesis()) as rpc:
+        first = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        skipped = build(rpc, first, attrs(1, []))
+    with closing(sqlite3.connect(root / "chain.sqlite")) as db:
+        db.executescript("""
+            CREATE TABLE outcomes(value BLOB);
+            CREATE TRIGGER watch_list AFTER INSERT ON kv
+            WHEN length(NEW.k)=33 AND substr(NEW.k,1,1)=x'69'
+            BEGIN INSERT INTO outcomes VALUES(NEW.v); END;
+        """)
+    with start(root, genesis=genesis(), keep_alive=True) as rpc:
+        block = skipped["executionPayload"]
+        requests = skipped["executionRequests"]
+        first_result = payload(rpc, skipped, [HASH_CALL])
+        assert first_result["inclusionListSatisfied"] is False
+        for items in ([HASH_CALL], [HASH_CALL, HASH_CALL, "0x06c0"]):
+            assert payload(rpc, skipped, items) == first_result
+        wrong = rpc("engine_newPayloadV6", block, [ZERO], ZERO, requests, [HASH_CALL])
+        assert wrong["status"] == "INVALID" and wrong["inclusionListSatisfied"] is None
+        for bad in (dict(block, stateRoot=ZERO), dict(block, blockAccessList="0x01"),
+                    dict(block, transactions=["0x"])):
+            assert payload(rpc, dict(skipped, executionPayload=bad), [HASH_CALL])["status"] == "INVALID"
+        assert payload(rpc, skipped, [HASH_CALL]) == first_result
+        # List changes must update the result even when the hash is unchanged.
+        assert payload(rpc, skipped, [])["inclusionListSatisfied"] is True
+        assert payload(rpc, skipped, [])["inclusionListSatisfied"] is True
+        assert payload(rpc, skipped, [HASH_CALL]) == first_result
+        status = rpc("engine_forkchoiceUpdatedV5", fc(block["blockHash"]), None)["payloadStatus"]
+        assert status == first_result
+        # The retry shortcut cannot generate an execution witness.
+        witness = rpc("engine_newPayloadWithWitnessV6", block, [], ZERO, requests, [HASH_CALL])
+        assert witness.pop("witness").startswith("0x") and witness == first_result
+        assert payload(rpc, skipped, [HASH_CALL]) == first_result
+    with closing(sqlite3.connect(root / "chain.sqlite")) as db:
+        writes = [int.from_bytes(row[0], "big") for row in db.execute("SELECT value FROM outcomes ORDER BY rowid")]
+        assert writes == [0, 1, 0, 0], writes
+
+
 def restart(root):
     def choose(rpc, head, expected):
         status = rpc("engine_forkchoiceUpdatedV5", fc(head), None)["payloadStatus"]
@@ -168,6 +209,6 @@ def withdrawals(root):
 
 
 if __name__ == "__main__":
-    for test in [check, withdrawals, restart]:
+    for test in [check, withdrawals, restart, retry]:
         with tempfile.TemporaryDirectory() as path:
             test(Path(path))

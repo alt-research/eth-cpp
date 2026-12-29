@@ -38,9 +38,9 @@ bool supplied(const Json &obj, const char *key) {
     auto it = obj.find(key);
     return it != obj.end() && !it->is_null();
 }
-// While the parent is missing, execution cannot check expectedBlobVersionedHashes.
-// Cancun still requires an immediate, ordered comparison against the payload.
-void check_sync_blobs(const Block &b) {
+// When execution is deferred or a validated block is resubmitted, Cancun
+// still requires an ordered comparison of the separately supplied blob hashes.
+void check_payload_blobs(const Block &b) {
     if (!b.expected_blobs)
         return;
     auto &expected = *b.expected_blobs;
@@ -324,13 +324,27 @@ Json Node::process_payload(Block &b, const std::optional<std::vector<bytes>> &li
         return reject(*bad, "invalid ancestor");
     const bool known = db.has(b.h.parent_hash);
     auto p = known ? db.header(b.h.parent_hash) : Header{};
-    if (!known || p.number < db.state_floor) {
+    auto valid = [&](std::optional<bool> satisfied) {
+        auto response = status("VALID", hex_data(b.h.hash));
+        if (satisfied)
+            response["inclusionListSatisfied"] = *satisfied;
+        return response;
+    };
+    // Block::payload has already recomputed the header hash and its body
+    // commitments. A list is independent of the block. Bind its eligible
+    // transactions in order and distinguish an empty V6 list from no list.
+    auto &recent = validated_payloads[uint64_t(b.h.number) % validated_payloads.size()];
+    std::optional<Hash> list;
+    const bool syncing = !known || p.number < db.state_floor;
+    if (!syncing && listed)
+        list = listed->empty() ? EmptyListHash : digest(rlp::encode(*listed));
+    if (syncing || (!raw_witness && recent && recent->hash == b.h.hash && recent->list == list)) {
         try {
-            check_sync_blobs(b);
+            check_payload_blobs(b);
         } catch (const Invalid &e) {
             return status("INVALID", nullptr, e.what());
         }
-        return status("SYNCING");
+        return syncing ? status("SYNCING") : valid(recent->satisfied);
     }
     auto history = db.history(p);
     auto store = db.state();
@@ -358,15 +372,13 @@ Json Node::process_payload(Block &b, const std::optional<std::vector<bytes>> &li
         satisfied = appendable(snapshot, p, b, result, *listed, false).empty();
     }
     db.save(b, result, store, {}, satisfied);
+    recent = ValidatedPayload{b.h.hash, list, satisfied};
     auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     ++valid_blocks;
     block_seconds += elapsed;
     for (size_t i = 0; i < buckets.size(); ++i)
         bucket_count[i] += elapsed <= buckets[i];
-    auto response = status("VALID", hex_data(b.h.hash));
-    if (satisfied)
-        response["inclusionListSatisfied"] = *satisfied;
-    return response;
+    return valid(satisfied);
 }
 void Node::resume_payloads() {
     while (!waiting.empty()) {

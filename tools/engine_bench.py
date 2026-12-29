@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Measure complete Engine cycles or repeated forkchoice requests on disposable chains."""
+"""Measure complete Engine cycles or repeated forkchoice and newPayload requests on disposable chains."""
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import statistics
 import sys
@@ -10,7 +11,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-from engine import HASH_CONTRACT, RAW, TO, ZERO, extended_genesis, fc, start
+from engine import HASH_CONTRACT, LOG_CALLS, RAW, TO, ZERO, extended_genesis, fc, start
 
 
 def run(client, count, warmup, keep_alive=False):
@@ -78,6 +79,45 @@ def retry(client, count, warmup, keep_alive):
         return times, response
 
 
+def payload_retry(client, count, warmup, keep_alive, bogota):
+    import inclusion
+    spec = inclusion.genesis() if bogota else extended_genesis()
+    with tempfile.TemporaryDirectory() as folder, start(
+            Path(folder), client, spec, keep_alive=keep_alive) as rpc:
+        head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        calls = [raw for _, raw in LOG_CALLS]
+        for raw in calls:
+            rpc("eth_sendRawTransaction", raw)
+        if bogota:
+            built = inclusion.build(rpc, head, inclusion.attrs(1, calls))
+            request = ("engine_newPayloadV6", built["executionPayload"], [], ZERO,
+                       built["executionRequests"], calls)
+        else:
+            attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                         parentBeaconBlockRoot=ZERO, withdrawals=[])
+            choice = rpc("engine_forkchoiceUpdatedV3", fc(head), attrs)
+            built = rpc("engine_getPayloadV3", choice["payloadId"])
+            request = ("engine_newPayloadV3", built["executionPayload"], [], ZERO)
+        block = built["executionPayload"]
+        first = rpc(*request)
+        if (sorted(block["transactions"]) != sorted(calls) or first["status"] != "VALID" or
+                first["latestValidHash"] != block["blockHash"] or
+                (bogota and first["inclusionListSatisfied"] is not True)):
+            raise RuntimeError("invalid initial execution")
+        times = []
+        for i in range(warmup + count):
+            begin = time.perf_counter_ns()
+            result = rpc(*request)
+            elapsed = (time.perf_counter_ns() - begin) / 1e6
+            if result != first:
+                raise RuntimeError("payload retry changed status")
+            if i >= warmup:
+                times.append(elapsed)
+        if rpc("eth_getBlockByNumber", "latest", False)["hash"] != head:
+            raise RuntimeError("submitting a payload changed fork choice")
+        return times, (block, first)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate")
@@ -86,13 +126,26 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--blocks", type=int, default=128)
     mode.add_argument("--retries", type=int, help="time this many identical forkchoice requests per round")
+    mode.add_argument("--payload-retries", type=int,
+                      help="time this many newPayload submissions after a successful import")
+    parser.add_argument("--bogota", action="store_true",
+                        help="use V6 with a two-entry list instead of V3 for --payload-retries")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--keep-alive", action="store_true",
                         help="reuse a connection for sequential Engine calls in each round")
     args = parser.parse_args()
-    repeated = args.retries is not None
-    count = args.retries if repeated else args.blocks
-    measure = retry if repeated else run
+    if args.bogota and args.payload_retries is None:
+        parser.error("--bogota requires --payload-retries")
+    if args.bogota:
+        os.environ["ETHCPP_NATIVE_BOGOTA"] = "1"
+    repeated = args.retries is not None or args.payload_retries is not None
+    if args.payload_retries is not None:
+        from functools import partial
+        count = args.payload_retries
+        measure = partial(payload_retry, bogota=args.bogota)
+    else:
+        count = args.retries if repeated else args.blocks
+        measure = retry if repeated else run
     if args.warmup < 0 or count < 1 or args.rounds < 1:
         parser.error("need nonnegative warmup and positive measurement and round counts")
     if not repeated and args.warmup < 256:
@@ -111,7 +164,11 @@ def main():
                                       p95_ms=sorted(times)[(95 * len(times) - 1) // 100]))
     rates = {name: count * 1000 / statistics.median(row["elapsed_ms"] for row in runs)
              for name, runs in results.items()}
-    if repeated:
+    if args.payload_retries is not None:
+        summary = dict(payload_retries=count, method="engine_newPayloadV6" if args.bogota
+                       else "engine_newPayloadV3", block=reference[0]["blockHash"],
+                       gas=int(reference[0]["gasUsed"], 16), median_retries_s=rates)
+    elif repeated:
         summary = dict(retries=count, proposal=reference["executionPayload"]["blockHash"],
                        median_retries_s=rates)
     else:
