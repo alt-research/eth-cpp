@@ -34,9 +34,12 @@ nine Snap-mode pairings, seven transferred snapshots and two used full
 execution. Geth and Nethermind timed out receiving from Besu in Snap mode.
 The [receiver logs](hive.md#receiver-paths-at-681ff9f) document each path.
 The [nine-suite retests](hive.md#nine-suite-retest) at `aa37269` and
-`3172ff7` reproduced all counts and the same five failures.
+`3172ff7` reproduced all counts and the same five failures. At `389ed71` the
+[retest](hive.md#nine-suite-retest) passed **970/978**. Three additional
+peer transfers between other implementations timed out. The C++ pairings
+again passed 20/20.
 
-The table includes simulator setup. Removing 18 setup entries leaves 955 of
+The table for `681ff9f` includes simulator setup. Removing 18 setup entries leaves 955 of
 960 passing cases. The [results file](conformance.json) records the client and
 transport digests in `dockerHivePeerMatrix`. Earlier entries preserve the
 self-sync runs and the [Cancun relay regression and retest](hive.md#engine-reruns).

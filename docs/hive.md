@@ -66,8 +66,23 @@ sync pairings and all nine Snap-mode pairings involving the C++ client
 passed. Each client pair counts once even when both ends run eth-cpp.
 The same three GraphQL cases and two Besu-source Snap cases failed, so
 the runner exited nonzero. The [results file](conformance.json) records
-the latest executable and transport digests under `dockerHiveMatrixRetest`.
+the executable and transport digests for `3172ff7` under `dockerHiveMatrixRetest`.
 The receiver path breakdown below describes the earlier run.
+
+The witness-enabled build at [389ed71](https://github.com/jiayaoqijia/eth-cpp/commit/389ed716e79c7e6cfa9c37c6f3201c40b1c542cf)
+passed **970/978** entries, or **952/960** without setup. Both peer suites
+again reached block 3,000 in all 20 pairings involving eth-cpp. The five
+Engine suites and RPC compatibility passed in full. GraphQL had the same
+three differences. The other five failures were 60-second timeouts with
+the receiver at genesis. The simulator logs identify the following pairs.
+
+| Suite | Passed | Source → receiver for each timeout |
+| --- | ---: | --- |
+| Full sync | 40 / 42 | Reth → Geth, Nethermind → Ethrex |
+| Snap mode | 27 / 30 | Nethermind → Ethrex, Besu → Geth, Besu → Nethermind |
+
+The runner exited nonzero. `dockerHiveWitnessRetest` in the [results file](conformance.json)
+records the executable hashes, all nine counts and all eight failures.
 
 ## Engine reruns
 
