@@ -1171,6 +1171,18 @@ def test_frame(root, binary, source, backend):
                     assert raw == constant("KEY_REQUEST")
                     pending, = rpc("eth_getBlockReceipts", "pending")
                     assert pending["transactionHash"] == tx_id and pending["status"] == "0x1"
+                    traced, = rpc("debug_traceBlockByNumber", "pending", {"tracer": "callTracer"})
+                    assert traced["txHash"] == tx_id
+                    assert traced["result"]["gasUsed"] == pending["gasUsed"]
+                    locations = rpc("trace_block", "pending")
+                    assert locations and all(row["transactionHash"] == tx_id for row in locations)
+                    assert all(row["blockNumber"] == 4 for row in locations)
+                    types = ["trace", "stateDiff"] + (["vmTrace"] if backend == "native" else [])
+                    trial, = rpc("trace_replayBlockTransactions", "pending", types)
+                    assert trial["transactionHash"] == tx_id
+                    assert rpc("trace_transaction", tx_id) is None
+                    if backend == "levm":
+                        rpc("trace_replayBlockTransactions", "pending", ["vmTrace"], error=-32000)
                     fees = rpc("eth_feeHistory", "0x1", "pending", [0, 50, 100])
                     assert fees["oldestBlock"] == "0x4"
                     assert fees["reward"][0] == [fees["reward"][0][0]] * 3

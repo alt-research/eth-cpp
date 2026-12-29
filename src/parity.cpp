@@ -234,14 +234,9 @@ Json run_trace([[maybe_unused]] Store &store, World &world, History &history, co
     }
 }
 
-void replay(Database &db, Hash id, const std::optional<Hash> &wanted, const ParityOptions &opts,
+void replay(Database &db, Block block, const std::optional<Hash> &wanted, const ParityOptions &opts,
             TracePage &out) {
     TraceBudget::check();
-    if (!db.header(id).number)
-        return;
-    if (!db.body_available(id))
-        throw RpcError(-32000, "block body unavailable");
-    auto block = db.block(id);
     auto &h = block.h;
     const auto rules = db.chain.at(h.timestamp);
     validate_types(rules, opts);
@@ -287,6 +282,17 @@ void replay(Database &db, Hash id, const std::optional<Hash> &wanted, const Pari
     if (opts.located && !wanted)
         out.rewards(block);
 }
+
+void replay(Database &db, Hash id, const std::optional<Hash> &wanted, const ParityOptions &opts,
+            TracePage &out) {
+    TraceBudget::check();
+    if (!db.header(id).number)
+        return;
+    if (!db.body_available(id))
+        throw RpcError(-32000, "block body unavailable");
+    replay(db, db.block(id), wanted, opts, out);
+}
+
 } // namespace
 
 Json parity_result(World &world, const Header &h, const Hash &id, size_t index,
@@ -369,7 +375,10 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
         bool replay_all = method != "trace_block";
         require(args.size() == (replay_all ? 2 : 1), "expected block and trace options");
         auto opts = replay_all ? trace_options(args.at(1), vm_budget) : located;
-        replay(db, block_id(args.at(0)), {}, opts, out);
+        if (args.at(0) == "pending")
+            replay(db, pending_block().block, {}, opts, out);
+        else
+            replay(db, block_id(args.at(0)), {}, opts, out);
     } else if (method == "trace_transaction" || method == "trace_get" ||
                method == "trace_replayTransaction") {
         require(args.size() == (method == "trace_transaction" ? 1 : 2),

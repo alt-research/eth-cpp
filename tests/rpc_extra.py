@@ -207,6 +207,9 @@ def pending_sample(directory):
         assert rpc("eth_getHeaderByNumber", "pending") is None
         assert rpc("eth_getBlockByNumber", "pending", False)["transactions"] == []
         assert rpc("eth_getBlockReceipts", "pending") == []
+        assert rpc("debug_traceBlockByNumber", "pending") == []
+        assert rpc("trace_block", "pending") == []
+        assert rpc("trace_replayBlockTransactions", "pending", ["trace"]) == []
         ids = []
         for _, raw in LOG_CALLS:
             ids.append(rpc("eth_sendRawTransaction", raw))
@@ -235,6 +238,24 @@ def pending_sample(directory):
         assert proof["storageProof"][0]["value"] == "0x2"
         assert rpc("eth_getMultiProof", [[LOG_CONTRACT, [ZERO]]], tag) == [proof]
         assert rpc("eth_call", call, tag) == word(3)
+        def trace_sample(selector):
+            debug = rpc("debug_traceBlockByNumber", selector, {"tracer": "callTracer"})
+            located = rpc("trace_block", selector)
+            replayed = rpc("trace_replayBlockTransactions", selector, ["trace", "stateDiff", "vmTrace"])
+            return debug, located, replayed
+
+        debug, located, replayed = trace_sample(tag)
+        assert [row["txHash"] for row in debug] == ids
+        assert [row["transactionHash"] for row in located] == ids
+        assert [row["transactionHash"] for row in replayed] == ids
+        assert all(row["blockHash"] == block["hash"] for row in located)
+        for i, row in enumerate(replayed):
+            assert row["output"] == debug[i]["result"]["output"] == word(i + 1)
+            assert row["vmTrace"]["code"] == chain["alloc"][LOG_CONTRACT]["code"]
+        assert rpc("trace_transaction", ids[0]) is None
+        rpc("debug_traceTransaction", ids[0], error=-32000)
+        rpc("debug_traceBlockByHash", block["hash"], error=-32000)
+        rpc("trace_block", block["hash"], error=-32001)
         traces = [[call, ["trace", "stateDiff"]]] * 2
         sequence = rpc("trace_callMany", traces, tag)
         assert [item["output"] for item in sequence] == [word(3), word(4)]
@@ -285,6 +306,7 @@ def pending_sample(directory):
         assert proposal["blockHash"] == block["hash"]
         set_head(rpc, submit(rpc, proposal))
         assert rpc("eth_getBlockByNumber", "latest", True) == block
+        assert trace_sample("latest") == (debug, located, replayed)
         assert rpc("trace_callMany", traces) == sequence
         assert rpc("trace_rawTransaction", raw, ["trace"], {"blockHash": origin}) == prior
         assert rpc("eth_simulateV1", plan, "latest") == simulated
@@ -294,6 +316,7 @@ def pending_sample(directory):
         assert rpc("eth_getBlockTransactionCountByNumber", tag) == "0x0"
         assert rpc("eth_getBlockByNumber", tag, False)["parentHash"] == block["hash"]
         set_head(rpc, origin)
+        assert trace_sample(tag) == (debug, located, replayed)
         assert rpc("eth_getBlockByNumber", tag, True) == block
         assert rpc("trace_callMany", traces, tag) == sequence
         assert rpc("eth_feeHistory", *fee_args) == fees

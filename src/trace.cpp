@@ -1310,17 +1310,20 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     auto opts = params.size() == 2 ? params.at(1) : Json::object();
     TraceBudget request(opts);
     bool one = method == "debug_traceTransaction";
+    const bool pending = method == "debug_traceBlockByNumber" && params.at(0) == "pending";
     Hash id{}, wanted_tx{};
     if (one) {
         wanted_tx = field<Hash>(params.at(0));
         id = db.transaction_block(wanted_tx);
     } else if (method == "debug_traceBlockByHash")
         id = field<Hash>(params.at(0));
-    else
+    else if (!pending)
         id = resolve_tag(params.at(0));
-    if (!db.has(id))
+    if (!pending && !db.has(id))
         throw RpcError(-32000, one ? "transaction not found" : "block not found");
-    auto block = db.block(id);
+    // Replay from the parent. The candidate post-state already includes
+    // the entire pool prefix and would apply its transactions twice.
+    auto block = pending ? pending_block().block : db.block(id);
     auto &h = block.h;
     if (!h.number)
         throw RpcError(-32000, "genesis is not traceable");

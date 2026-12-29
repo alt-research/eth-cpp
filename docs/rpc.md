@@ -124,6 +124,10 @@ sample.
 
 * Block transaction counts, indexed transactions, block receipts and the
   raw header, block, transactions and receipts describe this child.
+* `debug_traceBlockByNumber`, `trace_block` and
+  `trace_replayBlockTransactions` accept `pending`. They replay the
+  selected transactions in order from the parent. These reads leave
+  the canonical chain, transaction index and pool unchanged.
 * Balance, account, storage, code, proof, call, gas estimation and access
   list queries use the child's resulting state. A `debug_traceCall` with
   `txIndex` replays only transactions before that index on the parent.
