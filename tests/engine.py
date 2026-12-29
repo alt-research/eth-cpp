@@ -101,6 +101,45 @@ def fc(head, finalized=ZERO):
     return dict(headBlockHash=head, safeBlockHash=finalized, finalizedBlockHash=finalized)
 
 
+def check_engine_x(directory):
+    with start(directory) as rpc:
+        header = rpc("eth_getBlockByNumber", "earliest", False)
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        rpc("eth_sendRawTransaction", RAW)
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(header["hash"]), attrs)
+        block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+    root = directory / "fixtures"
+    (root / "pre_alloc").mkdir(parents=True)
+    group = "0x0000000000000001"
+    pre = json.loads(Path(__file__).with_name("genesis.json").read_text())["alloc"]
+    genesis = dict(network="Cancun", groupHash=group, chainId="0x7a69", pre=pre, genesis=header)
+    source = root / "pre_alloc" / (group + ".json")
+    source.write_text(json.dumps(genesis))
+    config = dict(chainid="0x7a69", blobSchedule={"Cancun": dict(target=3, max=6, baseFeeUpdateFraction=3338477)})
+    case = dict(network="Cancun", config=config, preHash=group, lastblockhash=block["blockHash"],
+                engineNewPayloads=[dict(newPayloadVersion="3", params=[block, [], ZERO])],
+                postStateDiff={SENDER: {"nonce": "0x1"}})
+    unchanged = dict(case, lastblockhash=header["hash"], engineNewPayloads=[],
+                     postStateDiff={SENDER: {"nonce": "0x0"}})
+    (root / "second.json").write_text(json.dumps({"unchanged": unchanged}))
+
+    def run(code, message):
+        (root / "first.json").write_text(json.dumps({"transfer": case}))
+        proc = subprocess.run([sys.argv[1], "fixtures", "--jobs", "2", root],
+                              capture_output=True, text=True, timeout=10)
+        assert proc.returncode == code and message in proc.stdout + proc.stderr, proc
+
+    run(0, "2 passed, 0 failed, 0 skipped")
+    case["postStateDiff"][SENDER]["nonce"] = "0x2"
+    run(1, "post-state nonce")
+    case["preHash"] = "0x0000000000000002"
+    run(1, "pre_alloc")
+    genesis["genesis"]["stateRoot"] = ZERO
+    source.write_text(json.dumps(genesis))
+    run(2, "allocation root")
+
+
 def check_sync_receipt(directory):
     # Signed by the development account with Geth for chain 31337.
     one = (
@@ -361,5 +400,7 @@ if __name__ == "__main__":
         check_logs(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_sync_receipt(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_engine_x(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_history(Path(folder))

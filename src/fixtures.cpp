@@ -167,10 +167,55 @@ void state_case(const Json &test, const Json &expected, const Rules &rules) {
     require(world.commit() == field<Hash>(expected.at("hash")), "state test root mismatch");
     require(logs == field<Hash>(expected.at("logs")), "state test log hash mismatch");
 }
-void check_case(const Json &test, const Chain &c, bool engine) {
+// Engine X separates the shared pre-allocation from the payload graphs.
+// A group's trie is immutable after loading. Every graph uses a fresh overlay.
+struct Allocation {
+    Store store;
+    Hash root;
+    Json header;
+    uint64_t chain_id;
+    std::string network;
+    explicit Allocation(const std::filesystem::path &path) {
+        auto j = Json::parse(read_file(path.string()));
+        require(j.at("groupHash") == path.stem().string(), "allocation group hash");
+        network = str(j.at("network"));
+        chain_id = u64(j.at("chainId"));
+        header = std::move(j.at("genesis"));
+        root = allocate(store, j.at("pre"));
+        require(root == field<Hash>(header.at("stateRoot")), "allocation root");
+    }
+};
+void check_diff(Store &db, Hash root, const Json &diff) {
+    for (auto &[key, account] : diff.items()) {
+        auto actual = read_account(db, root, fixed<Address>(unhex(key)));
+        if (account.is_null()) {
+            require(!actual, "expected account deletion");
+            continue;
+        }
+        require(actual.has_value(), "missing post-state account");
+        if (account.contains("balance"))
+            require(actual->info.balance == quantity(account.at("balance")), "post-state balance");
+        if (account.contains("nonce"))
+            require(actual->info.nonce == u64(account.at("nonce")), "post-state nonce");
+        if (account.contains("code"))
+            require(actual->info.code_hash == digest(data_of(account.at("code"))), "post-state code");
+        if (account.contains("storage"))
+            for (auto &[slot, value] : account.at("storage").items()) {
+                auto k = intx::be::store<Bytes32>(quantity(slot));
+                require(read_slot(db, actual->storage, k) == intx::be::store<Bytes32>(quantity(value)),
+                        "post-state storage");
+            }
+    }
+}
+void check_case(const Json &test, const Chain &c, bool engine, const Allocation *group) {
     Store db;
-    auto genesis = Header::from_json(test.at("genesisBlockHeader"), c);
-    require(genesis.state_root == allocate(db, test.at("pre")), "genesis state root");
+    auto genesis = Header::from_json(group ? group->header : test.at("genesisBlockHeader"), c);
+    if (group) {
+        require(engine && group->chain_id == c.id && group->network == str(test.at("network")),
+                "allocation network");
+        db.base = &group->store;
+    } else
+        require(genesis.state_root == allocate(db, test.at("pre")), "genesis state root");
     if (test.contains("genesisRLP")) {
         auto buf = data_of(test.at("genesisRLP"));
         auto body = single_list(buf);
@@ -224,6 +269,8 @@ void check_case(const Json &test, const Chain &c, bool engine) {
         heads.emplace(last, std::move(b.h));
     }
     require(last == field<Hash>(test.at("lastblockhash")), "last block hash mismatch");
+    if (group)
+        check_diff(db, heads.at(last).state_root, test.at("postStateDiff"));
 }
 } // namespace
 int fixtures(const std::string &dir, unsigned jobs) {
@@ -235,6 +282,23 @@ int fixtures(const std::string &dir, unsigned jobs) {
         for (auto &entry : fs::recursive_directory_iterator(dir))
             if (entry.is_regular_file() && entry.path().extension() == ".json")
                 paths.push_back(entry.path());
+    // Only resolve group IDs against enumerated sibling files. Never
+    // interpret untrusted fixture strings as paths.
+    std::vector<fs::path> sources;
+    std::erase_if(paths, [&](const fs::path &p) {
+        if (p.parent_path().filename() != "pre_alloc")
+            return false;
+        sources.push_back(p);
+        return true;
+    });
+    std::vector<std::unique_ptr<Allocation>> groups(sources.size());
+    parallel_for(sources.size(), jobs,
+                 [&](size_t i) { groups[i] = std::make_unique<Allocation>(sources[i]); });
+    std::unordered_map<std::string, const Allocation *> index;
+    for (size_t i = 0; i < sources.size(); ++i)
+        require(index.emplace(sources[i].stem().string(), groups[i].get()).second,
+                "duplicate allocation group");
+    const auto &allocations = index;
     std::sort(paths.begin(), paths.end());
     std::atomic<size_t> passed = 0, failed = 0, skipped = 0;
     std::mutex log;
@@ -309,7 +373,14 @@ int fixtures(const std::string &dir, unsigned jobs) {
                         ++skipped;
                         continue;
                     }
-                    check_case(test, c, engine);
+                    const Allocation *group = nullptr;
+                    if (test.contains("preHash")) {
+                        auto found = allocations.find(str(test.at("preHash")));
+                        require(found != allocations.end(),
+                                "run Engine X with its pre_alloc directory");
+                        group = found->second;
+                    }
+                    check_case(test, c, engine, group);
                     if (test.contains("syncPayload"))
                         sync_case(test);
                     ++passed;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the six execution fixture suites and enforce release-specific counts."""
+"""Run the seven execution fixture suites and enforce release-specific counts."""
 import argparse
 from pathlib import Path
 import re
@@ -12,6 +12,7 @@ CASES = {
     "blockchain_tests_engine_reorg": 416,
     "state_tests": 83559,
     "blockchain_tests_engine": 83694,
+    "blockchain_tests_engine_x": 83694,
     "blockchain_tests": 104901,
 }
 
@@ -22,6 +23,7 @@ HEGOTA = {
     "blockchain_tests_engine_reorg": 512,
     "state_tests": 135241,
     "blockchain_tests_engine": 132679,
+    "blockchain_tests_engine_x": 132679,
     "blockchain_tests": 166861,
 }
 
