@@ -564,15 +564,22 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
     const bool proposal = !transactions && !candidate;
     const PayloadReader read{proposal};
     auto t = read.number(a.at("timestamp"));
-    if (t <= uint64_t(p.timestamp))
-        throw RpcError(-38003, "Invalid timestamp");
     auto rule = db.chain.at(t);
-    if (!transactions && version == 2) {
-        require(!supplied(a, "parentBeaconBlockRoot"), "unexpected beacon root");
-        if (rule.rev < R::SHANGHAI) {
-            require(!supplied(a, "withdrawals"), "premature withdrawals");
+    if (proposal) {
+        // FCU V2 carries PayloadAttributesV1 before Shanghai. Reject known
+        // fields from newer versions so no build input is silently dropped.
+        if (version == 2 && rule.rev < R::SHANGHAI)
             version = 1;
-        }
+        if (version < 2)
+            require(!supplied(a, "withdrawals"), "unexpected withdrawals");
+        if (version < 3)
+            require(!supplied(a, "parentBeaconBlockRoot"), "unexpected beacon root");
+        if (version < 4)
+            require(!supplied(a, "slotNumber") && !supplied(a, "targetGasLimit"),
+                    "Amsterdam fields require forkchoiceUpdatedV4");
+        if (version < 5)
+            require(!supplied(a, "inclusionListTransactions"),
+                    "inclusion list requires forkchoiceUpdatedV5");
     }
     // Validate the attributes for the requested method before rejecting
     // an unsupported fork. Only a real Engine proposal uses wire encoding.
@@ -596,13 +603,12 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
     if (version == 5)
         listed = read_inclusions(a.at("inclusionListTransactions"), legacy_engine,
                                  proposal ? &encoded_inclusions : nullptr);
-    // Geth's witness extension uses V4 through Bogota. An inclusion list
-    // still requires an ordinary V5 fork choice.
-    if (with_witness)
-        require(!supplied(a, "inclusionListTransactions"), "inclusion list requires forkchoiceUpdatedV5");
+    // Geth's witness extension uses V4 through Bogota.
     if (version != (rule.bogota ? 5u : attributes_version(rule.rev)) &&
         !((legacy_engine || transactions || with_witness) && rule.bogota && version == 4))
         throw RpcError(-38005, "Unsupported fork");
+    if (t <= uint64_t(p.timestamp))
+        throw RpcError(-38003, "Invalid timestamp");
     h.rev = rule.rev;
     h.timestamp = std::bit_cast<int64_t>(t);
     h.chain_id = db.chain.id;

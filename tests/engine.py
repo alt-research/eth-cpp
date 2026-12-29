@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest.mock import patch
 
 ZERO = "0x" + "00" * 32
 TO = "0x" + "00" * 19 + "42"
@@ -337,7 +338,6 @@ def check_witness_refresh(directory):
 
 
 def check_stateless_bogota(directory):
-    from unittest.mock import patch
     from bogota_tracing import install
     from frame import signed
     from inclusion import attrs, build, genesis
@@ -353,6 +353,11 @@ def check_stateless_bogota(directory):
         proposal = build(rpc, head, attrs(2, []))
         block = proposal["executionPayload"]
         assert block["transactions"] == [wire]
+        # A V5 object fails the V4 shape check before the fork check. A
+        # matching V5 build includes the signed frame exactly once.
+        listed = attrs(2, [wire])
+        rpc("engine_forkchoiceUpdatedV4", fc(head), listed, error=-38003)
+        assert build(rpc, head, listed)["executionPayload"] == block
         legacy = attrs(2, [])
         rpc("engine_forkchoiceUpdatedWithWitnessV4", fc(head), legacy, error=-38003)
         del legacy["inclusionListTransactions"]
@@ -414,6 +419,11 @@ def check_engine_transitions(directory):
         attrs["withdrawals"] = []
         rpc(fcu3, parent, attrs, error=-38003)
         rpc(fcu3, parent, dict(attrs, parentBeaconBlockRoot=ZERO), error=-38005)
+        # A well-formed V3 request outside Cancun's window is unsupported
+        # even if it also fails the parent-relative timestamp check.
+        stale = dict(attrs, parentBeaconBlockRoot=ZERO, timestamp=paris["timestamp"])
+        rpc(fcu3, parent, stale, error=-38005)
+        rpc(fcu3, parent, dict(stale, slotNumber="0x1"), error=-38003)
         rpc(fcu3, parent, dict(attrs, parentBeaconBlockRoot=ZERO[2:]), error=-38003)
         rpc(fcu3, parent, dict(attrs, parentBeaconBlockRoot=ZERO, withdrawals=[None]), error=-38003)
         rpc("engine_forkchoiceUpdatedV4", parent, dict(attrs, parentBeaconBlockRoot=ZERO), error=-38003)
@@ -484,6 +494,30 @@ def amsterdam_genesis():
     return spec
 
 
+def check_attribute_versions(directory):
+    from inclusion import attrs, genesis
+
+    spec = genesis()
+    spec["config"].update(shanghaiTime=24, cancunTime=36, pragueTime=48, osakaTime=60,
+                          bpo1Time=60, bpo2Time=60, amsterdamTime=72, bogotaTime=84)
+    introduced = dict(withdrawals=2, parentBeaconBlockRoot=3, slotNumber=4,
+                      targetGasLimit=4, inclusionListTransactions=5)
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), start(
+            directory, genesis=spec, keep_alive=True) as rpc:
+        state = fc(rpc("eth_getBlockByNumber", "latest", False)["hash"])
+        # V2 accepts V1 before Shanghai. Cancun through Osaka share V3.
+        for slot, version in enumerate((1, 2, 3, 3, 3, 4, 5), 1):
+            fields = attrs(slot, [])
+            future = {k: fields.pop(k) for k, v in introduced.items() if v > version}
+            for method_version in ((1, 2) if slot == 1 else (version,)):
+                method = f"engine_forkchoiceUpdatedV{method_version}"
+                pid = rpc(method, state, fields)["payloadId"]
+                nulls = dict(fields, **dict.fromkeys(future))
+                assert pid and rpc(method, state, nulls)["payloadId"] == pid
+                for key, value in future.items():
+                    rpc(method, state, dict(fields, **{key: value}), error=-38003)
+
+
 def check_forkchoice_envelope(directory):
     spec = amsterdam_genesis()
     method = "engine_forkchoiceUpdatedV4"
@@ -518,7 +552,10 @@ def check_forkchoice_envelope(directory):
         bad = dict(future, prevRandao=ZERO[2:])
         assert rpc(method, fc("0x" + "ab" * 32), bad)["payloadStatus"]["status"] == "SYNCING"
         assert latest() == origin
+        rpc(method, fc(head), dict(future, inclusionListTransactions=[]), error=-38003)
+        assert latest() == head
         rpc(method, fc(head), bad, error=-38003)
+        rpc(method, fc(head), attrs, error=-38003)  # Stale timestamp within Amsterdam.
         assert latest() == head
         pid = rpc(method, fc(head), future)["payloadId"]
         for key, value in (("timestamp", "0x018"), ("timestamp", 24),
@@ -1080,6 +1117,8 @@ if __name__ == "__main__":
         check_stateless_bogota(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_witness_refresh(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_attribute_versions(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_forkchoice_envelope(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

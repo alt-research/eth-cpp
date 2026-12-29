@@ -15,6 +15,19 @@ The authenticated listener checks forkchoice hashes, payload attributes and payl
 
 Malformed forkchoice hashes return `-32602` before the head can change. For a known, valid head the node applies forkchoice first. Malformed proposal attributes then return `-38003` and leave that head in place. An unknown head can return `SYNCING` without validating proposal attributes. The [Engine tests](../tests/engine.py) check this ordering and verify that a malformed request leaves an existing proposal usable.
 
+The client checks proposal attributes in the order specified for
+[Amsterdam](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#L222-L226)
+and [Bogota](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/bogota.md#L163-L167).
+Known fields from a newer version cause `-38003` when non-null. This
+includes an inclusion list sent to V4, even an empty list. A well-formed
+request outside its fork window returns `-38005` before the node compares
+its timestamp to the parent. Within the window the timestamp must advance
+or the request returns `-38003`. Forkchoice V2 still accepts V1 attributes
+before Shanghai. The version checks follow
+[eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/engine/src/lib.rs#L409-L451)
+and the timestamp ordering matches
+[Ethrex V3](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/fork_choice.rs#L1288-L1316).
+
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
 ## Wallets and events
