@@ -88,12 +88,13 @@ height 1 through at least 180,223 and use `--start 172032 --blocks 8192
 
 ## Archive layout
 
-The [history importer](../src/history.cpp) now creates an ordinary SQLite
-rowid table with an index over the binary primary key. New trie nodes and
-block bodies have effectively random keys. Their values append in rowid
-order while the compact index absorbs the scattered writes. The existing
-`WITHOUT ROWID` layout puts values in key order. The [database constructor](../src/database.cpp)
-preserves existing tables and keeps the original layout for new live nodes.
+The [database constructor](../src/database.cpp) creates an ordinary SQLite
+rowid table with an index over the binary primary key for both new
+[history archives](../src/history.cpp) and new live nodes. New trie nodes
+and block bodies have effectively random keys. Their values append in
+rowid order while the compact index absorbs the scattered writes. Existing
+`WITHOUT ROWID` tables keep values in key order. Both layouts stay
+readable and writable without migration.
 
 For the second range, the harness's `import_range` function rotated
 between the two SQLite layouts and Geth. Each process used a copy of its verified
@@ -123,10 +124,29 @@ A primary-key lookup can require a second tree traversal to reach the
 value. These local measurements do not establish lookup performance on
 larger archives or slower disks.
 
+The trade-off also depends on the workload. In a separate four-pair
+local replay of the first 256 [Orbit](orbit.md) blocks, both layouts used
+the same native C++ client with one execution worker and full WAL
+synchronization. Median time for Engine submission, fork choice after
+each payload and close fell from 7.116 to 6.108 seconds. The closed file
+grew by 5.8% and the sampled peak for database, WAL and shared memory
+grew by 1.2%. A manual prune to eight states after reopening took
+0.333 seconds with the previous layout and 0.408 seconds with the index.
+Both layouts contained the same 236,890 rows before pruning and the same
+65,198 afterwards. Every key and value agreed.
+
+With automatic pruning set to keep 128 states and run every 32 blocks,
+the same Orbit range triggered four maintenance passes. The benchmark
+waited for each pass. Median import time including maintenance fell from
+23.451 to 20.680 seconds, with lower elapsed time in all three pairs.
+These macOS arm64 runs used fresh databases. An existing node keeps its
+original layout across restarts.
+
 ## Copy an existing archive
 
-The [offline converter](../tools/repack_history.py) is optional. Existing
-archives remain readable and writable in their original format. Stop
+The optional [offline converter](../tools/repack_history.py) accepts
+legacy history archives only. It rejects the additional transaction pool
+metadata found in live databases. Stop
 all clients using the source and choose a new output directory outside
 the source. Its parent must exist on a filesystem that supports hard links.
 Allow free space equal to 1.5 times the source file size plus 32 MiB.

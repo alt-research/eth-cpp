@@ -160,14 +160,10 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
             sql("BEGIN");
         else {
             sql("PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
-            // Archive inserts use random hashes for mostly immutable rows.
-            // Append the values in rowid order and update a compact key index.
-            // IF NOT EXISTS preserves the layout of existing databases.
-            if (layout == Layout::History)
-                sql("CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY NOT NULL, v BLOB NOT NULL);");
-            else
-                sql("CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT "
-                    "ROWID;");
+            // State nodes and blocks have effectively random keys. Append values
+            // in rowid order and scatter only the compact primary-key index.
+            // IF NOT EXISTS keeps legacy WITHOUT ROWID databases in place.
+            sql("CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY NOT NULL, v BLOB NOT NULL);");
             sql("CREATE TABLE IF NOT EXISTS pending_tx(seq INTEGER PRIMARY KEY,id BLOB UNIQUE NOT "
                 "NULL,raw BLOB NOT NULL);");
             // Keep the existing journal format. Mark only peer admissions, and

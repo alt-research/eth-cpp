@@ -1,4 +1,5 @@
 """State retention, branch safety, interruption and durable recovery."""
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -76,6 +77,26 @@ def check_manual(root):
         assert rpc("eth_getBalance", TO, "latest") == hex(8 * 10**9)
         assert int(rpc("eth_getStorageAt", contract, "0x0", "0x7"), 16) == 42
         assert rpc("eth_getCode", contract, "latest") == "0x60005460005260206000f3"
+
+
+def check_layouts(root):
+    # Opening an old store must leave its layout intact. Compare every row
+    # after pruning, including the retained history and state boundary.
+    rows = []
+    for name in ("new", "legacy"):
+        data = root / name
+        data.mkdir()
+        path = data / "chain.sqlite"
+        if name == "legacy":
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID")
+        check_manual(data)
+        with closing(sqlite3.connect(path)) as db:
+            schema, = db.execute("SELECT sql FROM sqlite_master WHERE name='kv'").fetchone()
+            assert ("WITHOUT ROWID" in schema.upper()) == (name == "legacy"), schema
+            assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            rows.append(db.execute("SELECT k,v FROM kv ORDER BY k").fetchall())
+    assert rows[0] == rows[1]
 
 
 def check_automatic(root):
@@ -203,7 +224,7 @@ def check_cli(root):
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         parent = Path(tmp)
-        for case in (check_cli, check_manual, check_automatic, check_rollback, check_handoff):
+        for case in (check_cli, check_layouts, check_automatic, check_rollback, check_handoff):
             data = parent / case.__name__
             data.mkdir()
             case(data)
