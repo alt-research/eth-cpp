@@ -107,6 +107,8 @@ one minute. GraphQL still differed on gas price, pending results and
 replacement policy. The runner exited nonzero. See `dockerHiveSnapRetest`
 in the [results file](conformance.json).
 
+A further [22ccbf9 run](https://github.com/jiayaoqijia/eth-cpp/commit/22ccbf96dde088aa02d651e896d8238d09c0622b) repeated all nine counts, all 20 successful eth-cpp peer pairings and the same five failures. This run used the default GraphQL and transaction pool settings.
+
 ## Engine reruns
 
 The December 29 Linux rerun at [682bbed](https://github.com/jiayaoqijia/eth-cpp/commit/682bbed49740d8890ca64340ccb26150b6051023)
