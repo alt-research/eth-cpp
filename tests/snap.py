@@ -34,7 +34,7 @@ CREATED = "0xf2e246bb76df876cef8b38ae84130f4f55de395b"
 FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof", "code",
           "code-order", "code-duplicate", "code-placeholder", "storage")
 MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state",
-         "snap-one", "no-state", "no-code", "sibling")
+         "snap-one", "no-state", "no-code", "sibling", "split", "repair")
 
 
 def packet(sock):
@@ -131,6 +131,9 @@ def proxy(directory, helper):
     assert flags == ("--mux-one" if mode == "snap-one" else "--mux")
     if mode == "legacy":
         flags = "--mux-one"
+    if mode == "repair":
+        with (directory / "repair-sessions").open("a") as sessions:
+            print(url, file=sessions)
     if mode in ("bad-state", "sibling"):
         altered = json.loads((directory / "branch").read_text())
         requests = [(data(new), data(old)) for old, new, _, _ in altered]
@@ -148,6 +151,7 @@ def proxy(directory, helper):
             while True:
                 for sock in select.select([node, parent], [], [])[0]:
                     code, raw = packet(sock)
+                    original = raw
                     if mode in ("bad-state", "sibling"):
                         if sock is node and code in (3, 5, 0x28):
                             for new, old in requests:
@@ -180,7 +184,7 @@ def proxy(directory, helper):
                         if code == 0x28:
                             assert mode not in ("legacy", "snap-one", "before")
                         if code in (0x20, 0x22, 0x24, 0x28):
-                            pending[code + 1] = raw
+                            pending[code + 1] = original
                         send(parent, code, raw)
                         continue
                     if mode == "clean" and code in (0x21, 6):
@@ -323,8 +327,7 @@ def shifted_restart(source, root, client, genesis, options, enode, peers, head, 
     folder, sibling = root / "shifted", root / "shifted-sibling"
     folder.mkdir()
     transcript = root / "ranges"
-    gap = 4
-    old = source("eth_getBlockByNumber", hex(HEIGHT - gap), False)["hash"]
+    gap = 8
     method = "engine_forkchoiceUpdatedV4"
 
     def provider(mode):
@@ -342,25 +345,51 @@ def shifted_restart(source, root, client, genesis, options, enode, peers, head, 
         assert record["code"] == 8, record["code"]
         return code_rows(b64decode(record["request"]))[1]
 
+    def interrupt(height):
+        old = source("eth_getBlockByNumber", hex(height), False)["hash"]
+        (root / "waiting").unlink(missing_ok=True)
+        (root / "interrupt").touch()
+        with start(folder, client, genesis, options) as target:
+            target(method, fc(old), None)
+            until = time.monotonic() + 30
+            while not (root / "waiting").exists():
+                assert time.monotonic() < until, "waiting for interrupted body download"
+                time.sleep(0.02)
+            assert target("eth_blockNumber") == "0x0"
+            assert target("eth_getBlockByNumber", hex(height - 64), False) is None
+        (root / "interrupt").unlink()
+
     provider("clean")
     beginning = transcript.stat().st_size
     (root / "track-code").touch()
-    (root / "waiting").unlink(missing_ok=True)
-    (root / "interrupt").touch()
-    with start(folder, client, genesis, options) as target:
-        target(method, fc(old), None)
-        until = time.monotonic() + 30
-        while not (root / "waiting").exists():
-            assert time.monotonic() < until, "waiting for state before interrupted restart"
-            time.sleep(0.02)
-        assert target("eth_blockNumber") == "0x0"
-    (root / "interrupt").unlink()
+    interrupt(HEIGHT - gap)
+    # Resume at 378 and 380. The first two-hash request returns only the first
+    # BAL. Both original request boundaries must survive the next restart.
+    extension = [encode(data(source("eth_getBlockByNumber", hex(n), False)["hash"]))
+                 for n in range(PIVOT - gap + 1, PIVOT + 1)]
+    for mode, delta, expected in (("split", 2, [extension[:2], extension[1:2]]),
+                                  ("clean", 4, [extension[2:4]])):
+        provider(mode)
+        offset = transcript.stat().st_size
+        interrupt(HEIGHT - gap + delta)
+        batches = [requested(row) for row in traffic(offset)]
+        assert batches == expected, (delta, [len(batch) for batch in batches])
     shutil.copytree(folder, sibling)
+    extension_fork = root / "shifted-extension-fork"
+    shutil.copytree(folder, extension_fork)
     fallback = root / "shifted-fallback"
     shutil.copytree(folder, fallback)
+    damaged = root / "shifted-damaged"
+    shutil.copytree(folder, damaged)
+    # Damage the second item in a two-BAL cached reply. Keep its RLP and
+    # first item valid to exercise all-or-nothing packet admission.
+    staged, = [row for row in traffic(beginning) if row["code"] == 8 and requested(row) == extension[2:4]]
+    _, envelope, _ = take(b64decode(staged["response"]))
+    _, _, fields = take(envelope)
+    entry, = [f for f in (damaged / "snap").glob("*/8-*") if f.read_bytes() == fields]
+    entry.write_bytes(fields[:-1] + bytes([fields[-1] ^ 1]))
     offset = transcript.stat().st_size
-    extra = [encode(data(source("eth_getBlockByNumber", hex(n), False)["hash"]))
-             for n in range(PIVOT - gap + 1, PIVOT + 1)]
+    extra = extension[4:]
     # A bad suffix must fail before any recovered state or receipts are published.
     provider("wrong-bal")
     with start(folder, client, genesis, options) as target:
@@ -401,6 +430,23 @@ def shifted_restart(source, root, client, genesis, options, enode, peers, head, 
     wire = b"\n".join(line for line in records(beginning) if json.loads(line)["code"] != 4)
     subprocess.run([oracle, blocks[0]["stateRoot"], json.dumps(hashes)], input=wire, check=True)
 
+    # A damaged local reply must not force a reconnect or affect the valid
+    # prefix. The same peer should supply the exact bad batch, then the tail.
+    provider("repair")
+    offset = transcript.stat().st_size
+    with start(damaged, client, genesis, options) as target:
+        target(method, fc(head), None)
+        until = time.monotonic() + 30
+        while target("eth_blockNumber") != hex(HEIGHT):
+            assert time.monotonic() < until, "local BAL recovery stalled"
+            time.sleep(0.02)
+        assert target("eth_getBlockByNumber", "latest", False)["hash"] == head
+        for n in range(BASE - gap + 1, PIVOT + 1):
+            assert target("debug_getRawBlockAccessList", hex(n)) == source("debug_getRawBlockAccessList", hex(n))
+    assert len((root / "repair-sessions").read_text().splitlines()) == 1, "healthy peer was dropped"
+    assert [requested(packet) for packet in traffic(offset)] == [extension[2:4], extra]
+    assert not list((damaged / "snap").glob("*/*"))
+
     # Unlike an invalid commitment, an unavailable suffix permits direct
     # proofs at the *new* pivot. No part of the old BAL window is installed.
     provider("missing")
@@ -419,31 +465,41 @@ def shifted_restart(source, root, client, genesis, options, enode, peers, head, 
     assert requested(packets[0]) == extra and {p["code"] for p in packets[1:]} == {0, 2, 4}
     assert not list((fallback / "snap").glob("*/*"))
 
-    # Keep the old pivot's state root, but replace its header and every descendant.
-    # A lookup by root alone would wrongly select the earlier branch's progress.
-    altered = []
-    for n in range(PIVOT - gap, HEIGHT + 1):
-        block = source("eth_getBlockByNumber", hex(n), False)
-        header = source("debug_getRawHeader", block["hash"])
-        mutation = (0, "parentHash", altered[-1][1]) if altered else (13, "prevRandao", "0x" + "42" * 32)
-        changed, raw = change(source, ({}, data(header)), *mutation)
-        altered.append((block["hash"], changed["blockHash"], header, "0x" + raw.hex()))
-    (root / "branch").write_text(json.dumps(altered))
-    provider("sibling")
-    offset = transcript.stat().st_size
-    with start(sibling, client, genesis, options) as target:
-        target(method, fc(altered[-1][1]), None)
-        until = time.monotonic() + 30
-        while target("eth_blockNumber") != hex(HEIGHT):
-            assert time.monotonic() < until, "sibling branch stalled"
-            time.sleep(0.02)
-        assert target("eth_getBlockByNumber", "latest", False)["hash"] == altered[-1][1]
-        assert target("eth_getBlockByHash", altered[0][0], False) is None
-        target("debug_getRawBlockAccessList", hex(BASE), error=4444)
-    packets = traffic(offset)
-    assert len(requested(packets[0])) == 32 and {p["code"] for p in packets} == {0, 2, 4, 8}
+    # Preserve all state roots but fork at the original pivot, then inside
+    # the extension. Only the second branch shares a usable BAL prefix.
+    for replica, fork in ((sibling, PIVOT - gap), (extension_fork, PIVOT - gap + 3)):
+        altered = []
+        for n in range(fork, HEIGHT + 1):
+            block = source("eth_getBlockByNumber", hex(n), False)
+            header = source("debug_getRawHeader", block["hash"])
+            mutation = (0, "parentHash", altered[-1][1]) if altered else (13, "prevRandao", "0x" + "42" * 32)
+            changed, raw = change(source, ({}, data(header)), *mutation)
+            altered.append((block["hash"], changed["blockHash"], header, "0x" + raw.hex()))
+        (root / "branch").write_text(json.dumps(altered))
+        provider("sibling")
+        offset = transcript.stat().st_size
+        with start(replica, client, genesis, options) as target:
+            target(method, fc(altered[-1][1]), None)
+            until = time.monotonic() + 30
+            while target("eth_blockNumber") != hex(HEIGHT):
+                assert time.monotonic() < until, "sibling branch stalled"
+                time.sleep(0.02)
+            assert target("eth_getBlockByNumber", "latest", False)["hash"] == altered[-1][1]
+            assert target("eth_getBlockByHash", altered[0][0], False) is None
+            if replica == sibling:
+                target("debug_getRawBlockAccessList", hex(BASE), error=4444)
+            else:
+                method_name = "debug_getRawBlockAccessList"
+                assert target(method_name, hex(BASE)) == source(method_name, hex(BASE))
+        packets = traffic(offset)
+        if replica == sibling:
+            assert len(requested(packets[0])) == 32 and {p["code"] for p in packets} == {0, 2, 4, 8}
+        else:
+            # All six replacement hashes include the changed parent chain.
+            suffix = [encode(data(row[1])) for row in altered[:PIVOT - fork + 1]]
+            assert [requested(packet) for packet in packets] == [suffix]
     (root / "track-code").unlink()
-    print("Snap/2 restart verified a four-BAL extension, retried bad suffixes and isolated a sibling pivot")
+    print("Snap/2 resumed with three interruptions, short BALs, local repair and two alternate branches")
 
 
 def bad_intermediate_root(source, root, client, genesis, options):

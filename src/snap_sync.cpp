@@ -276,8 +276,13 @@ class DownloadState {
                         verify(data);
                         return;
                     } catch (const Invalid &) {
-                        fs::remove(file);
-                        throw;
+                        // Only the BAL verifier stages the entire packet before
+                        // changing progress. Retry a damaged local copy on this
+                        // session. Fresh peer replies still fail validation below.
+                        if (code != 8) {
+                            fs::remove(file);
+                            throw;
+                        }
                     } catch (const Unavailable &) {
                         fs::remove(file);
                         throw;
@@ -441,6 +446,19 @@ class DownloadState {
         return 0;
     }
 
+    // Another restart can move the target beyond one or more staged suffixes.
+    // Try the longest exact hash sequence first, always on this branch. Only
+    // the bounded extension (at most 31 blocks) needs these lookups. If there
+    // is no match, send the whole remaining batch as usual.
+    std::span<const Header> extension_request(std::span<const Header> headers) const {
+        for (auto n = headers.size(); n > 0; --n) {
+            auto batch = headers.first(n);
+            if (fs::is_regular_file(cache_file(directory, 8, bal_request(batch))))
+                return batch;
+        }
+        return headers;
+    }
+
     std::vector<bytes> access_lists(std::span<const Header> headers, size_t prefix) {
         std::vector<bytes> result;
         size_t total = 0;
@@ -450,8 +468,14 @@ class DownloadState {
             // The extension shares the same byte budget and root checks.
             if (result.size() < prefix)
                 remaining = remaining.first(prefix - result.size());
+            else if (prefix)
+                remaining = extension_request(remaining);
             request(8, bal_request(remaining), [&](View reply) {
                 auto rows = single_list(reply);
+                // A late hash mismatch must leave both the prefix and its
+                // cumulative byte budget untouched for a local cache repair.
+                std::vector<View> batch;
+                size_t size = total;
                 size_t i = 0;
                 bool missing = false;
                 while (!rows.empty()) {
@@ -464,15 +488,18 @@ class DownloadState {
                         continue;
                     }
                     require(item.is_list && digest(item.raw) == h.bal, "wrong snapshot access list");
-                    total += item.raw.size();
-                    if (total > (32 << 20))
+                    size += item.raw.size();
+                    if (size > (32 << 20))
                         missing = true;
                     if (!missing)
-                        result.emplace_back(item.raw);
+                        batch.push_back(item.raw);
                 }
                 // A shorter, nonempty prefix can be continued by block hash.
                 if (missing || !i)
                     throw Unavailable{};
+                for (auto value : batch)
+                    result.emplace_back(value);
+                total = size;
             });
         }
         return result;
