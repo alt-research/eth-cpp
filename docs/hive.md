@@ -70,11 +70,11 @@ The receiver path breakdown below describes the earlier run.
 
 ## Engine reruns
 
-The December 29 Linux rerun at [ecd78ea](https://github.com/jiayaoqijia/eth-cpp/commit/ecd78ea92b765754d58d965c54db20e4a659493d)
+The December 29 Linux rerun at [682bbed](https://github.com/jiayaoqijia/eth-cpp/commit/682bbed49740d8890ca64340ccb26150b6051023)
 passed **854/854** entries across the five unfiltered Engine suites and RPC
 compatibility. Excluding five Engine loaders and the RPC launcher leaves
-848 passing cases. This run exercised proposal reuse and stricter payload
-ID checks. It omitted GraphQL and both sync suites. The binary digests and
+848 passing cases. This run covered proposal reuse, payload IDs and stricter
+payload decoding. It omitted GraphQL and both sync suites. The binary digests and
 counts are in [dockerHiveEngineRetest](conformance.json).
 
 For a targeted Engine rerun, set `HIVE_ENGINE_CASE` to a case-insensitive

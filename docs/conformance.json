@@ -1200,12 +1200,12 @@
     }
   },
   "mainnetHistory": {
-    "number": 958463,
-    "hash": "0xb0a860398419577792c13530d0a8ebd79cfff1b78cd604cc357625f414c49f1d",
-    "stateRoot": "0xb6ff59eeb59f012cedaab88c45ee10800931937c18a0643e618dcee8913a27c9",
-    "totalDifficulty": "0x5c66aa83a8d6e71d",
-    "transactions": 1518587,
-    "ommers": 77441,
+    "number": 991231,
+    "hash": "0xda25b7bcf7290a7373eeeb23f62a4c91e203f50e9890625cbb8414232a33fd16",
+    "stateRoot": "0x8a4d69d02ac95c55b19827da5a53f4cdd21744a71a5b2892bf3c426a8de7b5a8",
+    "totalDifficulty": "0x61944e8f3525b725",
+    "transactions": 1641754,
+    "ommers": 79726,
     "linuxAndMacMatched": true,
     "linuxAlreadyPresentOnRestart": 98304,
     "linuxRestartTestHeight": 204799
@@ -1278,17 +1278,17 @@
     }
   },
   "linuxBackendRetest": {
-    "source": "682bbed49740d8890ca64340ccb26150b6051023",
+    "source": "3172ff7d00843711f70436978d454399e35c8d57",
     "platform": "Linux x86-64",
     "levm": {
-      "linuxBinarySHA256": "4b8474fe16b3c1808c83c759989963635fece123d2a3bed819ae0d0605e1cbf2",
+      "linuxBinarySHA256": "5341d7064ac3367d9aaa5306a081e253d6f9c7edbc53a14a83c555e07febf7b4",
       "ctestsPassed": 19,
       "executionSpecRuns": 925991,
       "failed": 0,
       "skipped": 0
     },
     "native": {
-      "linuxBinarySHA256": "e9fc0977bf644dbde1fdbdd149c872a5ccbff1958094fad4ecbb152faae702dd",
+      "linuxBinarySHA256": "a839726d2fa88edaea0d8cd726e83db9ce9da9c7deed62c54da6283c77a3893a",
       "ctestsPassed": 19,
       "executionSpecRuns": 925991,
       "failed": 0,
@@ -1401,10 +1401,10 @@
   },
   "dockerHiveEngineRetest": {
     "dateUTC": "2026-12-29",
-    "source": "ecd78ea92b765754d58d965c54db20e4a659493d",
+    "source": "682bbed49740d8890ca64340ccb26150b6051023",
     "platform": "Linux x86-64",
-    "binarySHA256": "3fa50b3db9f48f99031f7fb5a24bf9501adcfea39975e0aae74177e2556d848f",
-    "transportSHA256": "9b3ac6b6dee0d0d77a47774dc9f22515859c21baf3ab30b2048eb071604c5da0",
+    "binarySHA256": "4b8474fe16b3c1808c83c759989963635fece123d2a3bed819ae0d0605e1cbf2",
+    "transportSHA256": "2daf7a5d8ec0ab9ad734dca70e05c3c89ec39d5302a67dd46d1e3ed3565f903c",
     "resultsIncludeLoaders": true,
     "suites": {
       "rpc-compat": {
