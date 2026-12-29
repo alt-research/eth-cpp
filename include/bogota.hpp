@@ -12,7 +12,7 @@ std::pair<bytes, Json> simulate_bogota_block(Store &, History &, const Hash &, B
 void replay_bogota_prefix(Store &, const Hash &, World &, History &, Block &, size_t,
                           const BlobParams &);
 Json trace_bogota(Store &, History &, const Hash &, const Block &, const BlobParams &, const Json &,
-                  const Json *, std::optional<size_t> index = {});
+                  const Json *, std::optional<size_t> index = {}, bool opcode_gas = false);
 void validate_frame(Store &, History &, const Header &, const BlobParams &, const bytes &);
 struct StatelessRoots;
 Result execute_bogota(Store &, History &, const Header &, Block &, const Chain &, unsigned, bool,

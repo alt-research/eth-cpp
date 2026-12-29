@@ -23,6 +23,23 @@ Use either a single `blockHash` or an inclusive range of up to 1,024 blocks. Eac
 
 `fromAddress` and `toAddress` each accept up to 1,024 addresses. The default `mode` of `intersection` requires both supplied lists to match. Use `union` to accept either list. Destinations include created contracts, self-destruct beneficiaries and reward recipients. Genesis has no traces. Pre-Merge block rewards include the ommer inclusion bonus, followed by the ommer rewards in body order.
 
+## Opcode gas
+
+The [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/docs/vocs/docs/pages/jsonrpc/trace.mdx#L594-L650) take one parameter each. Both use the same listener permissions, five-second deadline and response limit as the other trace methods.
+
+| Method | Parameter | Result |
+| --- | --- | --- |
+| `trace_transactionOpcodeGas` | transaction hash | `transactionHash` and `opcodeGas`, or `null` for a transaction outside the canonical index |
+| `trace_blockOpcodeGas` | block number, tag or hash | `blockHash`, numeric `blockNumber` and one report per transaction in block order |
+
+`opcodeGas` contains an entry such as `{"opcode":"ADD","count":2,"gasUsed":6}` for each known opcode that executed. Read entries by name. A plain transfer has an empty array. Block lookup supports retained branches by hash and a local `pending` candidate. An unknown block returns `-32001`.
+
+[The inspector](https://docs.rs/crate/evm2-inspectors/1.0.0/source/src/opcode.rs) counts executed instructions at every depth, including calls that revert. A CALL or CREATE pays its own cost. Its child's consumption and any free stipend are excluded. An ordinary out-of-gas instruction consumes the remaining grant. The SSTORE reentrancy check costs zero when it rejects a write. On other exceptional halts the native observer can report only the fixed cost if the dynamic charge is unavailable.
+
+Bogota reports include executed bytecode from all EIP-8141 frames. They omit skipped frames. Both backends use the pinned evm2 opcode names, including `DIFFICULTY` for byte `0x44`, and omit bytes absent from that table. They measure decreases in execution gas, including state charges paid from execution gas. A separate state grant does not contribute and a refill cannot produce a negative cost. A Bogota transaction over 4,096 steps rejects the entire request with `-32000`.
+
+[The regression suite](../tests/opcode_gas.py) ports [four upstream tests](https://docs.rs/crate/evm2-inspectors/1.0.0/source/tests/it/opcode.rs) to signed Cancun and Bogota transactions. Run `ctest --test-dir build -R opcode-gas --output-on-failure` for either build.
+
 ## Replay and simulate
 
 | Method | Parameters |
@@ -84,7 +101,7 @@ Each request now shares one instruction recording budget across all calls or blo
 
 ## Bogota execution
 
-The nine methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. The native build also supports `vmTrace` for ordinary and EIP-8141 transactions. On Bogota the LEVM Parity bridge lacks opcode callbacks and returns `-32000` for `vmTrace`, including batch and block replays.
+The eleven methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. The native build also supports `vmTrace` for ordinary and EIP-8141 transactions. On Bogota the LEVM Parity bridge lacks opcode callbacks and returns `-32000` for `vmTrace`, including batch and block replays.
 
 For EIP-8141, native `trace` follows [Erigon’s synthetic root and frame paths](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/frame_tracing_test.go#L682-L706). The root at `[]` calls the entry point `0x00000000000000000000000000000000000000aa` from the sender. Its children preserve the original frame indices, including native proofs, default approvals, precompiles and skipped frames. Proof inputs contain the resolved claim. For example, the signed KEY_REQUEST queue call is at `[2]`. Use `trace_get` with that path or filter by the queue address.
 

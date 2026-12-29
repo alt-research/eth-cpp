@@ -1181,6 +1181,9 @@ def test_frame(root, binary, source, backend):
                     trial, = rpc("trace_replayBlockTransactions", "pending", types)
                     assert trial["transactionHash"] == tx_id
                     assert rpc("trace_transaction", tx_id) is None
+                    queued, = rpc("trace_blockOpcodeGas", "pending")["transactions"]
+                    assert queued["transactionHash"] == tx_id
+                    assert rpc("trace_transactionOpcodeGas", tx_id) is None
                     if backend == "levm":
                         rpc("trace_replayBlockTransactions", "pending", ["vmTrace"], error=-32000)
                     fees = rpc("eth_feeHistory", "0x1", "pending", [0, 50, 100])
@@ -1199,6 +1202,9 @@ def test_frame(root, binary, source, backend):
         assert block["transactions"] == [tx_id]
         receipt = rpc("eth_getTransactionReceipt", tx_id)
         assert receipt["gasUsed"] == pending["gasUsed"]
+        assert rpc("trace_transactionOpcodeGas", tx_id) == queued
+        assert rpc("trace_blockOpcodeGas", parent) == {
+            "blockHash": parent, "blockNumber": 4, "transactions": [queued]}
         assert rpc("eth_feeHistory", "0x1", "latest", [0, 50, 100])["reward"] == fees["reward"]
         tx = rpc("eth_getTransactionByHash", tx_id)
         call = {key: tx[key] for key in
@@ -1218,6 +1224,16 @@ def test_frame(root, binary, source, backend):
             if not opts:
                 assert not trace["failed"] and trace["structLogs"]
                 assert trace["gas"] == int(receipt["gasUsed"], 16)
+                # The queue program issues no nested CALLs or CREATEs, so
+                # each struct log contains the instruction's own charge.
+                expected = {}
+                for step in trace["structLogs"]:
+                    name = step["op"]
+                    count, gas = expected.get(name, (0, 0))
+                    expected[name] = (count + 1, gas + step["gasCost"])
+                observed = {r["opcode"]: (r["count"], r["gasUsed"]) for r in queued["opcodeGas"]}
+                assert expected == observed and len(observed) == 29
+                assert len(trace["structLogs"]) == 87 and sum(gas for _, gas in observed.values()) == 76664
         assert rpc("eth_call", call, "0x3") == "0x"
         assert rpc("eth_estimateGas", call, "0x3") == tx["gas"]
         # A cap higher than the signed budgets leaves the estimate unchanged.

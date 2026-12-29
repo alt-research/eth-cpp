@@ -2,6 +2,7 @@
 #include "node.hpp"
 #include "stateless.hpp"
 #include "trace.hpp"
+#include "opcode_gas.hpp"
 #include <bit>
 #include <charconv>
 #include <test/state/precompiles.hpp>
@@ -518,8 +519,8 @@ std::pair<Json, StateDiff> trace_bogota_item(Store &store, History &history, con
 }
 
 Json trace_bogota(Store &store, History &history, const Hash &root, const Block &block,
-                  const BlobParams &bp, const Json &opts, const Json *call,
-                  std::optional<size_t> index) {
+                  const BlobParams &bp, const Json &opts, const Json *call, std::optional<size_t> index,
+                  bool opcode_gas) {
     require(opts.is_object(), "expected trace options");
     auto tracer = opts.value("tracer", "");
     if (tracer == "muxTracer") {
@@ -606,7 +607,16 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
     for (auto name : {"stateOverrides", "blockOverrides", "txIndex"})
         args["options"].erase(name);
     const bool named_opcode = tracer == "opcodeTracer";
-    if (tracer == "keccak256PreimageTracer")
+    if (opcode_gas) {
+        // Share evm2's pre-handler charge with LEVM for instructions
+        // rejected before the handler can debit their static cost.
+        std::array<uint16_t, 256> prices;
+        for (size_t op = 0; op < prices.size(); ++op)
+            prices[op] = OpcodeGas::precharge(block.h.rev, uint8_t(op));
+        args["opcodeGas"] = prices;
+    } else
+        args.erase("opcodeGas");
+    if (opcode_gas || tracer == "keccak256PreimageTracer")
         args["maxBytes"] = TraceBudget::response_limit();
     else if (tracer.empty() || named_opcode)
         args["options"] = opcode_options(opts);
@@ -634,10 +644,22 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
     history.check();
     if (ctx.traces.size() != (call || index ? 1 : block.txs.size()))
         throw Missing("incomplete LEVM traces");
+    auto remaining = TraceBudget::response_limit();
     for (size_t i = 0; i < ctx.traces.size(); ++i) {
         TraceBudget::check();
         auto &item = ctx.traces[i];
         auto id = call ? Hash{} : transaction_id(block.txs[index.value_or(i)]);
+        if (opcode_gas) {
+            OpcodeGas totals;
+            for (const auto &row : item)
+                totals.add(row.at(0).get<uint8_t>(), row.at(2).get<uint64_t>(),
+                           row.at(1).get<uint64_t>());
+            if (index)
+                return totals.rows();
+            item = OpcodeGas::transaction(id, totals.rows());
+            TraceBudget::charge(remaining, item);
+            continue;
+        }
         if (tracer == "4byteTracer") {
             auto selectors = Json::object();
             visit_calls(item, block.h.rev, &selectors);

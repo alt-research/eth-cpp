@@ -33,6 +33,7 @@ function(prepare_levm root output)
         list(APPEND inputs "${dest}/${name}")
         if(name STREQUAL "levm/src/db/gen_db.rs" OR name STREQUAL "backends/levm/mod.rs"
            OR name STREQUAL "levm/src/utils.rs" OR name STREQUAL "levm/src/call_frame.rs"
+           OR name STREQUAL "levm/src/opcode_tracer.rs" OR name STREQUAL "levm/src/vm.rs"
            OR name STREQUAL "levm/src/execution_handlers.rs"
            OR name STREQUAL "levm/src/opcode_handlers/stack_memory_storage_flow.rs"
            OR name STREQUAL "levm/src/opcode_handlers/system.rs")
@@ -51,6 +52,48 @@ function(prepare_levm root output)
                     [=[precompile_moves: None,
             rpc_blob_base_fee: None,
             rpc_authorities: Vec::new(),]=])
+            elseif(name STREQUAL "levm/src/opcode_tracer.rs")
+                # Internal observer only. A public struct logger request
+                # cannot switch away from Geth's forwarded-gas accounting.
+                levm_patch("pub limit: usize," [=[pub limit: usize,
+    #[serde(skip)]
+    pub opcode_prices: Option<Arc<[u16]>>,]=])
+            elseif(name STREQUAL "levm/src/vm.rs")
+                # Only the tracing dispatch loop sees these hooks. The observer
+                # needs both the executing step and the resumed parent's gas.
+                configure_file(bogota/levm_opcode_gas.rs "${dest}/levm/src/levm_opcode_gas.rs" COPYONLY)
+                list(APPEND inputs "${dest}/levm/src/levm_opcode_gas.rs")
+                string(APPEND source [=[
+
+include!("levm_opcode_gas.rs");
+]=])
+                levm_patch([=[fn run_dispatch<const TRACED: bool, const VALIDATING: bool>(
+        &mut self,
+    ) -> Result<ContextResult, VMError> {]=]
+                    [=[fn run_dispatch<const TRACED: bool, const VALIDATING: bool>(
+        &mut self,
+    ) -> Result<ContextResult, VMError> {
+        let mut opcode_gas = (TRACED && self.opcode_tracer.cfg.opcode_prices.is_some())
+            .then(OpcodeGasObserver::default);]=])
+                levm_patch("self.trace_pre_step(opcode, pc_of_current_op)"
+                    [=[if let Some(observer) = &mut opcode_gas {
+                    observer.spill = self.state_gas_spill;
+                }
+                self.trace_pre_step(opcode, pc_of_current_op)]=])
+                levm_patch("self.trace_post_step(gas_before_op, &error);"
+                    [=[if let Some(observer) = &mut opcode_gas {
+                    observer.step(self, error.get());
+                }
+                self.trace_post_step(gas_before_op, &error);]=])
+                levm_patch([=[// Handle interaction between child and parent callframe.
+            let mut result = result;
+            self.handle_return(&mut result)?;]=]
+                    [=[// Handle interaction between child and parent callframe.
+            let mut result = result;
+            self.handle_return(&mut result)?;
+            if let Some(observer) = &mut opcode_gas {
+                observer.returned(self, result.gas_used);
+            }]=])
             elseif(name STREQUAL "levm/src/opcode_handlers/stack_memory_storage_flow.rs")
                 # EIP-7928 compares a written slot with its value at the
                 # start of the transaction. Initcode and SSTORE pricing see
@@ -144,6 +187,12 @@ impl VM<'_> {
 }
 ]=])
                 else()
+                    # All four CALL forms have already computed their own
+                    # memory, access and value costs here. Exclude the grant
+                    # and stipend before they are lost at the EIP-150 cap.
+                    levm_patch("let geth_cost = gas_cost.saturating_add(eip7702_gas_consumed);"
+                        [=[let cost = if vm.opcode_tracer.cfg.opcode_prices.is_some() { static_cost } else { gas_cost };
+            let geth_cost = cost.saturating_add(eip7702_gas_consumed);]=])
                     levm_patch("self.increment_account_nonce(new_address)?; // 0 -> 1"
                         [=[if reset_storage {
             self.reset_create_storage(new_address)?;

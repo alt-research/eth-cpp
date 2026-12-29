@@ -282,14 +282,20 @@ impl Call {
             .map(|v| serde_json::from_value(v.clone()))
             .transpose()?;
         let index = args["index"].as_u64().map(|i| i as usize);
-        let usage = if tracer == "callTracer" || tracer.is_empty() {
+        let opcode_prices = args
+            .get("opcodeGas")
+            .map(|value| serde_json::from_value::<Vec<u16>>(value.clone()))
+            .transpose()?
+            .map(std::sync::Arc::<[u16]>::from);
+        let opcode_gas = opcode_prices.is_some();
+        let usage = if !opcode_gas && (tracer == "callTracer" || tracer.is_empty()) {
             self.frame_usage(vm, block, call.as_ref(), index, &cancel)?
         } else {
             Default::default()
         };
         let mut buffer = TraceBuffer {
             bytes: Vec::new(),
-            remaining: if self.mode == Self::PARITY || tracer == PREIMAGES {
+            remaining: if self.mode == Self::PARITY || tracer == PREIMAGES || opcode_gas {
                 args["maxBytes"]
                     .as_u64()
                     .ok_or("missing trace budget")?
@@ -360,6 +366,41 @@ impl Call {
                 return Err("execution timeout".into());
             }
             match tracer {
+                "" if opcode_gas => {
+                    // No stack, storage or memory snapshots for a gas report.
+                    // Retain one extra step to detect truncated transactions.
+                    let result = vm.trace_tx_opcodes_with_cancel(
+                        block,
+                        i,
+                        OpcodeTracerConfig {
+                            opcode_prices: opcode_prices.clone(),
+                            limit: STEP_LIMIT + 1,
+                            ..minimal_trace()
+                        },
+                        Some(&cancel),
+                    )?;
+                    if result.steps.len() > STEP_LIMIT {
+                        return Err("trace exceeds step budget".into());
+                    }
+                    let mut totals = [(0u64, 0u64); 256];
+                    for step in result.steps {
+                        let entry = &mut totals[usize::from(step.op)];
+                        entry.0 += 1;
+                        entry.1 = entry
+                            .1
+                            .checked_add(step.gas_cost)
+                            .ok_or("opcode gas overflow")?;
+                    }
+                    // Use numeric opcodes on the private interface so both
+                    // VMs share the exact same public opcode table.
+                    let rows: Vec<_> = totals
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(_, (n, _))| *n != 0)
+                        .map(|(op, (n, gas))| (op, n, gas))
+                        .collect();
+                    serde_json::to_writer(&mut buffer, &rows)?;
+                }
                 PREIMAGES => {
                     preimages
                         .as_mut()

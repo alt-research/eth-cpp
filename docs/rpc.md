@@ -136,7 +136,7 @@ sample.
 
 * Block transaction counts, indexed transactions, block receipts and the
   raw header, block, transactions and receipts describe this child.
-* `debug_traceBlockByNumber`, `trace_block` and
+* `debug_traceBlockByNumber`, `trace_block`, `trace_blockOpcodeGas` and
   `trace_replayBlockTransactions` accept `pending`. They replay the
   selected transactions in order from the parent. These reads leave
   the canonical chain, transaction index and pool unchanged.

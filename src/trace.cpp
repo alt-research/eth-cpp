@@ -1,5 +1,7 @@
 #include <test/state/system_contracts.hpp>
 #include "trace.hpp"
+#include "opcode_gas.hpp"
+#include "parity.hpp"
 #include "parity_vm.hpp"
 #include <cstdlib>
 #include <ostream>
@@ -357,6 +359,29 @@ class Trace final : public Tracer {
     Revision revision{};
     Json selectors = Json::object();
     Json preimages;
+    std::unique_ptr<OpcodeGas> opcode_gas;
+
+    void charge_opcode(const Op &op, int64_t left, evmc_status_code status = EVMC_SUCCESS) {
+        if (op.opcode < 0)
+            return;
+        auto cost = std::max<int64_t>(op.gas - left, 0);
+        if (status == EVMC_OUT_OF_GAS) {
+            // The SSTORE reentrancy sentry fails before charging any gas.
+            const bool sentry =
+                op.opcode == OP_SSTORE && revision >= Revision::ISTANBUL && op.gas <= CALL_STIPEND;
+            cost = sentry ? 0 : op.gas;
+        } else if (status != EVMC_SUCCESS && status != EVMC_REVERT) {
+            // EVMC zeroes gas_left on exceptional exit. Do not attribute the
+            // frame burn to an invalid or otherwise rejected instruction.
+            cost = std::min<int64_t>(op.gas, OpcodeGas::precharge(revision, uint8_t(op.opcode)));
+        } else {
+            // Remove the nested call or creation's spent gas. A value
+            // stipend was supplied by the VM even on a light failure.
+            cost = std::max<int64_t>(0, cost + op.returned);
+        }
+        opcode_gas->add(uint8_t(op.opcode), uint64_t(cost));
+    }
+
     // Geth observes the KECCAK256 arguments before memory expansion, even
     // in frames that subsequently revert. Never expand the VM's own memory.
     void record_keccak(const uint256 *stack, const ExecutionState &state) {
@@ -544,6 +569,9 @@ class Trace final : public Tracer {
     void on_instruction_start(uint32_t pc, const uint256 *s, int height, int64_t gas,
                               const ExecutionState &st) noexcept override {
         guard([&] {
+            // evm2 skips the synthetic padding STOP for empty initcode.
+            if (opcode_gas && st.code.empty())
+                return;
             // Poll even with a completed prefix or a tracer that records no
             // opcodes. The generated dispatch checks the flag after this hook.
             if ((ticks++ & 255) == 0)
@@ -557,6 +585,16 @@ class Trace final : public Tracer {
             if (parity_vm)
                 parity_vm->instruction(pc, s, height, gas, st);
             uint8_t byte = pc < op.code.size() ? op.code[pc] : 0;
+            if (opcode_gas) {
+                if (bogota && ticks > step_cap)
+                    throw RpcError(-32000, "trace exceeds step budget");
+                charge_opcode(op, gas);
+                op.opcode = byte;
+                op.gas = gas;
+                const bool value = (byte == OP_CALL || byte == OP_CALLCODE) && height >= 7 && s[-2];
+                op.returned = value ? CALL_STIPEND : 0;
+                return;
+            }
             if (calls) {
                 if (reads && gas >= instr::gas_costs[st.rev][byte] &&
                     !(byte == 0x55 && st.rev >= Revision::ISTANBUL && gas <= CALL_STIPEND))
@@ -643,6 +681,11 @@ class Trace final : public Tracer {
         guard([&] {
             pending.reset();
             auto &last = ops.back();
+            if (opcode_gas) {
+                charge_opcode(last, r.gas_left, r.status_code);
+                ops.pop_back();
+                return;
+            }
             if (parity_vm)
                 parity_vm->end(r);
             if (ops.size() == 1)
@@ -783,7 +826,9 @@ class Trace final : public Tracer {
         t.guard([&] {
             if (t.parity_vm)
                 t.parity_vm->returned(*m, result);
-            if (t.calls && !t.top)
+            if (t.opcode_gas)
+                t.ops.back().returned -= std::max<int64_t>(0, m->gas - result.gas_left);
+            else if (t.calls && !t.top)
                 t.leave(*m, result);
             else if (!t.calls) {
                 // CREATE's forwarded gas is not charged to the CREATE opcode.
@@ -871,6 +916,8 @@ class Trace final : public Tracer {
     AccessRecorder *reads = nullptr;
     Trace(const Transaction &tx, const Json &opts, Revision rev, TraceExecution execution)
         : revision(rev), bogota(execution.bogota), frame_tx(!execution.frame.empty()) {
+        if (execution.opcode_gas)
+            opcode_gas = std::make_unique<OpcodeGas>();
         parity = execution.parity != nullptr;
         if (parity && execution.parity->vm_trace)
             parity_vm.emplace(bogota, execution.parity->vm_budget);
@@ -910,7 +957,7 @@ class Trace final : public Tracer {
             } else
                 byte_limit = requested;
         }
-        if (noop)
+        if (noop || opcode_gas)
             return;
         is_create = !tx.to;
         auto hash = digest(rlp::encode_tuple(tx.sender, tx.nonce));
@@ -1060,6 +1107,8 @@ class Trace final : public Tracer {
     Json result(const TransactionReceipt &r, [[maybe_unused]] Json *flat_copy = nullptr) {
         if (failure)
             std::rethrow_exception(failure);
+        if (opcode_gas)
+            return opcode_gas->rows();
         if (noop)
             return preimages.is_null() ? Json::object() : take_preimages();
         if (four)
@@ -1306,11 +1355,16 @@ size_t replay_native_bogota(World &world, const Header &h, History &history, con
 #endif
 
 Json Node::trace_past(std::string_view method, const Json &params) {
-    require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
+    const bool summary = opcode_gas_method(method);
+    if (summary)
+        require(params.size() == 1, "expected one block or transaction");
+    else
+        require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
     auto opts = params.size() == 2 ? params.at(1) : Json::object();
     TraceBudget request(opts);
-    bool one = method == "debug_traceTransaction";
-    const bool pending = method == "debug_traceBlockByNumber" && params.at(0) == "pending";
+    const bool one = method == "debug_traceTransaction" || method == "trace_transactionOpcodeGas";
+    const bool pending = (method == "debug_traceBlockByNumber" || method == "trace_blockOpcodeGas") &&
+                         params.at(0) == "pending";
     Hash id{}, wanted_tx{};
     if (one) {
         wanted_tx = field<Hash>(params.at(0));
@@ -1319,12 +1373,41 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         id = field<Hash>(params.at(0));
     else if (!pending)
         id = resolve_tag(params.at(0));
-    if (!pending && !db.has(id))
+    if (!pending && !db.has(id)) {
+        if (summary && one)
+            return nullptr;
+        if (summary) {
+            const auto &tag = params.at(0);
+            auto value = tag.contains("blockNumber") ? qty(u64(tag.at("blockNumber")))
+                         : tag.contains("blockHash") ? str(tag.at("blockHash"))
+                                                     : str(tag);
+            if (value.size() == 66)
+                value = (tag.is_object() && tag.value("requireCanonical", false) ? "canonical hash "
+                                                                                 : "hash ") +
+                        value;
+            throw RpcError(-32001, "block not found: " + value);
+        }
         throw RpcError(-32000, one ? "transaction not found" : "block not found");
+    }
+    if (summary && !pending && db.header(id).number && !db.body_available(id))
+        throw RpcError(-32000, "block body unavailable");
     // Replay from the parent. The candidate post-state already includes
     // the entire pool prefix and would apply its transactions twice.
     auto block = pending ? pending_block().block : db.block(id);
     auto &h = block.h;
+    auto finish = [&](Json rows) {
+        if (summary) {
+            if (one)
+                rows = OpcodeGas::transaction(wanted_tx, std::move(rows));
+            else
+                rows = Json{{"blockHash", hex_data(h.hash)},
+                            {"blockNumber", h.number},
+                            {"transactions", std::move(rows)}};
+        }
+        return TraceBudget::finish(std::move(rows));
+    };
+    if (summary && !h.number)
+        return finish(Json::array());
     if (!h.number)
         throw RpcError(-32000, "genesis is not traceable");
     auto rules = db.chain.at(h.timestamp);
@@ -1350,9 +1433,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
 #ifdef ETHCPP_BOGOTA
         if (one && start == block.txs.size())
             throw RpcError(-32000, "transaction not found");
-        return TraceBudget::finish(trace_bogota(store, history, parent.state_root, block, rules.blob,
-                                                opts, nullptr,
-                                                one ? std::optional{start} : std::nullopt));
+        return finish(trace_bogota(store, history, parent.state_root, block, rules.blob, opts, nullptr,
+                                   one ? std::optional{start} : std::nullopt, summary));
 #else
         prior_logs = replay_native_bogota(world, h, history, rules.blob, prefix);
 #endif
@@ -1370,7 +1452,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         auto &raw = block.txs[i];
         auto hash = transaction_id(raw);
         Transaction tx{};
-        TraceExecution execution{.bogota = rules.bogota};
+        TraceExecution execution{.bogota = rules.bogota, .opcode_gas = summary};
         if (rules.bogota && raw.front() == 6) {
             auto info = frame_info(raw, &h);
             tx.to = tx.sender = info.sender;
@@ -1383,12 +1465,17 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         if (opts.value("tracer", "") == "flatCallTracer")
             item = flat_trace(h, hash, i, item, opts.value("tracerConfig", Json::object()));
         if (one)
-            return TraceBudget::finish(std::move(item));
-        results.push_back({{"txHash", hex_data(hash)}, {"result", std::move(item)}});
+            return finish(std::move(item));
+        if (summary)
+            results.push_back(OpcodeGas::transaction(hash, std::move(item)));
+        else
+            results.push_back({{"txHash", hex_data(hash)}, {"result", std::move(item)}});
         TraceBudget::charge(budget, results.back());
     }
     if (one)
         throw RpcError(-32000, "transaction not found");
+    if (summary)
+        return finish(std::move(results));
     TraceBudget::check();
     return results;
 }
