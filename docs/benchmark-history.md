@@ -135,12 +135,36 @@ reduced median wall time from 8.38 seconds
 the WAL rose from 147 to 275 MiB. Peak resident memory remained around
 118 MiB. The interval is a checkpoint trigger, so a batch can exceed it.
 
-The [database configuration](../src/database.cpp) applies this setting
-only during writable historical import. SQLite can combine more updates
-to the same pages between checkpoints. Every batch still commits with
-`synchronous=FULL`. Adding a 128 MiB file mapping lowered the median
-to 6.18 seconds but also raised peak resident memory to 246 MiB. The
-selected configuration leaves memory mapping unchanged.
+Adding a 128 MiB file mapping lowered the median to 6.18 seconds but also
+raised peak resident memory to 246 MiB. The selected configuration leaves
+memory mapping unchanged.
+
+The [current importer](../src/database.cpp) triggers an automatic checkpoint
+at 131,072 pages only when writing historical archives. The live node's
+settings are unchanged. Six alternating pairs per row on macOS arm64 used
+the indexed layout, warmed copies of the same starting database, six
+workers and 8,192 blocks per process. The two executables differed only in
+the threshold. The host also ran other workloads.
+
+| Range | 65,536 pages | 131,072 pages | Median time saved |
+| --- | ---: | ---: | ---: |
+| 65,536–73,727 | 5.410 s | 5.116 s | 5.4% |
+| 172,032–180,223 | 8.798 s | 8.024 s | 8.8% |
+
+The longer interval won five of six pairs on each range. Head, state root,
+total difficulty and the digest of all encoded headers and receipt lists
+matched on all 24 imports. A diagnostic run of the later range recorded
+316,835 WAL frames with either setting. Counting each modified page once
+per WAL generation gave 168,433 pages across five generations and 121,020
+across three. The sampled peak WAL size rose from 278 to 534 MiB.
+
+Every group of up to 128 blocks still commits with `synchronous=FULL`.
+In two disposable copies, an instrumented executable exited immediately
+after group 21 or just before group 22 committed. Both archives reopened
+at block 174,719. Each resumed by matching 2,688 stored blocks and importing
+5,504 more. The final block, state, difficulty and header and receipt digest
+matched the uninterrupted run. These checks simulate process exit, without
+testing a physical power loss.
 
 ## What is comparable
 

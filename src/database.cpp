@@ -297,9 +297,9 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
         sql("PRAGMA cache_size=-262144; PRAGMA mmap_size=536870912; PRAGMA wal_autocheckpoint=8192;");
     else if (historical && write)
         // A history batch dirties many unrelated trie pages. Coalesce their
-        // updates across batches before checkpointing (256 MiB at 4 KiB per
+        // updates across batches before checkpointing (512 MiB at 4 KiB per
         // page). Each batch still commits to the WAL with synchronous=FULL.
-        sql("PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=65536;");
+        sql("PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=131072;");
     if (chain.bogota && !orbit_test) {
         // Older Hegota testnets used a different pair of registration
         // contracts. An explicit schedule overrides genesis detection.
