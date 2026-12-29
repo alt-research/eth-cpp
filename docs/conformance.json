@@ -1620,5 +1620,41 @@
         "38_eth_sendRawTransaction_transferEther"
       ]
     }
+  },
+  "linuxDualPeerSync": {
+    "observed": "2026-12-29T21:13:29.347064+00:00",
+    "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+    "finalized": {
+      "hash": "0xf6e81c246c7525c7fe8e4c554be66ba18c39cf133ff5abac60113682b2bd1fc9",
+      "number": "0x2274",
+      "slotNumber": "0x243f",
+      "stateRoot": "0xd720d9cc06c7a15360e60a87344626038c0ac81def7ba05244b8d4982e090ff9"
+    },
+    "safe": {
+      "hash": "0xf18227aafde6bc6ab76cbf6cc09096d761ecad4171625027fe5516e26424d700",
+      "number": "0x2294",
+      "slotNumber": "0x245f",
+      "stateRoot": "0x38e908d31ee3ac823eecbbfedf1e5c2cfe34abf68e068c4cd8951ce07e08493e"
+    },
+    "latest": {
+      "hash": "0xc4ef8468dd5a750a10e5855d59800aad6be85dbd3db340c6a5fa00b032dd7b6a",
+      "number": "0x22c6",
+      "slotNumber": "0x2492",
+      "stateRoot": "0x808f644a188e8991dcfeecb1ad11cdb9b76d454be02056fdeec0c63adeb1f498"
+    },
+    "rechecked": "2026-12-29T21:13:35.025287+00:00",
+    "blocksAfterGenesis": 8902,
+    "chainId": 708091751,
+    "gasUsed": 163165632442,
+    "keccak256OfOrderedBlockHashes": "0xd79bb5520d12c2c2c378f4c5b926c344788e8da38f1ae2ba4c0965cc7b3337c6",
+    "sha256OfOrderedTransactionHashes": "0xf5c0a129a73906ba878a2ca94683621d27a1be378eeab7533afcfd87f66d906a",
+    "transactions": 2693597,
+    "source": "d05252a3816f1ed20a147511885d3fa4115915ae",
+    "platform": "Linux x86-64",
+    "rpcVerifiedThrough": 8902,
+    "matchingImportRowsSha256": "24fdb4fb90da008b6f951bda6c389957c706890890ed8808d9ae31f1f4fa65bd",
+    "levmSHA256": "405df8d673caacb726c60b251402406e9efbe49ef0c21a5d2d6f045a9a7e6f05",
+    "nativeSHA256": "8c4e95acc6e02be25f4ca7fbce9839764395b59d46479f8ab9a7c49e8a45ac04",
+    "transportSHA256": "e834fa31eb3be081e20e13b605fd0f996fc5aff85cd7d69bf88c5d554fcf9d0d"
   }
 }
