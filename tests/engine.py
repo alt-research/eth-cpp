@@ -208,6 +208,50 @@ def check_engine_transitions(directory):
         assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == cancun["blockHash"]
 
 
+def check_concurrent_proposals(directory):
+    fcu = "engine_forkchoiceUpdatedV3"
+    with start(directory, genesis=extended_genesis()) as rpc, ThreadPoolExecutor(4) as workers:
+        origin = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+
+        def build(slot, parent=origin):
+            attrs = dict(timestamp=hex(12 * slot), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                         parentBeaconBlockRoot=ZERO, withdrawals=[])
+            return rpc(fcu, fc(parent), attrs)["payloadId"]
+
+        def get(pid):
+            return rpc("engine_getPayloadV3", pid)["executionPayload"]
+
+        ids = list(workers.map(build, range(1, 6)))
+        assert len(set(ids)) == len(ids)
+        first = get(ids[0])
+        assert first["transactions"] == []
+        rpc("eth_sendRawTransaction", RAW)
+        time.sleep(0.8)  # Each active build gets a chance to pick up the late offer.
+        rows = list(workers.map(get, ids[:4] * 3))
+        assert rows[:4] == rows[4:8] == rows[8:]
+        assert rows[0] == first
+        for i, row in enumerate(rows[1:4], start=2):
+            assert row["transactions"] == [RAW] and row["timestamp"] == hex(12 * i)
+
+        # The last active proposal still points at genesis. A pool change
+        # after switching head must not publish another update on that parent.
+        assert rpc("engine_newPayloadV3", first, [], ZERO)["status"] == "VALID"
+        head = first["blockHash"]
+        rpc(fcu, fc(head), None)
+        marker = LOG_CALLS[1][1]
+        rpc("eth_sendRawTransaction", marker)
+        child = build(6, head)
+        assert get(child)["transactions"] == [RAW, marker]
+        time.sleep(0.2)
+        assert get(ids[4])["transactions"] == [RAW]
+        assert list(workers.map(get, ids[:4])) == rows[:4]
+        # Eight newer builds retire all the previous IDs, including served ones.
+        for slot in range(7, 15):
+            build(slot, head)
+        for pid in ids + [child]:
+            rpc("engine_getPayloadV3", pid, error=-38001)
+
+
 def check_engine_x(directory):
     with start(directory) as rpc:
         header = rpc("eth_getBlockByNumber", "earliest", False)
@@ -517,6 +561,8 @@ if __name__ == "__main__":
         check_checkpoints(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_engine_transitions(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_concurrent_proposals(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

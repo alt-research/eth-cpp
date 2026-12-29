@@ -9,6 +9,7 @@ The [pool](../src/blobs.cpp) journals up to 4,096 signed transactions or 48 MiB 
 * Pending transactions form a contiguous nonce sequence per sender. A gap leaves the later transactions queued. Peer announcements follow that sequence in batches of up to 256 hashes. A peer that already knows a queued hash can request it directly. The client tracks changes to the pool and canonical head so idle peers avoid repeated state reads.
 * The builder rechecks actual child fees, sender state and remaining gas during execution. An underpriced transaction and its dependent nonces may remain pending while another sender is included. A transaction reserving a large gas limit releases unused gas to later transactions. Pending status does not guarantee inclusion.
 * A Cancun proposal charges blob gas for included transactions. If a sender's next transaction needs more blob gas than remains, its later nonces do not reserve space ahead of another sender.
+* An Engine proposal can pick up new pool entries for 12 seconds after the build starts. One worker groups changes for 50 ms, executes the candidate outside the RPC lock and publishes it only if the parent is still canonical at the head and the pool has stayed unchanged. The first successful `engine_getPayload` returns the last completed version immediately and closes that proposal to updates. The cache holds eight proposals.
 * [EIP-2780](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/src/ethereum/forks/amsterdam/transactions.py#L777) lowers the minimum gas for a self-transfer to 12,000. A peer can resubmit the same hash after activation even if it failed the earlier intrinsic gas check.
 
 The approach follows Geth's [pending transaction announcements](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/sync.go#L26) and [removal of spent nonces](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L1508). Pool limits and pricing are local policy.
@@ -27,6 +28,7 @@ Run these tests with a locally built client. They use temporary databases, loopb
 python3 tests/wallet.py build/eth-cpp
 python3 tests/peers.py build/eth-cpp
 python3 tests/blobs.py build/eth-cpp
+python3 tests/engine.py build/eth-cpp
 ```
 
 The tests cover nonce gaps on ETH/69–71, a change of branch with delayed nonce consumption, finalization, SQLite restart, rising and falling fees, gas accounting, proposal value, the Amsterdam transition and blob recovery.
