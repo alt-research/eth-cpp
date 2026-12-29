@@ -286,10 +286,21 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     SessionCount active(connected, lock, tx_fetching, active_sessions,
                         accepted < 0 ? url : "inbound:" + std::to_string(accepted), peer, accepted >= 0);
     auto &stream = peer.transport;
-    std::unordered_set<Hash> known;
+    std::unordered_map<Hash, uint8_t> known;
+    std::deque<Announcement> offers;
+    bool cell_proofs = tip.rev >= Revision::OSAKA;
+    auto update_proof_format = [&](const Header &latest) {
+        const bool current = latest.rev >= Revision::OSAKA;
+        if (current != cell_proofs) {
+            // ETH/69–71 carry either format. An identical transaction hash
+            // may now refer to a new wrapper with a different announced size.
+            std::erase_if(known, [](const auto &item) { return item.second == 3; });
+            std::erase_if(offers, [](const auto &item) { return item.kind == 3; });
+            cell_proofs = current;
+        }
+    };
     std::optional<uint64_t> announced_generation;
     auto &requested = active.requested;
-    std::deque<Announcement> offers;
     std::optional<wire::CellDownload> cells;
     std::optional<wire::Queries::Call> sync;
     uint64_t tx_request = 0, sync_request = 0;
@@ -385,8 +396,10 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                         stream.disconnect(0);
                         return;
                     }
+                    update_proof_format(latest);
                     for (auto *tx : executable(latest)) {
-                        if (!known.insert(tx->id).second)
+                        auto kind = type(tx->raw);
+                        if (!known.try_emplace(tx->id, kind).second)
                             continue;
                         bytes scratch;
                         auto data = wire::pooled_envelope(*tx, peer.version, scratch);
@@ -394,7 +407,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                             known.erase(tx->id);
                             continue;
                         }
-                        types.push_back(type(tx->raw));
+                        types.push_back(kind);
                         sizes += rlp::encode(uint64_t(data.size()));
                         ids += rlp::encode(tx->id);
                         if (types.size() >= 256) {
@@ -469,13 +482,18 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
             require(!types.is_list && types.payload.size() <= 4096 && fields.empty(),
                     "bad transaction announcement");
             bool useful = peer.version < 72 || custody.count();
+            // Incoming offers can precede this session's next periodic sweep.
+            if (peer.version < 72 && types.payload.find(uint8_t{3}) != View::npos) {
+                std::lock_guard read(lock);
+                update_proof_format(db.header(db.tag("latest")));
+            }
             for (auto kind : types.payload) {
                 uint64_t size;
                 Hash hash;
                 require(rlp::decode(sizes, size) && rlp::decode(ids, hash),
                         "short transaction announcement");
                 if (!size || size > max_tx || kind > 6 || (kind == 3 && !useful) ||
-                    offers.size() >= 4096 || !known.insert(hash).second)
+                    offers.size() >= 4096 || !known.try_emplace(hash, kind).second)
                     continue;
                 offers.push_back({kind, size, hash, custody});
             }
@@ -514,7 +532,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     }
                     ++index;
                 }
-                known.insert(hash);
+                known.try_emplace(hash, kind);
                 std::lock_guard write(lock);
                 if (sync_target() == Hash{} && !tx_invalid.contains(hash)) {
                     if (peer.version >= 72 && kind == 3) {

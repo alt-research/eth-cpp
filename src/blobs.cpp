@@ -466,10 +466,17 @@ void Node::pool_remove(std::vector<bytes> detached) {
     if (id == pool_head)
         return;
 
+    // The signed hash excludes the proof format. A stale wrapper would
+    // otherwise shadow a valid resubmission under exactly the same hash.
+    const auto usable_sidecar = [&](const PoolTx &tx) {
+        return tx.blobs.empty() ||
+               (head.rev >= Revision::CANCUN &&
+                (head.rev >= Revision::OSAKA) == !tx.blobs.front().cells.empty());
+    };
     std::unordered_map<Hash, bool> removed;
     for (const auto &tx : pool) {
         const bool mined = db.transaction_block(tx.id) != Hash{};
-        if (mined || (tx.sender && tx.nonce < nonce(*tx.sender)))
+        if (mined || !usable_sidecar(tx) || (tx.sender && tx.nonce < nonce(*tx.sender)))
             removed.emplace(tx.id, mined);
     }
     if (!removed.empty()) {
@@ -521,7 +528,7 @@ void Node::pool_remove(std::vector<bytes> detached) {
         if (db.transaction_block(hash) != Hash{})
             continue;
         auto old = std::find_if(recent_blobs.begin(), recent_blobs.end(),
-                                [&](auto &entry) { return entry.id == hash; });
+                                [&](auto &entry) { return entry.id == hash && usable_sidecar(entry); });
         if (old != recent_blobs.end())
             tx = old->wrapper;
         else if (tx.front() == 3)

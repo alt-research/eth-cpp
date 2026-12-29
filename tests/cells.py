@@ -54,6 +54,69 @@ def connected(root, client, version=72, wallet=False):
         yield rpc, peer
 
 
+def fork_boundary(root, client):
+    # The transaction hash excludes the wrapper. Keep one ETH/71 connection
+    # while the same signed transaction changes proof formats in both directions.
+    spec = genesis()
+    spec["config"].update(pragueTime=12, osakaTime=12)
+    for address in ("0x00000961ef480eb55e80d19ad83579a64c007002",
+                    "0x0000bbddc7ce488642fb579f8b00f3a590007251"):
+        spec["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    before = b"\x03" + group(data(FIXTURE["payload"])[1:], group(encode(BLOB)),
+                             group(encode(data(FIXTURE["commitment"]))),
+                             group(encode(data(FIXTURE["proof"]))))
+    after = wrapper(False)
+    assert hashlib.sha256(before).hexdigest() == FIXTURE["wrappers"][0]
+    marker = [FIXTURE["blobHash"]]
+    method = "engine_forkchoiceUpdatedV3"
+    with node(root, client, 71, genesis=spec) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+
+        def check(wire, request, announced=True):
+            if wire and announced:
+                assert receive(peer, 8) == group(b"\x03", group(integer(len(wire))), group(HASH))
+            send(peer, 9, group(integer(request), group(HASH)))
+            assert receive(peer, 10) == group(integer(request), group(encode(wire)) if wire else group())
+
+        assert rpc("eth_sendRawTransaction", "0x" + before.hex()) == FIXTURE["txHash"]
+        check(before, 1)
+        parent = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        built = rpc("engine_getPayloadV5", rpc(method, fc(parent), attrs)["payloadId"])
+        block = built["executionPayload"]
+        assert block["transactions"] == []
+        assert rpc("engine_newPayloadV4", block, [], ZERO, built["executionRequests"])["status"] == "VALID"
+
+        def activate(request):
+            assert rpc(method, fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+            assert rpc("txpool_status") == {"pending": "0x0", "queued": "0x0"}
+            check(None, request)
+
+        activate(2)
+        assert rpc("eth_sendRawTransaction", "0x" + after.hex()) == FIXTURE["txHash"]
+        check(after, 3)
+        assert rpc("engine_getBlobsV2", marker)[0]["proofs"] == FIXTURE["proofs"]
+        assert rpc(method, fc(parent), None)["payloadStatus"]["status"] == "VALID"
+        check(before, 4)
+        assert rpc("engine_getBlobsV1", marker)[0]["proof"] == FIXTURE["proof"]
+
+        # This time learn about the changed wrapper from the peer itself.
+        activate(5)
+        send(peer, 8, group(b"\x03", group(integer(len(after))), group(HASH)))
+        _, fields, _ = take(receive(peer, 9))
+        request, _, hashes = take(fields)
+        assert hashes == group(HASH)
+        send(peer, 10, group(request, group(encode(after))))
+        check(after, 6, announced=False)
+        assert rpc("engine_getBlobsV2", marker)[0]["proofs"] == FIXTURE["proofs"]
+    with start(root, client, spec) as rpc:
+        assert rpc("txpool_status") == {"pending": "0x1", "queued": "0x0"}
+        assert rpc("engine_getBlobsV2", marker)[0]["proofs"] == FIXTURE["proofs"]
+    print("ETH/71 same-hash proof change, Osaka rewind and journal restart passed")
+
+
 def provider(root, client, geth):
     full, empty = wrapper(False), wrapper(True)
     assert hashlib.sha256(full).hexdigest() == FIXTURE["wrappers"][1]
@@ -366,6 +429,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp)
+        fork_boundary(root / "fork", args.client)
         cells = provider(root, args.client, args.geth)
         for case in ("full", "partial", "split", "omitted", "proof", "extra", "short", "parity",
                      "wrong-id", "unelided"):
