@@ -51,7 +51,7 @@ class Transport {
 
   public:
     Transport(const std::string &binary, const std::string &node, int accepted = -1,
-              unsigned max_snapshot = 2, bool local_node = false) {
+              unsigned max_snapshot = 2, bool local_node = false, unsigned max_eth = 72) {
         // In concurrent downloads no transport may inherit another session's pipes.
         static std::mutex spawn_lock;
         std::lock_guard lock(spawn_lock);
@@ -71,7 +71,9 @@ class Transport {
         if (!e) {
             char *args[]{const_cast<char *>(binary.c_str()), const_cast<char *>(node.c_str()),
                          const_cast<char *>(local_node ? "--mux-node" :
-                                            max_snapshot == 1 ? "--mux-one" : "--mux"), nullptr};
+                                            max_snapshot == 1 ? "--mux-one" : "--mux"),
+                         max_eth == 71 && max_snapshot != 1 ? const_cast<char *>("--eth71") : nullptr,
+                         nullptr};
             e = posix_spawn_file_actions_addclose(&actions, sockets[0]) ||
                 posix_spawn_file_actions_adddup2(&actions, sockets[1], STDIN_FILENO) ||
                 posix_spawn_file_actions_adddup2(&actions, sockets[1], STDOUT_FILENO) ||
@@ -273,14 +275,15 @@ struct Peer {
          const Header *tip = nullptr, int accepted = -1, View key = {}, const PeerForks &forks = {},
          unsigned max_snapshot = 2, const std::function<bool(View)> &accept_peer = {},
          uint64_t earliest = 0, bool local_node = false)
-        : transport(binary, url, accepted, max_snapshot, local_node),
+        : transport(binary, url, accepted, max_snapshot, local_node, forks.max_eth),
           advertised(tip ? *tip : genesis) {
         if (accepted >= 0 || local_node)
             transport.send(255, bytes{key});
         auto caps = transport.receive(negotiated);
         require((local_node ? (caps.size() >= 66 && caps.size() <= 2114) :
                               caps.size() == (accepted >= 0 ? 66u : 2u)) &&
-                    caps[0] >= 69 && caps[0] <= 72 && caps[1] <= max_snapshot,
+                    caps[0] >= 69 && caps[0] <= (max_snapshot == 1 ? 71 : forks.max_eth) &&
+                    caps[1] <= max_snapshot,
                 "invalid negotiated versions");
         if (local_node) {
             remote = digest(View{caps}.substr(2, 64));

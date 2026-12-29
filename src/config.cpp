@@ -29,6 +29,9 @@ Json Database::configuration(PeerForks *forks) {
     // Handshake compatibility is limited to exact local schedule pairs.
     // A downloader may be behind the remote peer at a scheduled fork.
     if (forks) {
+        // ETH/72 requires Osaka cell proofs. Earlier type-3 transactions
+        // carry a single blob proof and need the full ETH/71 envelope.
+        forks->max_eth = head.rev < Revision::OSAKA ? 71 : 72;
         auto sum = crc;
         auto record = [&](uint64_t next) {
             bytes checksum(4, 0);

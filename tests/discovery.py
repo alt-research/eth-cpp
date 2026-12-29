@@ -38,7 +38,9 @@ def check(root):
                     peers = rpc("admin_peers")
                     assert len(peers) == 2 and len({p["id"] for p in peers}) == 2
                     assert all(p["name"].startswith("eth-cpp/") for p in peers)
-                    assert all("eth/72" in p["caps"] for p in peers)
+                    # The development genesis is Cancun. The ETH cap must leave
+                    # Snap/2 and the local-node identity handshake intact.
+                    assert all(set(p["caps"]) == {"eth/71", "snap/2"} for p in peers)
         for address in ("203.0.113.5", "203.0.113.5:9"):
             with node("hidden", "--advertise", address) as hidden:
                 info = hidden("admin_nodeInfo")

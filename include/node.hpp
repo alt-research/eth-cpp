@@ -14,6 +14,7 @@ namespace eth {
 struct PeerForks {
     bytes current;
     std::vector<bytes> compatible;
+    unsigned max_eth = 72;
 };
 struct EventLog;
 struct RpcFilter;

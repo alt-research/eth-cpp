@@ -7,11 +7,12 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 from blobs import data, encode, group
-from engine import extended_genesis, start
+from engine import LOG_CALLS, SENDER, TO, ZERO, extended_genesis, fc, start
 from peers import await_value, integer, node, receive, send, take
-from wallet import DYNAMIC
+from wallet import DYNAMIC, PREFIX
 
 FIXTURE = json.loads(Path(__file__).with_name("blob.json").read_bytes())
 HASH = encode(data(FIXTURE["txHash"]))
@@ -258,6 +259,85 @@ def capacity(root, client, cells):
     print("Verified partial cache eviction at 32 transactions and 64 incomplete blobs")
 
 
+def cancun_loopback(root, client, helper):
+    """Hive Cancun #7. Only A receives forkchoice updates. B remains at genesis."""
+    maker, relay = root / "cancun-maker", root / "cancun-relay"
+    for n, directory in enumerate((maker, relay), 1):
+        directory.mkdir()
+        # These two public development accounts are funded in extended_genesis.
+        key = directory / "wallet"
+        key.touch(mode=0o600)
+        key.write_text(PREFIX + format(n, "064x") + "\n")
+
+    # Use distinct valid v0 sidecars for A and B. The zero polynomial has
+    # the point at infinity as both commitment and proof.
+    infinity = "0xc0" + "00" * 47
+    zero_hash = "0x01" + hashlib.sha256(data(infinity)).hexdigest()[2:]
+    hashes = [FIXTURE["blobHash"]] * 5 + [zero_hash]
+    blobs = ["0x" + BLOB.hex()] * 5 + ["0x" + "00" * len(BLOB)]
+    commitments = [FIXTURE["commitment"]] * 5 + [infinity]
+    proofs = [FIXTURE["proof"]] * 5 + [infinity]
+
+    def submit(rpc, sender, indices, price):
+        def selected(values):
+            return group(*(encode(data(values[i])) for i in indices))
+
+        sidecar = selected(blobs) + selected(commitments) + selected(proofs)
+        sent = []
+        for nonce in range(5):
+            tx = dict(DYNAMIC, nonce=hex(nonce), maxFeePerBlobGas=hex(price),
+                      blobVersionedHashes=[hashes[i] for i in indices])
+            tx["from"] = sender
+            signed = rpc("eth_signTransaction", tx)
+            wrapper = "0x03" + group(data(signed["raw"])[1:], sidecar).hex()
+            assert rpc("eth_sendRawTransaction", wrapper) == signed["tx"]["hash"]
+            sent.append(signed["raw"])
+        return sent
+
+    flags = ["--p2p-port", "0", "--transport", helper, "--wallet-key", maker / "wallet",
+             "--local-discovery"]
+    with start(maker, client, extended_genesis(), flags) as a:
+        peers = maker / "peers"
+        peers.write_text(a("admin_nodeInfo")["enode"] + "\n")
+        opts = ["--gossip", "--connections", "1", "--peers", peers, "--transport", helper,
+                "--wallet-key", relay / "wallet"]
+        with start(relay, client, extended_genesis(), opts) as b:
+            await_value(lambda: a("net_peerCount"), "0x1")
+            await_value(lambda: b("net_peerCount"), "0x1")
+            caps = a("admin_peers")[0]["caps"]
+            head = a("eth_getBlockByNumber", "latest", False)["hash"]
+            for height in range(1, 7):
+                attrs = dict(timestamp=hex(12 * height), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                             parentBeaconBlockRoot=ZERO, withdrawals=[])
+                ident = a("engine_forkchoiceUpdatedV3", fc(head), attrs)["payloadId"]
+                if height == 2:
+                    # Match Hive's first two-second build window for peer gossip.
+                    time.sleep(2)
+                result = a("engine_getPayloadV3", ident)
+                payload, bundle = result["executionPayload"], result["blobsBundle"]
+                count = 0 if height == 1 else 6
+                assert len(bundle["blobs"]) == count, (height, caps, len(bundle["blobs"]),
+                                                       a("txpool_status"), b("txpool_status"))
+                if height > 1:
+                    assert payload["transactions"] == [large[height - 2], small[height - 2]]
+                    assert bundle == dict(blobs=blobs, commitments=commitments, proofs=proofs)
+                if height == 2:
+                    assert "eth/71" in caps and "snap/2" in caps, caps
+                    # Both peers learned all five transactions from the other sender.
+                    for rpc in (a, b):
+                        await_value(lambda: rpc("txpool_status"), dict(pending="0xa", queued="0x0"))
+                assert payload["blobGasUsed"] == hex(count * 131072)
+                assert a("engine_newPayloadV3", payload, hashes[:count], ZERO)["status"] == "VALID"
+                head = payload["blockHash"]
+                assert a("engine_forkchoiceUpdatedV3", fc(head), None)["payloadStatus"]["status"] == "VALID"
+                if height == 1:
+                    large = submit(a, SENDER, range(5), 120)
+                    small = submit(b, LOG_CALLS[1][0], [5], 100)
+            assert a("txpool_status") == dict(pending="0x0", queued="0x0")
+            assert b("eth_blockNumber") == "0x0"
+    print("Cancun ETH/71 + Snap/2 live RLPx, two senders and five full 5+1 blob payloads passed")
+
+
 def loopback(root, client, helper):
     maker, replica = root / "maker", root / "replica"
     maker.mkdir()
@@ -294,4 +374,5 @@ if __name__ == "__main__":
         complementary(root, args.client, cells, args.geth)
         capacity(root, args.client, cells)
         if args.helper:
+            cancun_loopback(root, args.client, args.helper)
             loopback(root, args.client, args.helper)

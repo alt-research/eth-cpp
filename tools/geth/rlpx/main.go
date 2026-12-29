@@ -39,7 +39,7 @@ type hello struct {
 const limit = 10 << 20
 const offset = 0x10
 const snapBase = 0x20 // local IPC only, stable across ETH versions
-var mux, snapOne, localSession bool
+var mux, snapOne, localSession, eth71 bool
 
 type session struct {
 	*rlpx.Conn
@@ -180,8 +180,8 @@ func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*
 	caps := []capability{{"eth", 69}}
 	if mux {
 		caps = append(caps, capability{"eth", 70}, capability{"eth", 71})
-		if !snapOne {
-			// --mux-one remains the ETH/71 + Snap/1 compatibility profile.
+		if !snapOne && !eth71 {
+			// Pre-Osaka peers need full blob wrappers, independently of Snap.
 			caps = append(caps, capability{"eth", 72})
 		}
 		caps = append(caps, capability{"snap", 1})
@@ -391,10 +391,12 @@ func main() {
 		return
 	}
 	// The standalone one-argument mode keeps the original ETH/69 framing.
-	if len(os.Args) == 3 && (os.Args[2] == "--mux" || os.Args[2] == "--mux-one" || os.Args[2] == "--mux-node") {
+	if len(os.Args) == 4 && os.Args[3] == "--eth71" && (os.Args[2] == "--mux" || os.Args[2] == "--mux-node") {
+		mux, localSession, eth71 = true, os.Args[2] == "--mux-node", true
+	} else if len(os.Args) == 3 && (os.Args[2] == "--mux" || os.Args[2] == "--mux-one" || os.Args[2] == "--mux-node") {
 		mux, snapOne, localSession = true, os.Args[2] == "--mux-one", os.Args[2] == "--mux-node"
 	} else if len(os.Args) != 2 {
-		log.Fatal("usage: eth-rlpx ENODE [--mux|--mux-one] | --discover BOOTNODE...")
+		log.Fatal("usage: eth-rlpx ENODE [--mux-one|--mux [--eth71]|--mux-node [--eth71]] | --discover BOOTNODE...")
 	}
 	if os.Args[1] == "--discovery-tree" {
 		if err := discoveryTree(); err != nil {

@@ -55,9 +55,14 @@ def await_value(getter, expected):
 @contextmanager
 def node(root, client, version, wallet=False, genesis=None, count=1):
     root.mkdir()
+    genesis = genesis or extended_genesis()
+    flags = ["--mux"]
+    if genesis["config"].get("osakaTime", 1) != 0:
+        flags.append("--eth71")
     transport = root / "transport"
     transport.write_text(f"""#!{sys.executable}
 import os, select, socket, sys
+assert sys.argv[2:] == {flags!r}, sys.argv
 sock = socket.socket(socket.AF_UNIX)
 sock.connect(sys.argv[1].split("://")[1])
 os.write(1, bytes([254, 0, 0, 0, 2, {version}, 0]))
@@ -90,7 +95,7 @@ while True:
             keyfile.write_text(DEV_FILE)
             keyfile.chmod(0o600)
             extra += ["--wallet-key", keyfile]
-        rpc = stack.enter_context(start(root, client, genesis or extended_genesis(), extra))
+        rpc = stack.enter_context(start(root, client, genesis, extra))
         connected = [stack.enter_context(server.accept()[0]) for server in servers]
         for peer in connected:
             peer.settimeout(10)
@@ -168,7 +173,17 @@ def fork_gas(root, client):
 
 
 def check(root, client, version):
-    with node(root / "a", client, version, wallet=True) as (a, first), node(root / "b", client, version) as (b, second):
+    spec = extended_genesis()
+    if version >= 71:
+        # Keep an existing ETH/71 session alive through Osaka, and exercise
+        # ETH/72 on an Osaka genesis where cell proofs are available.
+        activation = 0 if version >= 72 else 12
+        spec["config"].update(pragueTime=activation, osakaTime=activation)
+        for address in ("0x00000961ef480eb55e80d19ad83579a64c007002",
+                        "0x0000bbddc7ce488642fb579f8b00f3a590007251"):
+            spec["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    with node(root / "a", client, version, wallet=True, genesis=spec) as (a, first), \
+            node(root / "b", client, version, genesis=spec) as (b, second):
         status = receive(first, 0)
         assert status == receive(second, 0)
         for sock in (first, second):
@@ -194,9 +209,14 @@ def check(root, client, version):
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
                      parentBeaconBlockRoot=ZERO, withdrawals=[])
         choice = b("engine_forkchoiceUpdatedV3", fc(genesis), attrs)
-        payload = b("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+        built = b("engine_getPayloadV5" if version >= 71 else "engine_getPayloadV3", choice["payloadId"])
+        payload = built["executionPayload"]
         assert payload["transactions"] == [x[1] for x in LOG_CALLS]
-        assert b("engine_newPayloadV3", payload, [], ZERO)["status"] == "VALID"
+        if version >= 71:
+            result = b("engine_newPayloadV4", payload, [], ZERO, built["executionRequests"])
+        else:
+            result = b("engine_newPayloadV3", payload, [], ZERO)
+        assert result["status"] == "VALID", result
         head = payload["blockHash"]
         b("engine_forkchoiceUpdatedV3", fc(head), None)
         key = encode(data(head))
