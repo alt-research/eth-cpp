@@ -1,9 +1,16 @@
 """Persistent mainnet import, interrupted batches, duplicate segments and malformed input."""
 import argparse
+import hashlib
+import http.client
 import json
 from pathlib import Path
+import select
+import socket
+import sqlite3
 import subprocess
 import tempfile
+
+from frame import rlp
 
 
 def test(client, work):
@@ -58,8 +65,138 @@ def test(client, work):
     print('Mainnet history validated 130 blocks, interruption, invalid seals and idempotent restart')
 
 
+def archive(client, work):
+    db = work / 'db'
+    genesis = work / 'genesis.json'
+    database = db / 'chain.sqlite'
+    original = hashlib.sha256(database.read_bytes()).digest()
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    base = [client, 'serve', '--mainnet-archive', '--genesis', genesis, '--data', db, '--port', '0']
+    command = [*base, '--rpc-port', str(port)]
+
+    def reject(args, error=''):
+        res = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        assert res.returncode and error in res.stderr, (args, res.stderr)
+
+    reject(base, '--rpc-port')
+    for conflict in (['--testing'], ['--graphql'], ['--rpc-trace'], ['--allow-loopback-admin'],
+                     ['--sync', 'snap'], ['--retain-states', '4'], ['--p2p-port', '30303'],
+                     ['--wallet-key', 'unavailable'], ['--jwt', 'unavailable']):
+        reject([*command, *conflict], 'read-only operation')
+    missing = work / 'absent'
+    reject([*command, '--data', missing])
+    assert not missing.exists()
+    wrong = work / 'wrong.json'
+    spec = json.loads(genesis.read_bytes())
+    wrong.write_text(json.dumps(dict(spec, nonce='0x43')))
+    reject([*command, '--genesis', wrong], 'configuration mismatch')
+    spec['config']['grayGlacierBlock'] += 1
+    wrong.write_text(json.dumps(spec))
+    reject([*command, '--genesis', wrong], 'wrong mainnet fork')
+
+    def request(body):
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+        try:
+            connection.request('POST', '/', json.dumps(body), {'Content-Type': 'application/json'})
+            response = connection.getresponse()
+            assert response.status == 200, response.status
+            return json.loads(response.read())
+        finally:
+            connection.close()
+
+    def rpc(method, *args):
+        response = request(dict(jsonrpc='2.0', method=method, id=1, params=args))
+        assert response['id'] == 1 and 'result' in response, response
+        return response['result']
+
+    proc = subprocess.Popen(command, stderr=subprocess.PIPE, text=True)
+    try:
+        assert select.select([proc.stderr], [], [], 10)[0], 'archive startup timed out'
+        line = proc.stderr.readline().strip()
+        assert line == f'listening 127.0.0.1:{port}', line
+        assert rpc('eth_chainId') == '0x1' and rpc('eth_blockNumber') == '0x82'
+        origin = rpc('eth_getBlockByNumber', 'earliest', False)
+        assert origin['hash'] == '0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3'
+        assert origin['difficulty'] == origin['totalDifficulty'] == '0x400000000'
+        first = rpc('eth_getBlockByNumber', '0x1', False)
+        assert first['parentHash'] == origin['hash'] and 'baseFeePerGas' not in first
+        assert first['hash'] == '0x88e96d4537bea4d9c05d12549907b32561d3bf31f45aae734cdc119f13406cb6'
+        assert first['totalDifficulty'] == '0x7ff800000'
+        assert rpc('eth_getBlockByHash', first['hash'], True) == first
+        assert rpc('eth_getBlockByNumber', '0x83', False) is None
+        assert rpc('eth_getBlockByNumber', 'finalized', False) is None
+        head = rpc('eth_getBlockByNumber', 'latest', False)
+        assert head['number'] == '0x82' and int(head['totalDifficulty'], 16) > int(first['totalDifficulty'], 16)
+        raw = bytes.fromhex(rpc('debug_getRawBlock', '0x1')[2:])
+        assert len(raw) == int(first['size'], 16) and (work / 'segment.rlp').read_bytes().startswith(raw)
+        assert rpc('debug_getRawReceipts', '0x1') == rpc('eth_getBlockReceipts', '0x1') == []
+        assert rpc('eth_getTransactionReceipt', '0x' + '00' * 32) is None
+        assert rpc('eth_getLogs', dict(fromBlock='earliest', toBlock='latest')) == []
+        three = rpc('eth_getBlockByNumber', '0x3', False)
+        assert rpc('eth_getUncleCountByBlockHash', three['hash']) == '0x1'
+        uncle = rpc('eth_getUncleByBlockNumberAndIndex', '0x3', '0x0')
+        assert uncle['number'] == '0x1' and three['uncles'] == [uncle['hash']]
+        assert uncle['parentHash'] == origin['hash'] and uncle['hash'] != first['hash']
+        miner = first['miner']
+        assert rpc('eth_getBalance', miner, 'earliest') == '0x0'
+        tag = dict(blockHash=first['hash'], requireCanonical=True)
+        assert rpc('eth_getBalance', miner, tag) == hex(5 * 10**18)
+        proof = rpc('eth_getProof', miner, ['0x0'], tag)
+        assert proof['accountProof'] and proof['balance'] == hex(5 * 10**18)
+        assert proof['storageProof'][0]['value'] == '0x0'
+
+        # A mixed JSON-RPC batch cannot enter an Engine, wallet, or mutating path.
+        blocked = ['engine_exchangeCapabilities', 'admin_prune', 'admin_addPeer', 'eth_newFilter',
+                   'eth_sendRawTransaction', 'eth_sendRawTransactionSync', 'eth_call', 'eth_sign',
+                   'eth_sendTransaction', 'debug_traceCall', 'testing_commitBlockV1']
+        batch = [dict(jsonrpc='2.0', id=i, method=m, params=[]) for i, m in
+                 enumerate(['eth_blockNumber', *blocked])]
+        replies = {r['id']: r for r in request(batch)}
+        assert replies[0]['result'] == '0x82'
+        for i in range(1, len(batch)):
+            assert replies[i]['error']['code'] == -32601, (batch[i], replies[i])
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+    assert not (db / 'jwt.hex').exists() and not (db / 'nodekey.hex').exists()
+    assert hashlib.sha256(database.read_bytes()).digest() == original
+
+    # A matching genesis alone is insufficient if the archive has lost its TD record.
+    damaged = work / 'damaged'
+    damaged.mkdir()
+    with sqlite3.connect(f'file:{database}?mode=ro', uri=True) as src, \
+            sqlite3.connect(damaged / 'chain.sqlite') as dst:
+        src.backup(dst)
+        dst.execute('DELETE FROM kv WHERE k=?', [('td' + head['hash']).encode()])
+    reject([*command, '--data', damaged], 'missing historical difficulty')
+    # Put two real post-Merge tip headers into the disposable database without
+    # their canonical mappings. Opening must decode and hash-check each header
+    # under its own layout before rejecting the deliberately missing index.
+    fixtures = Path('.cache/refs/nimbus-eth1/verified_proxy/tests/data')
+    fields = ('parentHash sha3Uncles miner stateRoot transactionsRoot receiptsRoot logsBloom '
+              'difficulty number gasLimit gasUsed timestamp extraData mixHash nonce baseFeePerGas '
+              'withdrawalsRoot blobGasUsed excessBlobGas parentBeaconBlockRoot').split()
+    quantities = {'difficulty', 'number', 'gasLimit', 'gasUsed', 'timestamp', 'baseFeePerGas',
+                  'blobGasUsed', 'excessBlobGas'}
+    for fork, height in [('Shanghai', 17034870), ('Cancun', 19426587)]:
+        header = json.loads((fixtures / f'{fork}.json').read_bytes())
+        assert int(header['number'], 16) == height
+        block_hash = bytes.fromhex(header['hash'][2:])
+        encoded = rlp([int(header[key], 16) if key in quantities else bytes.fromhex(header[key][2:])
+                       for key in fields if key in header])
+        with sqlite3.connect(damaged / 'chain.sqlite') as dst:
+            dst.executemany('INSERT OR REPLACE INTO kv VALUES(?, ?)',
+                            [(b'latest', block_hash), (b'h' + block_hash, encoded)])
+        reject([*command, '--data', damaged], 'noncanonical history head')
+    print('Mainnet archive read-only RPC, historical rewards, ommers and isolation passed')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('client', type=Path)
+    client = parser.parse_args().client.resolve()
     with tempfile.TemporaryDirectory() as folder:
-        test(parser.parse_args().client.resolve(), Path(folder))
+        test(client, Path(folder))
+        archive(client, Path(folder))

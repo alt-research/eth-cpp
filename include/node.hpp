@@ -38,6 +38,7 @@ class Database {
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;
     Chain chain;
+    bool historical_archive = false;
     std::weak_ptr<EventLog> events;
     Json configuration(PeerForks *forks = nullptr);
     Header start(const Json &spec, bool orbit_test = false, bool historical = false,
@@ -208,6 +209,7 @@ class Node {
     void enable_testing() { fixture_mode = true; }
     explicit Node(const Json &fixture);
     Node(const Json &spec, View chain_rlp, unsigned jobs);
+    Node(const Json &spec, const std::string &archive_db, unsigned workers);
     Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);
     Hash submit_immediate(bytes wire) { return admit(std::move(wire), false, nullptr, true); }
     Json receipt(const Hash &hash) { return transaction(hash, Lookup::Receipt); }

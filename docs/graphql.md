@@ -1,0 +1,50 @@
+# GraphQL queries and submission
+
+Add `--graphql` to a server with an application RPC port. Both HTTP listeners
+remain on loopback. Origin and Host checks also apply to GraphQL.
+
+```sh
+build/eth-cpp serve --genesis tests/genesis.json --data data/graph \
+    --rpc-port 8545 --port 8551 --graphql
+```
+
+From another terminal, query the canonical head and an account at that height.
+
+```sh
+curl -sS -H 'Content-Type: application/json' http://127.0.0.1:8545/graphql \
+  --data '{"query":"query Head($who:Address!) {block{number hash account(address:$who){balance nonce}}}","variables":{"who":"0x0000000000000000000000000000000000000000"}}'
+```
+
+The [resolver](../src/graphql.cpp) uses the node's selected chain, transaction
+pool, receipts, calls and fee suggestions. The `sendRawTransaction` mutation
+submits signed bytes under the same [admission policy](txpool.md) as JSON-RPC.
+Enabling this endpoint allows any local application with access to the port
+to submit signed transactions. Signing keys stay behind the Engine JWT.
+
+The supported [Ethereum GraphQL](https://eips.ethereum.org/EIPS/eip-1767)
+subset includes one operation per request, variables, aliases, nested
+selections, `__typename`, `@include` and `@skip`. Fragments, subscription
+operations and schema introspection are outside this implementation.
+Validation and execution errors return HTTP 400 with an errors array. Limits
+include a 512 KiB request, 128 KiB query, 128 blocks per range, 4,096 syntax
+nodes, 1,024 RPC reads and eight simulations. The limits are shared across
+all fields of an operation.
+
+## Reproduce checks
+
+```sh
+python3 tests/graphql.py build/eth-cpp
+python3 tools/graphql_schema.py | diff - src/graphql_schema.inc
+python3 tools/hive_graphql.py build/eth-cpp
+```
+
+The schema generator reads the [pinned execution API schema](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/schema.graphqls).
+The last command runs all 51 [Hive inputs](https://github.com/ethereum/hive/tree/28abc34dfd2a8199560f0faee3a847a411b88ab4/simulators/ethereum/graphql)
+in order on a single in-memory chain and exits nonzero on any difference.
+The Docker run and local runner each passed 48 cases. Three differences remain.
+
+| Case | Observed behavior |
+| --- | --- |
+| 07 | The local gas price suggestion uses the next base fee and a gas-weighted tip. The fixture accepts 1 or 16 wei. |
+| 35 | Estimating an empty creation on the pending chain costs 53,000 gas. The fixture expects 21,000. |
+| 38 | The second transaction with nonce 55 increases the gas price by one wei. The pool enforces a 10% replacement bump. |

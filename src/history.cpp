@@ -53,6 +53,14 @@ void validate_config(const Json &cfg) {
     require(rules.amsterdam == Chain::network("mainnet").amsterdam, "wrong Amsterdam time");
 }
 
+Header open_history(Database &db, const Json &spec) {
+    db.start(spec, false, true, Hash{genesis_hash});
+    db.chain.schedule.emplace_back(paris, Revision::PARIS);
+    auto head = db.header(db.tag("latest"));
+    require(db.canonical(head.number) == head.hash, "noncanonical history head");
+    return head;
+}
+
 // Read one canonical RLP list with bounded lookahead and memory.
 bool read_block(std::istream &in, bytes &raw) {
     int prefix = in.get();
@@ -95,14 +103,37 @@ void validate_uncles(Database &db, const Block &b) {
 uint256 Database::historical_difficulty(const Header &h) {
     if (!h.number)
         return uint64_t(h.difficulty);
-    auto raw = object("td" + hex_data(h.hash));
-    require(raw.size() == 32, "missing historical difficulty");
-    return intx::be::unsafe::load<uint256>(raw.data());
+    auto raw = get("td" + hex_data(h.hash));
+    if (!raw || raw->size() != 32)
+        throw Missing("missing historical difficulty");
+    return intx::be::unsafe::load<uint256>(raw->data());
 }
 void Database::record_difficulty(const Header &h, uint256 total) {
     uint8_t raw[32];
     intx::be::unsafe::store(raw, total);
     put("td" + hex_data(h.hash), View{raw, 32});
+}
+
+Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
+    : db(archive_db, true), jobs(workers) {
+    validate_config(spec.at("config"));
+    require(db.tag("config") != Hash{}, "uninitialized mainnet archive");
+    const auto head = open_history(db, spec);
+    require(!db.state_floor && !db.block_floor && !db.receipt_floor,
+            "mainnet archive requires unpruned history");
+    const auto total = db.historical_difficulty(head);
+    require((total >= terminal) == (head.number >= paris - 1), "invalid archive total difficulty");
+    if (head.number) {
+        const auto parent = db.header(head.parent_hash);
+        require(parent.number == head.number - 1 && db.canonical(parent.number) == parent.hash &&
+                    total >= uint64_t(head.difficulty) &&
+                    total - uint64_t(head.difficulty) == db.historical_difficulty(parent),
+                "disconnected archive head");
+    }
+    auto state = db.state();
+    state.get(db.header(Hash{genesis_hash}).state_root);
+    state.get(head.state_root);
+    db.historical_archive = true;
 }
 
 int import_history(int argc, char **argv) {
@@ -133,9 +164,7 @@ int import_history(int argc, char **argv) {
     require(in.good(), "cannot open history file");
     std::filesystem::create_directories(dir);
     Database db(dir + "/chain.sqlite");
-    db.start(spec, false, true, Hash{genesis_hash});
-    db.chain.schedule.emplace_back(paris, Revision::PARIS);
-    auto head = db.header(db.tag("latest"));
+    auto head = open_history(db, spec);
     auto total = db.historical_difficulty(head);
     size_t imported = 0, existing = 0, uncles = 0, txs = 0;
     bytes raw;

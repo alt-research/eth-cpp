@@ -1,5 +1,6 @@
 #include "node.hpp"
 #include "filters.hpp"
+#include "pool_limits.hpp"
 
 namespace eth {
 namespace {
@@ -199,8 +200,8 @@ std::vector<std::pair<Hash, bytes>> Database::pending_txs() {
             throw Missing(sqlite3_errmsg(db));
         auto length = size_t(sqlite3_column_bytes(stmt, 1));
         total += length;
-        if (sqlite3_column_bytes(stmt, 0) != 32 || !length || total > 16000000 ||
-            entries.size() >= 4096)
+        if (sqlite3_column_bytes(stmt, 0) != 32 || !length || total > max_pool_bytes ||
+            entries.size() >= max_pool_entries)
             throw Missing("invalid pool journal");
         entries.emplace_back(
             fixed<Hash>({static_cast<const uint8_t *>(sqlite3_column_blob(stmt, 0)), 32}),
@@ -258,7 +259,8 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
             auto fields = single_list(*meta);
             uint64_t pivot, oldest;
             require(rlp::decode_multi(fields, pivot, oldest) && fields.empty() && pivot < INT64_MAX &&
-                        oldest <= pivot, "damaged snapshot metadata");
+                        oldest <= pivot,
+                    "damaged snapshot metadata");
             state_floor = int64_t(pivot);
             block_floor = int64_t(oldest);
             receipt_floor = state_floor + 1;
@@ -267,10 +269,13 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
             uint64_t oldest;
             View bytes{*meta};
             require(rlp::decode(bytes, oldest) && bytes.empty() && oldest < INT64_MAX &&
-                        oldest >= uint64_t(state_floor), "bad state retention boundary");
+                        oldest >= uint64_t(state_floor),
+                    "bad state retention boundary");
             state_floor = int64_t(oldest);
         }
-        auto saved = header(canonical(0));
+        // Historical startup installs the Merge boundary after loading genesis.
+        // Avoid decoding the current tip through canonical() before then.
+        auto saved = header(historical ? tag(height(0)) : canonical(0));
         require(expected_genesis == Hash{} || saved.hash == expected_genesis, "wrong genesis");
         return saved;
     }
@@ -327,7 +332,8 @@ void Database::install_snapshot(const std::vector<Header> &path, size_t count, i
             auto raw = read(h.hash);
             auto b = Block::decode(raw, chain);
             require(b.h.hash == h.hash && ordered_root(b.txs) == h.tx_root &&
-                        withdrawal_root(b.h.withdrawals) == h.withdrawal_root,
+                        (h.rev < Revision::SHANGHAI ||
+                         withdrawal_root(b.h.withdrawals) == h.withdrawal_root),
                     "cached snapshot body mismatch");
             put(key('b', h.hash), raw);
         }
@@ -508,8 +514,8 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
     };
     auto f = finalized == Hash{} ? old_final : ancestor(finalized);
     auto a = safe == Hash{} ? f : ancestor(safe);
-    if (state_floor && (head.number < state_floor ||
-                        (previous.number >= state_floor && common.number < state_floor)))
+    if (state_floor &&
+        (head.number < state_floor || (previous.number >= state_floor && common.number < state_floor)))
         throw RpcError(-38002, "forkchoice predates snapshot state");
     // Inconsistent supplied checkpoints are invalid even on a deep fork.
     if (common.number < old_final.number)
@@ -556,6 +562,12 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
         mark("latest", head.hash);
         mark("safe", a.hash);
         mark("finalized", f.hash);
+        // Distinguish an explicit genesis checkpoint from the startup
+        // anchor. Keep the distinction atomic with the fork-choice labels.
+        if (safe != Hash{} && a.number == 0)
+            mark("safe-genesis", a.hash);
+        if (finalized != Hash{} && f.number == 0)
+            mark("finalized-genesis", f.hash);
         sql("COMMIT");
     } catch (...) {
         sql("ROLLBACK");
@@ -565,8 +577,8 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
         // A large initial sync or reorg can exceed the entire journal.
         // Advance dropped cursors too, so observers detect the gap.
         auto added = std::min(path.size(), EventLog::capacity);
-        auto dropped = uint64_t(previous.number - common.number) - removed.size() +
-                       (path.size() - added);
+        auto dropped =
+            uint64_t(previous.number - common.number) - removed.size() + (path.size() - added);
         if (dropped) {
             journal->rows.clear();
             journal->bytes_kept = 0;

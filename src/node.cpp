@@ -26,6 +26,35 @@ unsigned attributes_version(R rev) {
 unsigned get_version(R rev) {
     return rev >= R::AMSTERDAM ? 6 : rev >= R::OSAKA ? 5 : payload_version(rev);
 }
+bool supplied(const Json &obj, const char *key) {
+    auto it = obj.find(key);
+    return it != obj.end() && !it->is_null();
+}
+// While the parent is missing, execution cannot check expectedBlobVersionedHashes.
+// Cancun still requires an immediate, ordered comparison against the payload.
+void check_sync_blobs(const Block &b) {
+    if (!b.expected_blobs)
+        return;
+    auto &expected = *b.expected_blobs;
+    size_t index = 0;
+    for (const auto &raw : b.txs) {
+        if (raw.front() != 3 && raw.front() != 6)
+            continue;
+        auto fields = single_list(View{raw}.substr(1));
+        // EIP-4844 places versioned hashes after maxFeePerBlobGas. Frame
+        // transactions carry them immediately after the fee budget.
+        for (unsigned n = raw.front() == 3 ? 10 : 6; n; --n)
+            take(fields);
+        auto hashes = sublist(fields);
+        while (!hashes.empty()) {
+            Hash hash;
+            require(index < expected.size() && rlp::decode(hashes, hash) && expected[index] == hash,
+                    "blob versioned hashes");
+            ++index;
+        }
+    }
+    require(index == expected.size(), "blob versioned hashes");
+}
 Json transactions(const Block &b, bool raw) {
     auto a = Json::array();
     for (auto &tx : b.txs)
@@ -86,6 +115,8 @@ Json payload(const Block &b, const Result &r) {
 } // namespace
 Json Database::block_json(const Block &b, size_t encoded_size, bool full) {
     auto j = b.h.json();
+    if (historical_archive)
+        j["totalDifficulty"] = qty(historical_difficulty(b.h));
     j["uncles"] = Json::array();
     for (const auto &uncle : b.uncles)
         j["uncles"].push_back(hex_data(uncle.hash));
@@ -112,8 +143,17 @@ Node::Node(const std::string &path, const Json &spec, unsigned workers, bool orb
               << hex_data(db.tag("latest")) << '\n';
 }
 Hash Node::resolve_tag(const Json &j) {
-    if (j == "latest" || j == "safe" || j == "finalized")
+    if (j == "latest")
         return db.tag(str(j));
+    if (j == "safe" || j == "finalized") {
+        const auto &name = str(j);
+        const auto id = db.tag(name);
+        // Genesis anchors the internal fork-choice walk even when the
+        // consensus client has not supplied either checkpoint yet.
+        if (id != Hash{} && db.header(id).number == 0 && db.tag(name + "-genesis") != id)
+            return {};
+        return id;
+    }
     if (j == "earliest")
         return db.canonical(0);
     if (j.is_object() && j.contains("blockNumber")) {
@@ -137,10 +177,30 @@ Hash Node::resolve_tag(const Json &j) {
 }
 Json Node::submit(const Json &params, unsigned version, std::string *raw_witness) {
     auto &j = params.at(0);
-    if (version < 5 && ((j.contains("slotNumber") && !j.at("slotNumber").is_null()) ||
-                        (j.contains("blockAccessList") && !j.at("blockAccessList").is_null())))
+    if (version < 5 && (supplied(j, "slotNumber") || supplied(j, "blockAccessList")))
         throw RpcError(-32602, "Amsterdam fields require newPayloadV5");
     auto rule = db.chain.at(u64(j.at("timestamp")));
+    // Shanghai's V2 methods also carry the V1 structure before activation.
+    if (version == 2 && rule.rev < R::SHANGHAI)
+        version = 1;
+    if (version <= 2 && rule.rev < R::CANCUN) {
+        require(params.size() == 1 && !supplied(j, "blobGasUsed") && !supplied(j, "excessBlobGas"),
+                "invalid pre-Cancun payload parameters");
+        require(version == 1 ? !supplied(j, "withdrawals") : j.at("withdrawals").is_array(),
+                "invalid withdrawals for payload version");
+    }
+    // V3 checks the parameter structure before the fork timestamp. A malformed
+    // envelope is a JSON-RPC error even when the block itself is invalid.
+    if (version == 3) {
+        require(params.size() == 3 && params.at(1).is_array() &&
+                    j.at("withdrawals").is_array() && j.at("transactions").is_array(),
+                "invalid Cancun payload parameters");
+        field<Hash>(params.at(2));
+        u64(j.at("blobGasUsed"));
+        u64(j.at("excessBlobGas"));
+        for (auto &hash : params.at(1))
+            field<Hash>(hash);
+    }
     if (version != (rule.bogota ? 6u : payload_version(rule.rev)) &&
         !(legacy_engine && rule.bogota && version == 5))
         throw RpcError(-38005, "Unsupported fork");
@@ -215,11 +275,16 @@ Json Node::process_payload(Block &b, const std::optional<std::vector<bytes>> &li
         return status("INVALID", hex_data(*bad), "known invalid block");
     if (auto bad = invalid_ancestor(b.h.parent_hash))
         return reject(*bad, "invalid ancestor");
-    if (!db.has(b.h.parent_hash))
+    const bool known = db.has(b.h.parent_hash);
+    auto p = known ? db.header(b.h.parent_hash) : Header{};
+    if (!known || p.number < db.state_floor) {
+        try {
+            check_sync_blobs(b);
+        } catch (const Invalid &e) {
+            return status("INVALID", nullptr, e.what());
+        }
         return status("SYNCING");
-    auto p = db.header(b.h.parent_hash);
-    if (p.number < db.state_floor)
-        return status("SYNCING");
+    }
     auto history = db.history(p);
     auto store = db.state();
     std::unordered_set<Hash> programs;
@@ -286,6 +351,17 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
     if (t <= uint64_t(p.timestamp))
         throw RpcError(-38003, "Invalid timestamp");
     auto rule = db.chain.at(t);
+    if (!transactions && version == 2) {
+        require(!supplied(a, "parentBeaconBlockRoot"), "unexpected beacon root");
+        if (rule.rev < R::SHANGHAI) {
+            require(!supplied(a, "withdrawals"), "premature withdrawals");
+            version = 1;
+        }
+    }
+    if (!transactions && version == 3) {
+        require(a.at("withdrawals").is_array(), "withdrawals array");
+        field<Hash>(a.at("parentBeaconBlockRoot"));
+    }
     std::vector<bytes> listed;
     if (version == 5)
         listed = read_inclusions(a.at("inclusionListTransactions"), legacy_engine);
@@ -345,14 +421,23 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
     h.extra_data = std::move(extra);
     if (!explicit_list) {
         size_t available = rule.blob.max;
+        std::unordered_set<Address> blocked;
         for (auto entry : executable(p)) {
             auto &tx = *entry;
-            if (tx.blobs.size() > available)
+            if (!blocked.empty() && tx.sender && blocked.contains(*tx.sender))
                 continue;
-            if (!tx.blobs.empty() && (h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty())
+            // LEVM consumes a complete candidate. For incremental execution
+            // the actual successful transitions determine remaining blob gas.
+            // Reserving gas for an ineligible nonce can starve other senders.
+            if ((rule.bogota && tx.blobs.size() > available) ||
+                (!tx.blobs.empty() && (h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty())) {
+                if (tx.sender)
+                    blocked.insert(*tx.sender);
                 continue;
+            }
             b.txs.push_back(tx.raw);
-            available -= tx.blobs.size();
+            if (rule.bogota)
+                available -= tx.blobs.size();
         }
     }
     // A pool entry can become invalid between admission and proposal. LEVM
@@ -410,6 +495,10 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
         response["blobsBundle"] = blob_bundle(b);
     if (transactions)
         return response;
+    // Cache Paris builds as a V2 envelope so either getPayloadV1 or V2
+    // can retrieve the same proposal, including its actual priority fees.
+    if (h.rev < R::SHANGHAI)
+        response = {{"executionPayload", std::move(response)}, {"blockValue", qty(r.value)}};
     pending.emplace_back(id, Json::array({get_version(h.rev), std::move(response)}));
     if (pending.size() > 8)
         pending.pop_front();
@@ -420,6 +509,8 @@ Json Node::choose(const Json &params, unsigned version) {
     const Json empty = nullptr;
     auto &a = params.size() > 1 ? params.at(1) : empty;
     auto head = field<Hash>(f.at("headBlockHash"));
+    auto safe = field<Hash>(f.at("safeBlockHash"));
+    auto finalized = field<Hash>(f.at("finalizedBlockHash"));
     require(params.size() == 1 || params.size() == 2 ||
                 (version >= 4 && params.size() == 3 &&
                  (params.at(2).is_null() || data_of(params.at(2)).size() == 16)),
@@ -450,8 +541,7 @@ Json Node::choose(const Json &params, unsigned version) {
     }
     try {
         auto previous = db.tag("latest");
-        auto removed =
-            db.choose(h, field<Hash>(f.at("safeBlockHash")), field<Hash>(f.at("finalizedBlockHash")));
+        auto removed = db.choose(h, safe, finalized);
         if (previous != head && previous != h.parent_hash &&
             db.canonical(db.header(previous).number) != previous)
             ++reorgs;
@@ -488,7 +578,9 @@ Json Node::choose(const Json &params, unsigned version) {
     return response;
 }
 Json Node::bodies(const Json &params, bool range, unsigned version) {
-    constexpr size_t limit = 32;
+    // Shanghai requires at least 32. Allow two such batches in one call,
+    // including clients that request an inclusive window with both endpoints.
+    constexpr size_t limit = 64;
     auto out = Json::array();
     auto append = [&](const Hash &hash) {
         if (!db.body_available(hash)) {
@@ -680,7 +772,9 @@ Json Node::request(const std::string &method, const Json &params) {
     if (auto v = version("engine_getPayloadV", '6')) {
         for (auto &[id, obj] : pending)
             if (params.at(0) == id) {
-                if (v != obj.at(0))
+                if (v == 1 && obj.at(0) == 1)
+                    return obj.at(1).at("executionPayload");
+                if (v != obj.at(0) && !(v == 2 && obj.at(0) == 1))
                     throw RpcError(-38005, "Unsupported fork");
                 return obj.at(1);
             }

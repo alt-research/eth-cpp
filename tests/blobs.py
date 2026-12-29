@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 from engine import ZERO, TO, fc, start
+from wallet import DEV_FILE, DYNAMIC
 
 
 def data(value):
@@ -35,6 +36,77 @@ def encode(payload, base=128):
 
 def group(*items):
     return encode(b"".join(items), 192)
+
+
+def check_selection(root, client, fixture, genesis, blob, wire, large):
+    # Use only public development key 1, plus the Geth-signed fixture from
+    # another sender. Reusing a valid sidecar is legal within a transaction.
+    key = root / "dev.wallet"
+    key.touch(mode=0o600)
+    key.write_text(DEV_FILE)
+    marker = fixture["blobHash"]
+    with start(root, client, genesis, extra=("--wallet-key", key)) as rpc:
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        head = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        method = "engine_forkchoiceUpdatedV3"
+        pid = rpc(method, fc(head), attrs)["payloadId"]
+        parent = rpc("engine_getPayloadV3", pid)["executionPayload"]
+        assert rpc("engine_newPayloadV3", parent, [], ZERO)["status"] == "VALID"
+        head = parent["blockHash"]
+        rpc(method, fc(head), None)
+        attrs["timestamp"] = "0x18"
+
+        def signed(nonce, count):
+            tx = dict(DYNAMIC, nonce=hex(nonce), maxFeePerBlobGas="0x3e8",
+                      blobVersionedHashes=[marker] * count)
+            info = rpc("eth_signTransaction", tx)
+            wrapper = group(data(info["raw"])[1:], group(encode(blob) * count),
+                            group(encode(data(fixture["commitment"])) * count),
+                            group(encode(data(fixture["proof"])) * count))
+            return info["raw"], "0x03" + wrapper.hex()
+
+        # Five blobs fit. The next transaction needs two, so the final one
+        # from this sender cannot claim the other sender's one remaining slot.
+        entries = []
+        used = len(data(wire))
+        for nonce, count in enumerate((5, 2, 1)):
+            raw, wrapper = signed(nonce, count)
+            rpc("eth_sendRawTransaction", wrapper)
+            used += len(data(wrapper))
+            entries.append(raw)
+        assert rpc("eth_sendRawTransaction", wire) == fixture["txHash"]
+        if large:
+            # The Hive parallel case queues 50 six-blob transactions. Keep
+            # filling to the journal boundary and check one rejected entry.
+            while True:
+                raw, wrapper = signed(len(entries), 6)
+                if used + len(data(wrapper)) > 48 * 1024 * 1024:
+                    rpc("eth_sendRawTransaction", wrapper, error=-32602)
+                    break
+                rpc("eth_sendRawTransaction", wrapper)
+                used += len(data(wrapper))
+                entries.append(raw)
+            assert len(entries) >= 53
+        count = hex(len(entries) + 1)
+        assert rpc("txpool_status") == dict(pending=count, queued="0x0")
+        pid = rpc(method, fc(head), attrs)["payloadId"]
+        block = rpc("engine_getPayloadV3", pid)["executionPayload"]
+        assert block["transactions"] == [entries[0], fixture["payload"]]
+        assert block["blobGasUsed"] == hex(6 * 131072)
+    with start(root, client, genesis) as rpc:
+        assert rpc("txpool_status") == dict(pending=count, queued="0x0")
+        pid = rpc(method, fc(head), attrs)["payloadId"]
+        assert rpc("engine_getPayloadV3", pid)["executionPayload"] == block
+    # Verify the ordered hashes while the parent and its state are missing.
+    with tempfile.TemporaryDirectory() as d, start(Path(d), client, genesis) as rpc:
+        for hashes in ([marker] * 5, [marker] * 7, [marker] * 5 + [ZERO]):
+            reply = rpc("engine_newPayloadV3", block, hashes, ZERO)
+            assert reply["status"] == "INVALID" and reply["latestValidHash"] is None
+        assert rpc("engine_newPayloadV3", block, [marker] * 6, ZERO)["status"] == "SYNCING"
+        assert rpc("engine_newPayloadV3", parent, [], ZERO)["status"] == "VALID"
+        assert rpc(method, fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+    print(f"Cancun nonce-aware blob selection and restart passed with {used} journal bytes")
 
 
 def check(root, client, fixture, fork):
@@ -67,6 +139,9 @@ def check(root, client, fixture, fork):
 
     wire = wrap(modern)
     assert digest(wire) == fixture["wrappers"][int(modern)]
+    if not modern:
+        with tempfile.TemporaryDirectory() as d:
+            check_selection(Path(d), client, fixture, genesis, blob, wire, "--large-pool" in sys.argv)
     with start(root, client, genesis) as rpc:
         caps = rpc("engine_exchangeCapabilities", [])
         assert all(f"engine_getBlobsV{v}" in caps for v in range(1, 5))

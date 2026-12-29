@@ -34,6 +34,22 @@ It covers 24,575 blocks and 2,547 ommers, totaling 27,122 Ethash seals. These
 blocks predate the first transaction. Repeating the import against the same
 database checks the stored prefix and reports already present blocks.
 
+## Replay through block 106,495
+
+The macOS run continued with Era1 files 00003 through 00012 from the
+[ethPandaOps archive](https://data.ethpandaops.io/era1/mainnet/), checked against
+the published SHA-256 list. A fresh Linux run repeated the entire range.
+Both matched the archive's block hash, the state root and total difficulty.
+The two runs cover the same 106,495 descendants, 30,215 transactions and
+9,311 ommers. This range ends before Homestead. The DAO and later fork tests
+are separate checks.
+
+| Field | Value at 106,495 |
+| --- | --- |
+| Hash | `0xa5a013e663319d8fed2fc069555b195b237ca4b97195b49160e2a51ae67f3cd6` |
+| State root | `0xa517b945f542d42a887fc947773a63b6acaa35a6c95bdb73394cb8731fd79f74` |
+| Total difficulty | `0x2b9352b0ff86f09` |
+
 ## Use other archives
 
 Pass consecutive local files in ascending order. The optional `--start` and
@@ -83,3 +99,39 @@ The offline converter regression checks the exact sample stream, substitutes
 Nimbus's first ERE for Nethermind's first Era1 and compares bytes. It also
 checks a range spanning two archives, damaged and missing records, and a
 synthetic Geth ERE round trip through the Merge boundary.
+
+## Query imported mainnet history
+
+Stop the importer and point the archive server at the same genesis file and
+data directory. This starts a loopback HTTP JSON-RPC listener.
+
+```sh
+build/eth-cpp serve --mainnet-archive --data .cache/history/db \
+    --genesis .cache/history/genesis.json --rpc-port 18545
+```
+
+For example, query the first block's miner balance after the block reward.
+
+```sh
+curl -s http://127.0.0.1:18545/ -H 'Content-Type: application/json' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"eth_getBalance","params":["0x05a56e2d52c817161883f50c441c3228cfe54d9f","0x1"]}'
+```
+
+The expected result is `0x4563918244f40000`, or 5 ETH. The same address has
+zero balance at genesis. Other reads include canonical blocks and their
+`totalDifficulty`, ommers, transactions, receipts, logs, state proofs, and
+raw headers and blocks. `latest` is the imported head. A local history import
+supplies no consensus checkpoints, so `safe` and `finalized` block queries
+return null.
+
+The server checks the stored genesis and fork schedule, canonical tip,
+total difficulty and endpoint state roots on startup. It opens SQLite
+read-only in one snapshot. SQLite may create a WAL shared-memory sidecar
+(`chain.sqlite-shm`). Stop the server before appending more blocks, then
+restart it to see the new head. Engine API, wallet signing, transaction
+submission, P2P, pruning, filters, simulation and tracing are disabled in this
+mode. No JWT or node key is generated.
+
+Run `python3 tests/history.py build/eth-cpp` to check interrupted imports,
+restart, historical queries and the read-only restrictions on a disposable
+130-block database.

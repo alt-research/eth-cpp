@@ -101,6 +101,113 @@ def fc(head, finalized=ZERO):
     return dict(headBlockHash=head, safeBlockHash=finalized, finalizedBlockHash=finalized)
 
 
+def check_checkpoints(directory):
+    # At startup the database has an internal genesis anchor. The consensus
+    # client has yet to name a safe block or a finalized block.
+    spec = extended_genesis()
+    for fork in ("shanghaiTime", "cancunTime"):
+        del spec["config"][fork]
+
+    def labels(rpc, safe, finalized):
+        for tag, expected in (("safe", safe), ("finalized", finalized)):
+            block = rpc("eth_getBlockByNumber", tag, False)
+            header = rpc("eth_getHeaderByNumber", tag)
+            if expected is None:
+                assert block is None and header is None, tag
+            else:
+                assert block["hash"] == header["hash"] == expected, tag
+
+    with start(directory, genesis=spec) as rpc:
+        origin = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        method = "engine_forkchoiceUpdatedV1"
+        labels(rpc, None, None)
+        invalid = dict(fc(origin), safeBlockHash=origin, finalizedBlockHash="0x" + "aa" * 32)
+        rpc(method, invalid, None, error=-38002)
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO)
+        choice = rpc(method, fc(origin), attrs)
+        block = rpc("engine_getPayloadV1", choice["payloadId"])
+        assert rpc("engine_newPayloadV1", block)["status"] == "VALID"
+        head = block["blockHash"]
+        rpc(method, fc(head), None)
+        labels(rpc, None, None)
+        rpc(method, dict(fc(head), safeBlockHash=origin), None)
+        labels(rpc, origin, None)
+    with start(directory, genesis=spec) as rpc:
+        labels(rpc, origin, None)
+        rpc(method, dict(fc(head, origin), safeBlockHash=head), None)
+        labels(rpc, head, origin)
+    with start(directory, genesis=spec) as rpc:
+        labels(rpc, head, origin)
+        rpc(method, fc(head, head), None)
+        labels(rpc, head, head)
+
+
+def check_engine_transitions(directory):
+    # V2 accepts either pre- or post-Shanghai payloads depending on timestamp.
+    # In V3 structural errors must take precedence over unsupported forks.
+    spec = extended_genesis()
+    spec["config"].update(shanghaiTime=24, cancunTime=36)
+    fcu2, fcu3 = "engine_forkchoiceUpdatedV2", "engine_forkchoiceUpdatedV3"
+    get2, get3 = "engine_getPayloadV2", "engine_getPayloadV3"
+    new2, new3 = "engine_newPayloadV2", "engine_newPayloadV3"
+    with start(directory, genesis=spec) as rpc:
+        origin = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO)
+        rpc(fcu2, fc(origin), dict(attrs, withdrawals=[]), error=-38003)
+        rpc("eth_sendRawTransaction", RAW)
+        pid = rpc(fcu2, fc(origin), attrs)["payloadId"]
+        paris = rpc("engine_getPayloadV1", pid)
+        assert "withdrawals" not in paris and paris["transactions"] == [RAW]
+        assert rpc(get2, pid) == dict(executionPayload=paris,
+                                      blockValue=hex((2_000_000_000 - 875_000_000) * 21000))
+        rpc(new2, dict(paris, withdrawals=[]), error=-32602)
+        assert rpc(new2, dict(paris, withdrawals=None))["status"] == "VALID"
+        parent = fc(paris["blockHash"])
+        attrs["timestamp"] = "0x18"
+        rpc(fcu2, parent, attrs, error=-38003)
+        attrs["withdrawals"] = []
+        rpc(fcu3, parent, attrs, error=-38003)
+        rpc(fcu3, parent, dict(attrs, parentBeaconBlockRoot=ZERO), error=-38005)
+        rpc(fcu2, parent, dict(attrs, parentBeaconBlockRoot=ZERO), error=-38003)
+        pid = rpc(fcu2, parent, attrs)["payloadId"]
+        shanghai = rpc(get2, pid)["executionPayload"]
+        rpc(get3, pid, error=-38005)
+        rpc(new2, dict(shanghai, withdrawals=None, stateRoot=ZERO), error=-32602)
+        assert rpc(new2, shanghai)["status"] == "VALID"
+        early = dict(shanghai, blobGasUsed="0x0", excessBlobGas="0x0")
+        rpc(new3, early, [], ZERO, error=-38005)
+        for field in ("blobGasUsed", "excessBlobGas", "withdrawals"):
+            rpc(new3, dict(early, **{field: None}), [], ZERO, error=-32602)
+        rpc(new3, early, None, ZERO, error=-32602)
+        rpc(new3, early, [], None, error=-32602)
+
+        parent = fc(shanghai["blockHash"])
+        attrs["timestamp"] = "0x24"
+        rpc(fcu2, parent, attrs, error=-38005)
+        attrs["parentBeaconBlockRoot"] = ZERO
+        rpc(fcu2, parent, attrs, error=-38003)
+        pid = rpc(fcu3, parent, attrs)["payloadId"]
+        rpc(get2, pid, error=-38005)
+        cancun = rpc(get3, pid)["executionPayload"]
+        rpc(new2, cancun, error=-38005)
+        rpc(new3, cancun, ["0x01"], ZERO, error=-32602)
+        rpc(new3, cancun, [], None, error=-32602)
+        assert rpc(new3, cancun, [], ZERO)["status"] == "VALID"
+
+    # An unknown parent must not defer the versioned hash check. A corrected
+    # submission can be queued and completed as soon as the ancestors arrive.
+    with tempfile.TemporaryDirectory() as folder, start(Path(folder), genesis=spec) as rpc:
+        head = fc(cancun["blockHash"])
+        rpc(fcu3, dict(head, safeBlockHash="0x01"), None, error=-32602)
+        bad = rpc(new3, cancun, [ZERO], ZERO)
+        assert bad["status"] == "INVALID" and bad["latestValidHash"] is None
+        assert rpc(new3, cancun, [], ZERO)["status"] == "SYNCING"
+        assert rpc(fcu3, head, None)["payloadStatus"]["status"] == "SYNCING"
+        assert rpc(new2, shanghai)["status"] == "SYNCING"
+        assert rpc(new2, paris)["status"] == "VALID"
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == cancun["blockHash"]
+
+
 def check_engine_x(directory):
     with start(directory) as rpc:
         header = rpc("eth_getBlockByNumber", "earliest", False)
@@ -250,7 +357,19 @@ def check(directory):
         assert rpc("engine_getPayloadBodiesByHashV1", [ZERO, first]) == [None, body]
         assert rpc("engine_getPayloadBodiesByRangeV2", "0x1", "0x2") == [dict(body, blockAccessList=None)]
         rpc("engine_getPayloadBodiesByRangeV1", "0x0", "0x1", error=-32602)
-        rpc("engine_getPayloadBodiesByHashV1", [ZERO] * 33, error=-38004)
+        # Hive's parallel body queries include both endpoints of a 32-block
+        # interval. Preserve order and nulls under overlapping range reads.
+        def bodies(i):
+            if i % 2:
+                assert rpc("engine_getPayloadBodiesByHashV1", [first] * 32 + [ZERO]) == [body] * 32 + [None]
+            else:
+                assert rpc("engine_getPayloadBodiesByRangeV1", "0x1", "0x20") == [body]
+
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            list(workers.map(bodies, range(32)))
+        assert rpc("engine_getPayloadBodiesByHashV2", [ZERO] * 64) == [None] * 64
+        rpc("engine_getPayloadBodiesByHashV1", [ZERO] * 65, error=-38004)
+        rpc("engine_getPayloadBodiesByRangeV2", "0x1", "0x41", error=-38004)
         assert rpc("eth_getBlockByHash", first, False)["transactions"] == [tx]
         # Export state from SQLite and re-execute without the database. The
         # two-file run also checks that an incomplete witness cannot leak state.
@@ -394,6 +513,10 @@ def check_history(folder):
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        check_checkpoints(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_engine_transitions(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

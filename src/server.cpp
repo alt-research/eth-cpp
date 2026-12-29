@@ -178,9 +178,50 @@ struct ReceiptWait {
         }
     }
 };
+bool archive_method(std::string_view method) {
+    // Enumerate reads explicitly. In particular, account signing, filter
+    // state, simulation and fork choice are not part of archive browsing.
+    static constexpr std::string_view reads[] = {"web3_clientVersion",
+                                                 "web3_sha3",
+                                                 "net_version",
+                                                 "net_peerCount",
+                                                 "net_listening",
+                                                 "eth_chainId",
+                                                 "eth_blockNumber",
+                                                 "eth_syncing",
+                                                 "eth_getBalance",
+                                                 "eth_getCode",
+                                                 "eth_getStorageAt",
+                                                 "eth_getStorageValues",
+                                                 "eth_getTransactionCount",
+                                                 "eth_getProof",
+                                                 "eth_getBlockByNumber",
+                                                 "eth_getBlockByHash",
+                                                 "eth_getHeaderByHash",
+                                                 "eth_getHeaderByNumber",
+                                                 "eth_getBlockTransactionCountByNumber",
+                                                 "eth_getBlockTransactionCountByHash",
+                                                 "eth_getTransactionByBlockNumberAndIndex",
+                                                 "eth_getTransactionByBlockHashAndIndex",
+                                                 "eth_getTransactionByHash",
+                                                 "eth_getTransactionReceipt",
+                                                 "eth_getBlockReceipts",
+                                                 "eth_getUncleCountByBlockHash",
+                                                 "eth_getUncleCountByBlockNumber",
+                                                 "eth_getUncleByBlockHashAndIndex",
+                                                 "eth_getUncleByBlockNumberAndIndex",
+                                                 "eth_getLogs",
+                                                 "debug_getRawHeader",
+                                                 "debug_getRawBlock",
+                                                 "debug_getRawReceipts",
+                                                 "debug_getRawTransaction",
+                                                 "debug_getRawBlockAccessList"};
+    return std::find(std::begin(reads), std::end(reads), method) != std::end(reads);
+}
 Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
               const ReceiptWait *wait = nullptr, FilterSet *subscriptions = nullptr,
-              bool loopback_admin = false, const Wallet *wallet = nullptr, bool rpc_trace = false) {
+              bool loopback_admin = false, const Wallet *wallet = nullptr, bool rpc_trace = false,
+              bool archive = false) {
     Json response = {{"jsonrpc", "2.0"}, {"id", nullptr}};
     auto error = [&](int code, const char *msg) {
         response["error"] = {{"code", code}, {"message", msg}};
@@ -192,6 +233,8 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
         if (req.contains("id"))
             response["id"] = req.at("id");
         auto &method = str(req.at("method"));
+        if (archive && !archive_method(method))
+            throw RpcError(-32601, "Method not found");
         if (!authenticated_api &&
             !(rpc_trace &&
               (method == "debug_traceCall" || method == "debug_traceTransaction" ||
@@ -296,7 +339,7 @@ int serve(int argc, char **argv) {
     std::string data, genesis, secret, transport, peers, host_names, prefix = "eth_cpp_";
     bool orbit = false, gossip = false, legacy_engine = false, testing = false;
     bool loopback_admin = false, graph = false, rpc_trace = false;
-    bool local_discovery = false;
+    bool local_discovery = false, archive = false;
     std::string advertise, wallet_file, fixture;
     std::vector<std::string> seeds, trees;
     unsigned jobs = 1, connections = 3;
@@ -305,6 +348,10 @@ int serve(int argc, char **argv) {
     uint64_t history = UINT64_MAX, retain = 0, prune_interval = 0;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
+        if (arg == "--mainnet-archive") {
+            archive = true;
+            continue;
+        }
         if (arg == "--rpc-trace") {
             rpc_trace = true;
             continue;
@@ -337,7 +384,8 @@ int serve(int argc, char **argv) {
 #ifndef ETHCPP_BOGOTA
             const auto native = std::getenv("ETHCPP_NATIVE_BOGOTA");
             if (!native || std::string_view{native} != "1")
-                throw Missing("--orbit server requires -DBOGOTA=ON or experimental ETHCPP_NATIVE_BOGOTA=1");
+                throw Missing(
+                    "--orbit server requires -DBOGOTA=ON or experimental ETHCPP_NATIVE_BOGOTA=1");
 #endif
             orbit = true;
             continue;
@@ -424,15 +472,25 @@ int serve(int argc, char **argv) {
     require(!rpc_trace || public_port != -1, "--rpc-trace requires --rpc-port");
     require(!graph || public_port != -1, "--graphql requires --rpc-port");
     require(!prune_interval || retain, "--prune-interval requires --retain-states");
-    std::filesystem::create_directories(data);
+    if (archive) {
+        require(public_port > 0 && !testing && !orbit && !snap && !graph && !rpc_trace &&
+                    !loopback_admin && !legacy_engine && !retain && secret.empty() &&
+                    wallet_file.empty() && fixture.empty() && transport.empty() && peer_port < 0 &&
+                    peers.empty() && trees.empty() && !local_discovery && !gossip,
+                "--mainnet-archive requires --rpc-port and read-only operation");
+    } else {
+        std::filesystem::create_directories(data);
+    }
     require(!trees.empty() || (peer_port >= 0 && !transport.empty() && peers.empty() && !gossip) ||
                 (peer_port < 0 && !gossip && peers.empty() && transport.empty()) ||
                 ((orbit || gossip || snap) && !peers.empty() && !transport.empty()),
             "peer mode requires --orbit or --gossip, --peers FILE and --transport PATH");
     std::unique_ptr<Node> instance;
-    if (!fixture.empty()) {
-        require(testing && !orbit && peers.empty() && trees.empty() && !local_discovery && !snap &&
-                    !retain && wallet_file.empty(),
+    if (archive) {
+        instance = std::make_unique<Node>(spec, data + "/chain.sqlite", jobs);
+    } else if (!fixture.empty()) {
+        require(testing && !orbit && (peers.empty() || gossip) && trees.empty() && !local_discovery &&
+                    !snap && !retain && wallet_file.empty(),
                 "--fixture-chain requires --testing and isolated in-memory execution");
         auto raw = read_file(fixture);
         auto blocks = View{reinterpret_cast<const uint8_t *>(raw.data()), raw.size()};
@@ -446,18 +504,22 @@ int serve(int argc, char **argv) {
         node.enable_snap(history);
     if (retain)
         node.enable_pruning(retain, prune_interval);
-    if (!snap && (!peers.empty() || !trees.empty()))
+    if (fixture.empty() && !snap && (!peers.empty() || !trees.empty()))
         node.recover_snapshot_prefix(data + "/blocks");
     if (legacy_engine)
         node.allow_legacy_engine();
     if (testing)
         node.enable_testing();
-    auto key = secret_file(secret.empty() ? data + "/jwt.hex" : secret, secret.empty());
+    auto key =
+        archive ? bytes{} : secret_file(secret.empty() ? data + "/jwt.hex" : secret, secret.empty());
     std::unique_ptr<Wallet> wallet;
     if (!wallet_file.empty())
         wallet = std::make_unique<Wallet>(wallet_file);
     httplib::Server server;
-    server.new_task_queue = [] { return new RpcQueue; };
+    // Keep-alive connections occupy a worker while idle. Allow concurrent
+    // consensus clients to fetch bodies without waiting for the socket timeout.
+    server.new_task_queue = [] { return new RpcQueue(8); };
+    server.set_keep_alive_timeout(1);
     server.set_payload_max_length(32 * 1024 * 1024);
     server.set_read_timeout(10, 0);
     server.set_write_timeout(10, 0);
@@ -525,10 +587,10 @@ int serve(int argc, char **argv) {
                 out = Json::array();
                 for (auto &item : request)
                     out.push_back(dispatch(node, item, engine, &wait, subscriptions, loopback_admin,
-                                           engine ? wallet.get() : nullptr, rpc_trace));
+                                           engine ? wallet.get() : nullptr, rpc_trace, archive));
             } else
                 out = dispatch(node, request, engine, &wait, subscriptions, loopback_admin,
-                               engine ? wallet.get() : nullptr, rpc_trace);
+                               engine ? wallet.get() : nullptr, rpc_trace, archive);
         }
         ready.notify_all();
         return out.dump();
@@ -540,12 +602,14 @@ int serve(int argc, char **argv) {
         }
         res.set_content(respond(req.body, true), "application/json");
     });
-    if (port == 0)
-        port = server.bind_to_any_port("127.0.0.1");
-    else if (!server.bind_to_port("127.0.0.1", port))
-        throw Missing("port unavailable");
-    if (port <= 0)
-        throw Missing("cannot bind");
+    if (!archive) {
+        if (port == 0)
+            port = server.bind_to_any_port("127.0.0.1");
+        else if (!server.bind_to_port("127.0.0.1", port))
+            throw Missing("port unavailable");
+        if (port <= 0)
+            throw Missing("cannot bind");
+    }
     std::set<std::string> allowed{"127.0.0.1", "localhost"};
     auto lower = [](std::string name) {
         for (auto &c : name)
@@ -583,6 +647,7 @@ int serve(int argc, char **argv) {
         // permitted WebSocket is open. Engine has a separate listener.
         rpc.new_task_queue = [] { return new RpcQueue(max_sockets + 2); };
         rpc.set_payload_max_length(8 * 1024 * 1024);
+        rpc.set_keep_alive_timeout(1);
         rpc.set_read_timeout(10, 0);
         rpc.set_write_timeout(10, 0);
         // Validate the Host and Origin before any HTTP 101 upgrade.
@@ -631,6 +696,12 @@ int serve(int argc, char **argv) {
             }
             res.set_content(respond(req.body, false), "application/json");
         });
+        if (archive) {
+            if (!rpc.bind_to_port("127.0.0.1", public_port))
+                throw Missing("RPC port unavailable");
+            std::cerr << "listening 127.0.0.1:" << public_port << std::endl;
+            return rpc.listen_after_bind() ? 0 : 1;
+        }
         rpc.set_websocket_max_message_length(8 * 1024 * 1024);
         rpc.set_websocket_max_missed_pongs(2);
         rpc.WebSocket("/", [&](const httplib::Request &, httplib::ws::WebSocket &ws) {

@@ -1,6 +1,7 @@
 #include "bogota.hpp"
 #include "node.hpp"
 #include "filters.hpp"
+#include "pool_limits.hpp"
 #include <ckzg.h>
 #include <unordered_set>
 #include <openssl/sha.h>
@@ -21,7 +22,7 @@ const KZGSettings *settings() {
     static const Setup setup;
     return &setup.data;
 }
-constexpr size_t pool_cap = 16000000;
+constexpr size_t displaced_cap = 16000000;
 constexpr size_t max_hashes = 128;
 constexpr size_t proof_bytes = 48;
 static_assert(sizeof(Bytes48) == proof_bytes);
@@ -211,8 +212,8 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
             throw RpcError(-32000, "replacement transaction underpriced");
     }
     auto removed = replaced != pool.end() ? replaced->network().size() : 0;
-    require(pool_bytes - removed + tx.network().size() <= pool_cap &&
-                (replaced != pool.end() || pool.size() < 4096), "pool limit");
+    require(pool_bytes - removed + tx.network().size() <= max_pool_bytes &&
+                (replaced != pool.end() || pool.size() < max_pool_entries), "pool limit");
     if (replaced != pool.end()) {
         db.import_group([&] {
             db.save_pending(replaced->id, {});
@@ -373,7 +374,7 @@ void Node::pool_remove() {
                 displaced_bytes += tx.network().size();
                 displaced.push_back({*tx.sender, tx.nonce, head.number,
                                      std::move(tx.wrapper.empty() ? tx.raw : tx.wrapper)});
-                while (displaced_bytes > pool_cap || displaced.size() > 4096) {
+                while (displaced_bytes > displaced_cap || displaced.size() > max_pool_entries) {
                     displaced_bytes -= displaced.front().wire.size();
                     displaced.pop_front();
                 }

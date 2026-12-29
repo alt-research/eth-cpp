@@ -55,8 +55,8 @@ struct Download {
                     if (!active && url.starts_with("inbound:"))
                         continue;
                     if (!active)
-                        current = std::make_unique<Peer>(binary, url, genesis, db.chain.id, nullptr,
-                                                         -1, View{}, forks, max_snapshot);
+                        current = std::make_unique<Peer>(binary, url, genesis, db.chain.id, nullptr, -1,
+                                                         View{}, forks, max_snapshot);
                 }
                 if constexpr (reuse) {
                     if (active) {
@@ -98,7 +98,7 @@ struct Download {
 
     // Hashes are walked *backwards* from an external forkchoice anchor.
     // No peer can choose the branch by advertising a taller chain.
-    std::vector<Header> headers(int64_t height, Hash id) {
+    std::vector<Header> headers(int64_t height, Hash id, bool defer_validation = false) {
         std::vector<Header> path;
         std::optional<Header> found;
         while (!(found = known(id))) {
@@ -109,7 +109,8 @@ struct Download {
                 auto h = Header::decode(take(fields).raw, db.chain);
                 if (height < 0)
                     height = h.number;
-                require(h.hash == id && h.number > 0 && h.number == height, "wrong cached header");
+                require(h.hash == id && h.number > 0 && (defer_validation || h.number == height),
+                        "wrong cached header");
                 path.push_back(h);
                 id = h.parent_hash;
                 --height;
@@ -121,8 +122,9 @@ struct Download {
                 auto data = peer.query(3, request);
                 // Keep verified progress across intermittent empty replies from
                 // the sole live session. Always prefer another peer if available.
-                for (unsigned retry = 0; active && data.empty() && next == peers.size() &&
-                                         retry < 16 && !stop.stop_requested(); ++retry) {
+                for (unsigned retry = 0; active && data.empty() && next == peers.size() && retry < 16 &&
+                                         !stop.stop_requested();
+                     ++retry) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                     data = peer.query(3, request);
                 }
@@ -134,7 +136,8 @@ struct Download {
                     require(h.hash == id && h.number > 0, "unexpected header hash");
                     if (height < 0)
                         height = h.number;
-                    require(h.number == height && h.extra_data.size() <= 32, "disconnected header");
+                    require(defer_validation || (h.number == height && h.extra_data.size() <= 32),
+                            "disconnected header");
                     path.push_back(h);
                     id = h.parent_hash;
                     --height;
@@ -145,8 +148,10 @@ struct Download {
             });
         }
         auto parent = *found;
-        require(height < 0 || parent.number == height, "wrong anchor height");
+        require(defer_validation || height < 0 || parent.number == height, "wrong anchor height");
         std::reverse(path.begin(), path.end());
+        if (defer_validation)
+            return path;
         for (auto &h : path) {
             validate_header(h, parent, db.chain);
             parent = h;
@@ -177,7 +182,8 @@ struct Download {
                     auto raw = list(encoded);
                     auto b = Block::decode(raw, db.chain);
                     require(ordered_root(b.txs) == h.tx_root &&
-                                withdrawal_root(b.h.withdrawals) == h.withdrawal_root,
+                                (h.rev < Revision::SHANGHAI ||
+                                 withdrawal_root(b.h.withdrawals) == h.withdrawal_root),
                             "body does not match header");
                     save(h.hash, raw);
                     ++i;
@@ -203,8 +209,8 @@ struct Download {
         std::atomic_size_t cursor{};
         std::atomic_bool incomplete{};
         parallel_for(workers, unsigned(workers), [&](size_t t) {
-            Download worker{db, genesis, cache, binary, {}, 0, {}, db_lock, stop, forks,
-                            max_snapshot, sessions};
+            Download worker{db, genesis, cache, binary, {},           0,
+                            {}, db_lock, stop,  forks,  max_snapshot, sessions};
             for (auto i = first + t; i < peers.size(); i += workers)
                 worker.peers.push_back(peers[i]);
             if (!t && (current || active)) {
@@ -350,7 +356,26 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     fs::create_directories(cache);
     if (!peers.empty())
         dl.peers = wire::peer_list(peers);
-    auto path = dl.headers(-1, anchor);
+    // Only anchored headers can establish that a branch is invalid. An
+    // unavailable peer or a mismatched body is retryable on another peer.
+    auto path = dl.headers(-1, anchor, true);
+    size_t valid_headers = 0;
+    if (!path.empty()) {
+        auto parent = dl.known(path.front().parent_hash);
+        if (!parent)
+            throw Missing("unknown peer anchor");
+        for (const auto &h : path) {
+            try {
+                validate_header(h, *parent, db.chain);
+            } catch (const Invalid &) {
+                // Import the valid prefix first to establish latestValidHash.
+                break;
+            }
+            ++valid_headers;
+            *parent = h;
+        }
+    }
+    auto prefix = std::span(path).first(valid_headers);
     {
         std::lock_guard read(lock);
         if (sync_target() == Hash{})
@@ -365,9 +390,10 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         }
     }
     constexpr size_t tail = 64;
-    const size_t pivot = bootstrap && path.size() > tail && path.front().number == 1
-                             ? path.size() - tail
-                             : 0;
+    const size_t pivot =
+        bootstrap && valid_headers == path.size() && path.size() > tail && path.front().number == 1
+            ? path.size() - tail
+            : 0;
     const size_t first = pivot > snap_history ? pivot - snap_history - 1 : 0;
     if (pivot) {
         auto &h = path[pivot - 1];
@@ -398,8 +424,22 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         std::error_code ignored;
         fs::remove_all(pages, ignored);
     } else
-        dl.bodies(path, connections);
-    for (auto &h : std::span(path).subspan(pivot)) {
+        dl.bodies(prefix, connections);
+    // Called under the node lock after all prior blocks were accepted.
+    auto reject_path = [&](size_t first, Hash parent) {
+        if (db.header(parent).difficulty != 0)
+            parent = {};
+        for (const auto &h : std::span(path).subspan(first)) {
+            if (rejected.size() == 1024)
+                rejected.pop_front();
+            rejected.emplace_back(h.hash, parent);
+        }
+        // A buffered newPayload can extend the rejected branch. Resolve
+        // those descendants and clear the corresponding pending forkchoice.
+        resume_payloads();
+    };
+    for (size_t pos = pivot; pos < valid_headers; ++pos) {
+        const auto &h = path[pos];
         if (stop.stop_requested())
             return;
         auto b = Block::decode(dl.read_block(h.hash), db.chain);
@@ -407,11 +447,26 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         std::lock_guard write(lock);
         if (sync_target() == Hash{})
             return;
-        import_peer_block(b);
+        try {
+            import_peer_block(b);
+        } catch (const Invalid &err) {
+            // A corrupted cache entry must never poison a legitimate hash.
+            // Verify the body independently of the execution failure.
+            if (ordered_root(b.txs) != h.tx_root ||
+                (h.rev >= Revision::SHANGHAI && withdrawal_root(b.h.withdrawals) != h.withdrawal_root))
+                throw;
+            db.record_bad(b, err.what());
+            reject_path(pos, h.parent_hash);
+            return;
+        }
         if (sync_target() == target)
             sync_current = h.number;
     }
     guard.lock();
+    if (valid_headers < path.size()) {
+        reject_path(valid_headers, path[valid_headers].parent_hash);
+        return;
+    }
     resume_payloads();
     if (sync_target() == target && db.has(target))
         finish_sync(target);

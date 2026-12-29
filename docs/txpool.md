@@ -1,6 +1,6 @@
 # Transaction pool and peer announcements
 
-The [pool](../src/blobs.cpp) journals up to 4,096 signed transactions or 16,000,000 bytes of network data, whichever limit comes first. RPC submission and inbound ETH messages share the same validation path. Blob sidecars must match the signed transaction and pass KZG verification.
+The [pool](../src/blobs.cpp) journals up to 4,096 signed transactions or 48 MiB of network data, whichever limit comes first. The wire budget includes sidecars and fits 50 six-blob Cancun transactions. The same limits apply when reopening the journal. RPC submission and inbound ETH messages share the same validation path. Blob sidecars must match the signed transaction and pass KZG verification.
 
 ## Admission and block selection
 
@@ -8,6 +8,7 @@ The [pool](../src/blobs.cpp) journals up to 4,096 signed transactions or 16,000,
 * For ordinary signed transactions the execution fee cap must cover the lower of the head base fee and the next base fee calculated by EIP-1559. The signed fields are unchanged. Blob fees are checked separately at the head.
 * Pending transactions form a contiguous nonce sequence per sender. A gap leaves the later transactions queued. Peer announcements follow that sequence in batches of up to 256 hashes. A peer that already knows a queued hash can request it directly. The client tracks changes to the pool and canonical head so idle peers avoid repeated state reads.
 * The builder rechecks actual child fees, sender state and remaining gas during execution. An underpriced transaction and its dependent nonces may remain pending while another sender is included. A transaction reserving a large gas limit releases unused gas to later transactions. Pending status does not guarantee inclusion.
+* A Cancun proposal charges blob gas for included transactions. If a sender's next transaction needs more blob gas than remains, its later nonces do not reserve space ahead of another sender.
 * [EIP-2780](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/src/ethereum/forks/amsterdam/transactions.py#L777) lowers the minimum gas for a self-transfer to 12,000. A peer can resubmit the same hash after activation even if it failed the earlier intrinsic gas check.
 
 The approach follows Geth's [pending transaction announcements](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/sync.go#L26) and [removal of spent nonces](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L1508). Pool limits and pricing are local policy.
@@ -29,3 +30,5 @@ python3 tests/blobs.py build/eth-cpp
 ```
 
 The tests cover nonce gaps on ETH/69–71, a change of branch with delayed nonce consumption, finalization, SQLite restart, rising and falling fees, gas accounting, proposal value, the Amsterdam transition and blob recovery.
+
+Run `python3 tests/blobs.py build/eth-cpp --large-pool` to enqueue more than 300 valid Cancun blobs, check the wire limit, reopen the journal and verify that the same proposal is built. The test reuses one deterministic blob and its proof to check capacity and selection.
