@@ -165,13 +165,39 @@ matched on all 24 imports. A diagnostic run of the later range recorded
 per WAL generation gave 168,433 pages across five generations and 121,020
 across three. The sampled peak WAL size rose from 278 to 534 MiB.
 
-Every group of up to 128 blocks still commits with `synchronous=FULL`.
+Every group in these runs committed with `synchronous=FULL`.
 In two disposable copies, an instrumented executable exited immediately
 after group 21 or just before group 22 committed. Both archives reopened
 at block 174,719. Each resumed by matching 2,688 stored blocks and importing
 5,504 more. The final block, state, difficulty and header and receipt digest
 matched the uninterrupted run. These checks simulate process exit, without
 testing a physical power loss.
+
+## Blocks per commit
+
+The [history importer](../src/history.cpp) defaults to 128 new blocks per
+transaction. Two trial builds differed only in the group limit. Six
+alternating pairs per range used six workers on arm64 macOS and warmed
+copies of the same database at the preceding height. The 512-block limit
+won 11 of the 12 pairs. The table reports median wall times and the median
+of each process's peak resident memory. Other jobs were active.
+
+| Mainnet blocks | 128 blocks | 512 blocks | Time saved | Peak memory at 128 / 512 |
+| --- | ---: | ---: | ---: | ---: |
+| 65,536–73,727 | 3.731 s | 3.287 s | 11.9% | 109 / 120 MiB |
+| 172,032–180,223 | 5.619 s | 4.927 s | 12.3% | 127 / 149 MiB |
+
+All runs agreed on the head, state root, total difficulty and the digest
+of the encoded headers and receipt lists. The interval changes the amount
+of work in each commit. Both settings retain full WAL synchronization.
+
+In a separate test of the command-line option, the 512-block process was
+killed with a 136,730,472-byte WAL. The database reopened at block 172,543.
+The restarted importer recognized 512 blocks, imported 7,680 more and
+matched the uninterrupted 128-block run through 180,223. Both archives
+passed SQLite's integrity check and all 3,339,394 key/value pairs matched
+byte for byte. The [regression tests](../tests/history.py) also exercise
+failed publication, seal errors and an interval change after restart.
 
 ## What is comparable
 
@@ -192,7 +218,9 @@ testing a physical power loss.
   state root, cumulative difficulty and counts of blocks, ommers and
   transactions. The Go adapter sums header difficulty starting at genesis.
   C++ persists the running total and checks the Merge threshold.
-* Each process reads groups of up to 128 blocks. C++ can verify the next
+* Each process reads groups of up to 128 blocks by default. The benchmark
+  option `--commit-interval N` sets both the C++ group limit and the Geth
+  adapter's maximum blocks per `InsertChain` call. C++ can verify the next
   group during execution. The Go adapter verifies the group first and then
   calls `InsertChain`. The harness uses six C++ jobs and `GOMAXPROCS=6`.
   The shared machine had no CPU affinity or filesystem cache isolation.

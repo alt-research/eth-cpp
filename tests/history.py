@@ -81,16 +81,23 @@ def test(client, work, legacy=False):
         raw = raw[length:]
     assert len(rows) == 130
 
-    def run(chunk, error=None, jobs=4, data=work / 'db'):
+    def run(chunk, error=None, jobs=4, data=work / 'db', extra=()):
         segment.write_bytes(chunk)
         res = subprocess.run([client, 'history', '--genesis', genesis, '--data', data,
-                              '--jobs', str(jobs), '--chain', segment], capture_output=True, text=True,
+                              '--jobs', str(jobs), '--chain', segment, *extra], capture_output=True, text=True,
                              timeout=45)
         if error:
             assert res.returncode and error in res.stderr, (error, res.stderr, res.stdout)
             return
         assert res.returncode == 0, res.stderr
         return json.loads(res.stdout)
+
+    bad = work / 'invalid-interval'
+    for value in ('0', '513', '-1', '3.5', '1x', '4294967297', ''):
+        run(rows[0], 'commit interval must be 1..512', data=bad, extra=('--commit-interval', value))
+    run(rows[0], 'missing history option value', data=bad, extra=('--commit-interval',))
+    run(rows[0], 'duplicate --commit-interval', data=bad, extra=('--commit-interval', '1') * 2)
+    assert not bad.exists()
 
     for name in ('depositContractAddress', 'withdrawalRequestContractAddress',
                  'consolidationRequestContractAddress'):
@@ -127,6 +134,10 @@ def test(client, work, legacy=False):
     invalid_next = b''.join(rows[1:129]) + corrupt_nonce(rows[-1])
     # A failed lookahead cannot mask a failure of the current publication.
     run(invalid_next, 'test publication failure')
+    # In a single wider group, validation of the last seal now comes first.
+    wide = ('--commit-interval', '512')
+    run(invalid_next, 'Ethash seal', extra=wide)
+    run(b''.join(rows[1:]), 'test publication failure', extra=wide)
     with closing(sqlite3.connect(database)) as db:
         assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == before
         db.execute('DROP TRIGGER abort_publish')
@@ -166,12 +177,29 @@ def test(client, work, legacy=False):
     status = [client, "history", "--status", "--genesis", genesis, "--data", work / "db"]
     summary = json.loads(subprocess.check_output(status))
     assert summary == {key: last[key] for key in ("hash", "number", "stateRoot", "totalDifficulty")}
-    for invalid in (["--chain", "missing"], ["--status"], ["--data", work / "no-archive"]):
+    for invalid in (["--chain", "missing"], ["--status"], ["--data", work / "no-archive"],
+                    ["--commit-interval", "128"]):
         assert subprocess.run([*status, *invalid], capture_output=True, timeout=10).returncode
     assert not (work / "no-archive").exists()
     with closing(sqlite3.connect(database)) as db:
         assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
-        return db.execute('SELECT k,v FROM kv ORDER BY k').fetchall()
+        expected = db.execute('SELECT k,v FROM kv ORDER BY k').fetchall()
+
+    if not legacy:
+        # Existing blocks consume no slots. Seven complete groups of 17
+        # survive a bad seal in the eighth, even with asynchronous lookahead.
+        alternate = work / 'interval'
+        run(rows[0], jobs=1, data=alternate, extra=('--commit-interval', '1'))
+        run(rows[0] + invalid_next, 'Ethash seal', data=alternate, extra=('--commit-interval', '17'))
+        tip = json.loads(subprocess.check_output([*status[:-1], alternate]))
+        assert tip['number'] == 1 + 7 * 17, tip
+        recovered = run(b''.join(rows), data=alternate, extra=wide)
+        assert recovered['alreadyPresent'] == 120 and recovered['imported'] == 10
+        assert all(recovered[k] == v for k, v in summary.items())
+        with closing(sqlite3.connect(alternate / 'chain.sqlite')) as db:
+            assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+            assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == expected
+    return expected
 
 
 def archive(client, work):

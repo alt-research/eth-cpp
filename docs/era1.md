@@ -72,6 +72,19 @@ room for the last batch to exceed that threshold. The [checkpoint tests](benchma
 measure the additional disk usage and the effect on import time. Keep the
 data directory on a filesystem supporting SQLite locking.
 
+For a faster bulk import, try `--commit-interval 512` on either
+`eth-cpp history --chain` or `tools/history_sync.py`. The interval limits
+the number of new blocks per SQLite transaction. It defaults to 128 and
+accepts 1 through 512. The importer closes a group once the stream ends,
+it reaches the selected count or its encoded input reaches 32 MiB.
+Already verified blocks in the prefix do not count toward the limit.
+
+Larger groups can reduce repeated disk writes. They can also use more
+memory and leave more work to repeat after interruption. A restart can
+use a different interval. The sync tool's `--batch-eras` controls how many
+archive files to prepare per invocation of the importer independently.
+See the [timings and recovery test](benchmark-history.md#blocks-per-commit).
+
 ### Local import timings
 
 Three alternating runs on isolated copies of each mainnet database used

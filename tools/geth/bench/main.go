@@ -80,7 +80,7 @@ func checkSeals(engine *ethash.Ethash, blocks types.Blocks) error {
 	return errors.Join(errs...)
 }
 
-func insert(db ethdb.Database, input, parentTD string) (map[string]any, error) {
+func insert(db ethdb.Database, input, parentTD string, groupLimit int) (map[string]any, error) {
 	file, err := os.Open(input)
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func insert(db ethdb.Database, input, parentTD string) (map[string]any, error) {
 	var sealTime, insertTime time.Duration
 	stream := rlp.NewStream(bufio.NewReader(file), 0)
 	for {
-		blocks := make(types.Blocks, 0, 128)
+		blocks := make(types.Blocks, 0, groupLimit)
 		for size := uint64(0); len(blocks) < cap(blocks) && size < 32<<20; {
 			kind, length, err := stream.Kind()
 			if err == io.EOF {
@@ -201,7 +201,11 @@ func run() (report map[string]any, err error) {
 	input := flag.String("chain", "", "mainnet PoW RLP stream")
 	parentTD := flag.String("parent-td", "", "total difficulty from the seed import")
 	first := flag.Uint64("check", 0, "read-only verification starting at this block")
+	groupLimit := flag.Int("commit-interval", 128, "maximum blocks per InsertChain call")
 	flag.Parse()
+	if *groupLimit < 1 || *groupLimit > 512 {
+		return nil, errors.New("commit interval must be 1..512")
+	}
 	if *dir == "" || (*input == "") != (*first > 0) || flag.NArg() != 0 {
 		return nil, errors.New("expected -data DIR and either -chain FILE or -check FIRST")
 	}
@@ -214,7 +218,7 @@ func run() (report map[string]any, err error) {
 	if *first > 0 {
 		return check(db, *first)
 	}
-	return insert(db, *input, *parentTD)
+	return insert(db, *input, *parentTD, *groupLimit)
 }
 
 func main() {

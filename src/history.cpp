@@ -149,6 +149,7 @@ Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
 int import_history(int argc, char **argv) {
     std::string genesis, dir, path;
     unsigned jobs = 1;
+    std::optional<unsigned> commit_interval;
     bool status = false;
     for (int i = 2; i < argc; ++i) {
         std::string_view opt = argv[i];
@@ -164,16 +165,27 @@ int import_history(int argc, char **argv) {
             dir = argv[i];
         else if (opt == "--chain")
             path = argv[i];
-        else if (opt == "--jobs") {
+        else if (opt == "--jobs" || opt == "--commit-interval") {
             std::string_view v = argv[i];
             const auto end = v.data() + v.size();
-            auto [ptr, ec] = std::from_chars(v.data(), end, jobs);
-            require(ec == std::errc{} && ptr == end && jobs && jobs <= 64, "invalid jobs");
+            unsigned n{};
+            auto [ptr, ec] = std::from_chars(v.data(), end, n);
+            const bool valid = ec == std::errc{} && ptr == end && n > 0;
+            if (opt == "--jobs") {
+                require(valid && n <= 64, "invalid jobs");
+                jobs = n;
+            } else {
+                require(!commit_interval, "duplicate --commit-interval");
+                require(valid && n <= 512, "commit interval must be 1..512");
+                commit_interval = n;
+            }
         } else
             throw Invalid("unknown history option");
     }
+    require(!status || !commit_interval, "--commit-interval requires --chain");
     require(!genesis.empty() && !dir.empty() && (status == path.empty()),
-            "usage: eth-cpp history --genesis FILE --data DIR (--status | --chain FILE [--jobs N])");
+            "usage: eth-cpp history --genesis FILE --data DIR "
+            "(--status | --chain FILE [--jobs N] [--commit-interval N])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
     if (status) {
@@ -201,12 +213,13 @@ int import_history(int argc, char **argv) {
     // The first read alone can consult the stored prefix. Subsequent reads
     // only consume the stream, using the preceding group's final header.
     const auto &chain = db.chain;
+    const auto group_limit = commit_interval.value_or(128);
     auto read_group = [&](Header parent, bool prefix, unsigned seal_jobs) {
         std::vector<Block> group;
-        group.reserve(128);
+        group.reserve(group_limit);
         const auto boundary = parent.number;
         size_t batch_size = 0;
-        while (group.size() < 128 && batch_size < 32 * 1024 * 1024) {
+        while (group.size() < group_limit && batch_size < 32 * 1024 * 1024) {
             if (!read_block(in, raw)) {
                 done = true;
                 break;

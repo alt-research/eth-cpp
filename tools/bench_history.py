@@ -109,6 +109,8 @@ def import_range(args, binaries, backend, data, stream, first, count, parent_td)
         command = [binary]
         if parent_td is not None:
             command += ['--parent-td', parent_td]
+    if args.commit_interval is not None:
+        command += ['--commit-interval', str(args.commit_interval)]
     command += ['--chain', stream, '--data', data]
     env = dict(os.environ, GOMAXPROCS=str(args.jobs))
     start = time.perf_counter()
@@ -175,7 +177,8 @@ def bench(args, work):
             'genesisSHA256': digest(args.genesis),
             'host': f'{platform.system()} {platform.machine()}',
             'go': subprocess.check_output(['go', 'version'], text=True).strip(),
-            'jobs': args.jobs, 'first': first, 'last': last, 'inputSHA256': digest(stream),
+            'jobs': args.jobs, 'groupLimit': args.commit_interval or 128,
+            'first': first, 'last': last, 'inputSHA256': digest(stream),
             'seed': parent, 'result': expected, 'runs': runs, 'medianSeconds': times,
             'medianBlocksPerSecond': {b: round(count / t, 2) for b, t in times.items()},
             'storage': {CPP: 'SQLite WAL synchronous=FULL',
@@ -192,10 +195,14 @@ def main():
     parser.add_argument('--blocks', type=int, default=8192, help='number of timed blocks')
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--jobs', type=int, default=6)
+    parser.add_argument('--commit-interval', type=int,
+                        help='maximum blocks per C++ commit and Geth InsertChain (default 128)')
     parser.add_argument('--geth', type=Path, default=ROOT / '.cache/refs/go-ethereum')
     parser.add_argument('--verifier', type=Path, help='libethash_verifier.a next to client by default')
     parser.add_argument('--scratch', type=Path, help='existing parent for temporary databases')
     args = parser.parse_args()
+    if args.commit_interval is not None and not 1 <= args.commit_interval <= 512:
+        parser.error('--commit-interval must be in 1..512')
     if not (1 <= args.jobs <= 64 and args.runs >= 1 and args.blocks >= 1
             and 1 <= args.start <= LAST_POW - args.blocks + 1):
         parser.error('expected jobs 1–64, positive runs and a pre-Merge block range')

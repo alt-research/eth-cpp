@@ -25,15 +25,17 @@ def check(client, tmp):
         return [json.loads(line) for line in result.stdout.splitlines()]
 
     sync(15_537_394, error="--through")
+    for value in ("0", "513"):
+        sync(1, "--commit-interval", value, error="--commit-interval")
     sync(1, "--min-free-gib", "1000000000", error="free on history volume")
     bad = tmp / "mainnet-00000-5ec1ffb8.era1"
     bad.write_bytes(b"damaged")
     sync(1, source=tmp, error="SHA-256 mismatch")
     assert not (db / "chain.sqlite").exists()
-    first, = sync(127)
+    first, = sync(127, "--commit-interval", "512")
     assert first["first"] == 1 and first["number"] == first["imported"] == 127
     sync(130, source=tmp, error="SHA-256 mismatch")
-    resume, tip = sync(130)
+    resume, tip = sync(130, "--commit-interval", "1")
     assert resume["resumed"] and resume["hash"] == first["hash"]
     assert tip["first"] == 128 and tip["number"] == 130 and tip["imported"] == 3
     assert tip["hash"] == "0x2807e7d5796039fa4040c5db859dc599b7ac73de38978af8ee01667fb04ec5c0"

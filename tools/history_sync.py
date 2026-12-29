@@ -53,6 +53,7 @@ def sync(args):
     # Path("./client") loses its leading ./, which would make subprocess
     # search PATH instead of executing the supplied local binary.
     client = args.client.resolve(strict=True)
+    interval = [] if args.commit_interval is None else ["--commit-interval", str(args.commit_interval)]
     deadline = time.monotonic() + args.max_seconds if args.max_seconds else None
 
     def remaining():
@@ -102,7 +103,7 @@ def sync(args):
                                           str(end), *map(str, paths)])
                 era1.export(export, helper, timeout=remaining())
                 space()
-                result = run("--chain", chain, "--jobs", str(args.jobs))
+                result = run("--chain", chain, "--jobs", str(args.jobs), *interval)
                 if (result["number"] != end or result["imported"] != end - head
                         or result["alreadyPresent"] != 0):
                     raise ValueError(f"unexpected import result {result}")
@@ -123,6 +124,7 @@ def parse_args():
     p.add_argument("--offline", type=Path, help="read existing .era1 files from this directory only")
     p.add_argument("--batch-eras", type=int, default=1, help="combine up to 16 eras per import")
     p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--commit-interval", type=int, help="maximum new blocks per durable commit (1..512)")
     p.add_argument("--min-free-gib", type=int, default=20, help="free-space check before each stage")
     p.add_argument("--max-seconds", type=int, default=0, help="limit child processes, 0 for unlimited")
     args = p.parse_args()
@@ -130,6 +132,8 @@ def parse_args():
         p.error(f"--through must be in 1..{TERMINAL}")
     if not 1 <= args.batch_eras <= 16 or not 1 <= args.jobs <= 64:
         p.error("use 1..16 eras and 1..64 jobs")
+    if args.commit_interval is not None and not 1 <= args.commit_interval <= 512:
+        p.error("--commit-interval must be in 1..512")
     if args.min_free_gib < 0 or args.max_seconds < 0:
         p.error("negative disk or time limit")
     return args
