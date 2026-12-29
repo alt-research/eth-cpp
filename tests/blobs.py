@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 
-from engine import ZERO, TO, fc, start
+from engine import ZERO, TO, fc, start, stateless_result
 from wallet import DEV_FILE, DYNAMIC
 
 
@@ -37,6 +37,40 @@ def encode(payload, base=128):
 
 def group(*items):
     return encode(b"".join(items), 192)
+
+
+def check_parallel(root, client, fixture, genesis, wire):
+    # Seven sender batches including a short tail, plus a real blob side input.
+    key = root / "dev.wallet"
+    key.touch(mode=0o600)
+    key.write_text(DEV_FILE)
+    marker = fixture["blobHash"]
+    for name in ("parallel", "serial"):
+        (root / name).mkdir()
+    with start(root / "parallel", client, extra=("--wallet-key", key, "--jobs", "3"),
+               genesis=genesis) as rpc:
+        head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        for nonce in range(54):
+            rpc("eth_sendTransaction", dict(DYNAMIC, nonce=hex(nonce)))
+        assert rpc("eth_sendRawTransaction", wire) == fixture["txHash"]
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        pid = rpc("engine_forkchoiceUpdatedV3", fc(head), attrs)["payloadId"]
+        block = rpc("engine_getPayloadV3", pid)["executionPayload"]
+        assert len(block["transactions"]) == 55 and fixture["payload"] in block["transactions"]
+        for hashes in ([], [ZERO], [marker, marker]):
+            bad = rpc("engine_newPayloadV3", block, hashes, ZERO)
+            assert bad["status"] == "INVALID" and bad["latestValidHash"] is None
+        assert rpc("eth_getBlockByHash", block["blockHash"], False) is None
+        assert rpc("debug_getBadBlocks") == []
+        checked = rpc("engine_newPayloadWithWitnessV3", block, [marker], ZERO)
+        assert checked["status"] == "VALID" and checked["latestValidHash"] == block["blockHash"]
+        blank = dict(block, stateRoot=ZERO, receiptsRoot=ZERO)
+        assert rpc("engine_executeStatelessPayloadV3", blank, [marker], ZERO,
+                   checked["witness"]) == stateless_result(block)
+    with start(root / "serial", client, genesis=genesis) as rpc:
+        assert rpc("engine_newPayloadWithWitnessV3", block, [marker], ZERO) == checked
+    print("Parallel Engine sender recovery, blob hash retries and identical serial witness passed")
 
 
 def check_selection(root, client, fixture, genesis, blob, wire, large):
@@ -154,6 +188,8 @@ def check(root, client, fixture, fork):
     wire = wrap(modern)
     assert digest(wire) == fixture["wrappers"][int(modern)]
     if not modern:
+        with tempfile.TemporaryDirectory() as d:
+            check_parallel(Path(d), client, fixture, genesis, wire)
         with tempfile.TemporaryDirectory() as d:
             check_selection(Path(d), client, fixture, genesis, blob, wire, "--large-pool" in sys.argv)
     with start(root, client, genesis) as rpc:

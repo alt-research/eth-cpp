@@ -440,6 +440,44 @@ The paired elapsed ratios for repeated submissions were 1.008× and
 0.994× respectively. These runs show no consistent gain on retries.
 The comparison measures two C++ revisions on the same inputs.
 
+### Recovering senders during Engine import
+
+For Engine blocks with at least 48 transactions and at least three workers,
+the client decodes the envelopes once and compares every blob hash in order
+before starting execution. Sender recovery then runs ahead of the EVM in
+groups of eight. Each group must finish before its first transaction
+executes. A mismatch still waits for the sender checks so an invalid
+signature can be distinguished from an incorrect side input. See
+[Ethrex's parallel recovery](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/blockchain/blockchain.rs#L5706-L5713)
+and [Geth's block importer](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/blockchain.go#L1975-L1976).
+
+On macOS arm64 the native C++ client at
+[22ccbf9](https://github.com/jiayaoqijia/eth-cpp/commit/22ccbf96dde088aa02d651e896d8238d09c0622b)
+and the same code with this change processed identical, parsed Engine
+requests in fresh in-memory databases. After one warmup, the two processes
+alternated first position every eight Orbit or 60 Geth blocks and between
+pairs. The host was shared. The table gives medians of first submissions
+through `Node::request`. Ratios are the median of paired elapsed times.
+
+| Input | Workers | Pairs | Elapsed seconds before → after | CPU seconds before → after | Elapsed ratio | Wins |
+| --- | ---: | ---: | --- | --- | ---: | ---: |
+| Orbit 1–256 | 3 | 7 | 4.934 → 4.228 | 5.609 → 5.638 | 1.167× | 7 |
+| Orbit 1–256 | 1 | 5 | 8.021 → 7.814 | 5.435 → 5.367 | 1.026× | 5 |
+| Geth 1–600 | 3 | 9 | 0.407 → 0.420 | 0.382 → 0.396 | 0.981× | 4 |
+
+On Orbit, 239 qualifying blocks carried 39,231 of the 39,245 transactions.
+With three workers elapsed time fell 14.3% and process CPU was essentially
+unchanged. Four repeated submissions per block took 0.207 and 0.210
+seconds in aggregate. The single-worker path keeps its original barrier.
+Only one Geth block qualified. These data show no reliable benefit for
+small blocks, single-worker runs or retries. The comparison excludes
+JSON parsing, network, persistent storage and the separate LEVM Bogota path.
+
+The [blob integration test](../tests/blobs.py) submits a 55-transaction
+block with short, incorrect, overlong and corrected hash lists. It compares
+the resulting witness with one from a fresh single-worker node and checks
+stateless execution against the original roots.
+
 ## Transaction and receipt lookups
 
 [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/blockchain_reader.go#L222-L277)

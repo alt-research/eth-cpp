@@ -171,11 +171,15 @@ bytes pending_public_key(const Transaction &tx, View raw) {
     return key;
 }
 
-Transaction signed_transaction(View raw, Revision rev) {
+static Transaction decode_envelope(View raw) {
     auto tx = decode_transaction(raw);
     require(tx.has_value(), "invalid transaction encoding");
-    tx->sender = sender(*tx, raw, rev);
     return std::move(*tx);
+}
+Transaction signed_transaction(View raw, Revision rev) {
+    auto tx = decode_envelope(raw);
+    tx.sender = sender(tx, raw, rev);
+    return tx;
 }
 static Result execute_block(Store &store, History &history, const Header &parent, Block &block,
                             const Chain &c, unsigned jobs, bool build, StatelessRoots *computed,
@@ -198,9 +202,8 @@ static Result execute_block(Store &store, History &history, const Header &parent
 #endif
     // As in Ethrex's early sender recovery, prioritize the canonical prefix.
     // Each worker owns a disjoint slice. The caller alone mutates EVM state.
-    // Keep the original barrier for builders and Engine side-input checks.
     std::vector<Transaction> txs(block.txs.size());
-    auto recover = [&](size_t i) {
+    auto decode = [&](size_t i) {
         const auto &raw = block.txs[i];
 #ifndef ETHCPP_BOGOTA
         if (!raw.empty() && raw.front() == 6 && c.at(h.timestamp).bogota && !c.legacy_queues) {
@@ -219,10 +222,35 @@ static Result execute_block(Store &store, History &history, const Header &parent
             return;
         }
 #endif
-        txs[i] = signed_transaction(raw, h.rev);
+        txs[i] = decode_envelope(raw);
+    };
+    auto blobs_match = [&] {
+        const auto &expected = *block.expected_blobs;
+        size_t index = 0;
+        for (const auto &tx : txs)
+            for (const auto &hash : tx.blob_hashes)
+                if (index == expected.size() || expected[index++] != hash)
+                    return false;
+        return index == expected.size();
     };
     constexpr size_t stride = 8;
-    const bool overlap = !build && !block.expected_blobs && jobs >= 3 && txs.size() >= 48;
+    const bool large = !build && jobs >= 3 && txs.size() >= 48;
+    // Check Engine's ordered side input before any state access, using the
+    // same decoded envelopes that will execute. Only sender recovery overlaps.
+    const bool predecoded = large && block.expected_blobs && EnginePayload::owns(decoded, block);
+    if (predecoded)
+        for (size_t i = 0; i < txs.size(); ++i)
+            decode(i);
+    // On mismatch, finish recovery before reporting the side-input error as
+    // usual. A bad signature is intrinsic to the block, unlike a bad blob list.
+    const bool overlap = large && (!block.expected_blobs || (predecoded && blobs_match()));
+    auto recover = [&](size_t i) {
+        if (!predecoded)
+            decode(i);
+        const auto &raw = block.txs[i];
+        if (raw.front() != 6)
+            txs[i].sender = sender(txs[i], raw, h.rev);
+    };
     const auto groups = overlap ? (txs.size() + stride - 1) / stride : 0;
     std::vector<std::promise<void>> ready(groups);
     std::atomic<size_t> next{0};
@@ -252,12 +280,8 @@ static Result execute_block(Store &store, History &history, const Header &parent
     }
     if (!overlap)
         parallel_for(txs.size(), txs.size() < 12 ? 1 : jobs, recover);
-    if (block.expected_blobs) {
-        std::vector<Hash> hashes;
-        for (auto &tx : txs)
-            hashes.insert(hashes.end(), tx.blob_hashes.begin(), tx.blob_hashes.end());
-        require(hashes == *block.expected_blobs, "blob versioned hashes");
-    }
+    if (block.expected_blobs && !overlap)
+        require(blobs_match(), "blob versioned hashes");
     auto &[vm, context] = interpreter();
     const bool bogota = c.at(h.timestamp).bogota;
     const OrbitHashes orbit{history};
