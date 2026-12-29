@@ -52,6 +52,21 @@ def check(root):
         del old["inclusionListTransactions"]
         rpc("engine_forkchoiceUpdatedV4", fc(first), old, error=-38005)
         rpc("engine_forkchoiceUpdatedV5", fc(first), old, error=-38003)
+        # Inputs that produce identical payloads still require distinct build handles.
+        def job(**changes):
+            return rpc("engine_forkchoiceUpdatedV5", fc(first), dict(a, **changes))["payloadId"]
+
+        def distinct_same_block(ids):
+            assert len(set(ids)) == len(ids)
+            results = [rpc("engine_getPayloadV6", pid) for pid in ids]
+            assert results == [results[0]] * len(ids)
+
+        distinct_same_block([job(targetGasLimit=hex(n)) for n in (1, 2)])
+        lists = [[], ["0x06c0"], ["0x06c0"] * 2, ["0x06c0", "0x03c0"], ["0x03c0", "0x06c0"]]
+        ids = [job(inclusionListTransactions=items) for items in lists]
+        distinct_same_block(ids)
+        assert job(inclusionListTransactions=["0x06C0"]) == ids[1]
+        assert job(targetGasLimit=a["targetGasLimit"], withdrawals=[]) == ids[0]
         empty = build(rpc, first, a)
         encoded = empty["executionPayload"]
         rpc("engine_newPayloadV5", encoded, [], ZERO, empty["executionRequests"], error=-38005)

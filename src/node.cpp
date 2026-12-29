@@ -492,9 +492,12 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
         require(a.at("withdrawals").is_array(), "withdrawals array");
         field<Hash>(a.at("parentBeaconBlockRoot"));
     }
+    const bool proposal = !transactions && !candidate;
+    bytes encoded_inclusions;
     std::vector<bytes> listed;
     if (version == 5)
-        listed = read_inclusions(a.at("inclusionListTransactions"), legacy_engine);
+        listed = read_inclusions(a.at("inclusionListTransactions"), legacy_engine,
+                                 proposal ? &encoded_inclusions : nullptr);
     if (version != (rule.bogota ? 5u : attributes_version(rule.rev)) &&
         !((legacy_engine || transactions) && rule.bogota && version == 4))
         throw RpcError(-38005, "Unsupported fork");
@@ -537,14 +540,35 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
             }
         }
     }
+    uint64_t target = 0;
     if (h.rev >= R::AMSTERDAM) {
         h.slot_number = u64(a.at("slotNumber"));
-        auto target = transactions && !a.contains("targetGasLimit")
-                          ? uint64_t(db.header(db.canonical(0)).gas_limit)
-                          : std::min<uint64_t>(INT64_MAX, u64(a.at("targetGasLimit")));
+        target = transactions && !a.contains("targetGasLimit")
+                     ? uint64_t(db.header(db.canonical(0)).gas_limit)
+                     : u64(a.at("targetGasLimit"));
         auto delta = uint64_t(p.gas_limit / 1024) - 1;
-        h.gas_limit = std::clamp(target, std::max<uint64_t>(5000, uint64_t(p.gas_limit) - delta),
+        h.gas_limit = std::clamp(std::min<uint64_t>(INT64_MAX, target),
+                                 std::max<uint64_t>(5000, uint64_t(p.gas_limit) - delta),
                                  uint64_t(p.gas_limit) + delta);
+    }
+    Hash key{};
+    if (proposal) {
+        // Paris payload building, rules 5 and 6. Compare typed inputs before
+        // touching history or the pool. Distinct inputs may build the same block.
+        bytes fields;
+        auto append = [&](const auto &...x) { ((fields += rlp::encode(x)), ...); };
+        append(uint64_t(version), p.hash, t, h.prev_randao, h.coinbase);
+        if (h.rev >= R::SHANGHAI)
+            append(h.withdrawals);
+        if (h.rev >= R::CANCUN)
+            append(h.parent_beacon_block_root);
+        if (h.rev >= R::AMSTERDAM)
+            append(*h.slot_number, target);
+        fields += encoded_inclusions;
+        key = digest(fields);
+        for (const auto &item : pending)
+            if (item->key == key)
+                return item->id;
     }
     auto history = db.history(p);
     auto store = db.state();
@@ -573,11 +597,15 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
         response["blobsBundle"] = blob_bundle(b);
     if (transactions)
         return h.rev < R::SHANGHAI ? std::move(response.at("executionPayload")) : std::move(response);
-    auto id = hex_data({h.hash.bytes, 8});
-    std::erase_if(pending, [&](auto &item) { return item->id == id; });
-    pending.push_back(std::make_shared<Proposal>(Proposal{
-        id, get_version(h.rev), std::move(response), p, initial, std::move(listed), pool_generation,
-        std::chrono::steady_clock::now() + std::chrono::seconds(12)}));
+    // A new build after eviction must not revive a retired handle.
+    std::string id;
+    do {
+        auto handle = digest(rlp::encode(key) + rlp::encode(++proposal_serial));
+        id = hex_data({handle.bytes, 8});
+    } while (std::any_of(pending.begin(), pending.end(), [&](const auto &x) { return x->id == id; }));
+    pending.push_back(std::make_shared<Proposal>(
+        Proposal{key, id, get_version(h.rev), std::move(response), p, initial, std::move(listed),
+                 pool_generation, std::chrono::steady_clock::now() + std::chrono::seconds(12)}));
     if (pending.size() > 8)
         pending.pop_front();
     return id;
@@ -817,6 +845,10 @@ Json Node::request(const std::string &method, const Json &params) {
                                  {"commit", "0x" ETHCPP_REVISION}}});
     }
     if (method == "engine_exchangeCapabilities") {
+        require(params.size() == 1 && params[0].is_array() &&
+                    std::all_of(params[0].begin(), params[0].end(),
+                                [](const auto &name) { return name.is_string(); }),
+                "expected a list of Engine methods");
         auto methods = Json::array();
         for (auto [name, n] :
              std::initializer_list<std::pair<std::string, int>>{{"getClientVersion", 1},
@@ -897,8 +929,12 @@ Json Node::request(const std::string &method, const Json &params) {
         return response;
     }
     if (auto v = version("engine_getPayloadV", '6')) {
+        require(params.size() == 1 && params[0].is_string() && str(params[0]).size() == 18 &&
+                    str(params[0]).starts_with("0x"),
+                "expected an 8-byte payload ID");
+        const auto id = hex_data(data_of(params[0]));
         for (auto &item : pending)
-            if (params.at(0) == item->id) {
+            if (id == item->id) {
                 if (v != item->version && !(v == 2 && item->version == 1))
                     throw RpcError(-38005, "Unsupported fork");
                 item->expires = {};

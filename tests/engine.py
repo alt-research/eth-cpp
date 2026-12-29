@@ -197,6 +197,7 @@ def check_engine_transitions(directory):
         rpc(fcu2, fc(origin), dict(attrs, withdrawals=[]), error=-38003)
         rpc("eth_sendRawTransaction", RAW)
         pid = rpc(fcu2, fc(origin), attrs)["payloadId"]
+        assert rpc("engine_forkchoiceUpdatedV1", fc(origin), attrs)["payloadId"] == pid
         paris = rpc("engine_getPayloadV1", pid)
         assert "withdrawals" not in paris and paris["transactions"] == [RAW]
         assert rpc(get2, pid) == dict(executionPayload=paris,
@@ -262,12 +263,23 @@ def check_concurrent_proposals(directory):
         def get(pid):
             return rpc("engine_getPayloadV3", pid)["executionPayload"]
 
+        unknown = "0x0102030405060708"
+        for version in range(1, 7):
+            method = f"engine_getPayloadV{version}"
+            rpc(method, unknown, error=-38001)
+            for args in [(), (None,), (1,), (unknown, None), (unknown[2:],), (unknown[:-2],),
+                         (unknown + "00",), ("0x" + "gg" * 8,), ("0X" + unknown[2:],)]:
+                rpc(method, *args, error=-32602)
+
         ids = list(workers.map(build, range(1, 6)))
         assert len(set(ids)) == len(ids)
         first = get(ids[0])
         assert first["transactions"] == []
+        assert get("0x" + ids[0][2:].upper()) == first
         rpc("eth_sendRawTransaction", RAW)
         time.sleep(0.8)  # Each active build gets a chance to pick up the late offer.
+        # A retry keeps both frozen and still updating builds, even after pool changes.
+        assert list(workers.map(build, range(1, 6))) == ids
         rows = list(workers.map(get, ids[:4] * 3))
         assert rows[:4] == rows[4:8] == rows[8:]
         assert rows[0] == first
@@ -291,6 +303,27 @@ def check_concurrent_proposals(directory):
             build(slot, head)
         for pid in ids + [child]:
             rpc("engine_getPayloadV3", pid, error=-38001)
+        retried = build(6, head)
+        assert retried != child
+        rpc("engine_getPayloadV3", child, error=-38001)
+        # Each independent attribute participates in the build identity.
+        base = dict(timestamp=hex(12 * 6), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                    parentBeaconBlockRoot=ZERO, withdrawals=[])
+        changes = [dict(prevRandao=head), dict(suggestedFeeRecipient=SENDER),
+                   dict(parentBeaconBlockRoot=head),
+                   dict(withdrawals=[dict(index="0x0", validatorIndex="0x1", address=TO, amount="0x2")])]
+        variants = [rpc(fcu, fc(head), dict(base, **row))["payloadId"] for row in changes]
+        assert len(set([retried, *variants])) == 5
+        for pid, row in zip(variants, changes):
+            encoded = get(pid)
+            assert encoded["parentHash"] == head
+            # V3 supplies the parent beacon root separately on import.
+            root = row.get("parentBeaconBlockRoot", ZERO)
+            assert rpc("engine_newPayloadV3", encoded, [], root)["status"] == "VALID"
+            assert encoded["feeRecipient"] == row.get("suggestedFeeRecipient", TO)
+            assert encoded["prevRandao"] == row.get("prevRandao", ZERO)
+            assert encoded["withdrawals"] == row.get("withdrawals", [])
+        assert rpc(fcu, fc(head), base)["payloadId"] == retried
 
 
 def check_engine_x(directory):
@@ -382,7 +415,12 @@ def check(directory):
         assert version["code"] == "EC" and version["name"] == "eth-c++"
         assert len(bytes.fromhex(version["commit"][2:])) == 4
         assert version["version"] in rpc("web3_clientVersion")
-        assert "engine_getClientVersionV1" in rpc("engine_exchangeCapabilities", [])
+        exchange = "engine_exchangeCapabilities"
+        capabilities = rpc(exchange, [])
+        assert "engine_getClientVersionV1" in capabilities and exchange not in capabilities
+        assert rpc(exchange, ["engine_unknownV42"]) == capabilities
+        for args in [(), (None,), ("engine_newPayloadV1",), ([], []), (["engine_newPayloadV1", 1],)]:
+            rpc(exchange, *args, error=-32602)
         reader = "0x" + "09" * 20
         reject = "0x" + "0a" * 20
         assert rpc("eth_call", {"to": reader}, "latest") == "0x" + "00" * 31 + "2a"

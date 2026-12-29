@@ -56,7 +56,7 @@ void before_withdrawals(World &state, View bal, size_t count,
 }
 } // namespace
 
-std::vector<bytes> read_inclusions(const Json &items, bool legacy) {
+std::vector<bytes> read_inclusions(const Json &items, bool legacy, bytes *encoded) {
     require(items.is_array(), "expected inclusion list");
     std::vector<bytes> list;
     std::unordered_set<Hash> seen;
@@ -65,6 +65,9 @@ std::vector<bytes> read_inclusions(const Json &items, bool legacy) {
             continue;
         require(item.is_string() && str(item).starts_with("0x"), "expected inclusion DATA");
         auto raw = data_of(item);
+        // The build identity covers order and multiplicity before eligibility filtering.
+        if (encoded)
+            *encoded += rlp::encode(raw);
         if (eligible(raw) && raw.size() + framing <= max_payload && seen.insert(digest(raw)).second)
             list.push_back(std::move(raw));
     }

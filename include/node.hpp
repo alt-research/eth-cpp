@@ -170,6 +170,7 @@ class Node {
                          std::string *raw_witness = nullptr);
     void resume_payloads();
     struct Proposal {
+        Hash key;
         std::string id;
         unsigned version;
         Json envelope;
@@ -178,6 +179,7 @@ class Node {
         uint64_t generation;
         std::chrono::steady_clock::time_point expires;
     };
+    uint64_t proposal_serial = 0;
     std::deque<std::shared_ptr<Proposal>> pending;
     std::condition_variable_any proposal_ready;
     std::deque<PoolTx> pool, recent_blobs;
