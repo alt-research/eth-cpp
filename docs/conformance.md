@@ -18,7 +18,7 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-Both Linux builds at [4cafbbb](https://github.com/jiayaoqijia/eth-cpp/commit/4cafbbbda705f924566d8e795d0692cd2b187cf8) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 19 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
+Both Linux builds at [aa37269](https://github.com/jiayaoqijia/eth-cpp/commit/aa3726951ea7c56b8fbe93da25c807d4821ba89d) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 19 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
 
 [The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are outside this replay path, as described in the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
 
@@ -92,6 +92,8 @@ A macOS rerun at [aa37269](https://github.com/jiayaoqijia/eth-cpp/commit/aa37269
 * `trouble::starts_after_a_power_cut` tries to truncate eth-rattle's flat files. The C++ client uses SQLite. Its [live sync test](../tests/sync.py) covers interrupted imports, restarts and corrupted cached blocks.
 
 ## Client and legacy vectors
+
+[Additional consensus checks](consensus-vectors.md) cover 16 Nethermind storage cases, one Engine reorg, two Erigon block access list fixtures and six EthereumJS mainnet envelopes with 1,589 signed transactions. The Amsterdam execution tests now agree on all storage resets and their resulting block access lists.
 
 [Additional offline checks](upstream-vectors.md) passed two imports of Geth’s 600-block test chain and 1,959 Besu and Nethermind precompile rows. The two imports use the same chain. Of 1,410 distinct precompile inputs, 338 were absent from the table below.
 
