@@ -828,11 +828,23 @@ def test_frame(root, binary, source):
                                     ["trace", "stateDiff"])
                     tx_id = rpc("eth_sendRawTransaction", constant("KEY_REQUEST"))
                     assert tx_id == constant("KEY_REQUEST_HASH")
+                    sample = rpc("eth_getBlockByNumber", "pending", True)
+                    assert sample["parentHash"] == parent and sample["number"] == "0x4"
+                    frame, = sample["transactions"]
+                    assert frame["hash"] == tx_id and frame["type"] == "0x6"
+                    assert frame["blockHash"] == sample["hash"]
+                    raw = rpc("eth_getRawTransactionByBlockNumberAndIndex", "pending", "0x0")
+                    assert raw == constant("KEY_REQUEST")
+                    pending, = rpc("eth_getBlockReceipts", "pending")
+                    assert pending["transactionHash"] == tx_id and pending["status"] == "0x1"
+                    assert rpc("eth_getTransactionReceipt", tx_id) is None
+                    assert rpc("eth_blockNumber") == "0x3"
                 block = install(rpc, parent, a)
                 parent = block["hash"]
 
         assert block["transactions"] == [tx_id]
         receipt = rpc("eth_getTransactionReceipt", tx_id)
+        assert receipt["gasUsed"] == pending["gasUsed"]
         tx = rpc("eth_getTransactionByHash", tx_id)
         call = {key: tx[key] for key in
                 ["type", "nonce", "from", "gas", "frames", "maxFee", "maxPriorityFeePerGas"]}

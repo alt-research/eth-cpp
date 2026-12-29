@@ -121,7 +121,7 @@ Json payload(const Block &b, const Result &r) {
     return out;
 }
 } // namespace
-Json Database::block_json(const Block &b, size_t encoded_size, bool full) {
+Json Database::block_json(const Block &b, size_t encoded_size, bool full, const Result *sample) {
     auto j = b.h.json();
     if (historical_archive)
         j["totalDifficulty"] = qty(historical_difficulty(b.h));
@@ -130,7 +130,8 @@ Json Database::block_json(const Block &b, size_t encoded_size, bool full) {
         j["uncles"].push_back(hex_data(uncle.hash));
     j["size"] = qty(encoded_size);
     if (full) {
-        auto from = senders(b);
+        auto saved = sample ? bytes{} : senders(b);
+        const auto &from = sample ? sample->senders : saved;
         auto rows = Json::array();
         for (size_t i = 0; i < b.txs.size(); ++i)
             rows.push_back(tx_json(b.txs[i], &b.h, i, from));
@@ -427,7 +428,8 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule, boo
             continue;
         }
         if (preview) {
-            require(tx.raw.size() <= bytes_left, "pending block too large");
+            if (tx.raw.size() > bytes_left)
+                throw RpcError(-32005, "pending block too large");
             bytes_left -= tx.raw.size();
             if (check_gas) {
                 uint64_t gas;
@@ -438,7 +440,8 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule, boo
                     require(decoded && decoded->gas_limit >= 0, "invalid pending transaction");
                     gas = uint64_t(decoded->gas_limit);
                 }
-                require(gas <= gas_left, "pending block exceeds RPC gas cap");
+                if (gas > gas_left)
+                    throw RpcError(-32005, "pending block exceeds RPC gas cap");
                 gas_left -= gas;
             }
         }
@@ -512,7 +515,22 @@ Json envelope(const Block &b, const Result &r) {
     return response;
 }
 } // namespace
-GraphState Node::graph_pending() {
+std::pair<Header, Store> Node::state_at(const Json &tag) {
+    if (tag == "pending") {
+        auto sample = pending_block();
+        return {std::move(sample.block.h), std::move(sample.store)};
+    }
+    const auto hash = resolve_tag(tag);
+    if (!db.has(hash))
+        throw RpcError(-32001, "Unknown block");
+    auto header = db.header(hash);
+    if (header.number < db.state_floor)
+        throw RpcError(-32000, "historical state unavailable");
+    return {std::move(header), db.state()};
+}
+PendingBlock Node::pending_block() {
+    if (db.historical_archive)
+        throw RpcError(-32000, "pending state unavailable on historical archive");
     auto parent = db.header(db.tag("latest"));
     require(parent.rev >= R::PARIS && parent.timestamp >= 0 && parent.timestamp < INT64_MAX,
             "pending state requires a post-Merge parent");
@@ -534,13 +552,13 @@ GraphState Node::graph_pending() {
     }
     if (rule.bogota)
         attrs["inclusionListTransactions"] = Json::array();
-    GraphState state;
+    PendingBlock state;
     build(parent, attrs, rule.bogota ? 5u : attributes_version(rule.rev), false, nullptr, {},
           false, &state);
     return state;
 }
 Json Node::build(const Header &p, const Json &a, unsigned version, bool with_witness,
-                 const Json *transactions, bytes extra, bool commit, GraphState *candidate) {
+                 const Json *transactions, bytes extra, bool commit, PendingBlock *candidate) {
     Block b;
     auto &h = b.h;
     const bool proposal = !transactions && !candidate;
@@ -654,10 +672,11 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
     if (!explicit_list)
         select_transactions(p, b, rule, candidate != nullptr);
     const auto initial = h;
-    // A GraphQL snapshot gets a single bounded execution, without proposal retries.
+    // A read-only sample gets a single bounded execution, without proposal retries.
     auto r = assemble(store, history, p, b, db.chain, jobs, listed, explicit_list || candidate);
     if (candidate) {
-        candidate->header = std::move(h);
+        candidate->block = std::move(b);
+        candidate->result = std::move(r);
         candidate->store = std::move(store);
         return nullptr;
     }
@@ -1126,6 +1145,8 @@ Json Node::request(const std::string &method, const Json &params) {
     }
     if (method == "debug_getRawTransactions") {
         require(params.size() == 1, "expected one block");
+        if (params[0] == "pending")
+            return transactions(pending_block().block, true);
         auto id = resolve_tag(params.at(0));
         return db.body_available(id) ? transactions(db.block(id), true) : Json::array();
     }
@@ -1149,9 +1170,20 @@ Json Node::request(const std::string &method, const Json &params) {
         method == "eth_getRawTransactionByBlockNumberAndIndex") {
         bool count = method.starts_with("eth_getBlockTransactionCount");
         require(params.size() == (count ? 1 : 2), "invalid block transaction arguments");
-        auto id = method.find("Hash") != std::string::npos ? field<Hash>(params.at(0))
-                                                           : resolve_tag(params.at(0));
+        const bool by_hash = method.find("Hash") != std::string::npos;
         auto index = count ? 0 : u64(params.at(1));
+        if (!by_hash && params[0] == "pending") {
+            auto sample = pending_block();
+            const auto &b = sample.block;
+            if (count)
+                return qty(b.txs.size());
+            if (index >= b.txs.size())
+                return nullptr;
+            if (method.starts_with("eth_getRaw"))
+                return hex_data(b.txs[index]);
+            return tx_json(b.txs[index], &b.h, index, sample.result.senders);
+        }
+        auto id = by_hash ? field<Hash>(params.at(0)) : resolve_tag(params.at(0));
         if (!db.body_available(id))
             return nullptr;
         auto b = db.block(id);
@@ -1164,6 +1196,11 @@ Json Node::request(const std::string &method, const Json &params) {
         return tx_json(b.txs[index], &b.h, index, db.senders(b));
     }
     if (method == "eth_getBlockReceipts") {
+        require(params.size() == 1, "expected one block");
+        if (params[0] == "pending") {
+            auto sample = pending_block();
+            return receipt_list(sample.block, sample.result.encoded_receipts(), sample.result.senders);
+        }
         auto id = resolve_tag(params.at(0));
         if (!db.receipts_available(id))
             return nullptr;
@@ -1214,6 +1251,9 @@ Json Node::request(const std::string &method, const Json &params) {
         method == "txpool_besuTransactions" || method == "eth_pendingTransactions")
         return pool_info(method, params);
     if (method == "eth_getHeaderByHash" || method == "eth_getHeaderByNumber") {
+        require(params.size() == 1, "expected one block");
+        if (method == "eth_getHeaderByNumber" && params[0] == "pending")
+            return nullptr;
         auto id =
             method == "eth_getHeaderByHash" ? field<Hash>(params.at(0)) : resolve_tag(params.at(0));
         return db.has(id) ? db.header(id).json() : Json(nullptr);
@@ -1223,6 +1263,24 @@ Json Node::request(const std::string &method, const Json &params) {
         method == "debug_getRawReceipts" || method == "debug_executionWitness" ||
         method == "debug_executionWitnessByBlockHash") {
         auto &tag = params.at(0);
+        if (tag == "pending" && (method == "eth_getBlockByNumber" || method == "debug_getRawHeader" ||
+                                 method == "debug_getRawReceipts" || method == "debug_getRawBlock")) {
+            const bool block = method == "eth_getBlockByNumber";
+            require(block ? params.size() == 2 && params[1].is_boolean() : params.size() == 1,
+                    "invalid pending block arguments");
+            auto sample = pending_block();
+            const auto &b = sample.block;
+            if (block)
+                return db.block_json(b, b.encoded_size(), params[1].get<bool>(), &sample.result);
+            if (method == "debug_getRawHeader")
+                return hex_data(b.h.encode());
+            if (method == "debug_getRawBlock")
+                return hex_data(b.encode());
+            auto rows = Json::array();
+            for (const auto &receipt : sample.result.receipts)
+                rows.push_back(hex_data(receipt));
+            return rows;
+        }
         auto id = (method == "eth_getBlockByHash" || method == "debug_executionWitnessByBlockHash" ||
                    (method.starts_with("debug_") && tag.is_string() && str(tag).size() == 66))
                       ? field<Hash>(tag)
@@ -1258,13 +1316,8 @@ Json Node::request(const std::string &method, const Json &params) {
         require((params.size() == 1 || params.size() == 2) && params[0].is_object() &&
                     params[0].size() <= 1024,
                 "expected storage map and optional block");
-        auto hash = params.size() == 1 ? db.tag("latest") : resolve_tag(params.at(1));
-        if (!db.has(hash))
-            throw RpcError(-32001, "Unknown block");
-        if (db.state_floor && db.header(hash).number < db.state_floor)
-            throw RpcError(-32000, "historical state unavailable");
-        auto store = db.state();
-        auto root = db.header(hash).state_root;
+        auto [header, store] = state_at(params.size() == 1 ? Json("latest") : params.at(1));
+        const auto root = header.state_root;
         Json out = Json::object();
         size_t total = 0;
         for (auto &[name, keys] : params[0].items()) {
@@ -1289,13 +1342,8 @@ Json Node::request(const std::string &method, const Json &params) {
         require(params.size() == n || params.size() == n + 1, "expected optional block");
         bool next_nonce =
             method == "eth_getTransactionCount" && params.size() > n && params.at(n) == "pending";
-        auto hash = params.size() == n || next_nonce ? db.tag("latest") : resolve_tag(params.at(n));
-        if (!db.has(hash))
-            throw RpcError(-32001, "Unknown block");
-        auto header = db.header(hash);
-        if (header.number < db.state_floor)
-            throw RpcError(-32000, "historical state unavailable");
-        auto store = db.state();
+        auto [header, store] =
+            state_at(params.size() == n || next_nonce ? Json("latest") : params.at(n));
         auto record = read_account(store, header.state_root, addr);
         if (method == "eth_getAccount") {
             if (!record)

@@ -20,20 +20,23 @@ void execution_rows(const Block &b, const Result &result, const Store &s, Write 
         write(key('s', hash), value);
     for (auto &hash : s.code_writes)
         write(key('c', hash), bytes{1});
-    bytes data;
-    for (auto &r : result.receipts) {
-        if (r.front() < 0x80)
-            data += rlp::encode(r);
-        else
-            data += r;
-    }
-    write(key('r', b.h.hash), list(data));
+    write(key('r', b.h.hash), result.encoded_receipts());
     if (!result.senders.empty())
         write(key('f', b.h.hash), result.senders);
     if (!result.bal.empty())
         write(key('a', b.h.hash), result.bal);
 }
 } // namespace
+bytes Result::encoded_receipts() const {
+    bytes data;
+    for (auto &r : receipts) {
+        if (r.front() < 0x80)
+            data += rlp::encode(r);
+        else
+            data += r;
+    }
+    return list(data);
+}
 Chain Chain::from_config(const Json &cfg, bool orbit_test, uint64_t genesis_difficulty) {
     Chain c;
     c.id = u64(cfg.at("chainId"));

@@ -214,6 +214,11 @@ def pending_state(root, post, flags):
         rpc("eth_sendTransaction", write)
         post(f'{{pending{{account(address:"{TO}"){{balance}}}}}}', status=400)
         assert post("{pending{transactionCount}}")["pending"]["transactionCount"] == "0x1"
+        # JSON-RPC shares the execution cap. Transaction-pool reads are still usable.
+        rpc("eth_getBlockByNumber", "pending", False, error=-32005)
+        rpc("eth_getStorageAt", TO, ZERO, "pending", error=-32005)
+        rpc("eth_call", {"to": TO}, "pending", error=-32005)
+        assert rpc("txpool_status")["pending"] == "0x1"
         assert rpc("eth_getStorageAt", TO, ZERO, "latest") == word(7)
 
 

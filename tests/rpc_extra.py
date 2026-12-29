@@ -192,6 +192,76 @@ def fee_retention(directory):
     print("Fee history and suggestions respect the Snap receipt boundary")
 
 
+def pending_sample(directory):
+    directory.mkdir()
+    chain = extended_genesis()
+    # Force parent + 1 independent of wall-clock rounding between calls.
+    chain["timestamp"] = "0x100000000"
+    # Each sender increments the same slot once, then returns the new value.
+    chain["alloc"][LOG_CONTRACT]["code"] = "0x6000546001018060005560005260206000f3"
+    with start(directory, genesis=chain) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        assert rpc("eth_getHeaderByNumber", "pending") is None
+        assert rpc("eth_getBlockByNumber", "pending", False)["transactions"] == []
+        assert rpc("eth_getBlockReceipts", "pending") == []
+        ids = []
+        for _, raw in LOG_CALLS:
+            ids.append(rpc("eth_sendRawTransaction", raw))
+            assert rpc("eth_getBlockTransactionCountByNumber", "pending") == hex(len(ids))
+        tag = "pending"
+        block = rpc("eth_getBlockByNumber", tag, True)
+        assert block["parentHash"] == origin and block["number"] == "0x1"
+        assert block["timestamp"] == "0x100000001"
+        assert rpc("eth_getBlockByNumber", tag, False) == dict(block, transactions=ids)
+        assert rpc("eth_getBlockByHash", block["hash"], False) is None
+        assert rpc("debug_getRawTransactions", tag) == [raw for _, raw in LOG_CALLS]
+        receipts = rpc("eth_getBlockReceipts", tag)
+        assert [r["transactionHash"] for r in receipts] == ids
+        for i, tx in enumerate(block["transactions"]):
+            assert tx["hash"] == ids[i] and tx["blockHash"] == block["hash"]
+            assert rpc("eth_getTransactionByBlockNumberAndIndex", tag, hex(i)) == tx
+            assert rpc("eth_getRawTransactionByBlockNumberAndIndex", tag, hex(i)) == LOG_CALLS[i][1]
+            assert rpc("eth_getTransactionByHash", ids[i])["blockHash"] is None
+            assert rpc("eth_getTransactionReceipt", ids[i]) is None
+        assert rpc("eth_getTransactionByBlockNumberAndIndex", tag, "0x2") is None
+        call = {"to": LOG_CONTRACT}
+        word = lambda n: "0x" + f"{n:064x}"
+        assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, tag) == word(2)
+        assert rpc("eth_getStorageValues", {LOG_CONTRACT: [ZERO]}, tag) == {LOG_CONTRACT: [word(2)]}
+        proof = rpc("eth_getProof", LOG_CONTRACT, [ZERO], tag)
+        assert proof["storageProof"][0]["value"] == "0x2"
+        assert rpc("eth_getMultiProof", [[LOG_CONTRACT, [ZERO]]], tag) == [proof]
+        assert rpc("eth_call", call, tag) == word(3)
+        assert rpc("eth_call", call, tag, {LOG_CONTRACT: {"stateDiff": {ZERO: word(5)}}}) == word(6)
+        for index in (0, 1):
+            trace = rpc("debug_traceCall", call, tag, {"txIndex": hex(index)})
+            assert int(trace["returnValue"], 16) == index + 1
+        assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, "latest") == ZERO
+        assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, tag) == word(2)
+        observed = [(m, args, rpc(m, *args, tag)) for m, args in (
+            ("eth_getBlockReceipts", []), ("debug_getRawHeader", []), ("debug_getRawBlock", []),
+            ("debug_getRawReceipts", []), ("eth_getBalance", [SENDER]), ("eth_getAccount", [SENDER]),
+            ("eth_getAccountInfo", [SENDER]), ("eth_getCode", [LOG_CONTRACT]),
+            ("eth_getProof", [LOG_CONTRACT, [ZERO]]), ("eth_estimateGas", [call]),
+            ("eth_createAccessList", [call]))]
+        assert rpc("eth_blockNumber") == "0x0" and rpc("txpool_status")["pending"] == "0x2"
+        attrs = dict(timestamp=block["timestamp"], suggestedFeeRecipient="0x" + "00" * 20,
+                     parentBeaconBlockRoot=ZERO, prevRandao=ZERO, withdrawals=[])
+        handle = rpc("engine_forkchoiceUpdatedV3", fc(origin), attrs)["payloadId"]
+        proposal = rpc("engine_getPayloadV3", handle)["executionPayload"]
+        assert proposal["blockHash"] == block["hash"]
+        set_head(rpc, submit(rpc, proposal))
+        assert rpc("eth_getBlockByNumber", "latest", True) == block
+        for method, args, expected in observed:
+            assert rpc(method, *args, "latest") == expected, method
+        assert rpc("eth_getBlockTransactionCountByNumber", tag) == "0x0"
+        assert rpc("eth_getBlockByNumber", tag, False)["parentHash"] == block["hash"]
+        set_head(rpc, origin)
+        assert rpc("eth_getBlockByNumber", tag, True) == block
+        assert rpc("eth_getTransactionReceipt", ids[0]) is None
+    print("Pending block, prefix traces, state, raw encodings and rollback matched Engine execution")
+
+
 def log_reorg(directory):
     directory.mkdir()
     alt = directory / "other"
@@ -697,6 +767,7 @@ if __name__ == "__main__":
         blob_fill_limits(Path(folder) / "blob-fill")
         fee_forks(Path(folder) / "fees")
         fee_retention(Path(folder) / "fee-retention")
+        pending_sample(Path(folder) / "pending-sample")
         log_reorg(Path(folder) / "log-reorg")
         pool_origins(Path(folder) / "origins")
         besu_pending(Path(folder) / "besu-pending")

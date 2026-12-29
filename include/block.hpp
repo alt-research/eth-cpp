@@ -84,6 +84,7 @@ int64_t inspect_envelope(View raw, Revision rev, const BlobParams &, Address &se
 struct Result {
     uint256 value{};
     std::vector<bytes> receipts;
+    bytes encoded_receipts() const;
     bytes senders; // Packed 20-byte addresses for the optional historical RPC index.
     std::vector<Requests> requests;
     bytes bal;

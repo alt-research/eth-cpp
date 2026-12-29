@@ -91,6 +91,51 @@ RPC submissions count as local. Transactions received from peers count as remote
 
 Pending entries keep their source on restart. Older journals have no source markers and load as local. Recovery and reorgs record fresh admission times. For detached blocks the client remembers up to 4,096 recently mined local hashes in memory, alongside its bounded sidecar cache. A transaction with no retained origin counts as remote when restored from a block.
 
+## Reading the pending block
+
+Use `eth_getBlockByNumber("pending", true)` to inspect the next block the
+local node can build. Each request executes a fresh child of the post-Merge
+head using the [GraphQL selection rules and budgets](graphql.md#block-and-pending-queries).
+The node discards that state after the request. The parent, transaction pool
+and clock can change between requests. A sample that exceeds the byte or
+gas budget returns `-32005`. The read-only historical archive cannot build a
+sample.
+
+* Block transaction counts, indexed transactions, block receipts and the
+  raw header, block, transactions and receipts describe this child.
+* Balance, account, storage, code, proof, call, gas estimation and access
+  list queries use the child's resulting state. A `debug_traceCall` with
+  `txIndex` replays only transactions before that index on the parent.
+* `eth_getTransactionCount` returns the next nonce from the executable
+  pool, which may contain more transactions than fit in one block.
+  Transaction lookup by hash still reports a pending transaction with
+  null block metadata. Receipt lookup by transaction hash stays null
+  until inclusion.
+
+The [block schema](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/block.yaml)
+requires a concrete hash, miner and nonce. The sample includes all three.
+[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L530-L540)
+sets them to null. The [header and access list methods](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/block.yaml)
+explicitly return null for `pending`.
+
+To compare against the pinned OpenRPC schemas and Geth, run the following
+with the pinned source trees and their Go modules available locally.
+
+```sh
+python3 tools/pending_rpc.py build/eth-cpp --geth .cache/refs/go-ethereum
+```
+
+On the fixed-time Shanghai fixture both C++ builds passed 86 request and
+response checks. Geth's builder produced identical header, block and receipt
+bytes. Geth also verified the account and three storage proofs against its
+own state root. Of 22 pending calls, 14 returned identical RPC replies.
+Eight differed across the two block responses, raw access list availability,
+raw header, block and receipts, proof availability and gas estimation.
+The C++ estimate was 23,150 gas and Geth returned 23,487. Add
+`--strict-geth` to fail on any RPC difference. The [Engine regression](../tests/rpc_extra.py)
+also checks reorgs, and the [Bogota test](../tests/bogota_tracing.py)
+submits a signed eth-rattle frame before comparing its pending and mined gas.
+
 ## Filtered pending transactions
 
 [`txpool_besuPendingTransactions`](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/methods/TxPoolBesuPendingTransactions.java) lists pending and queued entries in admission order. It works on the authenticated and application listeners. The read-only mainnet archive has no `txpool_` namespace.

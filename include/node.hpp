@@ -31,7 +31,13 @@ struct PeerForks {
 struct EventLog;
 struct RpcFilter;
 struct FilterSet;
-struct GraphState;
+// A speculative child belongs to one read request. Its post-state and
+// receipts never enter canonical storage or the Engine proposal table.
+struct PendingBlock {
+    Block block;
+    Result result;
+    Store store;
+};
 enum class PoolOrigin : uint8_t { Local, Remote };
 struct JournalTx {
     Hash id;
@@ -92,7 +98,7 @@ class Database {
     std::optional<bytes> access_list(const Hash &id);
     void record_bad(const Block &, const char *reason) noexcept;
     Json bad_blocks();
-    Json block_json(const Block &, size_t encoded_size, bool full);
+    Json block_json(const Block &, size_t encoded_size, bool full, const Result *sample = nullptr);
     History history(const Header &parent);
     // One durable boundary per verified group during bulk sync.
     void import_group(const std::function<void()> &);
@@ -255,7 +261,7 @@ class Node {
     std::shared_ptr<struct LogWindow> log_window;
     Json changes(RpcFilter &, const EventLog &);
     Json simulate(const Json &, bool, bool access_list = false, const Json *trace = nullptr,
-                  const GraphState *candidate = nullptr);
+                  const PendingBlock *candidate = nullptr);
     Json simulate_blocks(const Json &);
     Json trace_past(std::string_view, const Json &);
     Json parity_trace(std::string_view, const Json &);
@@ -265,12 +271,13 @@ class Node {
     Json choose(const Json &, unsigned, bool with_witness = false);
     Json build(const Header &, const Json &, unsigned, bool with_witness,
                const Json *transactions = nullptr, bytes extra = {}, bool commit = false,
-               GraphState *candidate = nullptr);
+               PendingBlock *candidate = nullptr);
     void select_transactions(const Header &, Block &, const Rules &, bool preview = false);
     void pool_remove(std::vector<bytes> detached = {});
     std::vector<const PoolTx *> executable(const Header &);
     Json pool_info(const std::string &, const Json &);
     Hash resolve_tag(const Json &);
+    std::pair<Header, Store> state_at(const Json &);
 
   public:
     void enable_pruning(uint64_t retain, uint64_t interval = 0) {
@@ -314,8 +321,8 @@ class Node {
         auto pos = fixture_difficulties.find(hash);
         return pos == fixture_difficulties.end() ? uint256{} : pos->second;
     }
-    GraphState graph_pending();
-    Json graph_call(const GraphState &, const Json &data, const Json &trace);
+    PendingBlock pending_block();
+    Json graph_call(const PendingBlock &, const Json &data, const Json &trace);
     Json graph_next_fee(const Json &block) const;
     Transaction prepare_transaction(const Json &params);
     Json request(const std::string &method, const Json &params);

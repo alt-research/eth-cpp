@@ -18,7 +18,7 @@ Json Node::graph_next_fee(const Json &block) const {
     return qty(calc_base_fee(u64(block.at("gasLimit")), u64(block.at("gasUsed")),
                              u64(block.at("baseFeePerGas"))));
 }
-Json Node::graph_call(const GraphState &candidate, const Json &data, const Json &trace) {
+Json Node::graph_call(const PendingBlock &candidate, const Json &data, const Json &trace) {
     return simulate(Json::array({data}), false, false, &trace, &candidate);
 }
 namespace gql {
@@ -530,7 +530,7 @@ class Executor {
     // A transaction can appear on multiple branches. Keep at most one block
     // of receipts per query, selected by the actual block in the result.
     Json receipt_block, receipts, raw_receipts;
-    std::optional<GraphState> candidate;
+    std::optional<PendingBlock> candidate;
     bool attempted = false;
 
     // Resource exhaustion stops the operation. Ordinary field errors may
@@ -569,13 +569,13 @@ class Executor {
         budget(calls > 0, "too many lookups");
         --calls;
     }
-    GraphState &pending_state() {
+    PendingBlock &pending_state() {
         if (!candidate) {
             require(!attempted, "pending state unavailable");
             attempted = true;
             budget(simulations > 0, "too many simulations");
             --simulations;
-            candidate.emplace(node.graph_pending());
+            candidate.emplace(node.pending_block());
         }
         return *candidate;
     }
@@ -763,7 +763,7 @@ class Executor {
                 charge_lookup();
                 auto &state = pending_state();
                 auto record =
-                    read_account(state.store, state.header.state_root, field<Address>(address))
+                    read_account(state.store, state.block.h.state_root, field<Address>(address))
                         .value_or(Record{});
                 if (k == "balance")
                     return qty(record.info.balance);

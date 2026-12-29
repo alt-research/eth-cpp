@@ -87,15 +87,9 @@ Json Node::proof(const Json &args, bool multi) {
         require(args[1].is_array() && args[1].size() <= limit, "invalid proof slots");
         address = field<Address>(args[0]);
     }
-    auto hash =
-        args.size() == n || (multi && args[n].is_null()) ? db.tag("latest") : resolve_tag(args[n]);
-    if (!db.has(hash))
-        throw RpcError(-32001, "Unknown block");
-    auto header = db.header(hash);
-    if (header.number < db.state_floor)
-        throw RpcError(-32000, "historical state unavailable");
-    // All targets share one immutable root and the same cache of loaded trie nodes.
-    auto store = db.state();
+    // All targets share one root and one request-local cache, including on a sample.
+    auto [header, store] =
+        state_at(args.size() == n || (multi && args[n].is_null()) ? Json("latest") : args[n]);
     if (!multi)
         return account_proof(store, header.state_root, address, args[1]);
     Json proofs = Json::array();
@@ -408,7 +402,7 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
     return tx;
 }
 Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace,
-                    const GraphState *candidate) {
+                    const PendingBlock *candidate) {
     std::optional<TraceBudget> request;
     if (trace)
         request.emplace(*trace);
@@ -416,10 +410,14 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     require(!args.empty() && args.size() <= max_params && args.at(0).is_object(),
             "expected call, optional block and supported overrides");
     const auto &call = args.at(0);
-    auto hash = args.size() < 2 || args.at(1).is_null() ? db.tag("latest") : resolve_tag(args.at(1));
+    std::optional<PendingBlock> sample;
+    if (!candidate && args.size() > 1 && args[1] == "pending")
+        candidate = &sample.emplace(pending_block());
+    auto hash = candidate || args.size() < 2 || args.at(1).is_null() ? db.tag("latest")
+                                                                     : resolve_tag(args.at(1));
     if (!db.has(hash))
         throw RpcError(trace ? -32000 : -32001, "Unknown block");
-    auto h = candidate ? candidate->header : db.header(hash);
+    auto h = candidate ? candidate->block.h : db.header(hash);
     const auto rules = db.chain.at(h.timestamp);
     if (trace && rules.bogota)
         request->bogota();
@@ -435,7 +433,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (h.excess_blob_gas)
         h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);
     const bool indexed = trace && trace->contains("txIndex") && !trace->at("txIndex").is_null();
-    require(!candidate || (!indexed && hash == h.parent_hash), "stale pending call");
+    require(!candidate || hash == h.parent_hash, "stale pending call");
     History history;
     auto root = h.state_root;
     if (h.number) {
@@ -447,7 +445,9 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     } else if (indexed)
         throw RpcError(-32000, "no transaction in genesis");
     auto store = db.state();
-    if (candidate)
+    // A trace at a transaction index starts on the parent and replays the
+    // selected prefix. It must not observe the candidate's later writes.
+    if (candidate && !indexed)
         store.base = &candidate->store;
     World state(store, root);
     auto gas_limit = [&] {
@@ -494,7 +494,11 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         };
         if (indexed) {
             auto index = u64(trace->at("txIndex"));
-            auto block = db.block(hash);
+            // The LEVM prefix runner truncates the transaction list. Consume our
+            // own sample when possible and keep any caller-owned block intact.
+            auto block = sample      ? std::move(sample->block)
+                         : candidate ? candidate->block
+                                     : db.block(hash);
             // Geth also permits index zero on an empty non-genesis block.
             if (index != 0 && index >= block.txs.size())
                 throw RpcError(-32000, "transaction index out of range");
