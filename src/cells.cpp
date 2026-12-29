@@ -13,6 +13,15 @@ size_t Custody::count() const {
 bytes Custody::encode() const {
     return rlp::encode(bytes{bits.data(), bits.size()});
 }
+Custody Custody::from_json(const Json &value) {
+    Custody mask;
+    require(value.is_string() && str(value).size() == 2 + 2 * mask.bits.size() &&
+                str(value).starts_with("0x"),
+            "expected 16-byte cell bitarray");
+    auto raw = data_of(value);
+    std::copy(raw.begin(), raw.end(), mask.bits.begin());
+    return mask;
+}
 Custody Custody::read(View &fields, bool allow_nil) {
     auto item = take(fields);
     Custody mask;

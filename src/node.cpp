@@ -1,5 +1,6 @@
 #include "node.hpp"
 #include "bogota.hpp"
+#include "cells.hpp"
 #include "inclusion.hpp"
 #include "filters.hpp"
 #include "graphql.hpp"
@@ -680,10 +681,12 @@ Json Node::choose(const Json &params, unsigned version) {
     auto head = field<Hash>(f.at("headBlockHash"));
     auto safe = field<Hash>(f.at("safeBlockHash"));
     auto finalized = field<Hash>(f.at("finalizedBlockHash"));
-    require(params.size() == 1 || params.size() == 2 ||
-                (version >= 4 && params.size() == 3 &&
-                 (params.at(2).is_null() || data_of(params.at(2)).size() == 16)),
+    require(params.size() == 1 || params.size() == 2 || (version >= 4 && params.size() == 3),
             "invalid forkchoice parameters");
+    // Validate custodyColumns before changing fork choice. This node always
+    // reconstructs full blobs, so a sampler's custody set cannot narrow it.
+    if (params.size() == 3 && !params.at(2).is_null())
+        wire::Custody::from_json(params.at(2));
     Json response = {{"payloadStatus", status("SYNCING")}, {"payloadId", nullptr}};
     if (auto bad = invalid_ancestor(head)) {
         if (sync_target() == head)

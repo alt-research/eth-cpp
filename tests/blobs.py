@@ -175,6 +175,9 @@ def check(root, client, fixture, fork):
         assert rpc("eth_getTransactionByHash", txid)["blobVersionedHashes"] == [versioned]
         assert rpc("eth_pendingTransactions")[0]["hash"] == txid
         rpc("engine_getBlobsV3", [ZERO] * 129, error=-38004)
+        for version in ((2, 3, 4) if modern else (1,)):
+            mask = ["0x" + "00" * 16] if version == 4 else []
+            rpc(f"engine_getBlobsV{version}", [ZERO, versioned[2:]], *mask, error=-32602)
         if modern:
             rpc("engine_getBlobsV1", [versioned], error=-38005)
             row = {"blob": raw, "proofs": proofs}
@@ -194,7 +197,18 @@ def check(root, client, fixture, fork):
                      parentBeaconBlockRoot=ZERO, withdrawals=[])
         if amsterdam:
             attrs.update(targetGasLimit=genesis["gasLimit"], slotNumber="0x1")
-            rpc("engine_forkchoiceUpdatedV4", fc(origin), None, "0x01", error=-32602)
+            # A malformed mask cannot initiate sync or alter the selected head.
+            unknown = fc("0x" + "55" * 32)
+            for bad in ("0x01", "00" * 16, "0x" + "ff" * 17, "0x" + "zz" * 16, 0, [], {}):
+                rpc("engine_forkchoiceUpdatedV4", unknown, None, bad, error=-32602)
+                rpc("engine_getBlobsV4", [versioned], bad, error=-32602)
+            assert rpc("eth_syncing") is False
+            rpc("engine_getBlobsV4", [versioned], None, error=-32602)
+            assert rpc("engine_getBlobsV4", [versioned], "0x" + "00" * 16) == [
+                {"blob_cells": [], "proofs": []}]
+            for custody in (None, "0x" + "00" * 16, "0x" + "aF" * 16):
+                update = rpc("engine_forkchoiceUpdatedV4", fc(origin), None, custody)
+                assert update["payloadStatus"]["status"] == "VALID"
         method = "engine_forkchoiceUpdatedV4" if amsterdam else "engine_forkchoiceUpdatedV3"
         choice = rpc(method, fc(origin), attrs)
         response = rpc("engine_getPayloadV" + ("6" if amsterdam else "5" if modern else "3"), choice["payloadId"])

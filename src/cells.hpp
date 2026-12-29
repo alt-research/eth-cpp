@@ -11,6 +11,7 @@ struct Custody {
     size_t count() const;
     bytes encode() const;
     static Custody read(View &fields, bool allow_nil = false);
+    static Custody from_json(const Json &value);
 };
 using Columns = std::array<bytes, 128>;
 bytes recover_blob(const Columns &);

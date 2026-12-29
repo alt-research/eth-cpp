@@ -71,6 +71,11 @@ def check(root):
         distinct_same_block(ids)
         assert job(inclusionListTransactions=["0x06C0"]) == ids[1]
         assert job(targetGasLimit=a["targetGasLimit"], withdrawals=[]) == ids[0]
+        # Custody validation precedes fork choice. A valid update does not
+        # change the payload attributes or the Bogota inclusion list.
+        rpc("engine_forkchoiceUpdatedV5", fc(first), a, "80" * 16, error=-32602)
+        updated = rpc("engine_forkchoiceUpdatedV5", fc(first), a, "0x" + "80" * 16)
+        assert updated["payloadId"] == ids[0]
         empty = build(rpc, first, a)
         encoded = empty["executionPayload"]
         rpc("engine_newPayloadV5", encoded, [], ZERO, empty["executionRequests"], error=-38005)

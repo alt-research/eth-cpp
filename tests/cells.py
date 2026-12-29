@@ -47,8 +47,8 @@ def packet(request, mask, cells):
 
 
 @contextmanager
-def connected(root, client, version=72, wallet=False):
-    with node(root, client, version, genesis=genesis(), wallet=wallet) as (rpc, peer):
+def connected(root, client, version=72, wallet=False, spec=None):
+    with node(root, client, version, genesis=spec or genesis(), wallet=wallet) as (rpc, peer):
         send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc("net_peerCount"), "0x1")
         yield rpc, peer
@@ -127,10 +127,21 @@ def provider(root, client, geth):
         assert receive(sock, 8) == group(b"\x03", group(integer(len(full))), group(HASH))
         send(sock, 9, query)
         assert receive(sock, 10) == group(integer(1), group(encode(full)))
-    with connected(root / "provider", client, wallet=True) as (rpc, sock):
+    spec = genesis()
+    spec["config"].update(amsterdamTime=0, bpo1Time=0, bpo2Time=0)
+    with connected(root / "provider", client, wallet=True, spec=spec) as (rpc, sock):
+        # This EL reconstructs full blobs. A sparse or empty CL custody set
+        # must leave all 128 columns available to peers and Engine callers.
+        head = fc(rpc("eth_getBlockByNumber", "latest", False)["hash"])
+        update = rpc("engine_forkchoiceUpdatedV4", head, None, "0x" + ODD.hex())
+        assert update["payloadStatus"]["status"] == "VALID"
         assert rpc(*submit) == FIXTURE["txHash"]
         announce = receive(sock, 8)
         assert announce == announcement(len(empty), FULL)
+        update = rpc("engine_forkchoiceUpdatedV4", head, None, "0x" + "00" * 16)
+        assert update["payloadStatus"]["status"] == "VALID"
+        entry, = rpc("engine_getBlobsV4", [FIXTURE["blobHash"]], "0x" + FULL.hex())
+        assert entry["proofs"] == FIXTURE["proofs"]
         send(sock, 9, query)
         answer = receive(sock, 10)
         assert answer == group(integer(1), group(encode(empty)))

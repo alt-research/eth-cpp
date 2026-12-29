@@ -626,13 +626,14 @@ Json Node::fetch_blobs(const Json &args, unsigned version) {
     if (args.at(0).size() > max_hashes)
         throw RpcError(-38004, "Too large request");
     std::vector<Hash> requested;
-    for (auto &id : args.at(0))
+    for (auto &id : args.at(0)) {
+        require(id.is_string() && str(id).size() == 66 && str(id).starts_with("0x"),
+                "expected 32-byte versioned hash");
         requested.push_back(field<Hash>(id));
-    bytes indices;
-    if (version == 4) {
-        indices = data_of(args.at(1));
-        require(indices.size() == 16, "bad cell indices");
     }
+    wire::Custody indices;
+    if (version == 4)
+        indices = wire::Custody::from_json(args.at(1));
     auto rev = db.header(db.tag("latest")).rev;
     if (version == 1 && (rev < Revision::CANCUN || rev >= Revision::OSAKA))
         throw RpcError(-38005, "Unsupported fork");
@@ -661,7 +662,7 @@ Json Node::fetch_blobs(const Json &args, unsigned version) {
         else if (version == 4) {
             auto cells = Json::array(), proofs = Json::array();
             for (size_t i = 0; i < CELLS_PER_EXT_BLOB; ++i) {
-                if ((indices[i / 8] & (1u << (i % 8))) == 0)
+                if (!indices.has(i))
                     continue;
                 cells.push_back(hex_data(View{item.cells}.substr(i * sizeof(Cell), sizeof(Cell))));
                 proofs.push_back(hex_data(View{item.proofs}.substr(i * proof_bytes, proof_bytes)));
