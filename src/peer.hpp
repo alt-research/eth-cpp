@@ -133,7 +133,7 @@ class Transport {
         transfer(data.data(), length, false, until);
         return {frame[0], std::move(data)};
     }
-    bytes receive(uint8_t expected, unsigned version = 69) {
+    bytes receive(uint8_t expected, unsigned version = 69, const Header *advertised = nullptr) {
         auto until = Clock::now() + timeout;
         for (int packets = 0; packets < 256; ++packets) {
             auto [code, data] = read_packet(until);
@@ -156,7 +156,9 @@ class Transport {
             case snap_base + 4:
             case snap_base + 6:
             case snap_base + 8: {
-                // A downloader doesn't serve data. Send a well-formed empty reply.
+                // The downloader has no database access. Serve only the exact
+                // header advertised during status, which Besu probes while
+                // our own request is in flight. Other data remains unavailable.
                 auto v = single_list(data);
                 uint64_t id;
                 require(rlp::decode(v, id), "malformed remote request");
@@ -177,7 +179,25 @@ class Transport {
                 if (code == snap_base || code == snap_base + 2)
                     reply += list({});
                 bytes items;
-                if (code == 18 || code == snap_base + 8) {
+                if (code == 3 && advertised) {
+                    auto args = sublist(v);
+                    auto origin = take(args);
+                    uint64_t count = 0, skip = 0, reverse = 0;
+                    require(v.empty() && rlp::decode_multi(args, count, skip, reverse) && args.empty() &&
+                                reverse <= 1 && !origin.is_list,
+                            "bad GetBlockHeaders during sync");
+                    bool match;
+                    if (origin.payload.size() == 32)
+                        match = fixed<Hash>(origin.payload) == advertised->hash;
+                    else {
+                        uint64_t number;
+                        auto value = origin.raw;
+                        require(rlp::decode(value, number), "bad header origin during sync");
+                        match = number == uint64_t(advertised->number);
+                    }
+                    if (count && match)
+                        items = advertised->encode();
+                } else if (code == 18 || code == snap_base + 8) {
                     auto hashes = take(v);
                     require(hashes.is_list, "expected BAL hashes");
                     auto rest = hashes.payload;
@@ -242,6 +262,7 @@ struct Queries {
 
 struct Peer {
     Transport transport;
+    Header advertised;
     std::optional<Hash> remote;
     std::string client_name;
     unsigned version = 0, snapshot = 0;
@@ -252,7 +273,8 @@ struct Peer {
          const Header *tip = nullptr, int accepted = -1, View key = {}, const PeerForks &forks = {},
          unsigned max_snapshot = 2, const std::function<bool(View)> &accept_peer = {},
          uint64_t earliest = 0, bool local_node = false)
-        : transport(binary, url, accepted, max_snapshot, local_node) {
+        : transport(binary, url, accepted, max_snapshot, local_node),
+          advertised(tip ? *tip : genesis) {
         if (accepted >= 0 || local_node)
             transport.send(255, bytes{key});
         auto caps = transport.receive(negotiated);
@@ -282,8 +304,7 @@ struct Peer {
         }
         auto status = rlp::encode(uint64_t{version}) + rlp::encode(network) +
                       rlp::encode(genesis.hash) + fork + rlp::encode(earliest) +
-                      rlp::encode(uint64_t(tip ? tip->number : 0)) +
-                      rlp::encode(tip ? tip->hash : genesis.hash);
+                      rlp::encode(uint64_t(advertised.number)) + rlp::encode(advertised.hash);
         transport.send(0, list(status));
         auto raw = transport.receive(0);
         auto body = single_list(raw);
@@ -304,7 +325,7 @@ struct Peer {
     }
     bytes exchange(uint8_t code, bytes request_body) {
         transport.send(code, list(rlp::encode(++request) + request_body));
-        auto raw = transport.receive(code + 1, version);
+        auto raw = transport.receive(code + 1, version, &advertised);
         auto body = single_list(raw);
         uint64_t reply;
         require(rlp::decode(body, reply) && reply == request, "wrong eth request ID");

@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from ancestor import change
 from engine import SENDER, TO, ZERO, extended_genesis, fc, start
-from peers import data, encode, group, send, take
+from peers import data, encode, group, integer, send, take
 from wallet import DEV_FILE, DYNAMIC
 
 HEIGHT = 384
@@ -115,6 +115,7 @@ def proxy(directory, helper):
     parent, child = socket.socketpair()
     pending = {}
     bodies = 0
+    probed = False
     with node, parent, child, subprocess.Popen([helper, url, flags], stdin=child, stdout=child) as peer:
         child.close()
         try:
@@ -129,6 +130,21 @@ def proxy(directory, helper):
                             for old, new in headers:
                                 raw = raw.replace(old, new)
                     if sock is node:
+                        if mode == "legacy" and code == 3 and not probed:
+                            # Besu asks for our advertised head before answering our requests.
+                            identity = (directory / "genesis-hash").read_bytes()
+                            header = (directory / "genesis-header").read_bytes()
+                            for i, (origin, count, expected) in enumerate((
+                                (encode(identity), 1, header), (integer(0), 128, header),
+                                (integer(1), 1, b""), (encode(bytes(32)), 1, b""),
+                                (encode(identity), 0, b""),
+                            )):
+                                token = integer(1000 + i)
+                                params = group(origin, integer(count), integer(0), integer(i % 2))
+                                send(node, 3, group(token, params))
+                                assert packet(node) == (4, group(token, group(expected)))
+                            (directory / "head-checked").touch()
+                            probed = True
                         if code == 5 and (directory / "interrupt").exists():
                             bodies += 1
                             if bodies == 2:
@@ -267,6 +283,8 @@ proxy(Path({str(root)!r}), {str(helper)!r})
     key.chmod(0o600)
     with start(maker, client, genesis, ["--p2p-port", "0", "--transport", helper,
                                        "--wallet-key", key]) as source:
+        (root / "genesis-hash").write_bytes(data(source("eth_getBlockByNumber", "earliest", False)["hash"]))
+        (root / "genesis-header").write_bytes(data(source("debug_getRawHeader", "earliest")))
         head = grow(source, genesis["gasLimit"])
         pivot = source("eth_getBlockByNumber", hex(PIVOT), False)
         base = source("eth_getBlockByNumber", hex(BASE), False)
@@ -354,6 +372,8 @@ proxy(Path({str(root)!r}), {str(helper)!r})
                 assert target("eth_getBlockByNumber", "latest", False) == end
                 assert target("eth_getBalance", TO, tag) == source("eth_getBalance", TO, tag)
                 method = "debug_getRawBlockAccessList"
+                if mode == "legacy":
+                    assert (root / "head-checked").exists()
                 if mode == "cross":
                     for n in range(ACTIVATION, height - 64 + 1):
                         assert target(method, hex(n)) == source(method, hex(n))
