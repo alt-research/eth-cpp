@@ -107,3 +107,11 @@ If none can supply the pivot, it can fetch bodies from the provider that
 explicitly reported unavailability and execute from genesis. The retry
 from Besu passed via this full execution path. An invalid proof alone
 never selects this path. Besu also successfully synced from eth-cpp.
+
+
+At `825e564` the full matrix passed 41/42 full-sync and 28/30 Snap cases.
+Every pairing involving eth-c++ passed. Ethrex timed out in full sync
+from Nethermind. Geth and Nethermind timed out in Snap mode from Besu.
+The eth-c++ receiver log again confirmed the full execution fallback
+for the unavailable Besu pivot. This counts as successful convergence
+in the Hive simulator. It does not establish Snap state transfer from Besu.
