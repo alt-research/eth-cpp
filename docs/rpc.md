@@ -30,6 +30,32 @@ Additional streams include `newHeads`, `newPendingTransactions`, `transactionRec
 
 The client owns no wallet accounts. `eth_accounts` returns an empty array, and `eth_coinbase` returns the zero address because the consensus client supplies the fee recipient per proposal. Read the block's `miner` field for the actual recipient. The client does not implement `eth_sign`, `eth_signTransaction` or `eth_sendTransaction`. Use `eth_sendRawTransaction` for externally signed transactions.
 
+## Temporary call overrides
+
+`eth_call` and `eth_estimateGas` accept `[transaction, block, stateOverrides, blockOverrides]`. For `eth_createAccessList` the last supported argument is `stateOverrides`. These optional positional arguments follow the [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L881) and [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs#L259) extensions. Pass `null` for an omitted argument before another override. The default block is `latest`.
+
+This call temporarily installs a contract that returns the simulated timestamp as a 32-byte word ending in `07`. The stored code and header stay unchanged.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "eth_call",
+  "params": [
+    {"to": "0x0000000000000000000000000000000000000042"},
+    "latest",
+    {"0x0000000000000000000000000000000000000042": {"code": "0x425f5260205ff3"}},
+    {"time": "0x7"}
+  ]
+}
+```
+
+* Override an account's `balance`, `nonce` or `code`. Use `state` to replace storage or `stateDiff` to patch individual slots. Storage keys and values are 32-byte hex strings. Providing both maps for one address returns `-32602`.
+* Header fields include `number`, `time`, `gasLimit`, `feeRecipient`, `prevRandao`, `baseFeePerGas` and `blobBaseFee`. The next block number makes the selected block available to `BLOCKHASH`. Supply a nonzero gas price to observe `BASEFEE` in a priced call.
+* These three methods reject precompile replacement and relocation with `-32000`. Call and estimate overrides also reject a change in execution fork or blob schedule, and Bogota rejects `blobBaseFee` overrides.
+
+For EIP-1898 state reads, a known side branch can be queried with `{"blockHash":"0x…"}`. Adding `"requireCanonical":true` returns `-32000` for a known side block. An unknown hash returns `-32001`. The regression test checks these results before and after fork choice for balances, nonces, code, storage, proofs and calls.
+
 ## Block diagnostics
 
 * `web3_sha3` computes Ethereum Keccak-256 on `0x`-prefixed bytes, including the empty string `0x`.

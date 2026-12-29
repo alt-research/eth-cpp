@@ -8,8 +8,12 @@ foreach(name lib simulate trace)
     configure_file(bogota/src/${name}.rs "${adapter}/src/${name}.rs" COPYONLY)
 endforeach()
 set(library "${adapter}/target/release/libbogota_vm.a")
+set(bogota_cargo "${CARGO}")
+if(ETHCPP_SCCACHE)
+    set(bogota_cargo "${CMAKE_COMMAND}" -E env "RUSTC_WRAPPER=${ETHCPP_SCCACHE_EXECUTABLE}" "${CARGO}")
+endif()
 add_custom_command(OUTPUT "${library}"
-    COMMAND "${CARGO}" build --locked --release --manifest-path "${adapter}/Cargo.toml"
+    COMMAND ${bogota_cargo} build --locked --release --manifest-path "${adapter}/Cargo.toml"
         --target-dir "${adapter}/target" --jobs 6
     DEPENDS "${adapter}/Cargo.toml" "${adapter}/Cargo.lock" "${adapter}/src/lib.rs"
             "${adapter}/src/trace.rs" "${adapter}/src/simulate.rs"

@@ -363,8 +363,9 @@ std::optional<bytes> simulate_bogota(Store &store, History &history, const Heade
     return std::move(ctx.output);
 }
 std::pair<bytes, Json> simulate_bogota_block(Store &store, History &history, const Hash &root,
-                                             Block &block, const BlobParams &bp, Json calls,
-                                             bool strict, uint64_t &budget, AccessRecorder *reads) {
+                                             Block &block, const BlobParams &bp, Json args, bool strict,
+                                             uint64_t &budget, AccessRecorder *reads) {
+    auto &calls = args.at("calls");
     require(calls.is_array(), "expected calls");
     for (auto &call : calls) {
         require(call.is_object(), "expected call");
@@ -387,7 +388,8 @@ std::pair<bytes, Json> simulate_bogota_block(Store &store, History &history, con
     ctx.reads = reads;
     ctx.traces = Json::array();
     auto count = calls.size();
-    Json args = {{"calls", std::move(calls)}, {"budget", budget}, {"strict", strict}};
+    args["budget"] = budget;
+    args["strict"] = strict;
     try {
         ctx.run(block, bp, Mode::Simulate, args.dump());
     } catch (const Invalid &e) {

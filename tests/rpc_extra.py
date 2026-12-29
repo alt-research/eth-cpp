@@ -10,7 +10,69 @@ import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from engine import LOG_CALLS, LOG_CONTRACT, RAW, SENDER, TO, ZERO, extended_genesis, fc, start
+from engine import (HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, RAW, SENDER, TO, ZERO,
+                    extended_genesis, fc, start)
+
+
+def overrides(directory):
+    def word(n):
+        return "0x" + format(n, "064x")
+
+    directory.mkdir()
+    genesis = extended_genesis()
+    genesis["config"].update(pragueTime=12)
+    with start(directory, genesis=genesis) as rpc:
+        head = rpc("eth_getBlockByNumber", "latest", False)
+        tag = dict(blockHash=head["hash"], requireCanonical=True)
+        reader = "0x" + "09" * 20
+        call = {"from": SENDER, "to": reader}
+        original = rpc("eth_getProof", reader, [ZERO], tag)
+        assert rpc("eth_call", call, tag) == word(42)
+        assert rpc("eth_call", call, tag, {reader: {"state": {}}}) == ZERO
+        assert rpc("eth_call", call, tag, {reader: {"stateDiff": {word(1): word(3)}}}) == word(42)
+        assert rpc("eth_call", call, tag, {reader: {"stateDiff": {ZERO: word(17)}}}) == word(17)
+        # A temporary code override can read both its own balance and storage.
+        account = {TO: dict(code="0x475f54015f5260205ff3", balance="0x4", nonce="0x2",
+                            state={ZERO: word(8)})}
+        target = dict(call, to=TO)
+        assert rpc("eth_call", target, None, account) == word(12)
+        access = rpc("eth_createAccessList", target, tag, account)
+        assert access["accessList"] == [dict(address=TO, storageKeys=[ZERO])], access
+        # BASEFEE and BLOBBASEFEE are independent of the stored header.
+        fees = {TO: {"code": "0x485f524a60205260405ff3"}}
+        prices = dict(baseFeePerGas="0xb", blobBaseFee="0x7")
+        assert rpc("eth_call", dict(target, gasPrice="0xc"), tag, fees, prices) == word(11) + word(7)[2:]
+        # Return only at timestamp 7. Every gas-estimator trial needs the overrides.
+        conditional = {TO: {"code": "0x42600714600a575f5ffd5b00"}}
+        rpc("eth_call", target, tag, conditional, error=3)
+        block = dict(time="0x7", number="0x1")
+        gas = rpc("eth_estimateGas", target, tag, conditional, block)
+        assert int(gas, 16) > 21000
+        assert rpc("eth_call", dict(target, gas=gas), tag, conditional, block) == "0x"
+        assert rpc("eth_call", dict(to=HASH_CONTRACT, input=ZERO), tag, None, block) == head["hash"]
+        for name in ("eth_call", "eth_estimateGas"):
+            rpc(name, target, tag, None, {"time": "0xc"}, error=-32000)
+            rpc(name, target, tag, None, {"unsupported": "0x1"}, error=-32602)
+        for name in ("eth_call", "eth_estimateGas", "eth_createAccessList"):
+            rpc(name, target, tag, {TO: dict(state={}, stateDiff={})}, error=-32602)
+            rpc(name, target, tag, [], error=-32602)
+            rpc(name, target, tag, {TO: dict(movePrecompileToAddress=reader)}, error=-32000)
+            rpc(name, target, tag, {"0x" + "00" * 19 + "04": dict(code="0x")}, error=-32000)
+        rpc("eth_createAccessList", target, tag, account, block, error=-32602)
+        assert rpc("eth_getProof", reader, [ZERO], tag) == original
+        assert rpc("eth_getBalance", TO, tag) == rpc("eth_getTransactionCount", TO, tag) == "0x0"
+        assert rpc("eth_getCode", TO, tag) == "0x"
+        assert rpc("eth_getBlockByNumber", "latest", False) == head
+
+    # BPO activation changes the blob schedule without changing the EVM revision.
+    bpo = directory / "bpo"
+    bpo.mkdir()
+    genesis["config"].update(pragueTime=0, osakaTime=0, bpo1Time=12, bpo2Time=24)
+    with start(bpo, genesis=genesis) as rpc:
+        for name in ("eth_call", "eth_estimateGas"):
+            rpc(name, target, "latest", None, dict(time="0xb"))
+            for stamp in ("0xc", "0x18"):
+                rpc(name, target, "latest", None, dict(time=stamp), error=-32000)
 
 
 def check(directory):
@@ -85,8 +147,20 @@ def check(directory):
         assert rpc("debug_getBadBlocks") == []
         answer = rpc(method, block, [], ZERO)
         assert answer["status"] == "VALID" and answer["witness"].startswith("0xf")
+        # EIP-1898 accepts a known side block unless the caller requests canonicality.
+        side = dict(blockHash=block["blockHash"], requireCanonical=False)
+        strict = dict(side, requireCanonical=True)
+        queries = [("eth_getProof", [SENDER, []]), ("eth_getBalance", [SENDER]),
+                   ("eth_getTransactionCount", [SENDER]), ("eth_getCode", [SENDER]),
+                   ("eth_getStorageAt", [TO, ZERO]), ("eth_call", [call])]
+        for name, params in queries:
+            rpc(name, *params, strict, error=-32000)
+            rpc(name, *params, dict(strict, blockHash=ZERO), error=-32001)
+        prior = [rpc(name, *params, side) for name, params in queries]
+        assert prior[2] == "0x1" and rpc("eth_getTransactionCount", SENDER, "latest") == "0x0"
         assert rpc("eth_getFilterChanges", heads) == []
         rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        assert prior == [rpc(name, *params, strict) for name, params in queries]
         assert rpc("eth_getFilterChanges", heads) == [block["blockHash"]]
         assert rpc("eth_getFilterChanges", heads) == []
         [tx] = rpc("eth_getFilterChanges", pending)
@@ -242,8 +316,9 @@ def historical(chain):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
+        overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
         websocket_checks(Path(folder) / "ws")
-    print("RPC helpers, witness, polling, WebSocket lifecycle and bad block persistence passed")
+    print("RPC calls, overrides, EIP-1898, witness, polling, WebSocket and bad block persistence passed")
     if len(sys.argv) > 2:
         historical(Path(sys.argv[2]))

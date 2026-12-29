@@ -188,10 +188,11 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
     return tx;
 }
 Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace) {
-    require(!args.empty() && args.size() <= 2 && args.at(0).is_object(),
-            "expected call and optional block");
+    const size_t max_params = trace ? 2 : access_list ? 3 : 4;
+    require(!args.empty() && args.size() <= max_params && args.at(0).is_object(),
+            "expected call, optional block and supported overrides");
     const auto &call = args.at(0);
-    auto hash = resolve_tag(args.size() == 2 ? args.at(1) : Json("latest"));
+    auto hash = args.size() < 2 || args.at(1).is_null() ? db.tag("latest") : resolve_tag(args.at(1));
     if (!db.has(hash))
         throw RpcError(trace ? -32000 : -32001, "Unknown block");
     auto h = db.header(hash);
@@ -246,8 +247,15 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (rules.bogota)
         throw RpcError(-32000, "Bogota execution unavailable");
 #endif
-    if (trace) {
-        require(trace->is_object(), "expected trace options");
+    if (trace || args.size() > 2) {
+        require(!trace || trace->is_object(), "expected trace options");
+        // Geth and Reth accept positional overrides for public calls, while
+        // debug_traceCall nests them in its options object.
+        auto option = [&](size_t index, const char *name) -> const Json * {
+            if (trace)
+                return trace->contains(name) ? &trace->at(name) : nullptr;
+            return args.size() > index && !args.at(index).is_null() ? &args.at(index) : nullptr;
+        };
         if (indexed) {
             auto index = u64(trace->at("txIndex"));
             auto block = db.block(hash);
@@ -263,17 +271,21 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
 #endif
                 replay_prefix(state, h, history, rules.blob, std::span{block.txs}.first(index));
         }
-        if (trace->contains("stateOverrides")) {
-            const auto &overrides = trace->at("stateOverrides");
-            if (rules.bogota)
-                for (auto &[address, opts] : overrides.items())
+        if (auto overrides = option(2, "stateOverrides")) {
+            require(overrides->is_object(), "expected account overrides");
+            if (rules.bogota || !trace)
+                for (auto &[address, opts] : overrides->items())
                     if (is_precompile(h.rev, fixed<Address>(unhex(address))) ||
                         opts.contains("movePrecompileToAddress"))
-                        throw RpcError(-32000, "Bogota precompile override unavailable");
-            state.overrides(overrides);
+                        throw RpcError(-32000, "precompile override unavailable");
+            state.overrides(*overrides);
+            // LEVM reads through the root instead of World. Commit only
+            // to this request's scratch store, once for all gas trials.
+            if (rules.bogota && !trace)
+                h.state_root = state.commit();
         }
-        if (trace->contains("blockOverrides")) {
-            const auto &overrides = trace->at("blockOverrides");
+        if (auto opts = option(3, "blockOverrides")) {
+            const auto &overrides = *opts;
             if (overrides.contains("number") && u64(overrides.at("number")) == uint64_t(h.number) + 1) {
                 // Simulating the next block makes the selected block available
                 // to BLOCKHASH, even when the selected block is genesis.
@@ -284,11 +296,16 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             if (rules.bogota && overrides.contains("blobBaseFee"))
                 throw RpcError(-32000, "Bogota blobBaseFee override unavailable");
             override_block(h, overrides);
-            if (db.chain.at(h.timestamp).bogota != rules.bogota)
-                throw RpcError(-32000, "trace override crosses Bogota activation");
+            const auto target = db.chain.at(h.timestamp);
+            if (target.bogota != rules.bogota ||
+                (!trace && (db.chain.revision(h.timestamp, h.number) != h.rev ||
+                            target.blob.target != rules.blob.target ||
+                            target.blob.max != rules.blob.max ||
+                            target.blob.base_fee_update_fraction != rules.blob.base_fee_update_fraction)))
+                throw RpcError(-32000, "block override crosses fork activation");
         }
 #ifdef ETHCPP_BOGOTA
-        if (rules.bogota) {
+        if (rules.bogota && trace) {
             Block b;
             b.h = h;
             auto input = bogota_input(gas_limit());

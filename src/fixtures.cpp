@@ -104,7 +104,15 @@ void sync_case(const Json &test) {
                                  Json::array({fc, nullptr}));
     require(selected.at("payloadStatus").at("status") == "VALID", "sync fork choice");
 }
-void state_case(const Json &test, const Json &expected, const Rules &rules) {
+// All post rows in a single state fixture start from the same allocation.
+// Keep its immutable trie local to this fixture. Each transition writes only
+// to its own overlay, including failed transitions and different forks.
+struct PreState {
+    Store store;
+    Hash root;
+    explicit PreState(const Json &pre) : root(allocate(store, pre)) {}
+};
+void state_case(const Json &test, const Json &expected, const Rules &rules, const PreState &pre) {
     const auto &env = test.at("env");
     BlockInfo h;
     h.chain_id = u64(test.at("config").at("chainid"));
@@ -128,7 +136,8 @@ void state_case(const Json &test, const Json &expected, const Rules &rules) {
         h.slot_number = u64(env.at("slotNumber"));
     auto &[vm, ctx] = interpreter();
     Store store;
-    auto root = allocate(store, test.at("pre"));
+    store.base = &pre.store;
+    auto root = pre.root;
     World world(store, root);
     TestHistory history;
 #ifdef ETHCPP_BOGOTA
@@ -272,6 +281,34 @@ void check_case(const Json &test, const Chain &c, bool engine, const Allocation 
     if (group)
         check_diff(db, heads.at(last).state_root, test.at("postStateDiff"));
 }
+// Each file is independent, but file sizes vary by orders of magnitude.
+// Start larger files first and let workers claim another file as they finish.
+// Keep single-thread runs in path order for reproducing individual failures.
+template <class F>
+void fixture_files(const std::vector<std::filesystem::path> &paths, unsigned jobs, F work) {
+    if (jobs <= 1 || paths.size() < 2)
+        return parallel_for(paths.size(), 1, work);
+    std::vector<std::pair<uintmax_t, size_t>> order;
+    order.reserve(paths.size());
+    for (size_t i = 0; i < paths.size(); ++i) {
+        std::error_code ec;
+        auto size = std::filesystem::file_size(paths[i], ec);
+        // Let the ordinary fixture reader report any I/O error.
+        order.emplace_back(ec ? 0 : size, i);
+    }
+    std::sort(order.begin(), order.end(), [](auto a, auto b) {
+        return a.first != b.first ? a.first > b.first : a.second < b.second;
+    });
+    std::atomic<size_t> next = 0;
+    parallel_for(std::min<size_t>(paths.size(), jobs), jobs, [&](size_t) {
+        for (;;) {
+            auto n = next.fetch_add(1, std::memory_order_relaxed);
+            if (n >= order.size())
+                return;
+            work(order[n].second);
+        }
+    });
+}
 } // namespace
 int fixtures(const std::string &dir, unsigned jobs) {
     namespace fs = std::filesystem;
@@ -292,8 +329,8 @@ int fixtures(const std::string &dir, unsigned jobs) {
         return true;
     });
     std::vector<std::unique_ptr<Allocation>> groups(sources.size());
-    parallel_for(sources.size(), jobs,
-                 [&](size_t i) { groups[i] = std::make_unique<Allocation>(sources[i]); });
+    fixture_files(sources, jobs,
+                  [&](size_t i) { groups[i] = std::make_unique<Allocation>(sources[i]); });
     std::unordered_map<std::string, const Allocation *> index;
     for (size_t i = 0; i < sources.size(); ++i)
         require(index.emplace(sources[i].stem().string(), groups[i].get()).second,
@@ -309,7 +346,7 @@ int fixtures(const std::string &dir, unsigned jobs) {
             std::cerr << name << " " << e.what() << '\n';
         }
     };
-    parallel_for(paths.size(), jobs, [&](size_t i) {
+    fixture_files(paths, jobs, [&](size_t i) {
         try {
             auto file = Json::parse(read_file(paths[i].string()));
             for (auto &[name, test] : file.items()) {
@@ -336,6 +373,7 @@ int fixtures(const std::string &dir, unsigned jobs) {
                     continue;
                 }
                 if (test.contains("post") && test.contains("env") && test.contains("config")) {
+                    std::optional<PreState> pre;
                     for (auto &[fork, rows] : test.at("post").items()) {
                         for (auto &entry : rows) {
                             if (!entry.contains("txbytes")) {
@@ -351,7 +389,9 @@ int fixtures(const std::string &dir, unsigned jobs) {
                                     ++skipped;
                                     continue;
                                 }
-                                state_case(test, entry, rules);
+                                if (!pre)
+                                    pre.emplace(test.at("pre"));
+                                state_case(test, entry, rules, *pre);
                                 ++passed;
                             } catch (const std::exception &e) {
                                 fail(name, e);

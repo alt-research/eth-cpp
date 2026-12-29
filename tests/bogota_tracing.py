@@ -121,6 +121,51 @@ def test_simulation(rpc):
         "latest", error=-32000)
 
 
+def test_precompile_dispatch(rpc):
+    identity = "0x" + "00" * 19 + "04"
+    sha256 = "0x" + "00" * 19 + "02"
+    destination = "0x" + "ef" * 20
+    data = "0x112233"
+
+    def request(*addresses):
+        return [{"from": SENDER, "to": addr, "input": data} for addr in addresses]
+
+    def outputs(block):
+        assert all(entry["status"] == "0x1" for entry in block["calls"])
+        return [entry["returnData"] for entry in block["calls"]]
+
+    def move(address):
+        return {"movePrecompileToAddress": address}
+
+    # Copy input to memory and STATICCALL the relocated precompile. Return
+    # RETURNDATASIZE bytes so an empty account can't echo the stale input.
+    forward = "0x365f5f3760035f60035f73" + destination[2:] + "5afa503d5ff3"
+    overrides = {identity: move(destination), LOG_CONTRACT: {"code": forward}}
+    calls = request(identity, destination, LOG_CONTRACT)
+    first = dict(calls=calls, stateOverrides=overrides)
+    simulated = rpc("eth_simulateV1", dict(blockStateCalls=[first, dict(calls=calls)]), "latest")
+    assert outputs(simulated[0]) == ["0x", data, data]
+    # The forwarder's simulated code persists in the overlay. The move
+    # affected dispatch only in the first block.
+    assert outputs(simulated[1]) == [data, "0x", "0x"]
+
+    # The old address can execute replacement bytecode while the original
+    # implementation takes over another precompile's address.
+    replacement = dict(move(sha256), code="0x602a5f5260205ff3")
+    one = dict(calls=request(identity, sha256), stateOverrides={identity: replacement})
+    block, = rpc("eth_simulateV1", dict(blockStateCalls=[one]), "latest")
+    assert outputs(block) == ["0x" + "00" * 31 + "2a", data]
+    assert rpc("eth_call", request(identity)[0], "latest") == data
+    assert rpc("eth_call", request(destination)[0], "latest") == "0x"
+
+    # A non-precompile source, self move, or overridden destination is
+    # invalid, even when the destination has a different hex spelling.
+    for invalid in [{destination: move(identity)}, {identity: move(identity)},
+                    {identity: move(destination), "0x" + "EF" * 20: {"balance": "0x1"}}]:
+        row = dict(calls=calls, stateOverrides=invalid)
+        rpc("eth_simulateV1", dict(blockStateCalls=[row]), "latest", error=-32000)
+
+
 def test_frame(root, binary, source):
     # Read the original signed EIP-8141 frame and devnet-1 genesis directly.
     fixtures = source / "bin/client/tests"
@@ -200,6 +245,8 @@ if __name__ == "__main__":
         print("Bogota block, transaction, call, overrides and transaction index passed")
         test_simulation(rpc)
         print("Bogota fork boundary, access lists and multi-block simulations passed")
+        test_precompile_dispatch(rpc)
+        print("Bogota precompile relocation, nested calls and override isolation passed")
     if args.rattle:
         with tempfile.TemporaryDirectory() as root:
             test_frame(Path(root), args.binary, args.rattle)

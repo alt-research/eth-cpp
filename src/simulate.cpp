@@ -338,13 +338,24 @@ Json Node::simulate_blocks(const Json &args) {
             ~Reset() { simulation_map = nullptr; }
         } reset;
         World scratch(store, parent.state_root);
+        Json dispatch;
         if (row.contains("stateOverrides")) {
             auto overrides = row.at("stateOverrides");
             for (auto &[key, opts] : overrides.items()) {
                 auto source = fixed<Address>(unhex(key));
+                if (rules.bogota) {
+                    // Send normalized addresses only. LEVM resolves active
+                    // precompiles with the same fork as the execution.
+                    auto normalized = hex_data(source);
+                    require(!dispatch.contains(normalized), "duplicate override address");
+                    auto &destination = dispatch[normalized];
+                    if (opts.contains("movePrecompileToAddress")) {
+                        destination = hex_data(field<Address>(opts.at("movePrecompileToAddress")));
+                        opts.erase("movePrecompileToAddress");
+                    }
+                    continue;
+                }
                 bool precompile = is_precompile(h.rev, source);
-                if (rules.bogota && (precompile || opts.contains("movePrecompileToAddress")))
-                    throw RpcError(-32000, "Bogota precompile override unavailable");
                 if (opts.contains("movePrecompileToAddress")) {
                     auto to = field<Address>(opts.at("movePrecompileToAddress"));
                     if (!precompile || source == to || overrides.contains(hex_data(to)))
@@ -414,9 +425,12 @@ Json Node::simulate_blocks(const Json &args) {
         };
 #ifdef ETHCPP_BOGOTA
         if (rules.bogota) {
-            auto [senders, result] = simulate_bogota_block(store, history, root, block, rules.blob,
-                                                           row.value("calls", Json::array()), strict,
-                                                           budget, trie_log ? &reads : nullptr);
+            Json plan = {{"calls", row.value("calls", Json::array())}};
+            if (!dispatch.empty())
+                plan["dispatch"] = std::move(dispatch);
+            auto [senders, result] =
+                simulate_bogota_block(store, history, root, block, rules.blob, std::move(plan), strict,
+                                      budget, trie_log ? &reads : nullptr);
             finish(std::move(senders), std::move(result));
             continue;
         }

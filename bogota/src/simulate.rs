@@ -23,6 +23,30 @@ impl Call {
         message.to_string().into()
     }
 
+    // Relocation is confined to this block's VM. Every explicitly overridden
+    // address suppresses its normal precompile, including pure moves. A move
+    // to another precompile is valid unless its destination is also overridden.
+    fn configure_precompiles(&self, vm: &mut Evm, entries: &Value) -> Result<(), Failure> {
+        use ethrex_common::{Address, types::Fork};
+        use ethrex_vm::{PrecompileMoves, is_precompile};
+        use std::collections::BTreeMap;
+        let overridden: BTreeMap<Address, Option<Address>> =
+            serde_json::from_value(entries.clone())?;
+        let mut moves = Vec::new();
+        for (&source, &target) in &overridden {
+            if let Some(destination) = target {
+                if !is_precompile(&source, Fork::Hegota, vm.vm_type)
+                    || overridden.contains_key(&destination)
+                {
+                    return Err(self.rpc_error(-32000, "invalid precompile override"));
+                }
+                moves.push((source, destination));
+            }
+        }
+        vm.set_precompile_moves(PrecompileMoves::from_parts(moves, overridden.into_keys()));
+        Ok(())
+    }
+
     // Infer the unsigned transaction envelope from call fields. The sender is
     // supplied separately to execute_tx_simulate and is never recovered.
     fn unsigned_tx(
@@ -93,6 +117,9 @@ impl Call {
     pub(super) fn simulate_block(&self, vm: &mut Evm, mut block: Block) -> Result<(), Failure> {
         let args: Value =
             serde_json::from_slice(unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) })?;
+        if let Some(entries) = args.get("dispatch") {
+            self.configure_precompiles(vm, entries)?;
+        }
         let calls = args["calls"].as_array().ok_or("expected calls")?;
         let mut budget = args["budget"].as_u64().ok_or("missing gas budget")?;
         let validate = args["strict"]

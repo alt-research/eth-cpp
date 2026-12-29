@@ -85,16 +85,26 @@ withdrawals, extracts execution requests and records a block access list.
 The C++ caller computes the resulting roots and makes them available to
 subsequent simulated blocks. The canonical database stays unchanged.
 
+For `eth_simulateV1`, an override on a precompile address suppresses the
+built-in implementation for that simulated block. To run the implementation
+at a different address, set `movePrecompileToAddress` on the original
+address. A move alone creates no trie account. Replacement `code` can
+execute at the original address while the built-in runs at the destination,
+including in nested calls. Each block resolves its own precompile mapping.
+The source must be an active precompile. A destination can be another
+precompile but cannot have its own override in the same block.
+
 Current limits apply to the Bogota path.
 
 * Each opcode trace can retain up to 4,096 steps, or 64 with memory or return
   data capture. An explicit smaller `limit` requests a prefix. Otherwise
   exceeding the cap returns an error. LEVM trace data shares a 32 MiB
   serialization allowance across all transactions in a request.
-* Precompile relocation and overrides, direct `blobBaseFee` overrides and
-  unsigned `authority` entries in block simulations are unsupported.
-  A trace timestamp override cannot cross the Bogota activation. Use a
-  simulated block to execute across the fork boundary.
+* Precompile overrides are limited to `eth_simulateV1`. Direct
+  `blobBaseFee` overrides and unsigned `authority` entries in block
+  simulations are unsupported. A trace timestamp override cannot cross
+  the Bogota activation. Use a simulated block to execute across that
+  fork boundary.
 * The simulator uses zeroed signature scalars for ordinary call envelopes.
   Legacy envelopes use `v = 27` so their RLP remains decodable. Their hashes
   differ from signed transactions. Supplying all the original fields of
@@ -138,7 +148,8 @@ ETHCPP_LEGACY_LOGS=1 ETHCPP_RLPX="$PWD/.cache/rpc-spec/eth-rlpx" \
 For Bogota, configure the build with `-DBOGOTA=ON`. The standard test
 imports a two-transaction block across the fork boundary and compares the
 state, receipt, request and block access list commitments with simulation.
-The optional eth-rattle check reads its original `KEY_REQUEST` and
+It also checks nested calls to a relocated precompile, address conflicts
+and isolation across simulated blocks. The optional eth-rattle check reads its original `KEY_REQUEST` and
 `genesis-1.json`, imports four blocks, and reproduces block four from block
 three with `eth_simulateV1`. It checks the full block, transaction identifiers,
 logs and gas, plus frame calls, gas estimation and access lists.
