@@ -19,6 +19,33 @@ from inclusion import genesis as fork_genesis
 from prune import head as set_head, proposal, submit
 
 
+def listener_ports(directory):
+    # Even when another listener allows port sharing, the two RPC servers
+    # must never join it. Each process needs an independent data directory.
+    def rejected(name, *ports):
+        result = subprocess.run([sys.argv[1], "serve", "--genesis", Path(__file__).with_name("genesis.json"),
+                                 "--data", directory / name, *ports],
+                                capture_output=True, timeout=5, text=True)
+        assert result.returncode and "port unavailable" in result.stderr, result
+        assert "listening" not in result.stdout, result
+
+    with socket.socket() as listener:
+        if hasattr(socket, "SO_REUSEPORT"):
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = str(listener.getsockname()[1])
+        rejected("engine", "--port", port)
+        rejected("public", "--port", "0", "--rpc-port", port)
+    rejected("duplicate", "--port", port, "--rpc-port", port)
+
+    # Repeated restarts may reuse a fixed public port. The Engine listener
+    # must still get a separate ephemeral port and serve admin requests.
+    for _ in range(3):
+        with start(directory / "restart", extra=("--rpc-port", port)) as rpc:
+            assert rpc("admin_pruneStatus")["mode"] == "archive"
+
+
 def blob_fill_limits(directory):
     # Explicit gas skips estimation but cannot make an oversized transaction
     # valid. Prague allows nine before Osaka caps each transaction at six.
@@ -836,6 +863,7 @@ if __name__ == "__main__":
         besu_pending(Path(folder) / "besu-pending")
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
+        listener_ports(Path(folder) / "listener-ports")
         websocket_checks(Path(folder) / "ws")
     print("RPC calls, overrides, EIP-1898, witness, polling, WebSocket and bad block persistence passed")
     if len(sys.argv) > 2:

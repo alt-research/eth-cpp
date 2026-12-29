@@ -604,7 +604,13 @@ int serve(int argc, char **argv) {
     std::unique_ptr<Wallet> wallet;
     if (!wallet_file.empty())
         wallet = std::make_unique<Wallet>(wallet_file);
+    // cpp-httplib defaults to SO_REUSEPORT on supported systems. Sharing an
+    // address would distribute requests across unrelated RPC listeners.
+    auto listener_options = [](socket_t socket) {
+        httplib::set_socket_opt(socket, SOL_SOCKET, SO_REUSEADDR, 1);
+    };
     httplib::Server server;
+    server.set_socket_options(listener_options);
     // Keep-alive connections occupy a worker while idle. Allow concurrent
     // consensus clients to fetch bodies without waiting for the socket timeout.
     server.new_task_queue = [] { return new RpcQueue(8); };
@@ -696,14 +702,6 @@ int serve(int argc, char **argv) {
         }
         res.set_content(respond(req.body, true), "application/json");
     });
-    if (!archive) {
-        if (port == 0)
-            port = server.bind_to_any_port("127.0.0.1");
-        else if (!server.bind_to_port("127.0.0.1", port))
-            throw Missing("port unavailable");
-        if (port <= 0)
-            throw Missing("cannot bind");
-    }
     std::set<std::string> allowed{"127.0.0.1", "localhost"};
     auto lower = [](std::string name) {
         for (auto &c : name)
@@ -735,6 +733,7 @@ int serve(int argc, char **argv) {
     constexpr unsigned max_sockets = 4;
     std::atomic_uint sockets = 0;
     httplib::Server rpc;
+    rpc.set_socket_options(listener_options);
     std::jthread listener;
     if (public_port != -1) {
         // Reserve two workers for ordinary HTTP calls even when every
@@ -837,8 +836,19 @@ int serve(int argc, char **argv) {
         });
         if (!rpc.bind_to_port("127.0.0.1", public_port))
             throw Missing("RPC port unavailable");
-        listener = std::jthread([&] { rpc.listen_after_bind(); });
     }
+    // Reserve a fixed public port before assigning an ephemeral Engine port.
+    // Start the HTTP workers only after both binds have succeeded.
+    if (!archive) {
+        if (port == 0)
+            port = server.bind_to_any_port("127.0.0.1");
+        else if (!server.bind_to_port("127.0.0.1", port))
+            throw Missing("port unavailable");
+        if (port <= 0)
+            throw Missing("cannot bind");
+    }
+    if (public_port != -1)
+        listener = std::jthread([&] { rpc.listen_after_bind(); });
     std::jthread pruner, builder;
     if (!archive)
         builder = std::jthread([&](std::stop_token stop) { node.run_builder(lock, stop); });
