@@ -101,6 +101,7 @@ struct PoolTx {
 };
 namespace wire {
 struct Queries;
+class CellCache;
 using Sessions = std::unordered_map<std::string, std::weak_ptr<Queries>>;
 } // namespace wire
 struct PeerListener;
@@ -174,6 +175,7 @@ class Node {
     bool add_peer(const std::string &url, bool discovered = false);
     Json peer_info() const;
     wire::Sessions active_sessions;
+    std::shared_ptr<wire::CellCache> cell_cache;
     std::unordered_set<Hash> tx_fetching, tx_invalid;
     std::string enode, enr;
     bytes serve_query(uint8_t code, View args, unsigned version);

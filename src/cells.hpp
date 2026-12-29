@@ -14,6 +14,28 @@ struct Custody {
 };
 using Columns = std::array<bytes, 128>;
 bytes recover_blob(const Columns &);
+void verify_columns(View envelope, const Custody &mask, const std::vector<Columns> &);
+
+// Only authenticated batches enter the shared cache. The Node's transaction
+// claim serializes writers for one hash. Other peers can supply a different
+// transaction concurrently, so hold this mutex only during the bounded merge.
+class CellCache {
+    using Clock = std::chrono::steady_clock;
+    struct Entry {
+        Custody mask;
+        std::vector<Columns> columns;
+        Clock::time_point expires;
+    };
+    std::mutex mutex;
+    std::unordered_map<Hash, Entry> pending;
+    size_t blobs = 0;
+    void expire();
+
+  public:
+    Custody missing(const Hash &, Custody);
+    bool merge(const Hash &, const Custody &, std::vector<Columns> &);
+    void erase(const Hash &);
+};
 
 // Only ETH/72 type-3 envelopes require a new encoding. Return an empty
 // view for old blob-proof wrappers that lack Osaka cell proofs.
@@ -24,7 +46,7 @@ bytes answer_cells(uint64_t request, View fields, const std::deque<PoolTx> &, si
 // until the original full wrapper passes the usual transaction/KZG checks.
 class CellDownload {
     Custody remaining;
-    std::vector<Columns> columns;
+    size_t blob_count = 0;
     bytes envelope;
     uint64_t request = 0;
     unsigned rounds = 0;
@@ -35,6 +57,6 @@ class CellDownload {
     bytes query(uint64_t request_id);
     // Empty result with more=true asks for missing columns. With more=false
     // the peer omitted the transaction or exhausted the bounded retries.
-    std::optional<bytes> accept(View fields, bool &more);
+    std::optional<bytes> accept(View fields, CellCache &, bool &more);
 };
 } // namespace eth::wire

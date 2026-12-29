@@ -36,8 +36,8 @@ def wrapper(elided, payload=FIXTURE["payload"], count=1):
                             group(encode(data(FIXTURE["commitment"])) * count), proofs)
 
 
-def announcement(size, mask):
-    return group(b"\x03", group(integer(size)), group(HASH), encode(mask))
+def announcement(size, mask, tx_hash=HASH):
+    return group(b"\x03", group(integer(size)), group(tx_hash), encode(mask))
 
 
 def packet(request, mask, cells):
@@ -114,8 +114,7 @@ def download(root, client, cells, case):
     if case == "proof":
         body[-1] ^= 1
     with connected(root / case, client) as (rpc, sock):
-        # Fewer than 64 columns cannot satisfy the full-provider policy.
-        # A later, usable offer of the same hash must still work.
+        # An empty custody mask must not suppress a later usable offer.
         send(sock, 8, announcement(len(body), bytes(16)))
         send(sock, 8, announcement(len(body), mask))
         assert receive(sock, 9) == group(integer(1), group(HASH))
@@ -157,6 +156,108 @@ def download(root, client, cells, case):
             assert rpc("engine_getBlobsV2", [FIXTURE["blobHash"]]) is None
 
 
+def complementary(root, client, cells, geth):
+    first, last = ODD[:8] + bytes(8), bytes(8) + ODD[8:]
+    body = wrapper(True)
+    envelope = group(integer(1), group(encode(body)))
+
+    def ask(peer, offered, expected):
+        send(peer, 8, announcement(len(body), offered))
+        assert receive(peer, 9) == group(integer(1), group(HASH))
+        send(peer, 10, envelope)
+        request = receive(peer, 20)
+        assert request == group(integer(2), group(HASH), encode(expected))
+        return request
+
+    with node(root / "mesh", client, 72, genesis=genesis(), count=5) as (rpc, peers):
+        for peer in peers:
+            send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x5")
+        a, bad, slow, b, observer = peers
+        req1 = ask(a, first, first)
+        res1 = packet(2, first, cells[1:64:2])
+        send(a, 21, res1)
+        # A same-stream query is a barrier after the first validated batch.
+        send(a, 9, group(integer(10), group(HASH)))
+        assert receive(a, 10) == group(integer(10), group())
+        assert rpc("txpool_status")["pending"] == "0x0"
+        assert rpc("engine_getBlobsV2", [FIXTURE["blobHash"]]) is None
+        # A bad column on another connection cannot poison the valid half.
+        ask(bad, ODD, last)
+        damaged = list(cells[65::2])
+        damaged[1] = cells[1]
+        send(bad, 21, packet(2, last, damaged))
+        await_value(lambda: rpc("net_peerCount"), "0x4")
+        # The next peer never sends its Cells response. Queue the honest
+        # alternative before its claim expires, without any reannouncement.
+        ask(slow, last, last)
+        send(b, 8, announcement(len(body), ODD))
+        # No gossip or served columns are allowed before full admission.
+        send(observer, 20, group(integer(11), group(HASH), encode(FULL)))
+        assert receive(observer, 21) == group(integer(11), group(), group(), encode(FULL))
+        assert receive(b, 9) == group(integer(1), group(HASH))
+        await_value(lambda: rpc("net_peerCount"), "0x3")
+        send(b, 10, envelope)
+        req2 = receive(b, 20)
+        assert req2 == group(integer(2), group(HASH), encode(last))
+        res2 = packet(2, last, cells[65::2])
+        send(b, 21, res2)
+        assert receive(observer, 8) == announcement(len(body), FULL)
+        got, = rpc("engine_getBlobsV2", [FIXTURE["blobHash"]])
+        assert data(got["blob"]) == BLOB and got["proofs"] == FIXTURE["proofs"]
+        if geth:
+            oracle = Path(__file__).resolve().parents[1] / "tools/geth/cells/main.go"
+            packets = [announcement(len(body), first), envelope, req1, res1,
+                       announcement(len(body), ODD), envelope, req2, res2]
+            transcript = json.dumps([b64encode(x).decode() for x in packets])
+            subprocess.run(["go", "run", "-mod=readonly", oracle], cwd=geth,
+                           text=True, input=transcript, check=True)
+    print("Five-peer assembly, overlapping offers, invalid partial proof and timeout failover passed")
+
+
+def capacity(root, client, cells):
+    # Exercise both limits via observable requests. Each partial transaction
+    # has one verified column per blob and a distinct signed nonce.
+    one, two, both = (bytes([i]) + bytes(15) for i in (1, 2, 3))
+    # Use a separate connection per case to stay below the ordinary packet
+    # rate limit even on faster machines.
+    with node(root / "capacity", client, 72, genesis=genesis(), wallet=True, count=2) as (rpc, peers):
+        for peer in peers:
+            send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x2")
+
+        def ask(tx, offered, want):
+            nonlocal next_id
+            tx_hash, body = tx
+            send(sock, 8, announcement(len(body), offered, tx_hash))
+            assert receive(sock, 9) == group(integer(next_id), group(tx_hash))
+            send(sock, 10, group(integer(next_id), group(encode(body))))
+            next_id += 1
+            assert receive(sock, 20) == group(integer(next_id), group(tx_hash), encode(want))
+            next_id += 1
+            return integer(next_id - 1)
+
+        for sock, (count, limit) in zip(peers, ((1, 32), (4, 16))):
+            next_id = 1
+            batches = []
+            for nonce in range(limit + 1):
+                tx = dict(DYNAMIC, nonce=hex(nonce), maxFeePerBlobGas="0x3e8",
+                          blobVersionedHashes=[FIXTURE["blobHash"]] * count)
+                signed = rpc("eth_signTransaction", tx)
+                tx_hash = encode(data(signed["tx"]["hash"]))
+                batches.append((tx_hash, wrapper(True, signed["raw"], count)))
+                req = ask(batches[-1], one, one)
+                values = group(group(encode(cells[0]) * count))
+                send(sock, 21, group(req, group(tx_hash), values, encode(one)))
+            # The oldest entry must now be gone, but the most recent entry
+            # must still suppress duplicate downloads of the first column.
+            for batch, want in ((batches[0], both), (batches[-1], two)):
+                req = ask(batch, both, want)
+                send(sock, 21, group(req, group(), group(), encode(want)))
+        assert rpc("txpool_status") == {"pending": "0x0", "queued": "0x0"}
+    print("Verified partial cache eviction at 32 transactions and 64 incomplete blobs")
+
+
 def loopback(root, client, helper):
     maker, replica = root / "maker", root / "replica"
     maker.mkdir()
@@ -190,5 +291,7 @@ if __name__ == "__main__":
                      "wrong-id", "unelided"):
             download(root, args.client, cells, case)
         print("Full, sparse, split and retried recovery plus six invalid ETH/72 cases passed")
+        complementary(root, args.client, cells, args.geth)
+        capacity(root, args.client, cells)
         if args.helper:
             loopback(root, args.client, args.helper)

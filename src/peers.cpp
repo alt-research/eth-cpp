@@ -262,6 +262,9 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         return uint64_t(std::min(floor, tip.number));
     };
     auto earliest = first_block();
+    if (!cell_cache)
+        cell_cache = std::make_shared<wire::CellCache>();
+    auto cache = cell_cache;
     bool local = !enr.empty() && !key.empty();
     PeerForks forks;
     db.configuration(&forks);
@@ -330,6 +333,13 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                         offers.push_front(a);
                         break;
                     }
+                    if (elided) {
+                        a.cells = cache->missing(a.id, a.cells);
+                        if (!a.cells.count()) {
+                            known.erase(a.id);
+                            continue;
+                        }
+                    }
                     requested.push_back(a);
                     tx_fetching.insert(a.id);
                     query += rlp::encode(a.id);
@@ -339,7 +349,10 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 }
             }
             if (!query.empty()) {
-                deadline = Clock::now() + wire::timeout;
+                // Keep an unresponsive provider from blocking a complementary
+                // offer. The deadline spans the envelope and all cell replies.
+                bool blob = peer.version >= 72 && requested.front().kind == 3;
+                deadline = Clock::now() + (blob ? 5s : wire::timeout);
                 tx_request = ++peer.request;
                 stream.send(9, list(rlp::encode(tx_request) + list(query)));
             }
@@ -395,7 +408,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         }
         if (!stream.ready(50))
             continue;
-        auto [code, data] = stream.read_packet(Clock::now() + wire::timeout);
+        auto [code, data] = stream.read_packet(std::min(deadline, Clock::now() + wire::timeout));
         if (now - window > 1s) {
             window = now;
             served = received = packets = snapshots = 0;
@@ -443,13 +456,13 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
             }
             require(!types.is_list && types.payload.size() <= 4096 && fields.empty(),
                     "bad transaction announcement");
-            bool recoverable = peer.version < 72 || custody.count() >= 64;
+            bool useful = peer.version < 72 || custody.count();
             for (auto kind : types.payload) {
                 uint64_t size;
                 Hash hash;
                 require(rlp::decode(sizes, size) && rlp::decode(ids, hash),
                         "short transaction announcement");
-                if (!size || size > max_tx || kind > 6 || (kind == 3 && !recoverable) ||
+                if (!size || size > max_tx || kind > 6 || (kind == 3 && !useful) ||
                     offers.size() >= 4096 || !known.insert(hash).second)
                     continue;
                 offers.push_back({kind, size, hash, custody});
@@ -527,7 +540,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         } else if (code == 21 && peer.version >= 72) {
             require(cells.has_value(), "unsolicited Cells response");
             bool more;
-            auto full = cells->accept(fields, more);
+            auto full = cells->accept(fields, *cache, more);
             if (more) {
                 stream.send(20, cells->query(++peer.request));
                 continue;
@@ -537,6 +550,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 if (sync_target() == Hash{}) {
                     try {
                         admit(std::move(*full), false, &cells->id);
+                        cache->erase(cells->id);
                     } catch (const RpcError &) {
                         // A valid sidecar may have become stale or underpriced.
                     }

@@ -1,5 +1,5 @@
 """Run two fixed-fork nodes and relay ETH/69-72 packets on isolated Unix sockets."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import socket
 import sys
@@ -53,7 +53,7 @@ def await_value(getter, expected):
 
 
 @contextmanager
-def node(root, client, version, wallet=False, genesis=None):
+def node(root, client, version, wallet=False, genesis=None, count=1):
     root.mkdir()
     transport = root / "transport"
     transport.write_text(f"""#!{sys.executable}
@@ -73,22 +73,28 @@ while True:
                 chunk = chunk[os.write(1, chunk):]
 """)
     transport.chmod(0o700)
-    path = str(root / "sock")
     peers = root / "peers"
-    peers.write_text("enode://" + path + "\n")
-    with socket.socket(socket.AF_UNIX) as server:
-        server.bind(path)
-        server.listen()
-        server.settimeout(8)
-        extra = ["--gossip", "--peers", peers, "--transport", transport, "--connections", "1"]
+    with ExitStack() as stack:
+        servers = []
+        paths = [str(root / f"sock{i}") for i in range(count)]
+        for path in paths:
+            server = stack.enter_context(socket.socket(socket.AF_UNIX))
+            server.bind(path)
+            server.listen()
+            server.settimeout(10)
+            servers.append(server)
+        peers.write_text("".join("enode://" + path + "\n" for path in paths))
+        extra = ["--gossip", "--peers", peers, "--transport", transport, "--connections", str(count)]
         if wallet:
             keyfile = root / "dev.wallet"
             keyfile.write_text(DEV_FILE)
             keyfile.chmod(0o600)
             extra += ["--wallet-key", keyfile]
-        with start(root, client, genesis or extended_genesis(), extra) as rpc, server.accept()[0] as peer:
-            peer.settimeout(8)
-            yield rpc, peer
+        rpc = stack.enter_context(start(root, client, genesis or extended_genesis(), extra))
+        connected = [stack.enter_context(server.accept()[0]) for server in servers]
+        for peer in connected:
+            peer.settimeout(10)
+        yield rpc, connected[0] if count == 1 else connected
 
 
 def nonce_gap(rpc, peer, mask):

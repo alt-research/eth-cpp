@@ -82,9 +82,81 @@ bytes answer_cells(uint64_t request, View fields, const std::deque<PoolTx> &pool
     return list(rlp::encode(request) + list(ids) + list(groups) + mask.encode());
 }
 
+void CellCache::expire() {
+    auto now = Clock::now();
+    std::erase_if(pending, [&](const auto &item) {
+        if (item.second.expires > now)
+            return false;
+        blobs -= item.second.columns.size();
+        return true;
+    });
+}
+
+Custody CellCache::missing(const Hash &id, Custody offered) {
+    std::lock_guard guard(mutex);
+    expire();
+    if (auto it = pending.find(id); it != pending.end())
+        for (size_t i = 0; i < offered.bits.size(); ++i)
+            offered.bits[i] &= ~it->second.mask.bits[i];
+    return offered;
+}
+
+void CellCache::erase(const Hash &id) {
+    std::lock_guard guard(mutex);
+    if (auto it = pending.find(id); it != pending.end()) {
+        blobs -= it->second.columns.size();
+        pending.erase(it);
+    }
+}
+
+bool CellCache::merge(const Hash &id, const Custody &mask, std::vector<Columns> &batch) {
+    // Each incomplete blob holds at most 63 cells. Bound cell data below
+    // 8 MiB (64 * 63 * 2048), independently of session or transaction count.
+    constexpr size_t max_blobs = 64, max_transactions = 32;
+    std::lock_guard guard(mutex);
+    expire();
+    auto it = pending.find(id);
+    if (it == pending.end()) {
+        require(batch.size() <= max_blobs, "oversized partial cell batch");
+        while (pending.size() >= max_transactions || blobs + batch.size() > max_blobs) {
+            auto oldest = std::min_element(pending.begin(), pending.end(), [](auto &a, auto &b) {
+                return a.second.expires < b.second.expires;
+            });
+            blobs -= oldest->second.columns.size();
+            pending.erase(oldest);
+        }
+        auto n = batch.size();
+        pending.emplace(id, Entry{mask, std::move(batch), Clock::now() + std::chrono::seconds(60)});
+        blobs += n;
+        return false;
+    }
+    auto &prior = it->second;
+    require(prior.columns.size() == batch.size(), "inconsistent blob count");
+    Custody combined = prior.mask;
+    for (size_t i = 0; i < mask.bits.size(); ++i) {
+        require(!(combined.bits[i] & mask.bits[i]), "duplicate cell delivery");
+        combined.bits[i] |= mask.bits[i];
+    }
+    if (combined.count() >= 64) {
+        // Retain the older verified cells until the full envelope passes
+        // admission. A bad proof for an unrequested column cannot evict them.
+        for (size_t b = 0; b < batch.size(); ++b)
+            for (size_t j = 0; j < 128; ++j)
+                if (prior.mask.has(j))
+                    batch[b][j] = prior.columns[b][j];
+        return true;
+    }
+    for (size_t b = 0; b < batch.size(); ++b)
+        for (size_t j = 0; j < 128; ++j)
+            if (mask.has(j))
+                prior.columns[b][j] = std::move(batch[b][j]);
+    prior.mask = combined;
+    return false;
+}
+
 CellDownload::CellDownload(Hash hash, View raw, Custody offered, const Header &head, const Chain &chain)
     : remaining(offered), envelope(raw), id(hash) {
-    require(head.rev >= Revision::OSAKA && raw.front() == 3 && remaining.count() >= 64,
+    require(head.rev >= Revision::OSAKA && raw.front() == 3 && remaining.count(),
             "unavailable cell transaction");
     auto fields = single_list(raw.substr(1));
     auto body = take(fields);
@@ -111,7 +183,7 @@ CellDownload::CellDownload(Hash hash, View raw, Custody offered, const Header &h
         }
     }
     require(commitments.empty() && proofs.empty(), "extra cell commitments or proofs");
-    columns.resize(n);
+    blob_count = n;
 }
 
 bytes CellDownload::query(uint64_t request_id) {
@@ -120,7 +192,7 @@ bytes CellDownload::query(uint64_t request_id) {
     return list(rlp::encode(request) + list(rlp::encode(id)) + remaining.encode());
 }
 
-std::optional<bytes> CellDownload::accept(View fields, bool &more) {
+std::optional<bytes> CellDownload::accept(View fields, CellCache &cache, bool &more) {
     more = false;
     uint64_t reply;
     require(rlp::decode(fields, reply) && reply == request, "unsolicited Cells response");
@@ -139,6 +211,7 @@ std::optional<bytes> CellDownload::accept(View fields, bool &more) {
             "wrong Cells transaction");
     auto flat = sublist(groups);
     require(groups.empty(), "unexpected Cells groups");
+    std::vector<Columns> columns(blob_count);
     for (auto &blob : columns)
         for (size_t j = 0; j < blob.size(); ++j)
             if (mask.has(j)) {
@@ -147,10 +220,12 @@ std::optional<bytes> CellDownload::accept(View fields, bool &more) {
                 blob[j] = bytes(cell.payload);
             }
     require(flat.empty(), "extra cell data");
-    auto &first = columns.front();
-    if (std::count_if(first.begin(), first.end(), [](auto &c) { return !c.empty(); }) < 64) {
-        more = rounds < 8 && remaining.count();
-        return {};
+    if (mask.count() < 64) {
+        verify_columns(envelope, mask, columns);
+        if (!cache.merge(id, mask, columns)) {
+            more = rounds < 8 && remaining.count();
+            return {};
+        }
     }
     bytes blobs;
     for (auto &blob : columns)

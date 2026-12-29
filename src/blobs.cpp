@@ -125,6 +125,37 @@ void append_proofs(Json &proofs, const BlobData &item) {
         proofs.push_back(hex_data(View{item.proofs}.substr(pos, proof_bytes)));
 }
 } // namespace
+// Check every selected cell in the batch before any partial state is shared.
+// The signed transaction already bound each commitment to a versioned hash.
+void wire::verify_columns(View envelope, const Custody &mask, const std::vector<Columns> &columns) {
+    auto fields = single_list(envelope.substr(1));
+    take(fields);    // signed transaction
+    take(fields);    // wrapper version
+    sublist(fields); // empty blobs
+    auto commitments = sublist(fields), proofs = sublist(fields);
+    auto cells = std::make_unique<Cell[]>(CELLS_PER_EXT_BLOB);
+    std::array<Bytes48, CELLS_PER_EXT_BLOB> cs, ps;
+    std::array<uint64_t, CELLS_PER_EXT_BLOB> indices;
+    for (auto &blob : columns) {
+        auto c = element(commitments, proof_bytes);
+        size_t n = 0;
+        for (size_t i = 0; i < blob.size(); ++i) {
+            auto proof = element(proofs, proof_bytes);
+            if (!mask.has(i))
+                continue;
+            require(blob[i].size() == sizeof(Cell), "wrong cell size");
+            std::copy(c.begin(), c.end(), cs[n].bytes);
+            std::copy(proof.begin(), proof.end(), ps[n].bytes);
+            std::copy(blob[i].begin(), blob[i].end(), cells[n].bytes);
+            indices[n++] = i;
+        }
+        bool ok = false;
+        check_kzg(verify_cell_kzg_proof_batch(&ok, cs.data(), indices.data(), cells.get(), ps.data(), n,
+                                              settings()));
+        require(ok, "invalid partial cell proof");
+    }
+}
+
 // EIP-7594 places the original blob in the first 64 cells. Recover only
 // when some of those columns are missing. Check any additional columns
 // against the reconstructed blob before normal full-sidecar verification.
