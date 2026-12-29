@@ -115,6 +115,9 @@ TraceBudget::TraceBudget(const Json &options) : previous(deadline), started(Cloc
         const auto &cfg = options.at("tracerConfig");
         require(!cfg.contains("timeout") && !cfg.contains("limit"),
                 "trace budgets must be top-level options");
+        if (tracer == "keccak256PreimageTracer")
+            require(cfg.is_null() || (cfg.is_object() && cfg.empty()),
+                    "keccak256PreimageTracer has no options");
     }
     if (options.contains("overrides") && !options.at("overrides").is_null())
         throw RpcError(-32000, "trace chain overrides unavailable");
@@ -326,6 +329,31 @@ class Trace final : public Tracer {
     bool is_create = false, four = false;
     Revision revision{};
     Json selectors = Json::object();
+    Json preimages;
+    // Geth observes the KECCAK256 arguments before memory expansion, even
+    // in frames that subsequently revert. Never expand the VM's own memory.
+    void record_keccak(const uint256 *stack, const ExecutionState &state) {
+        const auto available = size_t(state.memory.size());
+        const auto ceiling = available + (1u << 20); // Geth's memoryPadLimit.
+        if (*stack > ceiling || stack[-1] > ceiling - size_t(*stack))
+            return;
+        const auto offset = size_t(*stack), length = size_t(stack[-1]);
+        if (length > TraceBudget::response_limit() / 2)
+            throw RpcError(-32000, "trace exceeds response budget");
+        View memory{state.memory.end() - available, available};
+        auto input = memory.substr(std::min(available, offset), length);
+        bytes padded;
+        if (input.size() < length) {
+            padded.assign(input);
+            padded.resize(length, 0);
+            input = padded;
+        }
+        auto key = hex_data(digest(input));
+        if (!preimages.contains(key)) {
+            charge(74 + 2 * length);
+            preimages[key] = hex_data(input);
+        }
+    }
     void count_selector(View data, Address to) {
         if (data.size() < 4 || is_precompile(revision, to))
             return;
@@ -487,6 +515,9 @@ class Trace final : public Tracer {
             // opcodes. The generated dispatch checks the flag after this hook.
             if ((ticks++ & 255) == 0)
                 TraceBudget::check();
+            if (!preimages.is_null() && pc < st.code.size() && st.code[pc] == OP_KECCAK256 &&
+                height >= 2)
+                record_keccak(s, st);
             if (noop)
                 return;
             auto &op = ops.back();
@@ -774,7 +805,10 @@ class Trace final : public Tracer {
         auto tracer = opts.value("tracer", std::string{});
         if (tracer == "4byteTracer")
             watch_selectors(tx);
-        noop = tracer == "noopTracer";
+        if (tracer == "keccak256PreimageTracer")
+            watch_keccak();
+        // A standalone input observer needs no call tree or host proxy.
+        noop = tracer == "noopTracer" || !preimages.is_null();
         named_opcode = tracer == "opcodeTracer";
         if (named_opcode)
             tracer.clear();
@@ -863,6 +897,8 @@ class Trace final : public Tracer {
         if (tx.to)
             count_selector(tx.data, *tx.to);
     }
+    void watch_keccak() { preimages = Json::object(); }
+    Json take_preimages() { return std::move(preimages); }
     Json take_selectors() {
         four = false;
         return std::move(selectors);
@@ -878,7 +914,7 @@ class Trace final : public Tracer {
         if (failure)
             std::rethrow_exception(failure);
         if (noop)
-            return Json::object();
+            return preimages.is_null() ? Json::object() : take_preimages();
         if (four)
             return std::move(selectors);
         auto output = r.output;
@@ -948,6 +984,8 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         trace.set_log_index(*base);
     if (children.contains("4byteTracer"))
         trace.watch_selectors(tx);
+    if (children.contains("keccak256PreimageTracer"))
+        trace.watch_keccak();
     if (prestate) {
         trace.reads = &reads;
         // Geth samples top-level delegation before installing authorizations.
@@ -1009,6 +1047,8 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         out["noopTracer"] = Json::object();
     if (children.contains("4byteTracer"))
         out["4byteTracer"] = trace.take_selectors();
+    if (children.contains("keccak256PreimageTracer"))
+        out["keccak256PreimageTracer"] = trace.take_preimages();
     if (children.contains("callTracer") || children.contains("flatCallTracer")) {
         auto tree = trace.result(r);
         if (children.contains("flatCallTracer"))

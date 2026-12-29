@@ -8,11 +8,14 @@ Json mux_options(const Json &opts) {
     require(children.is_object(), "expected mux tracer configuration");
     for (auto &[name, config] : children.items()) {
         require(name == "callTracer" || name == "flatCallTracer" || name == "4byteTracer" ||
-                    name == "prestateTracer" || name == "noopTracer",
+                    name == "prestateTracer" || name == "noopTracer" ||
+                    name == "keccak256PreimageTracer",
                 "unsupported mux child tracer");
         if (config.is_null())
             config = Json::object();
         require(config.is_object(), "expected child tracer configuration");
+        if (name == "keccak256PreimageTracer")
+            require(config.empty(), "keccak256PreimageTracer has no options");
         require(!config.contains("timeout") && !config.contains("limit"),
                 "mux budgets belong to the request");
         for (auto key : {"onlyTopCall", "withLog", "includePrecompiles", "convertParityErrors",

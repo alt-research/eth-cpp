@@ -5,7 +5,7 @@ from unittest.mock import patch
 from pathlib import Path
 import tempfile
 
-from engine import HASH_CONTRACT, LOG_CALLS, SENDER, ZERO, extended_genesis, fc, start
+from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, ZERO, extended_genesis, fc, start
 
 
 CONTRACT = "0x" + "c1" * 20
@@ -14,6 +14,7 @@ EMPTY = "0x" + "c3" * 20
 DEST = "0x" + "d1" * 20
 IDENTITY = "0x" + "00" * 19 + "04"
 ETH = "0x" + "ee" * 20
+PREIMAGE = "keccak256PreimageTracer"
 
 
 def subcall(address, value, opcode="f1"):
@@ -54,6 +55,68 @@ def check_traces(rpc):
     assert EMPTY not in diff["pre"] and diff["post"][EMPTY] == {"balance": "0x7"}
     opts["tracerConfig"]["includeEmpty"] = True
     rpc("debug_traceCall", payment, "latest", opts, error=-32602)
+
+
+def check_keccak(rpc):
+    tx = {"from": SENDER, "to": CONTRACT}
+
+    def trace(code, child="00", error=None, **options):
+        overrides = {CONTRACT: {"code": "0x" + code}, DEST: {"code": "0x" + child}}
+        return rpc("debug_traceCall", tx, "latest",
+                   {"tracer": PREIMAGE, "stateOverrides": overrides, **options}, error=error)
+
+    # Geth's keccak256_preimage_test.go exercises this input, duplicate
+    # digests, insufficient stack, and reads extending into unallocated memory.
+    hello = "68656c6c6f20776f726c64"
+    write = "6a" + hello + "5f52"  # MSTORE right-aligns the eleven bytes.
+    read = "600b60152050"
+    expected = {"0x47173285a8d7341e5e972fc677286384f802f8ef42a5ec5f03bbfa254cb01fad": "0x" + hello}
+    assert trace(write + read * 2) == expected
+    padded = "0x" + hello + "0000"
+    assert trace(write + "600d601520") == {rpc("web3_sha3", padded): padded}
+    assert trace("5f20") == {} and trace("621000015f20") == {}
+    assert trace("00") == {}
+
+    # The child's revert discards state changes, but the VM observed both inputs.
+    code = "5f5f2050" + subcall(DEST, 0)
+    child = write + read + "5f5ffd"
+    expected["0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"] = "0x"
+    assert trace(code, child) == expected
+    mixed = trace(code, child, tracer="muxTracer", tracerConfig={PREIMAGE: None, "callTracer": {}})
+    assert mixed[PREIMAGE] == expected and mixed["callTracer"]["calls"][0]["error"] == "execution reverted"
+    trace(code, tracerConfig={"limit": 1}, error=-32602)
+    trace(code, tracer="muxTracer", tracerConfig={PREIMAGE: {"withLog": True}}, error=-32602)
+    assert trace("5b5f56", timeout="1ns", error=-32000)["message"] == "execution timeout"
+
+
+def check_keccak_block(folder):
+    # Each signed transaction hashes its caller's address as a 32-byte word.
+    spec = extended_genesis()
+    spec["alloc"][LOG_CONTRACT]["code"] = "0x335f5260205f2000"
+    with start(folder, genesis=spec) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=DEST,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)
+        block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+        assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+        rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        opts = {"tracer": PREIMAGE}
+        rows = rpc("debug_traceBlockByHash", block["blockHash"], opts)
+        assert len(rows) == 2 and rows == rpc("debug_traceBlockByNumber", "latest", opts)
+        for row, txid, (sender, _) in zip(rows, ids, LOG_CALLS):
+            data = "0x" + sender[2:].rjust(64, "0")
+            result = {rpc("web3_sha3", data): data}
+            assert row == {"txHash": txid, "result": result}
+            assert rpc("debug_traceTransaction", txid, opts) == result
+    with patch.dict(os.environ, ETHCPP_TRACE_BYTES="128"), start(folder, genesis=spec) as rpc:
+        err = rpc("debug_traceTransaction", ids[0], opts, error=-32000)
+        assert "response budget" in err["message"]
+        oversized = dict(opts, stateOverrides={CONTRACT: {"code": "0x6101005f20"}})
+        err = rpc("debug_traceCall", {"to": CONTRACT}, "latest", oversized, error=-32000)
+        assert "response budget" in err["message"]
+        assert rpc("debug_traceTransaction", ids[0], {"tracer": "noopTracer"}) == {}
 
 
 def check_mux(rpc, bogota=False):
@@ -327,8 +390,11 @@ if __name__ == "__main__":
                              REVERT: {"balance": "0x0", "code": "0x5f5fa05f5ffd"}})
     with tempfile.TemporaryDirectory() as folder, start(Path(folder), genesis=genesis) as rpc:
         check_traces(rpc)
+        check_keccak(rpc)
         check_mux(rpc)
         check_transfers(rpc)
         check_delegation(rpc)
+    with tempfile.TemporaryDirectory() as folder:
+        check_keccak_block(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_prefix(Path(folder))

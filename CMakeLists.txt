@@ -78,7 +78,8 @@ add_test(NAME engine COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/te
 set_tests_properties(engine PROPERTIES TIMEOUT 40)
 add_test(NAME pruning COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/prune.py $<TARGET_FILE:eth-cpp>)
 option(BOGOTA "Enable Hegota devnet 1 execution via the pinned Ethrex LEVM" OFF)
-add_test(NAME bogota-tracing COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/bogota_tracing.py $<TARGET_FILE:eth-cpp>)
+add_test(NAME bogota-tracing COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/bogota_tracing.py
+    $<TARGET_FILE:eth-cpp> --backend $<IF:$<BOOL:${BOGOTA}>,levm,native>)
 add_test(NAME inclusion COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/inclusion.py $<TARGET_FILE:eth-cpp>)
 if(BOGOTA)
     include(cmake/Bogota.cmake)

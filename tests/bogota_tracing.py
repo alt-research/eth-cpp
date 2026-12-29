@@ -7,7 +7,7 @@ import tempfile
 
 from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
-from tracing import check_budgets, check_mux, check_response_budget
+from tracing import PREIMAGE, check_budgets, check_mux, check_response_budget
 
 
 def install(rpc, parent, attributes):
@@ -19,7 +19,7 @@ def install(rpc, parent, attributes):
     return rpc("eth_getBlockByHash", head, False)
 
 
-def test_calls(rpc):
+def test_calls(rpc, backend):
     parent = rpc("eth_getBlockByNumber", "latest", False)
     block = install(rpc, parent["hash"], attrs(1, [raw for _, raw in LOG_CALLS]))
     txs = block["transactions"]
@@ -51,6 +51,25 @@ def test_calls(rpc):
     opts = {"stateOverrides": {LOG_CONTRACT: {"code": "0x602a5f5260205ff3"}}}
     def check(**options):
         return rpc("debug_traceCall", call, "latest", dict(opts, **options))
+
+    # The current LEVM interface exposes no KECCAK256 input hook. Reject
+    # unsupported mux children instead of silently returning partial results.
+    if backend:
+        for options in [dict(tracer=PREIMAGE),
+                        dict(tracer="muxTracer", tracerConfig={PREIMAGE: {}, "noopTracer": {}})]:
+            for method, args in [("debug_traceCall", (call, "latest")),
+                                 ("debug_traceTransaction", (txs[0],)),
+                                 ("debug_traceBlockByNumber", ("latest",)),
+                                 ("debug_traceBlockByHash", (block["hash"],))]:
+                if backend == "levm":
+                    err = rpc(method, *args, options, error=-32000)
+                    assert "unsupported Bogota tracer" in err["message"]
+                else:
+                    result = rpc(method, *args, options)
+                    want = {} if options["tracer"] == PREIMAGE else {PREIMAGE: {}, "noopTracer": {}}
+                    if method.startswith("debug_traceBlock"):
+                        want = [{"txHash": tx, "result": want} for tx in txs]
+                    assert result == want
 
     assert check(tracer="4byteTracer") == {"0x01234567-2": 1}
     assert check(**mux) == {k: check(tracer=k, tracerConfig=v) for k, v in children.items()}
@@ -394,10 +413,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary")
     parser.add_argument("--rattle", type=Path)
+    parser.add_argument("--backend", choices=("native", "levm"))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as root:
         with start(Path(root), args.binary, genesis(), keep_alive=True) as rpc:
-            test_calls(rpc)
+            test_calls(rpc, args.backend)
             check_mux(rpc, bogota=True)
             check_budgets(rpc, bogota=True)
             print("Bogota block, transaction, call, overrides and transaction index passed")

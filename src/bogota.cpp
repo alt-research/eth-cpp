@@ -452,6 +452,8 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
         // LEVM exposes separate state and call hooks. At most one call-tree
         // pass and one prestate pass replay the same parent independently.
         auto children = mux_options(opts);
+        if (children.contains("keccak256PreimageTracer"))
+            throw RpcError(-32000, "unsupported Bogota tracer");
         bool single = call || index;
         auto out = single ? Json::object() : Json::array();
         if (!single)

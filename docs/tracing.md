@@ -3,7 +3,8 @@
 The authenticated JSON-RPC endpoint supports `debug_traceCall`, `debug_traceTransaction`,
 `debug_traceBlockByHash` and `debug_traceBlockByNumber`. The default trace contains
 opcode steps. Named tracers include `callTracer`, `flatCallTracer`,
-`prestateTracer`, `4byteTracer`, `opcodeTracer`, `noopTracer` and `muxTracer`. Historical queries require the corresponding
+`prestateTracer`, `4byteTracer`, `keccak256PreimageTracer`, `opcodeTracer`, `noopTracer`
+and `muxTracer`. Historical queries require the corresponding
 state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
 `ETHCPP_NATIVE_BOGOTA=1` when serving with the experimental
 [C++ backend](frames.md) built with `-DBOGOTA=OFF`.
@@ -37,14 +38,30 @@ This request traces a call immediately before transaction 1 of the latest block.
 | `flatCallTracer` | `convertParityErrors` and `includePrecompiles` (default false) |
 | `prestateTracer` | `diffMode`, `includeEmpty`, `disableStorage` and `disableCode`. The first two are mutually exclusive. |
 | `4byteTracer` | Returns selector and trailing input length counts. Contract creations and precompiles are excluded. |
+| `keccak256PreimageTracer` | Returns a map from each KECCAK256 digest to the bytes read by that opcode. Native execution only. No options. |
 | `noopTracer` | Executes and validates the request, then returns an empty object per transaction. |
-| `muxTracer` | A map from one or more of the five tracer names above to their option objects. An empty map returns an empty object. |
+| `muxTracer` | A map from the supported tracer names above to their option objects. An empty map returns an empty object. |
 | `opcodeTracer` | An Ethrex-style standalone opcode trace. Put step capture options inside `tracerConfig`. |
 
 Flat traces keep CALLCODE and DELEGATECALL frames targeting precompiles.
 The ordinary precompile filter applies to CALL and STATICCALL. A block-number
 override of the selected height plus one allows BLOCKHASH to return the
 selected block's hash.
+
+## Inspecting Solidity storage key calculations
+
+Pass `{"tracer":"keccak256PreimageTracer"}` to any of the four trace methods
+to see which bytes a contract supplied to KECCAK256. This can help identify
+the mapping key and slot used to compute a storage address. Each transaction
+returns one entry per distinct digest, including operations inside reverted
+calls. A transaction that executes no KECCAK256 returns `{}`.
+
+Like [Geth's native tracer](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/native/keccak256_preimage.go#L60-L87),
+the observer reads memory before the instruction runs. It includes zero
+padding beyond allocated memory and skips operations with fewer than two
+stack arguments or more than [1 MiB of padding](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/internal/util.go#L26-L51).
+The Bogota LEVM backend returns `-32000` for this tracer, including inside
+`muxTracer`. The existing deadline and response size limits apply.
 
 ## Time, step and response limits
 
