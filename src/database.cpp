@@ -235,6 +235,10 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
         chain = Chain::from_config(spec.at("config"), orbit_test, number(spec, "difficulty"));
     if (orbit_test)
         sql("PRAGMA cache_size=-262144; PRAGMA mmap_size=536870912; PRAGMA wal_autocheckpoint=8192;");
+    else if (historical && write)
+        // Importing a group dirties many unrelated trie pages. Let successive
+        // groups share pages and amortize checkpoints, retaining FULL sync.
+        sql("PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=16384;");
     if (chain.bogota && !orbit_test) {
         // Older Hegota testnets used a different pair of registration
         // contracts. An explicit schedule overrides genesis detection.
@@ -558,7 +562,15 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
                 detached.push_back(std::move(tx));
         }
     }
-    sql("BEGIN IMMEDIATE");
+    // The offline importer publishes a strict extension in the same durable
+    // transaction as its blocks. Live fork choice owns a separate commit so
+    // event listeners cannot observe an uncommitted change.
+    const bool importing = historical_archive && write && !sqlite3_get_autocommit(db);
+    if (importing)
+        require(!journal && common.hash == previous.hash && safe == Hash{} && finalized == Hash{},
+                "expected historical extension");
+    else
+        sql("BEGIN IMMEDIATE");
     try {
         for (auto &h : path) {
             mark(height(h.number), h.hash);
@@ -583,9 +595,11 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
             mark("safe-genesis", a.hash);
         if (finalized != Hash{} && f.number == 0)
             mark("finalized-genesis", f.hash);
-        sql("COMMIT");
+        if (!importing)
+            sql("COMMIT");
     } catch (...) {
-        sql("ROLLBACK");
+        if (!importing)
+            sql("ROLLBACK");
         throw;
     }
     if (journal) {

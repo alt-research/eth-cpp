@@ -4,6 +4,7 @@
 #include <charconv>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 
 namespace eth {
@@ -114,9 +115,8 @@ void Database::record_difficulty(const Header &h, uint256 total) {
     put("td" + hex_data(h.hash), View{raw, 32});
 }
 
-Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
-    : db(archive_db, true), jobs(workers) {
-    validate_config(spec.at("config"));
+namespace {
+Header checked_archive(Database &db, const Json &spec) {
     require(db.tag("config") != Hash{}, "uninitialized mainnet archive");
     const auto head = open_history(db, spec);
     require(!db.state_floor && !db.block_floor && !db.receipt_floor,
@@ -133,14 +133,28 @@ Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
     auto state = db.state();
     state.get(db.header(Hash{genesis_hash}).state_root);
     state.get(head.state_root);
+    return head;
+}
+} // namespace
+
+Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
+    : db(archive_db, true), jobs(workers) {
+    validate_config(spec.at("config"));
+    checked_archive(db, spec);
     db.historical_archive = true;
 }
 
 int import_history(int argc, char **argv) {
     std::string genesis, dir, path;
     unsigned jobs = 1;
+    bool status = false;
     for (int i = 2; i < argc; ++i) {
         std::string_view opt = argv[i];
+        if (opt == "--status") {
+            require(!status, "duplicate --status");
+            status = true;
+            continue;
+        }
         require(++i < argc, "missing history option value");
         if (opt == "--genesis")
             genesis = argv[i];
@@ -156,42 +170,57 @@ int import_history(int argc, char **argv) {
         } else
             throw Invalid("unknown history option");
     }
-    require(!genesis.empty() && !dir.empty() && !path.empty(),
-            "usage: eth-cpp history --genesis FILE --data DIR --chain FILE [--jobs N]");
+    require(!genesis.empty() && !dir.empty() && (status == path.empty()),
+            "usage: eth-cpp history --genesis FILE --data DIR (--status | --chain FILE [--jobs N])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
+    if (status) {
+        Database db(dir + "/chain.sqlite", true);
+        const auto head = checked_archive(db, spec);
+        std::cout << Json{{"number", head.number},
+                          {"hash", hex_data(head.hash)},
+                          {"stateRoot", hex_data(head.state_root)},
+                          {"totalDifficulty", qty(db.historical_difficulty(head))}}
+                         .dump()
+                  << '\n';
+        return 0;
+    }
     std::ifstream in(path, std::ios::binary);
     require(in.good(), "cannot open history file");
     std::filesystem::create_directories(dir);
     Database db(dir + "/chain.sqlite");
     auto head = open_history(db, spec);
+    db.historical_archive = true;
     auto total = db.historical_difficulty(head);
     size_t imported = 0, existing = 0, uncles = 0, txs = 0;
     bytes raw;
-    std::vector<Block> group;
     std::optional<Hash> previous;
     bool done = false;
-    while (!done) {
-        group.clear();
+    // The first read alone can consult the stored prefix. Subsequent reads
+    // only consume the stream, using the preceding group's final header.
+    const auto &chain = db.chain;
+    auto read_group = [&](Header parent, bool prefix, unsigned seal_jobs) {
+        std::vector<Block> group;
+        group.reserve(128);
+        const auto boundary = parent.number;
         size_t batch_size = 0;
-        auto parent = head;
         while (group.size() < 128 && batch_size < 32 * 1024 * 1024) {
             if (!read_block(in, raw)) {
                 done = true;
                 break;
             }
-            auto block = Block::decode(raw, db.chain);
+            auto block = Block::decode(raw, chain);
             const auto &h = block.h;
             require(!previous || *previous == h.parent_hash, "noncontiguous archive");
             previous = h.hash;
-            if (h.number <= head.number) {
-                require(group.empty(), "archive moved behind the import cursor");
+            if (h.number <= boundary) {
+                require(prefix && group.empty(), "archive moved behind the import cursor");
                 require(db.canonical(h.number) == h.hash && db.block(h.hash).encode() == raw,
                         "archive disagrees with stored chain");
                 ++existing;
                 continue;
             }
-            validate_header(h, parent, db.chain);
+            validate_header(h, parent, chain);
             require((total >= terminal) == (h.rev >= Revision::PARIS), "mainnet merge threshold");
             total += uint64_t(h.difficulty);
             require((total >= terminal) == (h.number >= paris - 1), "wrong terminal block");
@@ -199,13 +228,26 @@ int import_history(int argc, char **argv) {
             batch_size += raw.size();
             group.push_back(std::move(block));
         }
-        if (group.empty())
-            continue;
-        parallel_for(group.size(), jobs, [&](size_t i) {
+        parallel_for(group.size(), seal_jobs, [&](size_t i) {
             const auto &b = group[i];
             if (b.h.rev < Revision::PARIS)
                 validate_pow_seals(b);
         });
+        return group;
+    };
+    const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
+    auto group = read_group(head, true, jobs);
+    while (!group.empty()) {
+        // Overlap at most one batch of PoW checks with the current batch's
+        // execution and durable write. Only the caller accesses SQLite. The
+        // reader owns in/raw/previous/total/done until get() joins it.
+        std::future<std::vector<Block>> next;
+        auto exec_jobs = jobs;
+        if (overlap && !done && group.back().h.rev < Revision::PARIS) {
+            auto seal_jobs = jobs / 2;
+            exec_jobs -= seal_jobs;
+            next = std::async(std::launch::async, read_group, group.back().h, false, seal_jobs);
+        }
         db.import_group([&] {
             auto running = db.historical_difficulty(head);
             for (auto &b : group) {
@@ -213,7 +255,7 @@ int import_history(int argc, char **argv) {
                     validate_uncles(db, b);
                     auto history = db.history(head);
                     auto state = db.state();
-                    auto result = execute(state, history, head, b, db.chain, jobs);
+                    auto result = execute(state, history, head, b, chain, exec_jobs);
                     db.save(b, result, state);
                     running += uint64_t(b.h.difficulty);
                     db.record_difficulty(b.h, running);
@@ -225,8 +267,14 @@ int import_history(int argc, char **argv) {
                     throw Invalid("block " + std::to_string(b.h.number) + ": " + e.what());
                 }
             }
+            db.choose(head, {}, {});
         });
-        db.choose(head, {}, {});
+        if (next.valid())
+            group = next.get();
+        else if (!done)
+            group = read_group(head, false, jobs);
+        else
+            break;
     }
     require(imported || existing, "empty history");
     std::cout << Json{{"number", head.number},

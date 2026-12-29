@@ -1,5 +1,6 @@
 """Persistent mainnet import, interrupted batches, duplicate segments and malformed input."""
 import argparse
+from contextlib import closing
 import hashlib
 import http.client
 import json
@@ -28,10 +29,10 @@ def test(client, work):
         raw = raw[length:]
     assert len(rows) == 130
 
-    def run(chunk, error=None):
+    def run(chunk, error=None, jobs=4):
         segment.write_bytes(chunk)
         res = subprocess.run([client, 'history', '--genesis', genesis, '--data', work / 'db',
-                              '--jobs', '4', '--chain', segment], capture_output=True, text=True,
+                              '--jobs', str(jobs), '--chain', segment], capture_output=True, text=True,
                              timeout=45)
         if error:
             assert res.returncode and error in res.stderr, (error, res.stderr, res.stdout)
@@ -51,10 +52,31 @@ def test(client, work):
         assert row.endswith(b'\xc0\xc0')
         return row[:-3] + bytes([row[-3] ^ 1]) + row[-2:]
     run(rows[0]+corrupt_nonce(rows[1]), 'Ethash seal')
-    first = run(rows[0])
+    first = run(rows[0], jobs=1)
     assert first['number'] == first['imported'] == 1
     run(corrupt_nonce(rows[0]), 'disagrees with stored chain')
     run(rows[0]+rows[2], 'noncontiguous archive')
+    # Abort partway through publishing the next 128 canonical mappings,
+    # after all blocks, trie updates and TD records have been written.
+    # A restart must see the exact original key/value set.
+    database = work / 'db' / 'chain.sqlite'
+    with closing(sqlite3.connect(database)) as db:
+        before = db.execute('SELECT k,v FROM kv ORDER BY k').fetchall()
+        db.execute("""CREATE TRIGGER abort_publish BEFORE INSERT ON kv
+                      WHEN NEW.k=CAST('n64' AS BLOB)
+                      BEGIN SELECT RAISE(ABORT,'test publication failure'); END""")
+        db.commit()
+    invalid_next = b''.join(rows[1:129]) + corrupt_nonce(rows[-1])
+    # A failed lookahead cannot mask a failure of the current publication.
+    run(invalid_next, 'test publication failure')
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == before
+        db.execute('DROP TRIGGER abort_publish')
+        db.commit()
+    # Without the publication error the valid group persists. Its invalid
+    # successor fails verification and is retried on the next invocation.
+    run(invalid_next, 'Ethash seal')
+    assert run(rows[128], jobs=1)['alreadyPresent'] == 1
     run(b''.join(rows[1:-1])+rows[-1][:-2], 'truncated block')
     last = run(b''.join(rows))
     assert last['number'] == 130 and last['imported'] == 1 and last['alreadyPresent'] == 129, last
@@ -62,6 +84,12 @@ def test(client, work):
     assert replay['alreadyPresent'] == 130 and replay['imported'] == 0
     for field in ('hash', 'totalDifficulty', 'stateRoot'):
         assert replay[field] == last[field]
+    status = [client, "history", "--status", "--genesis", genesis, "--data", work / "db"]
+    summary = json.loads(subprocess.check_output(status))
+    assert summary == {key: last[key] for key in ("hash", "number", "stateRoot", "totalDifficulty")}
+    for invalid in (["--chain", "missing"], ["--status"], ["--data", work / "no-archive"]):
+        assert subprocess.run([*status, *invalid], capture_output=True, timeout=10).returncode
+    assert not (work / "no-archive").exists()
     print('Mainnet history validated 130 blocks, interruption, invalid seals and idempotent restart')
 
 
