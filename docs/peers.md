@@ -139,6 +139,14 @@ lists and 64 receipt lists matched the corresponding rows copied from
 the macOS full node. The pivot and every subsequent block agreed with
 both full executions through that height.
 
+The [native macOS run](orbit-snap-resume.json) on `22ccbf9` used
+`--advance 4 --restart-every 4`. The client stopped with state staged
+at target 9,370. After restart it verified 36 access lists through pivot
+9,310, then executed 19,000 transactions in the next 64 blocks through
+9,374. All 100 retained access lists and 64 receipt lists matched the
+full node byte for byte. The offline restart reproduced the same head,
+safe and finalized hashes.
+
 ## Reorgs below the Snap pivot
 
 On a short post-Merge chain, the running peer sync service can recover a fork choice whose branch joins the canonical chain before the installed pivot. It requires a pivot at or below block 8,192, the complete body history from genesis and no prior pruning. This limit bounds replay on local chains. Larger pivots, trimmed histories and pruned state still require an independent resync. The previous finalized checkpoint remains binding.
