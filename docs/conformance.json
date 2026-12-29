@@ -1999,5 +1999,49 @@
         "38_eth_sendRawTransaction_transferEther"
       ]
     }
+  },
+  "linuxEngineRpcRetest": {
+    "source": "035415862973b6912949d52b6ffeb59650ce7c67",
+    "platform": "Linux x86-64",
+    "driver": "fixtures --engine-rpc",
+    "overlapsExecutionSpecs": true,
+    "backends": {
+      "levm": {
+        "linuxBinarySHA256": "48cf1eac6eb7c7f29f6e9c1d3b8094f76daa69da8347f50a467ba3a0ef10a808",
+        "suites": {
+          "tests@v21.0.3": {
+            "blockchain_tests_engine": 83694,
+            "blockchain_tests_engine_x": 83694
+          },
+          "tests-hegota-devnet@v1.0.0": {
+            "blockchain_tests_engine": 132679,
+            "blockchain_tests_engine_x": 132679
+          }
+        },
+        "passed": 432746,
+        "failed": 0,
+        "skipped": 0
+      },
+      "native": {
+        "linuxBinarySHA256": "0c33d6135e18f85ec629add366bd5a24a73ab1ec7866a85a356292c81dd0e67d",
+        "suites": {
+          "tests@v21.0.3": {
+            "blockchain_tests_engine": 83694,
+            "blockchain_tests_engine_x": 83694
+          },
+          "tests-hegota-devnet@v1.0.0": {
+            "blockchain_tests_engine": 132679,
+            "blockchain_tests_engine_x": 132679
+          }
+        },
+        "passed": 432746,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    "basicEnginePayloadsWithExplicitErrorCode": {
+      "tests@v21.0.3": 75,
+      "tests-hegota-devnet@v1.0.0": 103
+    }
   }
 }
