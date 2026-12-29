@@ -39,8 +39,11 @@ int run(int argc, char **argv) {
             c = Chain::network(argv[++i]);
         } else if (arg == "--genesis" && i + 1 < argc) {
             genesis = argv[++i];
-            if (cmd != "orbit")
-                c = Chain::from_config(Json::parse(read_file(genesis)).at("config"));
+            if (cmd != "orbit") {
+                const auto spec = Json::parse(read_file(genesis));
+                c = Chain::from_config(spec.at("config"), false,
+                                       spec.contains("difficulty") ? u64(spec.at("difficulty")) : 0);
+            }
         } else if (arg == "--jobs" && i + 1 < argc) {
             auto n = std::stoul(argv[++i]);
             require(n >= 1 && n <= 64, "jobs must be 1..64");

@@ -14,11 +14,17 @@ uint64_t number(const Json &j, const char *k, uint64_t fallback = 0) {
     return j.contains(k) ? u64(j.at(k)) : fallback;
 }
 } // namespace
-Chain Chain::from_config(const Json &cfg, bool orbit_test) {
+Chain Chain::from_config(const Json &cfg, bool orbit_test, uint64_t genesis_difficulty) {
     Chain c;
     c.id = u64(cfg.at("chainId"));
-    require(number(cfg, "terminalTotalDifficulty") == 0 && number(cfg, "londonBlock") == 0,
-            "need post-Merge genesis");
+    // A genesis that already reaches TTD is the terminal PoW block. Its
+    // actual difficulty is part of the header hash. All descendants use PoS.
+    const auto terminal = cfg.contains("terminalTotalDifficulty")
+                              ? quantity(cfg.at("terminalTotalDifficulty"))
+                              : uint256{};
+    require(terminal <= genesis_difficulty && (!orbit_test || terminal == 0) &&
+                number(cfg, "londonBlock") == 0,
+            "genesis must reach terminal total difficulty with London active");
     if (orbit_test) {
         require(c.id == 708091751 && u64(cfg.at("bogotaTime")) == 0 &&
                     u64(cfg.at("amsterdamTime")) == 0 && u64(cfg.at("bpo2Time")) == 0 &&
@@ -226,7 +232,7 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
         chain = Chain::from_config(cfg);
         chain.test_schedule(spec.at("config"));
     } else
-        chain = Chain::from_config(spec.at("config"), orbit_test);
+        chain = Chain::from_config(spec.at("config"), orbit_test, number(spec, "difficulty"));
     if (orbit_test)
         sql("PRAGMA cache_size=-262144; PRAGMA mmap_size=536870912; PRAGMA wal_autocheckpoint=8192;");
     if (chain.bogota && !orbit_test) {

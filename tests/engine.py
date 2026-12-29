@@ -101,6 +101,39 @@ def fc(head, finalized=ZERO):
     return dict(headBlockHash=head, safeBlockHash=finalized, finalizedBlockHash=finalized)
 
 
+def check_terminal_genesis(directory):
+    # The genesis itself reaches terminal total difficulty. Its encoded PoW
+    # difficulty must survive a restart, while block 1 must be a PoS block.
+    spec = extended_genesis()
+    cfg = spec["config"]
+    del cfg["shanghaiTime"], cfg["cancunTime"]
+    cfg["mergeNetsplitBlock"] = 0
+    cfg["terminalTotalDifficulty"] = 131072
+    spec["difficulty"] = "0x20000"
+    with start(directory, genesis=spec) as rpc:
+        parent = rpc("eth_getBlockByNumber", "earliest", False)
+        assert parent["difficulty"] == "0x20000"
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO)
+        method = "engine_forkchoiceUpdatedV1"
+        job = rpc(method, fc(parent["hash"]), attrs)
+        child = rpc("engine_getPayloadV1", job["payloadId"])
+        assert rpc("engine_newPayloadV1", child)["status"] == "VALID"
+        assert rpc(method, fc(child["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+    with start(directory, genesis=spec) as rpc:
+        assert rpc("eth_getBlockByNumber", "earliest", False)["hash"] == parent["hash"]
+        tip = rpc("eth_getBlockByNumber", "latest", False)
+        assert tip["hash"] == child["blockHash"] and tip["difficulty"] == "0x0"
+
+    # A genesis below TTD would require further PoW blocks.
+    cfg["terminalTotalDifficulty"] += 1
+    path = directory / "below-ttd.json"
+    path.write_text(json.dumps(spec))
+    run = subprocess.run([sys.argv[1], "serve", "--genesis", str(path),
+                          "--data", str(directory / "rejected"), "--port", "0"],
+                         timeout=5, capture_output=True, text=True)
+    assert run.returncode != 0 and "terminal total difficulty" in run.stderr, run
+
+
 def check_checkpoints(directory):
     # At startup the database has an internal genesis anchor. The consensus
     # client has yet to name a safe block or a finalized block.
@@ -557,6 +590,8 @@ def check_history(folder):
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        check_terminal_genesis(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_checkpoints(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

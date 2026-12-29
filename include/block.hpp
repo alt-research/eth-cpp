@@ -27,7 +27,7 @@ struct Chain {
     Revision revision(uint64_t time, uint64_t number) const;
     Rules at(uint64_t time) const;
     static Chain network(std::string_view name);
-    static Chain from_config(const Json &, bool orbit_test = false);
+    static Chain from_config(const Json &, bool orbit_test = false, uint64_t genesis_difficulty = 0);
     static Chain fixture(const Json &test);
 };
 struct Header : BlockInfo {
