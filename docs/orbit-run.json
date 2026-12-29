@@ -1,37 +1,37 @@
 {
-  "observed": "2026-12-29T21:02:38.080182+00:00",
+  "observed": "2026-12-29T21:14:44.161538+00:00",
   "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
   "finalized": {
-    "hash": "0xd8ca86a79eeb9a483a11aba917c5faef29b0fc24ae6fc39b01e46adf45444403",
-    "number": "0x2234",
-    "slotNumber": "0x23ff",
-    "stateRoot": "0xb7bcbfc4054e053f0dbfec47b5a04679a0a183ef65697b0babe49e4b1bc9735c"
-  },
-  "safe": {
     "hash": "0xf6e81c246c7525c7fe8e4c554be66ba18c39cf133ff5abac60113682b2bd1fc9",
     "number": "0x2274",
     "slotNumber": "0x243f",
     "stateRoot": "0xd720d9cc06c7a15360e60a87344626038c0ac81def7ba05244b8d4982e090ff9"
   },
-  "latest": {
-    "hash": "0x9528a29040cf27c42b6fa37a8ad35c0e922443a42211cbabb4f845c4516f3143",
-    "number": "0x2291",
-    "slotNumber": "0x245c",
-    "stateRoot": "0xc626c9f3626a1fa5423b465ede7ef70201559877772d65715dca436ff7af2613"
+  "safe": {
+    "hash": "0x93fd061acf8f5fcfbea04903ad49a6fc8172fd0691f3d2d095d2c7b48781f7ed",
+    "number": "0x22b3",
+    "slotNumber": "0x247f",
+    "stateRoot": "0x959339e16e7a6559407b00374f227ed40c99a37eb9608fbdd4bfd54cd5223eb4"
   },
-  "rechecked": "2026-12-29T21:02:40.346060+00:00",
-  "blocksAfterGenesis": 8849,
+  "latest": {
+    "hash": "0x6cb590274127c78c3d86b4005c442278b76a762a7b215388e268af6e773700fd",
+    "number": "0x22cc",
+    "slotNumber": "0x2498",
+    "stateRoot": "0xa6822e6cb7dd2c4ef706c1261f528e83bc30b4bbe59b429289f699d2eecd1779"
+  },
+  "rechecked": "2026-12-29T21:14:48.697142+00:00",
+  "blocksAfterGenesis": 8908,
   "chainId": 708091751,
-  "gasUsed": 162220575939,
-  "keccak256OfOrderedBlockHashes": "0x81dd59c8a3d8c23f08671d7bd957e3c0389a1fe6860d373b196a7e4fe6bdcdd4",
-  "sha256OfOrderedTransactionHashes": "0x3b02bbafed837521a977fe57bd2f97840766749d5333f56aa95444b30efa3e51",
-  "transactions": 2677688,
-  "matchingImportRowsSha256": "409cc5e3d49c6f37a6b922d1aa009c84eaaff67d06e327bd6fe35c3fd8725141",
-  "rpcVerifiedThrough": 8849,
+  "gasUsed": 163274762193,
+  "keccak256OfOrderedBlockHashes": "0xbdae3f2c114ab20dfde36e7dac9389ad7b38606959db011ef994ce809b88974b",
+  "sha256OfOrderedTransactionHashes": "0x9a857a220bea85986a46ac4f10b37f4977854ec8643162baccf84e7508a4b0d7",
+  "transactions": 2695459,
+  "matchingImportRowsSha256": "bc9a8b21b5f31e0121d8a0df4f9ebe052cec2957a681c697a5104d9ffefd12ae",
+  "rpcVerifiedThrough": 8908,
   "perHeightRpcComparison": {
     "genesisMatched": true,
-    "matchedDescendants": 8849,
-    "cachedFinalizedThrough": 8724,
+    "matchedDescendants": 8908,
+    "cachedFinalizedThrough": 8756,
     "fields": [
       "number",
       "hash",
