@@ -38,6 +38,6 @@ inline bytes slot_path(const Bytes32 &k) {
     return path_of(keccak256(k.bytes));
 }
 bytes lookup(Store &store, const Hash &root, View path, std::vector<bytes> *proof = nullptr);
-Hash update(Store &store, const Hash &root, std::vector<Edit> &entries);
+Hash update(Store &store, const Hash &root, std::vector<Edit> &entries, unsigned jobs = 1);
 Hash ordered_root(const std::vector<bytes> &values);
 } // namespace eth

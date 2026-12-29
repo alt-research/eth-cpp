@@ -209,6 +209,36 @@ void ordered_tests() {
                 "ordered root with empty entries");
     }
 }
+void parallel_trie_tests() {
+    // Build a full root with 16 independently hashed subtries. Exercise
+    // replacement, inlining, unary collapse and total deletion.
+    Store seed;
+    std::vector<Edit> items;
+    for (unsigned i = 0; i < 256; ++i)
+        items.push_back({nibbles(bytes{uint8_t(i)}), bytes(64, uint8_t(i))});
+    auto parent = update(seed, EMPTY_MPT_HASH, items);
+    require(seed.get(parent).size() == 532, "expected full branch");
+    seed.known = std::move(seed.writes);
+    seed.writes.clear();
+    seed.witness_only = true;
+    for (unsigned keep : {240, 32, 16, 1, 0}) {
+        auto edits = items;
+        for (size_t i = 0; i < edits.size(); ++i)
+            edits[i].value = (keep == 32 ? i % 8 == 0 : i < keep) ? bytes(1, uint8_t(i)) : bytes{};
+        Store serial = seed, split = seed;
+        auto expected = update(serial, parent, edits);
+        require(update(split, parent, edits, 6) == expected && split.writes == serial.writes,
+                "parallel trie root or generated nodes");
+    }
+    auto missing = fixed<Hash>(View{seed.get(parent)}.substr(4 + 11 * 33, 32));
+    require(seed.known.erase(missing) == 1, "test subtree missing");
+    try {
+        update(seed, parent, items, 6);
+        throw Invalid("accepted missing parallel subtree");
+    } catch (const Missing &) {
+        require(seed.writes.empty(), "published incomplete parallel result");
+    }
+}
 void trie_tests() {
     require(ordered_root({}) == EMPTY_MPT_HASH, "empty trie");
     // ethereum/tests TrieTests/trietest_secureTrie.json, emptyValues.
@@ -319,6 +349,7 @@ int main() try {
     eth::analysis_tests();
     eth::ordered_tests();
     eth::trie_tests();
+    eth::parallel_trie_tests();
     eth::invalid_encodings();
     eth::hex_tests();
     std::cout << "ok\n";

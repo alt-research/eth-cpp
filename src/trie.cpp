@@ -199,12 +199,51 @@ bytes lookup(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
         }
     }
 }
-Hash update(Store &s, const Hash &root, std::vector<Edit> &entries) {
+Hash update(Store &s, const Hash &root, std::vector<Edit> &entries, unsigned jobs) {
     if (entries.empty())
         return root;
     std::sort(entries.begin(), entries.end(), [](auto &a, auto &b) { return a.path < b.path; });
     for (size_t i = 1; i < entries.size(); ++i)
         require(entries[i - 1].path != entries[i].path, "duplicate key");
+    if (jobs > 1 && s.witness_only && !s.base && !s.load && entries.size() >= 256 &&
+        root != EMPTY_MPT_HASH && mpt::full_branch(s.get(root))) {
+        // Leave small batches serial. Worker startup and the final merge
+        // dominate at low edit counts. Only a complete witness in memory
+        // allows concurrent lookups without a database callback.
+        // First-level children of a full branch are independent. The input
+        // store is immutable until all readers have finished. All output stays
+        // private to its worker until the partition is complete.
+        const TrieNode old(s.get(root));
+        std::array<size_t, 17> offsets{};
+        for (auto &entry : entries) {
+            require(!entry.path.empty() && entry.path.front() < 16, "unexpected branch");
+            ++offsets[entry.path.front() + 1];
+        }
+        for (size_t i = 1; i < offsets.size(); ++i)
+            offsets[i] += offsets[i - 1];
+        std::array<bytes, 16> branches;
+        std::array<Store, 16> output;
+        parallel_for(16, jobs, [&](size_t i) {
+            output[i].base = &s;
+            auto edits =
+                std::span<const Edit>{entries}.subspan(offsets[i], offsets[i + 1] - offsets[i]);
+            branches[i] = change(output[i], old.children[i], edits, 1);
+        });
+        unsigned count = 0;
+        bytes body;
+        body.reserve(529);
+        for (auto &branch : branches) {
+            count += branch != nil;
+            body += branch;
+        }
+        if (count >= 2) {
+            for (auto &sub : output)
+                s.writes.merge(sub.writes);
+            body += nil;
+            return s.save(list(body));
+        }
+        // Deleting all or all but one branch needs canonical path collapse.
+    }
     auto ref = change(s, root == EMPTY_MPT_HASH ? nil : rlp::encode(root), entries, 0);
     if (ref == nil)
         return EMPTY_MPT_HASH;

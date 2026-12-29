@@ -193,6 +193,6 @@ Hash World::commit(unsigned jobs) {
         }
         edits[i].value = encode_record(r);
     });
-    return update(store, root, edits);
+    return update(store, root, edits, jobs);
 }
 } // namespace eth
