@@ -1,0 +1,125 @@
+{
+  "date": "2026-12-29",
+  "environment": "Ubuntu 24.04.5 LTS, x86-64, Intel Xeon 2.20 GHz, shared VM, GCC 13.3.0, Release, NATIVE=ON",
+  "source": {
+    "eth-cpp": "ee3724afa485d473a25e5ed5c2b7ac7ee9c0057c",
+    "previous": "2d2c9606fce6e957f61186f8b783fa19d113c993"
+  },
+  "workload": "Mainnet witness replay",
+  "comparisons": [
+    {
+      "first": "26687119",
+      "last": "26687150",
+      "count": 32,
+      "gas": 944145290,
+      "jobs": 8,
+      "batch": false,
+      "cpus": "4,5,6,7,8,9,10,11",
+      "rounds": 5,
+      "seconds": {
+        "eth-cpp": [
+          2.538966692984104,
+          2.578020001994446,
+          2.5636987389880233,
+          2.6454021320096217,
+          2.5952903919969685
+        ],
+        "previous": [
+          2.616677605023142,
+          2.718419313954655,
+          2.6409722000244074,
+          2.6438428650144488,
+          2.612172855006065
+        ]
+      },
+      "sharded_reference": false,
+      "reference_assignment": "client",
+      "inputs_sha256": "5d48e7174ede9e95d392b45adbed718ea57056d8557157adf97cc6e51792164d",
+      "binary_sha256": {
+        "eth-cpp": "92f41936aa4a6b9db8872ed09c2210cc04be23c729503547b06ae8ab08f8e806",
+        "previous": "70ce4199a3e22adad02df876bacdfc967c65a14d14f68a64868c0e1fa4250c6f"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 366.2288458854378,
+        "previous": 357.4991398967677
+      },
+      "throughput_ratio": 1.0244188167590862
+    },
+    {
+      "first": "26687151",
+      "last": "26687265",
+      "count": 115,
+      "gas": 3345712583,
+      "jobs": 8,
+      "batch": false,
+      "cpus": "4,5,6,7,8,9,10,11",
+      "rounds": 5,
+      "seconds": {
+        "eth-cpp": [
+          8.982481871033087,
+          8.887612474965863,
+          9.021386503998656,
+          9.081550673989113,
+          9.058606447011698
+        ],
+        "previous": [
+          9.507883785990998,
+          9.515412775042932,
+          9.343468375969678,
+          9.272524665982928,
+          9.468081300961785
+        ]
+      },
+      "sharded_reference": false,
+      "reference_assignment": "client",
+      "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+      "binary_sha256": {
+        "eth-cpp": "92f41936aa4a6b9db8872ed09c2210cc04be23c729503547b06ae8ab08f8e806",
+        "previous": "70ce4199a3e22adad02df876bacdfc967c65a14d14f68a64868c0e1fa4250c6f"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 370.86456516601305,
+        "previous": 353.3675384325372
+      },
+      "throughput_ratio": 1.0495150935795885
+    },
+    {
+      "first": "26687151",
+      "last": "26687265",
+      "count": 115,
+      "gas": 3345712583,
+      "jobs": 8,
+      "batch": true,
+      "cpus": "4,5,6,7,8,9,10,11",
+      "rounds": 5,
+      "seconds": {
+        "eth-cpp": [
+          2.218435082992073,
+          2.1258049349999055,
+          2.166646326018963,
+          2.1428898900048807,
+          2.1341192739782855
+        ],
+        "previous": [
+          2.163628278009128,
+          2.156620469002519,
+          2.1808743689907715,
+          2.1359935549553484,
+          2.123616852972191
+        ]
+      },
+      "sharded_reference": false,
+      "reference_assignment": "client",
+      "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+      "binary_sha256": {
+        "eth-cpp": "92f41936aa4a6b9db8872ed09c2210cc04be23c729503547b06ae8ab08f8e806",
+        "previous": "70ce4199a3e22adad02df876bacdfc967c65a14d14f68a64868c0e1fa4250c6f"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 1561.3086788105477,
+        "previous": 1551.3682778627528
+      },
+      "throughput_ratio": 1.0064075056127157
+    }
+  ]
+}

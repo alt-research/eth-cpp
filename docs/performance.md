@@ -67,6 +67,20 @@ The sender index adds 20 bytes per transaction plus SQLite overhead. Blocks alre
 - Native macOS and Linux builds passed CTest. A portable macOS build and the macOS AddressSanitizer and UndefinedBehaviorSanitizer build passed CTest, four local mainnet witnesses and 416 reorg scenarios. The sanitizer build also passed 750 transaction and 18 sync cases.
 - Regression tests exercise forced bytecode cache collisions and eviction, unchanged account writes, ordered trie roots against generic edits, divergent histories after a reorg, incomplete ancestor witnesses, receipt gas, global log indices and exact topic matches. The signed log test also passed with the old binary writing and the new binary reading, and vice versa. The development genesis file is unchanged.
 
+## Overlapping transaction recovery
+
+The next build, [ee3724a](https://github.com/jiayaoqijia/eth-cpp/commit/ee3724afa485d473a25e5ed5c2b7ac7ee9c0057c), follows [Ethrex's early sender recovery](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/vm/backends/levm/mod.rs#L854). Previously, ordered replay waited for the complete transaction trie and all signature checks before running any transaction. On qualifying blocks, workers now claim groups of eight in ascending order while the caller builds the root. The caller waits for each group before executing it. Every sender is recovered, and one thread applies state changes in transaction order. The receipt task starts after recovery workers join.
+
+[Five paired runs](sender-recovery.json) against [2d2c960](https://github.com/jiayaoqijia/eth-cpp/commit/2d2c9606fce6e957f61186f8b783fa19d113c993) used the same eight logical CPUs, native Release settings and witness digests as the original experiment. Each comparison discarded one warmup per binary and checked every output. The measured build precedes a required hash-field check in the separate Orbit command. That check does not affect mainnet replay.
+
+| Mainnet sample | Mode | Previous median Mgas/s | New median Mgas/s | Previous wall time range (s) | New wall time range (s) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 32 blocks | Ordered | 357.50 | 366.23 | 2.612–2.718 | 2.539–2.645 |
+| 115 blocks | Ordered | 353.37 | 370.86 | 9.273–9.515 | 8.888–9.082 |
+| 115 blocks | Batch | 1,551.37 | 1,561.31 | 2.124–2.181 | 2.126–2.218 |
+
+The longer ordered run improved by **4.95%**. The ranges overlap for the shorter run and the independent batch case. Neither provides clear evidence of a gain. Batch replay already assigns one thread per block, leaving no extra recovery worker. This experiment measures the paired binaries, including the Orbit hook, with ordinary mainnet rules. To reproduce it, use the commands below with the previous archive set to `2d2c960`, the candidate at `ee3724a`, and five rounds per sample.
+
 ## Reproduce the paired runs
 
 Use Bash on Linux and [build the client](../README.md#build-and-test) at the new revision. Set `BLOCKS` to the directory holding the original uncompressed JSON witnesses. The Engine workload needs only the two local binaries. To generate the signed RPC calls, also download the [pinned sources](../README.md#download-the-reference-sources) and install Go.

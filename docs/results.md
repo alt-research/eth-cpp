@@ -4,6 +4,8 @@ See [performance changes](performance.md) for the subsequent replay, Engine and 
 
 Measured 29 December 2026. The benchmark source revision is [fb860ef](https://github.com/jiayaoqijia/eth-cpp/commit/fb860ef37b18a3081ff453c6d83b0c728d54ea9b). The six-suite run used the client sources in [19a7a38](https://github.com/jiayaoqijia/eth-cpp/commit/19a7a38), which add the transaction and sync drivers, execution witness export and historical signature rules.
 
+The [Orbit build](https://github.com/jiayaoqijia/eth-cpp/commit/c9109aaee1b1eae3bd448b4fd806534223fb068f) repeated all six suites on Linux with zero failures or skips. The 767 mainnet and 64 Sepolia successes matched previous height, hash and gas records. The same four incomplete witnesses remained unchecked. The [128-block Orbit replay](orbit.md) is a separate execution check outside the fixture counts.
+
 ## Execution fixtures
 
 The input was the [execution-specs tests@v21.0.3](https://github.com/ethereum/execution-specs/releases/tag/tests%40v21.0.3) archive `fixtures.tar.gz`, SHA-256 `46bd48fb71a23da084218fe856fe442ab0c8d00c85c1c1aead0d2a965804fd24`. An existing copy was available on the development VM. Run the following from the repo root with the archive in the current directory.

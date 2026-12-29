@@ -4,9 +4,9 @@ A C++23 Ethereum execution client for **local post-Merge chains, execution fixtu
 
 **Experimental and unaudited.** Use an isolated test chain. There is no peer discovery, network sync, production pruning or blob sidecar pool. Do not connect this client to a funded validator. The [design notes](docs/design.md) describe where validation stops.
 
-[Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
+[Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
-On 115 mainnet witnesses, the optimized client reached **350 Mgas/s ordered** and **1,545 Mgas/s in independent batch replay** on eight logical CPUs. These are offline measurements on a shared Linux VM. The [paired results](docs/performance.md#mainnet-witness-replay) include the previous build, the exact workload and the memory tradeoff.
+On 115 mainnet witnesses, ordered replay reached **371 Mgas/s** on eight logical CPUs. Independent batch replay reached **1,561 Mgas/s**. These are offline measurements on a shared Linux VM. See the [paired results and variability](docs/performance.md#overlapping-transaction-recovery).
 
 ## Build and test
 
@@ -51,6 +51,15 @@ python3 tools/check_replay.py build/eth-cpp mainnet-blocks.csv blocks/ old/ --jo
 ```
 
 The manifest has `number,hash,gas` columns. Files are named by decimal height followed by `.json` or `.json.gz`. A missing input, missing trie node, incorrect commitment or manifest mismatch fails the check.
+
+## Test the Orbit devnet
+
+```sh
+python3 tools/orbit.py build/eth-cpp --to 128 --jobs 6
+python3 tests/orbit.py build/eth-cpp
+```
+
+The first command fetches a finalized prefix of ethPandaOps orb-devnet-1 from public RPC and executes it from the pinned genesis. Add `--offline` to repeat from the cache. The second command checks serial and parallel execution and rejects altered inputs. [The Orbit runner](docs/orbit.md) implements only part of Bogota. It cannot serve this devnet or perform consensus sync.
 
 ## Reproduce conformance results
 
