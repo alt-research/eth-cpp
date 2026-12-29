@@ -1,7 +1,7 @@
 """Prove and import a multi-page Snap pivot from a live loopback EL.
 
 Run with the RLPx helper built from this tree and the pinned Geth checkout.
-The proxy injects invalid range and BAL answers before a healthy peer is
+The proxy injects invalid range, bytecode and BAL answers before a healthy peer is
 allowed to finish the sync. No test-only execution or RPC paths are enabled.
 """
 import argparse
@@ -31,8 +31,10 @@ ACTIVATION = PIVOT - 60
 HISTORY = 256
 CONTRACT = "0x" + "d4" * 20
 CREATED = "0xf2e246bb76df876cef8b38ae84130f4f55de395b"
-FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof", "code", "storage")
-MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state", "snap-one", "no-state")
+FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof", "code",
+          "code-order", "code-duplicate", "code-placeholder", "storage")
+MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state",
+         "snap-one", "no-state", "no-code")
 
 
 def packet(sock):
@@ -54,6 +56,17 @@ def omit_second(entries):
     _, _, rest = take(rest)
     assert rest, "expected a range with interior leaves"
     return group(first, rest)
+
+
+def code_rows(packet):
+    _, fields, _ = take(packet)
+    token, _, fields = take(fields)
+    _, entries, _ = take(fields)
+    rows = []
+    while entries:
+        row, _, entries = take(entries)
+        rows.append(row)
+    return token, rows
 
 
 def inject(code, response, mode):
@@ -87,6 +100,15 @@ def inject(code, response, mode):
         return group(request_id, raw, group(damaged, rest))
     if mode == "code" and code == 4:
         return response[:-1] + bytes([response[-1] ^ 1])
+    if mode in ("code-order", "code-duplicate") and code == 4:
+        first, _, rest = take(entries)
+        second, _, tail = take(rest)
+        return group(request_id, group(second if mode == "code-order" else first, first, tail))
+    if mode == "code-placeholder" and code == 4:
+        _, _, rest = take(entries)
+        return group(request_id, group(encode(b""), rest))
+    if mode == "no-code" and code == 4:
+        return group(request_id, group())
     if mode == "storage" and code == 2 and proof != group():
         # In a multi-account reply only the final range can be partial.
         prior = b""
@@ -116,6 +138,8 @@ def proxy(directory, helper):
     node = socket.socket(fileno=0)
     parent, child = socket.socketpair()
     pending = {}
+    retry_codes = None
+    checked_codes = directory / f"{mode}-codes"
     bodies = 0
     probed = False
     with node, parent, child, subprocess.Popen([helper, url, flags], stdin=child, stdout=child) as peer:
@@ -178,6 +202,17 @@ def proxy(directory, helper):
                         if mode == "old-root" and (directory / mode).exists():
                             action = "clean"
                         changed = inject(kind, raw, action)
+                        if kind == 4 and mode in ("legacy", "cross") and not checked_codes.exists():
+                            _, hashes = code_rows(request)
+                            if retry_codes is None:
+                                # Omit the first and third entries and truncate the remainder.
+                                token, codes = code_rows(raw)
+                                assert len(hashes) == len(codes) >= 5
+                                changed = group(token, group(codes[1], codes[3]))
+                                retry_codes = [hashes[0], hashes[2], *hashes[4:]]
+                            else:
+                                assert hashes == retry_codes, "retry only missing bytecodes"
+                                checked_codes.touch()
                         if changed != raw:
                             (directory / action).touch()
                         if kind in (0, 2, 8):
@@ -512,7 +547,10 @@ def check(client, helper, oracle, root):
         genesis["alloc"][address] = {"balance": "0x0", "code": "0x00"}
     # Both account and storage ranges exceed a 256 KiB sync page.
     for i in range(8192):
-        genesis["alloc"][f"0x{0x10000+i:040x}"] = {"balance": hex(i + 1)}
+        account = {"balance": hex(i + 1)}
+        if i < 128:
+            account["code"] = f"0x60{i:02x}00"
+        genesis["alloc"][f"0x{0x10000+i:040x}"] = account
     genesis["alloc"][CONTRACT] = dict(balance="0x0", code="0xc080",
                                       storage={hex(i): hex(1 + i) for i in range(8192)})
     maker, replica = root / "source", root / "replica"
@@ -624,6 +662,10 @@ proxy(Path({str(root)!r}), {str(helper)!r})
                 assert target("eth_getBlockByNumber", "latest", False) == end
                 assert target("eth_getBalance", TO, tag) == source("eth_getBalance", TO, tag)
                 method = "debug_getRawBlockAccessList"
+                if mode in ("legacy", "cross"):
+                    assert (root / f"{mode}-codes").exists()
+                    assert target("eth_capabilities")["state"]["oldestBlock"] == tag
+                    assert target("eth_getCode", f"0x{0x10000:040x}", tag) == "0x600000"
                 if mode == "legacy":
                     assert (root / "head-checked").exists()
                 if mode == "cross":
@@ -633,28 +675,29 @@ proxy(Path({str(root)!r}), {str(helper)!r})
                     target(method, tag, error=4444)
                 if mode in ("missing", "old-root"):
                     assert (root / mode).exists()
-        print("Snap/1 negotiation, BAL and stale-root fallback, pre-fork and mixed-fork windows passed")
-        # A provider with only the latest state cannot answer a pivot probe.
-        # Prefer another provider, otherwise verify the short chain from genesis.
-        for retry in (False, True):
-            modes = ["no-state", "clean"] if retry else ["no-state"]
+        print("Snap/1 and Snap/2 sparse bytecode retries, BAL and stale-root fallback, mixed-fork windows passed")
+        # A peer may lack the pivot state or all requested code. Prefer
+        # another provider, otherwise verify the short chain from genesis.
+        for unavailable, retry in (("no-state", False), ("no-state", True),
+                                   ("no-code", False), ("no-code", True)):
+            modes = [unavailable, "clean"] if retry else [unavailable]
             peers.write_text("".join(f"{enode}?discport={30000 + MODES.index(m)}\n" for m in modes))
-            case = root / ("alternate-provider" if retry else "full-after-empty")
+            case = root / f"{unavailable}-{retry}"
             case.mkdir()
-            (root / "no-state").unlink(missing_ok=True)
+            (root / unavailable).unlink(missing_ok=True)
             with start(case, client, genesis, options[:-2]) as target:
                 target("engine_forkchoiceUpdatedV4", fc(head), None)
                 deadline = time.monotonic() + 30
                 while target("eth_blockNumber") != hex(HEIGHT):
                     assert time.monotonic() < deadline, f"{modes} timed out"
                     time.sleep(0.05)
-                assert (root / "no-state").exists()
+                assert (root / unavailable).exists()
                 caps = target("eth_capabilities")
                 assert caps["state"]["oldestBlock"] == hex(PIVOT if retry else 0), caps
                 assert target("eth_getBlockByNumber", "latest", False)["hash"] == head
                 if not retry:
                     assert target("eth_getBlockReceipts", "0x1") == source("eth_getBlockReceipts", "0x1")
-        print("Unavailable pivot preferred a second provider or executed from genesis")
+        print("Empty account and bytecode replies switched provider or executed from genesis")
         peers.write_text(f"{enode}?discport={30000 + MODES.index('clean')}\n")
         moving_choice(source, root, client, genesis, options, tip)
         peers.write_text(f"{enode}?discport={30000 + MODES.index('bad-state')}\n")

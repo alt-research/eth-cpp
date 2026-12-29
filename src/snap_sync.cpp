@@ -291,23 +291,34 @@ class DownloadState {
     void programs(std::vector<Hash> &codes) {
         std::sort(codes.begin(), codes.end());
         codes.erase(std::unique(codes.begin(), codes.end()), codes.end());
-        for (size_t offset = 0; offset < codes.size();) {
-            bytes hashes;
+        for (size_t offset = 0; offset < codes.size(); offset += 256) {
             const auto end = std::min(offset + 256, codes.size());
-            for (size_t i = offset; i < end; ++i)
-                hashes += rlp::encode(codes[i]);
-            request(4, list(hashes) + rlp::encode(uint64_t{2 << 20}), [&](View fields) {
-                auto rows = single_list(fields);
-                if (rows.empty())
-                    throw Unavailable{};
-                while (!rows.empty()) {
-                    auto item = take(rows);
-                    require(offset < end && !item.is_list && !item.payload.empty() &&
-                                objects.save_code(bytes(item.payload)) == codes[offset],
-                            "wrong snapshot bytecode");
-                    ++offset;
-                }
-            });
+            std::vector<Hash> pending(codes.begin() + offset, codes.begin() + end);
+            while (!pending.empty()) {
+                bytes hashes;
+                for (const auto &id : pending)
+                    hashes += rlp::encode(id);
+                request(4, list(hashes) + rlp::encode(uint64_t{2 << 20}), [&](View fields) {
+                    auto rows = single_list(fields);
+                    if (rows.empty())
+                        throw Unavailable{};
+                    // Snap ByteCodes omits unavailable entries. Match each digest
+                    // once in request order, preserving gaps and the unserved tail.
+                    std::vector<Hash> missing;
+                    auto next = pending.begin();
+                    while (!rows.empty()) {
+                        auto item = take(rows);
+                        require(!item.is_list && !item.payload.empty(), "wrong snapshot bytecode");
+                        auto hash = objects.save_code(bytes(item.payload));
+                        while (next != pending.end() && *next != hash)
+                            missing.push_back(*next++);
+                        require(next != pending.end(), "wrong snapshot bytecode");
+                        ++next;
+                    }
+                    missing.insert(missing.end(), next, pending.end());
+                    pending.swap(missing);
+                });
+            }
         }
     }
     // Request many small storage tries together. SNAP permits a proof
