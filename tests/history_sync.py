@@ -11,10 +11,13 @@ SAMPLES = Path(".cache/refs/nethermind/src/Nethermind/Nethermind.Era1.Test/testd
 def check(client, tmp):
     db = tmp / "db"
 
+    (tmp / "local-client").symlink_to(Path(client).resolve(strict=True))
+
     def sync(end, *flags, source=SAMPLES, error=None):
-        cmd = [sys.executable, "tools/history_sync.py", client, "--data", db, "--through",
-               str(end), "--offline", source, "--min-free-gib", "0", *flags]
-        result = subprocess.run(cmd, text=True, capture_output=True)
+        cmd = [sys.executable, Path("tools/history_sync.py").resolve(), "./local-client",
+               "--data", db, "--through", str(end), "--offline", source.resolve(),
+               "--min-free-gib", "0", *flags]
+        result = subprocess.run(cmd, cwd=tmp, text=True, capture_output=True)
         if error is not None:
             assert result.returncode and error in result.stderr, result
             return

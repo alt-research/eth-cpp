@@ -50,6 +50,9 @@ def verified_file(entry, folder, offline, timeout):
 
 
 def sync(args):
+    # Path("./client") loses its leading ./, which would make subprocess
+    # search PATH instead of executing the supplied local binary.
+    client = args.client.resolve(strict=True)
     deadline = time.monotonic() + args.max_seconds if args.max_seconds else None
 
     def remaining():
@@ -66,7 +69,7 @@ def sync(args):
 
     def run(*options):
         return json.loads(subprocess.check_output(
-            [args.client, "history", "--genesis", genesis, "--data", args.data, *options],
+            [client, "history", "--genesis", genesis, "--data", args.data, *options],
             timeout=remaining()))
 
     args.data.mkdir(parents=True, exist_ok=True)
