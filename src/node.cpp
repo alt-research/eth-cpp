@@ -324,7 +324,9 @@ void Node::resume_payloads() {
     while (!waiting.empty()) {
         auto it = std::find_if(waiting.begin(), waiting.end(), [&](auto &item) {
             auto &h = item.block.h;
-            return db.has(h.parent_hash) || invalid_ancestor(h.parent_hash) || invalid_ancestor(h.hash);
+            return (db.has(h.parent_hash) &&
+                    (!db.state_floor || db.header(h.parent_hash).number >= db.state_floor)) ||
+                   invalid_ancestor(h.parent_hash) || invalid_ancestor(h.hash);
         });
         if (it == waiting.end())
             break;
@@ -602,7 +604,15 @@ Json Node::choose(const Json &params, unsigned version) {
         response["payloadStatus"] = status("INVALID", hex_data(*bad), "invalid ancestor");
         return response;
     }
-    if (!db.has(head)) {
+    if (refused_choice && refused_choice->head == head && refused_choice->safe == safe &&
+        refused_choice->finalized == finalized && refused_choice->previous == db.tag("finalized"))
+        throw RpcError(refused_choice->code, refused_choice->code == -38006
+                                                 ? "Too deep reorg"
+                                                 : "Inconsistent snapshot forkchoice");
+    const bool known = db.has(head);
+    const auto h = known ? db.header(head) : Header{};
+    if (!known || (h.number < db.state_floor && h.number >= db.header(db.tag("finalized")).number &&
+                   db.can_replay_snapshot())) {
         require(head != Hash{}, "zero head");
         if (sync_target() != head) {
             sync_start = sync_current = db.header(db.tag("latest")).number;
@@ -613,7 +623,6 @@ Json Node::choose(const Json &params, unsigned version) {
         return response;
     }
     wanted = nullptr;
-    auto h = db.header(head);
     // A stale FCU on a finalized ancestor must never initiate a build.
     if (h.number < db.header(db.tag("finalized")).number && db.canonical(h.number) == head) {
         response["payloadStatus"] = status("VALID", hex_data(head));

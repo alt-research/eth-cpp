@@ -214,6 +214,9 @@ Json Database::prune(uint64_t retain, const std::function<void()> &yield) {
                 "(SELECT 1 FROM reachable WHERE h=substr(k,2) AND role=0)");
         }
         sql("DROP TABLE reachable");
+        // An interrupted Snap replay cannot resume after pruning its base.
+        if (get("snap-replay"))
+            clear_snapshot_replay();
         put("pruned", rlp::encode(next));
         sql("COMMIT");
     } catch (...) {

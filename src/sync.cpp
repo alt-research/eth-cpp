@@ -343,6 +343,71 @@ void Node::recover_snapshot_prefix(const std::string &cache) {
         std::cerr << "re-executed cached snapshot prefix through " << parent.number << "\n";
     }
 }
+// A Snap prefix has authenticated headers and bodies, but no executable
+// parent state below the pivot. Rebuild that prefix without moving the head.
+bool Node::restore_snapshot(const Hash &target, const Hash &anchor, std::span<const Header> path,
+                            std::mutex &lock, std::stop_token stop) {
+    std::unique_lock guard(lock);
+    if (!db.state_floor)
+        return true;
+    const auto junction = db.header(path.empty() ? anchor : path.front().parent_hash);
+    if (junction.number >= db.state_floor)
+        return true;
+    if (sync_target() != target)
+        return false;
+    const auto choice = wanted;
+    const auto finalized = db.header(db.tag("finalized"));
+    require(db.canonical(finalized.number) == finalized.hash, "noncanonical finalized checkpoint");
+    const auto safe_id = field<Hash>(choice.at("safeBlockHash"));
+    const auto final_id = field<Hash>(choice.at("finalizedBlockHash"));
+    // This is an error in a particular FCU, not proof of invalid execution.
+    // Report it on resubmission without poisoning later payloads for this hash.
+    auto refuse = [&](int code) {
+        refused_choice = RefusedChoice{target, safe_id, final_id, finalized.hash, code};
+        wanted = nullptr;
+        return false;
+    };
+    if (junction.number < finalized.number || !db.can_replay_snapshot())
+        return refuse(-38006);
+    if (db.canonical(junction.number) != junction.hash)
+        return refuse(-38002);
+    const auto height = junction.number + int64_t(path.size()) + (target != anchor);
+    auto checkpoint = [&](const Hash &id, int64_t fallback) -> int64_t {
+        if (id == Hash{})
+            return fallback;
+        if (id == target)
+            return height;
+        if (db.has(id)) {
+            auto n = db.header(id).number;
+            if (n <= junction.number && db.canonical(n) == id)
+                return n;
+        }
+        for (const auto &h : path)
+            if (h.hash == id)
+                return h.number;
+        return -1;
+    };
+    const auto next_final = checkpoint(final_id, finalized.number);
+    if (next_final < finalized.number || checkpoint(safe_id, next_final) < next_final)
+        return refuse(-38002);
+    sync_start = 0;
+    const auto pivot = db.state_floor;
+    sync_height = pivot;
+    const auto pivot_hash = db.canonical(pivot);
+    while (db.state_floor) {
+        if (stop.stop_requested() || wanted != choice || db.tag("finalized") != finalized.hash ||
+            db.state_floor != pivot || db.canonical(pivot) != pivot_hash)
+            return false;
+        sync_current = db.replay_snapshot_batch(jobs, stop);
+        if (db.state_floor) {
+            guard.unlock();
+            std::this_thread::yield();
+            guard.lock();
+        }
+    }
+    std::cerr << "verified retained snapshot prefix through " << pivot << "\n";
+    return true;
+}
 void Node::sync_network(const std::string &cache, const std::string &peers, const std::string &binary,
                         std::mutex &lock, std::stop_token stop, unsigned connections) {
     std::unique_lock guard(lock);
@@ -410,6 +475,8 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             *parent = h;
         }
     }
+    if (!restore_snapshot(target, anchor, path, lock, stop))
+        return;
     auto prefix = std::span(path).first(valid_headers);
     {
         std::lock_guard read(lock);

@@ -13,6 +13,26 @@ std::string height(int64_t n) {
 uint64_t number(const Json &j, const char *k, uint64_t fallback = 0) {
     return j.contains(k) ? u64(j.at(k)) : fallback;
 }
+// Canonical imports and private prefix replay use the same encodings.
+template <class Write>
+void execution_rows(const Block &b, const Result &result, const Store &s, Write write) {
+    for (auto &[hash, value] : s.writes)
+        write(key('s', hash), value);
+    for (auto &hash : s.code_writes)
+        write(key('c', hash), bytes{1});
+    bytes data;
+    for (auto &r : result.receipts) {
+        if (r.front() < 0x80)
+            data += rlp::encode(r);
+        else
+            data += r;
+    }
+    write(key('r', b.h.hash), list(data));
+    if (!result.senders.empty())
+        write(key('f', b.h.hash), result.senders);
+    if (!result.bal.empty())
+        write(key('a', b.h.hash), result.bal);
+}
 } // namespace
 Chain Chain::from_config(const Json &cfg, bool orbit_test, uint64_t genesis_difficulty) {
     Chain c;
@@ -372,6 +392,65 @@ void Database::install_snapshot(const std::vector<Header> &path, size_t count, i
     receipt_floor = state_floor + 1;
     block_floor = oldest;
 }
+bool Database::can_replay_snapshot() {
+    // Pruning may have removed the genesis trie. Only an untrimmed, original
+    // Snap pivot on a short post-Merge chain has a bounded local replay.
+    return state_floor > 0 && state_floor <= 8192 && !block_floor && receipt_floor == state_floor + 1 &&
+           !historical_archive && !get("pruned") && get("snapshot").has_value();
+}
+void Database::clear_snapshot_replay() {
+    sql("DELETE FROM kv WHERE k>=x'58' AND k<x'59' AND length(k)=34;"
+        "DELETE FROM kv WHERE k=CAST('snap-replay' AS BLOB)");
+}
+int64_t Database::replay_snapshot_batch(unsigned jobs, std::stop_token stop) {
+    require(can_replay_snapshot() && !prune_arrivals, "cannot replay this state boundary");
+    auto progress = get("snap-replay");
+    auto parent = header(progress ? fixed<Hash>(*progress) : canonical(0));
+    require(parent.number >= 0 && parent.number < state_floor &&
+                canonical(parent.number) == parent.hash,
+            "snapshot replay checkpoint left the canonical branch");
+    const auto end = std::min(parent.number + 8, state_floor);
+    import_group([&] {
+        // A private key prefix keeps intermediate trie objects, receipts and
+        // access lists invisible to all readers, even after a crash.
+        while (parent.number < end) {
+            if (stop.stop_requested())
+                throw Missing("snapshot replay stopped");
+            const auto id = canonical(parent.number + 1);
+            auto b = block(id);
+            require(b.h.hash == id && b.h.parent_hash == parent.hash && !b.h.difficulty,
+                    "bad retained snapshot block");
+            auto ancestors = history(parent);
+            Store s;
+            s.load = [this](const Hash &id) {
+                auto k = key('s', id);
+                if (auto v = get("X" + k))
+                    return std::move(*v);
+                return object(k);
+            };
+            auto result = execute(s, ancestors, parent, b, chain, jobs);
+            execution_rows(b, result, s, [&](const auto &k, View v) { put("X" + k, v); });
+            parent = b.h;
+        }
+        if (stop.stop_requested())
+            throw Missing("snapshot replay stopped");
+        if (end < state_floor) {
+            mark("snap-replay", parent.hash);
+            return;
+        }
+        // Publish the entire verified prefix and retire the pivot together.
+        // Only X-prefixed execution rows (s, c, r, f, a) can be promoted.
+        // No head, finality or canonical index changes occur in this step.
+        sql("INSERT OR REPLACE INTO kv(k,v) SELECT substr(k,2),v FROM kv "
+            "WHERE k>=x'58' AND k<x'59' AND length(k)=34 "
+            "AND substr(k,2,1) IN (x'73',x'63',x'72',x'66',x'61');"
+            "DELETE FROM kv WHERE k=CAST('snapshot' AS BLOB)");
+        clear_snapshot_replay();
+    });
+    if (end == state_floor)
+        receipt_floor = state_floor = 0;
+    return end;
+}
 Store Database::state() {
     Store s;
     s.load = [this](const Hash &h) { return object(key('s', h)); };
@@ -472,24 +551,9 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
     if (prune_arrivals)
         prune_arrivals->push_back(h.hash);
     auto persist = [&] {
-        for (auto &[hash, value] : s.writes)
-            put(key('s', hash), value);
-        for (auto &hash : s.code_writes)
-            put(key('c', hash), bytes{1});
+        execution_rows(b, result, s, [&](const auto &k, View v) { put(k, v); });
         put(key('h', h.hash), h.encode());
         put(key('b', h.hash), b.encode());
-        bytes data;
-        for (auto &r : result.receipts) {
-            if (r.front() < 0x80)
-                data += rlp::encode(r);
-            else
-                data += r;
-        }
-        put(key('r', h.hash), list(data));
-        if (!result.senders.empty())
-            put(key('f', h.hash), result.senders);
-        if (!result.bal.empty())
-            put(key('a', h.hash), result.bal);
         if (h.number == 0) {
             mark("config", config);
             mark(height(0), h.hash);
@@ -544,7 +608,7 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
     auto a = safe == Hash{} ? f : ancestor(safe);
     if (state_floor &&
         (head.number < state_floor || (previous.number >= state_floor && common.number < state_floor)))
-        throw RpcError(-38002, "forkchoice predates snapshot state");
+        throw RpcError(-38006, "forkchoice predates retained state");
     // Inconsistent supplied checkpoints are invalid even on a deep fork.
     if (common.number < old_final.number)
         throw RpcError(-38006, "Reorg crosses finalized checkpoint");

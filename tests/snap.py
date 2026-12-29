@@ -12,6 +12,7 @@ import select
 import shlex
 import socket
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -306,6 +307,146 @@ def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper
     print("Two Snap/1 interruptions, cached range reuse and damaged body recovery in both modes passed")
 
 
+def pivot_reorg(source, root, client, genesis, helper, peers, staged, trimmed, original):
+    """The Snap pivot is 320. Rewind and fork at 300 with finality at 298."""
+    choice = "engine_forkchoiceUpdatedV4"
+    payload = "engine_newPayloadV5"
+    options = ["--sync", "snap", "--peers", peers, "--transport", helper]
+    peers.write_text(source("admin_nodeInfo")["enode"] + "\n")
+
+    def at(rpc, tag):
+        return rpc("eth_getBlockByNumber", tag, False)["hash"]
+
+    def wait(rpc):
+        deadline = time.monotonic() + 30
+        while rpc("eth_syncing") is not False:
+            assert time.monotonic() < deadline, rpc("eth_syncing")
+            time.sleep(0.02)
+
+    def fork(parent, number):
+        withdrawal = dict(index=hex(number), validatorIndex="0x1", address=TO, amount="0x1234")
+        attrs = dict(timestamp=hex(number * 12), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[withdrawal], slotNumber=hex(number),
+                     targetGasLimit=genesis["gasLimit"])
+        proposal = source("engine_getPayloadV6", source(choice, fc(parent), attrs)["payloadId"])
+        args = [proposal["executionPayload"], [], ZERO, proposal["executionRequests"]]
+        assert source(payload, *args)["status"] == "VALID"
+        return args[0]["blockHash"], args
+
+    early, final, common = [at(source, hex(n)) for n in (296, 298, 300)]
+    with start(trimmed, client, genesis, options) as target:
+        target(choice, fc(common), None, error=-38006)
+        assert at(target, "latest") == original
+    with start(staged, client, genesis, options) as target:
+        assert target(choice, fc(original, final), None)["payloadStatus"]["status"] == "VALID"
+    rewind, peer, invalid = root / "rewind", root / "peer-reorg", root / "invalid-reorg"
+    for directory in (rewind, peer, invalid):
+        shutil.copytree(staged, directory)
+
+    # Force failure at the final publication after verified batches committed.
+    # The prior head, checkpoints, query limits and payloads must remain intact.
+    db = rewind / "chain.sqlite"
+    with sqlite3.connect(db) as c:
+        c.execute("""CREATE TRIGGER fail_publication BEFORE DELETE ON kv
+                     WHEN old.k=CAST('snapshot' AS BLOB)
+                     BEGIN SELECT RAISE(ABORT,'forced publication failure'); END""")
+    c.close()
+    log, capture = rewind / "errors", rewind / "capture"
+    capture.write_text(f'#!/bin/sh\nexec {shlex.quote(str(client))} "$@" 2>{shlex.quote(str(log))}\n')
+    capture.chmod(0o700)
+    with start(rewind, capture, genesis, options) as target:
+        assert target(choice, fc(common, final), None)["payloadStatus"]["status"] == "SYNCING"
+        deadline = time.monotonic() + 30
+        while "forced publication failure" not in log.read_text():
+            assert time.monotonic() < deadline, log.read_text()[-1200:]
+            time.sleep(0.02)
+        assert at(target, "latest") == original and at(target, "finalized") == final
+        assert target("eth_capabilities")["state"]["oldestBlock"] == hex(PIVOT)
+        assert target("eth_getBlockReceipts", hex(289)) is None
+        target("eth_getBalance", TO, hex(300), error=-32000)
+        target("debug_getRawBlockAccessList", hex(270), error=4444)
+        assert target(choice, fc(original, final), None)["payloadStatus"]["status"] == "VALID"
+        assert target("eth_syncing") is False
+    # A later prune makes an abandoned checkpoint unusable. It must remove
+    # the staged state in the same transaction as advancing the state floor.
+    abandon = root / "abandon"
+    shutil.copytree(rewind, abandon)
+    with start(abandon, client, genesis, [*options, "--retain-states", "2"]) as target:
+        checkpoint = at(target, hex(380))
+        assert target(choice, fc(original, checkpoint), None)["payloadStatus"]["status"] == "VALID"
+        assert target("admin_prune")["oldestBlock"] == hex(380)
+        target("eth_getBalance", TO, hex(300), error=-32000)
+        assert at(target, "latest") == original
+    with sqlite3.connect(abandon / "chain.sqlite") as c:
+        assert not c.execute("SELECT 1 FROM kv WHERE k=? OR (k>=x'58' AND k<x'59')",
+                             (b"snap-replay",)).fetchone()
+    c.close()
+    with sqlite3.connect(db) as c:
+        progress, = c.execute("SELECT v FROM kv WHERE k=?", (b"snap-replay",)).fetchone()
+        assert progress == data(at(source, hex(PIVOT - 8)))
+        c.execute("DROP TRIGGER fail_publication")
+        # Ensure restart resumes a durable checkpoint instead of recomputing it.
+        first = (b"Xr" + data(at(source, "0x1"))).hex()
+        c.execute(f"""CREATE TRIGGER no_duplicate BEFORE INSERT ON kv WHEN new.k=x'{first}'
+                      BEGIN SELECT RAISE(ABORT,'replayed committed prefix'); END""")
+    c.close()
+    with start(rewind, client, genesis, options) as target:
+        assert at(target, "latest") == original
+        assert target(choice, fc(common, final), None)["payloadStatus"]["status"] == "SYNCING"
+        wait(target)
+        assert at(target, "latest") == common
+    with start(rewind, client, genesis) as target:
+        assert at(target, "latest") == common and at(target, "finalized") == final
+        for name in ("state", "receipts", "blocks"):
+            assert target("eth_capabilities")[name]["oldestBlock"] == "0x0"
+        for method, args in (("eth_getBlockReceipts", [hex(289)]),
+                             ("debug_getRawBlockAccessList", [hex(270)]),
+                             ("eth_getProof", [CREATED, ["0x0"], hex(290)])):
+            assert target(method, *args) == source(method, *args)
+
+    bad, bad_args = fork(early, 297)
+    # Return to the old branch to construct a competing branch above finality.
+    assert source(choice, fc(original), None)["payloadStatus"]["status"] == "VALID"
+    alternate, args = fork(common, 301)
+    tip, _ = fork(alternate, 302)
+    assert source(choice, fc(tip), None)["payloadStatus"]["status"] == "VALID"
+    # The replacement branch still undergoes normal execution after recovery.
+    raw = data(source("debug_getRawHeader", alternate))
+    wrong, _ = change(source, (args[0], raw), 3, "stateRoot", ZERO)
+    with start(invalid, client, genesis, options) as target:
+        request = fc(wrong["blockHash"], final)
+        assert target(payload, wrong, *args[1:])["status"] == "SYNCING"
+        assert target(choice, request, None)["payloadStatus"]["status"] == "SYNCING"
+        wait(target)
+        result = target(choice, request, None)["payloadStatus"]
+        assert result["status"] == "INVALID" and result["latestValidHash"] == common
+        assert at(target, "latest") == original and at(target, "finalized") == final
+    with start(staged, client, genesis, options) as target:
+        for head, block, checkpoint, error in ((bad, bad_args, ZERO, -38006),
+                                               (alternate, args, early, -38002)):
+            assert target(payload, *block)["status"] == "SYNCING"
+            assert target(choice, fc(head, checkpoint), None)["payloadStatus"]["status"] == "SYNCING"
+            wait(target)
+            target(choice, fc(head, checkpoint), None, error=error)
+            assert at(target, "latest") == original and at(target, "finalized") == final
+            assert target("eth_capabilities")["state"]["oldestBlock"] == hex(PIVOT)
+            assert target("debug_getBadBlocks") == []
+        # The valid newPayload is still buffered despite an inconsistent FCU.
+        assert target(choice, fc(alternate, final), None)["payloadStatus"]["status"] == "SYNCING"
+        wait(target)
+        assert at(target, "latest") == alternate and at(target, "finalized") == final
+        assert target(payload, *args)["status"] == "VALID"
+    # This replica only sees the new head hash. It must fetch both missing blocks.
+    with start(peer, client, genesis, options) as target:
+        updated = dict(fc(tip, final), safeBlockHash=alternate)
+        assert target(choice, updated, None)["payloadStatus"]["status"] == "SYNCING"
+        wait(target)
+        assert [at(target, k) for k in ("latest", "safe", "finalized")] == [tip, alternate, final]
+        assert target("eth_getBalance", TO, "latest") == source("eth_getBalance", TO, "latest")
+        assert target("eth_getBlockByHash", original, False)["number"] == hex(HEIGHT)
+    print("Snap pivot rewind, publication rollback, restart, finalized protection and peer fork passed")
+
+
 def check(client, helper, oracle, root):
     genesis = extended_genesis()
     genesis["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0,
@@ -459,6 +600,7 @@ proxy(Path({str(root)!r}), {str(helper)!r})
         print("Unavailable pivot preferred a second provider or executed from genesis")
         peers.write_text(f"{enode}?discport={30000 + MODES.index('bad-state')}\n")
         bad_intermediate_root(source, root, client, genesis, options)
+        pivot_reorg(source, root, client, genesis, helper, peers, staged, replica, head)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ class Database {
     std::optional<bytes> get(const std::string &k);
     void put(const std::string &k, View data);
     void mark(const std::string &k, const Hash &h);
+    void clear_snapshot_replay();
 
   public:
     enum class Layout { Default, History };
@@ -60,6 +61,8 @@ class Database {
     void install_snapshot(const std::vector<Header> &, size_t count, int64_t oldest,
                           const std::function<bytes(const Hash &)> &read,
                           std::span<const bytes> access_lists = {});
+    bool can_replay_snapshot();
+    int64_t replay_snapshot_batch(unsigned jobs, std::stop_token);
     std::optional<bytes> bytecode(const Hash &);
     bool has(const Hash &id);
     Header header(const Hash &id);
@@ -133,6 +136,13 @@ class Node {
     std::optional<int64_t> sync_height;
     void import_peer_block(Block &);
     void finish_sync(const Hash &);
+    struct RefusedChoice {
+        Hash head, safe, finalized, previous;
+        int code;
+    };
+    std::optional<RefusedChoice> refused_choice;
+    bool restore_snapshot(const Hash &, const Hash &, std::span<const Header>, std::mutex &,
+                          std::stop_token);
     struct Waiting {
         Block block;
         std::optional<std::vector<bytes>> listed;
