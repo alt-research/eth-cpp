@@ -315,8 +315,17 @@ def check_engine_transitions(directory):
         assert rpc(new2, shanghai)["status"] == "VALID"
         early = dict(shanghai, blobGasUsed="0x0", excessBlobGas="0x0")
         rpc(new3, early, [], ZERO, error=-38005)
-        for field in ("blobGasUsed", "excessBlobGas", "withdrawals"):
-            rpc(new3, dict(early, **{field: None}), [], ZERO, error=-32602)
+        # V3 checks the entire envelope even if the timestamp is pre-Cancun.
+        # Well-encoded but unusable values belong to block validation instead.
+        for key in early:
+            rpc(new3, dict(early, **{key: None}), [], ZERO, error=-32602)
+        for key, invalid in (("stateRoot", ZERO[2:]), ("gasUsed", "0x00"),
+                             ("blockNumber", 2), ("withdrawals", [None]),
+                             ("transactions", ["0xzz"]), ("baseFeePerGas", hex(2**256))):
+            rpc(new3, dict(early, **{key: invalid}), [], ZERO, error=-32602)
+        for changes in (dict(baseFeePerGas=hex(2**255)), dict(transactions=["0xff"]),
+                        dict(gasLimit=hex(2**63)), dict(blockHash=ZERO)):
+            rpc(new3, dict(early, **changes), [], ZERO, error=-38005)
         rpc(new3, early, None, ZERO, error=-32602)
         rpc(new3, early, [], None, error=-32602)
         rpc(new3, early, [], ZERO[2:], error=-32602)

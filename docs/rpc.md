@@ -15,6 +15,8 @@ The authenticated listener checks forkchoice hashes, payload attributes and payl
 
 Malformed forkchoice hashes return `-32602` before the head can change. For a known, valid head the node applies forkchoice first. Malformed proposal attributes then return `-38003` and leave that head in place. An unknown head can return `SYNCING` without validating proposal attributes. The [Engine tests](../tests/engine.py) check this ordering and verify that a malformed request leaves an existing proposal usable.
 
+For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
+
 ## Wallets and events
 
 ```sh

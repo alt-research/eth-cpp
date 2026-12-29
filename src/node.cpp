@@ -213,6 +213,8 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
             read.number(j.at("excessBlobGas"));
             for (const auto &hash : params.at(1))
                 read.field<Hash>(hash);
+            if (version == 3)
+                PayloadReader::check_v3_fields(j);
         }
         throw RpcError(-38005, "Unsupported fork");
     }

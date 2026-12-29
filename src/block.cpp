@@ -230,20 +230,43 @@ Header Header::decode(View raw, const Chain &c) {
     h.hash = digest(raw);
     return h;
 }
-uint64_t payload_quantity(const Json &j, bool fee) {
+static std::optional<uint64_t> decode_payload_quantity(const Json &j, bool fee) {
     const auto &s = str(j);
     if (!s.starts_with("0x") || s.size() <= 2 || s.size() > (fee ? 66 : 18) ||
         (s.size() > 3 && s[2] == '0'))
         throw PayloadFormatError("invalid payload QUANTITY");
-    uint64_t n;
+    uint64_t n{};
     const auto end = s.data() + s.size();
     const auto [p, ec] = std::from_chars(s.data() + 2, end, n, 16);
     if (p != end || ec == std::errc::invalid_argument)
         throw PayloadFormatError("invalid payload QUANTITY");
+    if (ec == std::errc::result_out_of_range)
+        return std::nullopt;
+    return n;
+}
+uint64_t payload_quantity(const Json &j, bool fee) {
+    const auto n = decode_payload_quantity(j, fee);
     // baseFeePerGas is a 256-bit parameter. A syntactically valid fee
     // outside this execution backend's range is a block-level failure.
-    require(ec == std::errc{}, "quantity exceeds uint64");
-    return n;
+    require(n.has_value(), "quantity exceeds uint64");
+    return *n;
+}
+void PayloadReader::check_v3_fields(const Json &j) {
+    // The caller has already checked the timestamp, blob parameters and arrays.
+    // Do not narrow numbers to backend limits, decode transactions or compare
+    // commitments on a fork where this payload version cannot execute.
+    const PayloadReader read{true};
+    for (auto key : {"blockHash", "parentHash", "stateRoot", "receiptsRoot", "prevRandao"})
+        read.field<Hash>(j.at(key));
+    read.field<Address>(j.at("feeRecipient"));
+    read.field<BloomFilter>(j.at("logsBloom"));
+    for (auto key : {"blockNumber", "gasLimit", "gasUsed"})
+        read.number(j.at(key));
+    decode_payload_quantity(j.at("baseFeePerGas"), true);
+    read.data(j.at("extraData"));
+    for (const auto &tx : j.at("transactions"))
+        read.data(tx);
+    read.withdrawals(j.at("withdrawals"));
 }
 static Header common(const Json &j, const Chain &c, bool engine, bool rpc = false) {
     const PayloadReader read{rpc};
