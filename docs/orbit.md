@@ -24,6 +24,26 @@ The helper checks the [published genesis](https://github.com/ethpandaops/ethereu
 
 The default directory is `.cache/orbit-node`. Rerun to resume. The cache contains hash-named RLP files, and SQLite retains successfully executed blocks even before a complete path can become canonical. Each stdout row records a newly executed height, block hash, transaction count, gas used and state root. A resumed run prints only new rows. `synced.json` records the last successful head check. Stop any server using this directory before a CLI sync or audit. Only one writer can own the database.
 
+To verify both execution paths as the head advances, build the standalone
+client with `-DBOGOTA=OFF` in `build-native` and run the following command.
+
+```sh
+python3 tools/orbit_sync.py build/eth-cpp --jobs 6 --connections 3 \
+    --verify-with build-native/eth-cpp --verify-data .cache/orbit-native \
+    --rpc-cache .cache/orbit --rounds 16 >> imports.txt
+```
+
+The second client reads the downloaded blocks offline and maintains its own
+database. Both clients audit their canonical chains. The helper compares
+each row with its counterpart and the public RPC, rechecking the target
+height to detect a reorganization during verification. A changed target
+starts a new catch-up round. A disagreement at an unchanged target fails
+the run. On success, `verified.rows` contains one canonical row per
+descendant, even if the append-only import log includes replaced blocks.
+Check its SHA-256 against `matchingImportRowsSha256` in `synced.json`.
+The report records the head observation time and `rpcVerifiedThrough`.
+Only finalized heights are eligible for reuse in the RPC cache.
+
 To serve a local consensus driver after sync, use the same data directory. The server binds to loopback and generates `jwt.hex` there. An authenticated fork-choice update for a missing head returns `SYNCING` and queues peer retrieval. The client validates missing ancestors and applies the requested head only if that fork choice still stands.
 
 ```sh

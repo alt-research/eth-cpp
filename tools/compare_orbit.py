@@ -37,12 +37,16 @@ def rpc_blocks(snapshot, cache=None, staging=None):
             time.sleep(0.35)
 
 
+class RpcMismatch(ValueError):
+    """An RPC block differs from both local executions."""
+
+
 def verify_block(block, n, block_hash, parent, count, used, root):
     if (int(block["number"], 16) != n or block["hash"] != block_hash or
             block["parentHash"] != parent or block["stateRoot"] != root or
             int(block["gasUsed"], 16) != used or not isinstance(block["transactions"], list) or
             len(block["transactions"]) != count):
-        raise ValueError(f"RPC mismatch at height {n}")
+        raise RpcMismatch(f"RPC mismatch at height {n}")
 
 
 def compare(snapshot, first, second, blocks=None):
@@ -92,6 +96,7 @@ def compare(snapshot, first, second, blocks=None):
     print(f"SHA-256 of matching import rows {fingerprint.hexdigest()}")
     if blocks is not None:
         print(f"RPC matched genesis and every block through {total} {parent}")
+    return fingerprint.hexdigest()
 
 
 def compare_rpc(snapshot, first, second, cache=None, save=False):
@@ -103,10 +108,11 @@ def compare_rpc(snapshot, first, second, cache=None, save=False):
     checked.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=checked) as scratch:
         staging = Path(scratch)
-        compare(snapshot, first, second, rpc_blocks(snapshot, cache, staging))
+        digest = compare(snapshot, first, second, rpc_blocks(snapshot, cache, staging))
         # Never publish a response before both replays and the snapshot agree.
         for path in staging.iterdir():
             path.replace(checked / path.name)
+        return digest
 
 
 if __name__ == "__main__":

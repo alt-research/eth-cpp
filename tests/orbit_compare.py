@@ -1,11 +1,13 @@
 """Offline checks for peer-import row and Orbit RPC comparison."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
+import hashlib
 import json
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -54,6 +56,70 @@ class Comparison(unittest.TestCase):
             (cache / "checked-headers/000001.json").write_text(json.dumps(dict(self.one, hash="bad")))
             with self.assertRaisesRegex(ValueError, "RPC mismatch at height 1"):
                 run()
+
+    def test_replay_uses_separate_storage(self):
+        with tempfile.TemporaryDirectory() as work:
+            primary, other = Path(work) / "primary", Path(work) / "second"
+            for folder in (primary, other):
+                folder.mkdir()
+            orbit_sync.separate_databases(primary, other)
+            with self.assertRaisesRegex(ValueError, "separate"):
+                orbit_sync.separate_databases(primary, primary)
+            (primary / "chain.sqlite").touch()
+            (other / "chain.sqlite").symlink_to(primary / "chain.sqlite")
+            with self.assertRaisesRegex(ValueError, "separate"):
+                orbit_sync.separate_databases(primary, other)
+
+    def test_verified_replay(self):
+        report = dict(self.snapshot, chainId=708091751)
+        rows = self.rows
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            spec = root / "genesis.json"
+            spec.write_text("{}")
+            args = SimpleNamespace(client=root / "peer", data=root, verify_with=root / "replay",
+                                   verify_data=root / "other", jobs=2, commit_interval=32,
+                                   rpc_cache=None, cache=None)
+
+            def run(cmd, **options):
+                if cmd[1] == "sync":
+                    self.assertNotIn("--peers", cmd)
+                    self.assertEqual(cmd[cmd.index("--db") + 1], args.verify_data / "chain.sqlite")
+                    return
+                self.assertEqual((cmd[1], cmd[-1]), ("audit", "--rows"))
+                options["stdout"].write((rows if cmd[0] == args.verify_with.resolve() else self.rows).encode())
+                return SimpleNamespace(stderr=json.dumps(report).encode())
+
+            output = root / "verified.rows"
+            with patch.object(orbit_sync.subprocess, "run", side_effect=run), \
+                    patch.object(orbit_sync.orbit, "batch") as batch, \
+                    patch.object(orbit_sync.orbit, "ANCHOR", "genesis"), redirect_stderr(StringIO()):
+                snapshot = deepcopy(self.snapshot)
+                batch.return_value = [dict(self.two, hash="replacement")]
+                self.assertFalse(orbit_sync.verify_replay(args, snapshot, spec))
+                self.assertFalse(output.exists())
+                self.assertEqual(snapshot, self.snapshot)
+                replacement = dict(self.two, hash="replacement")
+                for tail in (self.two, replacement):
+                    batch.side_effect = [[self.two], [self.origin, self.one, tail], [replacement]]
+                    self.assertFalse(orbit_sync.verify_replay(args, snapshot, spec))
+                    self.assertFalse(output.exists())
+                batch.side_effect = [[self.two], [self.origin, self.one, replacement], [self.two]]
+                with self.assertRaisesRegex(ValueError, "RPC mismatch"):
+                    orbit_sync.verify_replay(args, snapshot, spec)
+                self.assertFalse(output.exists())
+                batch.side_effect = [[self.two], [self.origin, self.one, self.two], [self.two]]
+                self.assertTrue(orbit_sync.verify_replay(args, snapshot, spec))
+                self.assertEqual(output.read_text(), self.rows)
+                self.assertEqual(snapshot["matchingImportRowsSha256"],
+                                 hashlib.sha256(self.rows.encode()).hexdigest())
+                self.assertEqual(snapshot["rpcVerifiedThrough"], 2)
+                # A valid previous report survives a backend disagreement.
+                rows = self.rows.replace("root1", "wrong")
+                batch.side_effect = [[self.two], [self.origin, self.one, self.two]]
+                with self.assertRaisesRegex(ValueError, "mismatched import"):
+                    orbit_sync.verify_replay(args, snapshot, spec)
+                self.assertEqual(output.read_text(), self.rows)
 
     def test_inconsistent_tags(self):
         self.snapshot["safe"]["stateRoot"] = "wrong"

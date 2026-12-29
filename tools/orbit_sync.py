@@ -129,6 +129,84 @@ def prepare(args):
     return spec
 
 
+def separate_databases(primary, replay):
+    first, second = (folder.resolve() / "chain.sqlite" for folder in (primary, replay))
+    if first == second or (first.exists() and second.exists() and first.samefile(second)):
+        raise ValueError("the verification database must be separate from the peer database")
+
+
+def verify_replay(args, snap, spec):
+    """Replay the downloaded branch on a second client and check both canonical histories."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import redirect_stdout
+    import tempfile
+    import compare_orbit
+
+    replay = args.verify_data
+    separate_databases(args.data, replay)
+    replay.mkdir(parents=True, exist_ok=True)
+    replay_spec = replay / "genesis.json"
+    if replay_spec.exists():
+        if replay_spec.read_bytes() != spec.read_bytes():
+            raise ValueError("replay genesis differs from peer genesis")
+    else:
+        orbit.save(replay_spec, spec.read_bytes())
+
+    tip = snap["latest"]
+    command = [args.verify_with.resolve(), "sync", "--db", replay / "chain.sqlite",
+               "--genesis", replay_spec, "--cache", args.cache or args.data / "blocks",
+               "--height", str(int(tip["number"], 16)), "--hash", tip["hash"],
+               "--safe", snap["safe"]["hash"], "--finalized", snap["finalized"]["hash"],
+               "--jobs", str(args.jobs), "--commit-interval", str(args.commit_interval)]
+    # No peer or RPC connection participates in the second execution.
+    subprocess.run(command, stdout=subprocess.DEVNULL, check=True)
+
+    def audit(client, data, output):
+        with output.open("wb") as rows:
+            result = subprocess.run([client.resolve(), "audit", data / "chain.sqlite",
+                                     data / "genesis.json", "--rows"],
+                                    check=True, stdout=rows, stderr=subprocess.PIPE)
+        report = json.loads(result.stderr)
+        for name in ("genesis", "finalized", "safe", "latest"):
+            if snap[name] != report[name]:
+                raise ValueError(f"{data} disagrees with {name}")
+        return report
+
+    with tempfile.TemporaryDirectory(dir=args.data) as work:
+        first, second = (Path(work) / name for name in ("peer", "replay"))
+        with ThreadPoolExecutor(2) as pool:
+            left = pool.submit(audit, args.client, args.data, first)
+            right = pool.submit(audit, args.verify_with, replay, second)
+            report = left.result()
+            if report != right.result():
+                raise ValueError("independent audit reports disagree")
+        # A reorg can replace the tip between the Engine checkpoint and
+        # the end of the second execution. Only that case is retryable.
+        def retained():
+            current = orbit.batch([("eth_getBlockByNumber", [tip["number"], False])])[0]
+            return current["hash"] == tip["hash"]
+
+        if not retained():
+            return False
+        with first.open() as a, second.open() as b, redirect_stdout(sys.stderr):
+            try:
+                fingerprint = compare_orbit.compare_rpc(report, a, b, args.rpc_cache,
+                                                        save=args.rpc_cache is not None)
+            except compare_orbit.RpcMismatch:
+                if not retained():
+                    return False
+                raise
+            if a.read(1) or b.read(1):
+                raise ValueError("unexpected trailing audit rows")
+        if not retained():
+            return False
+        first.replace(args.data / "verified.rows")
+        snap.update(report)
+        snap["matchingImportRowsSha256"] = fingerprint
+        snap["rpcVerifiedThrough"] = report["blocksAfterGenesis"]
+        return True
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path)
@@ -143,12 +221,21 @@ def main():
     sources.add_argument("--peers", type=Path, help="one complete enode or ENR per line, defaults to Dora")
     p.add_argument("--transport", type=Path, help="already built eth-rlpx executable")
     p.add_argument("--audit", action="store_true", help="recheck the saved canonical chain and report totals")
+    p.add_argument("--verify-with", type=Path, help="independent replay client, plus per-height RPC checks")
+    p.add_argument("--verify-data", type=Path, help="separate replay database directory")
+    p.add_argument("--rpc-cache", type=Path, help="reuse and save checked finalized RPC blocks")
     p.add_argument("--rounds", type=int, default=6, help="bounded catch-up attempts")
     args = p.parse_args()
     if not 1 <= args.jobs <= 64 or args.rounds < 1:
         p.error("expected positive rounds and 1 to 64 jobs")
     if not 1 <= args.connections <= 8 or not 1 <= args.commit_interval <= 256:
         p.error("expected 1 to 8 connections and 1 to 256 blocks per commit")
+    if bool(args.verify_with) != bool(args.verify_data):
+        p.error("--verify-with and --verify-data must be set together")
+    if args.rpc_cache and not args.verify_with:
+        p.error("--rpc-cache requires --verify-with")
+    if args.verify_data:
+        separate_databases(args.data, args.verify_data)
     spec = prepare(args)
     for attempt in range(args.rounds):
         snap = snapshot()
@@ -174,7 +261,11 @@ def main():
                 print(f"{exc}, retrying fork choice", file=sys.stderr)
                 time.sleep(min(12, 2 ** min(4, attempt)))
                 continue
-            if args.audit:
+            if args.verify_with:
+                if not verify_replay(args, snap, spec):
+                    print(f"reorg at {number} during replay, refreshing fork choice", file=sys.stderr)
+                    continue
+            elif args.audit:
                 result = json.loads(subprocess.check_output(
                     [args.client.resolve(), "audit", args.data / "chain.sqlite", spec]))
                 for name in ("genesis", "finalized", "safe", "latest"):
