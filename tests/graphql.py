@@ -98,6 +98,45 @@ def fragments(post, head):
          status=400)
 
 
+def resolver_errors(post):
+    # Geth validates the field at the alias location, even in a later fragment.
+    source = 'query Example { ...Head }\r\n# test π\nfragment Head on Query {\n block { badAlias:noSuchField } }'
+    for query, message, line, column in [
+        (source, 'Cannot query field "noSuchField" on type "Block".', 4, 10),
+        ('{ block(unknown:42) { number } }',
+         'Unknown argument "unknown" on field "block" of type "Query".', 1, 9),
+        ('{ block { account { balance } } }',
+         'Field "account" argument "address" of type "Address!" is required but not provided.', 1, 11),
+    ]:
+        assert post(query, status=400) == {
+            "errors": [dict(message=message, locations=[dict(line=line, column=column)])]}
+
+    missing = f'block(number:0,hash:"{ZERO}"){{number}}'
+    assert post("{missing:" + missing + " chainID}", status=400) == {
+        "errors": [dict(message="only one of number or hash must be specified", path=["missing"])],
+        "data": dict(missing=None, chainID="0x7a69")}
+    assert post("{ chainID history:blocks { number } }", status=400) == {
+        "errors": [dict(message="from block number must be specified", path=["history"])],
+        "data": None}
+
+    # A call is nullable, whereas estimateGas must propagate a failure up
+    # through its enclosing block. Successful aliases retain their data.
+    bad = '(data:{gasPrice:"0x1",maxFeePerGas:"0x2"})'
+    result = post("{a:block{failed:call" + bad + "{status} number} b:block{bad:estimateGas" + bad +
+                  "} chainID}", status=400)
+    assert result["data"] == dict(a=dict(failed=None, number="0x0"), b=None, chainID="0x7a69")
+    assert [e["path"] for e in result["errors"]] == [["a", "failed"], ["b", "bad"]]
+
+    # More errors than the bounded response permits abort the operation.
+    result = post("{" + " ".join(f"b{i}:" + missing for i in range(33)) + "}", status=400)
+    assert result == {"errors": [{"message": "too many GraphQL errors"}]}
+    # A non-null root failure must stop the next mutation before it submits.
+    result = post('mutation { first:sendRawTransaction(data:"0x01") '
+                  'second:sendRawTransaction(data:"' + RAW + '") }', status=400)
+    assert result["data"] is None and [e["path"] for e in result["errors"]] == [["first"]]
+    assert post("{pending{transactionCount}}") == {"pending": dict(transactionCount="0x0")}
+
+
 def london_activation(root):
     genesis, blocks = root / "genesis.json", root / "empty.rlp"
     blocks.write_bytes(b"")
@@ -198,6 +237,7 @@ def test(root):
             reply = json.loads(wire)
             if status == 400:
                 assert "errors" in reply and "json.exception" not in str(reply), reply
+                return reply
             else:
                 return reply["data"]
         finally:
@@ -223,6 +263,7 @@ def test(root):
         header = rpc("eth_getBlockByNumber", "latest", False)
         assert post("{chainID syncing { currentBlock }}") == {"chainID": "0x7a69", "syncing": None}
         fragments(post, header["hash"])
+        resolver_errors(post)
         gas = post("{ gasPrice maxPriorityFeePerGas }")
         assert int(gas["gasPrice"], 16) == int(gas["maxPriorityFeePerGas"], 16) + int(header["baseFeePerGas"], 16)
         assert post("query($i:Long!){block{transactionAt(index:-1){hash} ommerAt(index:$i){hash}}}",
@@ -349,9 +390,21 @@ def test(root):
         assert post(query, variables={"hash": head}) == {"block": expected}
         assert rpc("engine_forkchoiceUpdatedV4", fc(head), None)["payloadStatus"]["status"] == "VALID"
         assert post(query, variables={"hash": head}) == {"block": expected}
+        # A failed non-null transaction member nulls the nullable list, with
+        # both array indices in the path. A nullable block result survives.
+        errors = post("""{ chainID b:blocks(from:0,to:1) {
+                            tx:transactions { src:from(block:77) { n:transactionCount } }
+                          }}""", status=400)
+        assert errors["data"] == dict(chainID="0x7a69", b=[dict(tx=[]), dict(tx=None)])
+        assert [e["path"] for e in errors["errors"]] == [
+            ["b", 1, "tx", i, "src", "n"] for i in range(2)]
+        # Block entries and the range itself are non-null.
+        errors = post("{ b:blocks(from:0,to:1){m:miner(block:99){funds:balance}} chainID }", status=400)
+        assert errors["data"] is None
+        assert [e["path"] for e in errors["errors"]] == [["b", i, "m", "funds"] for i in range(2)]
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         test(Path(folder))
-    print("GraphQL validation, mutations, pending snapshots and London and Amsterdam activation passed")
+    print("GraphQL validation, response paths, null propagation, mutations and fork transitions passed")

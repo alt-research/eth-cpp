@@ -36,12 +36,30 @@ static const Def fields[] = {
     {"Block", "totalDifficulty", "BigInt", {}},
     {"*", "__typename", "String!", {}},
 };
-const Def &definition(Text type, Text name) {
+const Def *lookup(Text type, Text name) {
     for (const auto &f : fields)
         if ((f.owner == type || f.owner == "*") && f.name == name)
-            return f;
-    throw Invalid("unknown field " + std::string(type) + "." + std::string(name));
+            return &f;
+    return nullptr;
 }
+
+// Validation reports a source location before any resolver runs. Count UTF-8
+// characters, including characters in preceding comments, rather than bytes.
+struct ValidationError : Invalid {
+    size_t line = 1, column = 1;
+    ValidationError(Text prefix, const std::string &message) : Invalid(message) {
+        char previous = 0;
+        for (unsigned char ch : prefix) {
+            if (ch == '\n' || ch == '\r') {
+                if (ch != '\n' || previous != '\r')
+                    ++line;
+                column = 1;
+            } else if ((ch & 0xc0) != 0x80)
+                ++column;
+            previous = ch;
+        }
+    }
+};
 
 Text strip(Text type) {
     while (!type.empty() && (type.back() == '!' || type.back() == ']'))
@@ -86,6 +104,7 @@ struct Selection {
     bool omit = false;
     Json directives = nullptr;
     size_t arg_bytes = 0;
+    const Def *field = nullptr;
 };
 struct Fragment {
     Text type;
@@ -103,7 +122,7 @@ struct Variable {
 // key before binding arguments, so distinct variables cannot hide a conflict
 // and a repeated mutation is executed only once.
 class Parser {
-    Text text;
+    Text source, text;
     Json variables;
     std::map<std::string, Variable> declared;
     std::map<std::string, Fragment> fragments;
@@ -165,9 +184,9 @@ class Parser {
         else {
             require(v.is_object() && input_object(type), "expected input object");
             for (auto &[k, value] : v.items()) {
-                auto &f = definition(type, k);
-                require(f.owner == type, "invalid input field");
-                validate(f.type, value, literal);
+                auto f = lookup(type, k);
+                require(f && f->owner == type, "invalid input field");
+                validate(f->type, value, literal);
             }
             for (auto it = v.begin(); it != v.end();) {
                 if (it->is_null())
@@ -261,10 +280,16 @@ class Parser {
             return false;
         throw Invalid("unsupported input");
     }
-    Json pairs(char end, int depth = 0, bool constant = false) {
+    Json pairs(char end, int depth = 0, bool constant = false, const Def *field = nullptr) {
         Json args = Json::object();
         while (!eat(end)) {
+            auto offset = source.size() - text.size();
             auto key = name();
+            if (field && !field->args.contains(key))
+                throw ValidationError(source.substr(0, offset),
+                                      "Unknown argument \"" + key + "\" on field \"" +
+                                          std::string(field->name) + "\" of type \"" +
+                                          std::string(field->owner) + "\".");
             expect(':');
             require(!args.contains(key), "duplicate field or argument");
             args[key] = value(depth, constant);
@@ -319,15 +344,27 @@ class Parser {
                     f.children = selection(type, depth + 1);
                 continue;
             }
+            auto offset = source.size() - text.size();
             f.key = name();
             f.name = eat(':') ? name() : f.key;
-            f.type = strip(definition(type, f.name).type);
+            f.field = lookup(type, f.name);
+            if (!f.field)
+                throw ValidationError(source.substr(0, offset), "Cannot query field \"" + f.name +
+                                                                    "\" on type \"" +
+                                                                    std::string(type) + "\".");
+            f.type = strip(f.field->type);
             if (eat('(')) {
                 auto start = text.size();
-                f.args = pairs(')');
+                f.args = pairs(')', 0, false, f.field);
                 require(!f.args.empty(), "empty arguments");
                 f.arg_bytes = start - text.size();
             }
+            for (auto [k, t] : f.field->args)
+                if (t.ends_with('!') && !f.args.contains(k))
+                    throw ValidationError(source.substr(0, offset),
+                                          "Field \"" + f.name + "\" argument \"" + std::string(k) +
+                                              "\" of type \"" + std::string(t) +
+                                              "\" is required but not provided.");
             directives(f);
             if (!scalar(f.type))
                 f.children = selection(f.type, depth + 1);
@@ -367,6 +404,7 @@ class Parser {
                 require(out.size() < 256, "too many expanded fields");
                 out.push_back({f.key, f.name, f.args, {}, f.type, omit});
                 pos = out.end() - 1;
+                pos->field = f.field;
             } else {
                 require(pos->name == f.name && pos->args == f.args, "conflicting response key");
                 // Serial mutation order follows the first included occurrence.
@@ -384,19 +422,17 @@ class Parser {
     }
     void bind(Text type, std::vector<Selection> &fields) {
         for (auto &f : fields) {
-            const auto &def = definition(type, f.name);
+            const auto &def = *f.field;
             for (auto &[k, v] : f.args.items()) {
-                auto it = def.args.find(k);
-                require(it != def.args.end(), "unknown argument");
                 const bool allow_negative = (type == "Query" && f.name == "block" && k == "number") ||
                                             (type == "Block" && k == "index");
-                validate(it->second, v, true, allow_negative);
+                validate(def.args.at(k), v, true, allow_negative);
             }
-            for (auto [k, t] : def.args) {
-                require(!t.ends_with('!') || f.args.contains(k), "missing required argument");
-                if (f.args.contains(k) && f.args.at(k).is_null())
-                    f.args.erase(std::string(k));
-            }
+            for (auto it = f.args.begin(); it != f.args.end();)
+                if (it->is_null())
+                    it = f.args.erase(it);
+                else
+                    ++it;
             bind(f.type, f.children);
         }
     }
@@ -422,7 +458,8 @@ class Parser {
 
   public:
     explicit Parser(const Json &request)
-        : text(str(request.at("query"))), variables(request.value("variables", Json::object())) {
+        : source(str(request.at("query"))), text(source),
+          variables(request.value("variables", Json::object())) {
         if (variables.is_null())
             variables = Json::object();
         require(text.size() <= 131072 && variables.is_object(), "invalid query or variables");
@@ -469,21 +506,74 @@ class Parser {
     }
 };
 
+// Keep response paths on the traversal stack. Allocate their JSON form only
+// when a resolver fails. Keys are response aliases and list indices are numbers.
+struct Path {
+    const Path *parent;
+    Text key;
+    size_t index = 0;
+
+    Json json() const {
+        auto result = parent ? parent->json() : Json::array();
+        if (key.empty())
+            result.push_back(index);
+        else
+            result.push_back(std::string(key));
+        return result;
+    }
+};
+
 class Executor {
     Node &node;
     size_t remaining = 32768, bytes_left = 16u << 20, calls = 1024, simulations = 8;
+    Json errors = Json::array();
     // A transaction can appear on multiple branches. Keep at most one block
     // of receipts per query, selected by the actual block in the result.
     Json receipt_block, receipts, raw_receipts;
     std::optional<GraphState> candidate;
+    bool attempted = false;
+
+    // Resource exhaustion stops the operation. Ordinary field errors may
+    // leave usable data in other fields of the same query.
+    struct Limit : Invalid {
+        using Invalid::Invalid;
+    };
+    static void budget(bool ok, const char *message) {
+        if (!ok)
+            throw Limit(message);
+    }
+    void report(const Path &path, Text message) {
+        budget(errors.size() < 32, "too many GraphQL errors");
+        errors.push_back({{"message", std::string(message.substr(0, 512))}, {"path", path.json()}});
+    }
+    Json resolve(const Path &path, bool required, auto read) {
+        auto count = errors.size();
+        try {
+            auto v = read();
+            if (v.is_null() && required && count == errors.size())
+                report(path, "Non-null field returned null");
+            return v;
+        } catch (const Limit &) {
+            throw;
+        } catch (const Invalid &e) {
+            report(path, e.what());
+        } catch (const RpcError &e) {
+            report(path, e.what());
+        } catch (const Json::exception &) {
+            report(path, "Invalid GraphQL parameters");
+        }
+        return nullptr;
+    }
 
     void charge_lookup() {
-        require(calls > 0, "too many lookups");
+        budget(calls > 0, "too many lookups");
         --calls;
     }
     GraphState &pending_state() {
         if (!candidate) {
-            require(simulations > 0, "too many simulations");
+            require(!attempted, "pending state unavailable");
+            attempted = true;
+            budget(simulations > 0, "too many simulations");
             --simulations;
             candidate.emplace(node.graph_pending());
         }
@@ -507,7 +597,8 @@ class Executor {
         return "latest";
     }
     Json block(const Json &arg) {
-        require(!(arg.contains("hash") && arg.contains("number")), "supply either hash or number");
+        require(!(arg.contains("hash") && arg.contains("number")),
+                "only one of number or hash must be specified");
         if (arg.contains("number") && arg.at("number").is_number_integer() && arg.at("number") < 0)
             return nullptr;
         Json result = arg.contains("hash")
@@ -531,7 +622,7 @@ class Executor {
         return rpc("eth_getLogs", {filter});
     }
     Json call(const Selection &sel, const Json &tag, bool pending) {
-        require(simulations > 0, "too many simulations");
+        budget(simulations > 0, "too many simulations");
         --simulations;
         const auto &data = sel.args.at("data");
         if (sel.name == "estimateGas")
@@ -603,7 +694,23 @@ class Executor {
             return receipt(tx, s);
         return member(tx, k);
     }
-    Json get(Text type, const Json &obj, const Selection &s) {
+    Json rows(const Path &path, const Selection &s, size_t size, auto row) {
+        budget(size <= remaining, "result too large");
+        bool required = s.field->type.ends_with("!]") || s.field->type.ends_with("!]!");
+        auto values = Json::array();
+        bool failed = false;
+        for (size_t i = 0; i < size; ++i) {
+            Path entry{&path, {}, i};
+            auto v =
+                resolve(entry, required, [&] { return project(s.type, row(i), s.children, &entry); });
+            if (v.is_null() && required)
+                failed = true;
+            if (!failed)
+                values.push_back(std::move(v));
+        }
+        return failed ? Json(nullptr) : std::move(values);
+    }
+    Json get(Text type, const Json &obj, const Selection &s, const Path &path) {
         const auto &k = s.name;
         const auto &args = s.args;
         if (k == "__typename")
@@ -620,10 +727,9 @@ class Executor {
                 auto last = args.contains("to") ? u64(args.at("to")) : tip;
                 require(first <= last && last - first < 128, "invalid block range");
                 last = std::min(last, tip);
-                Json out = Json::array();
-                for (auto i = first; i <= last; ++i)
-                    out.push_back(project("Block", block({{"number", qty(i)}}), s.children));
-                return out;
+                // Stream the range one full block at a time.
+                return rows(path, s, first > last ? 0 : last - first + 1,
+                            [&](size_t i) { return block({{"number", qty(first + i)}}); });
             }
             if (k == "logs")
                 return logs(args.at("filter"), nullptr);
@@ -736,35 +842,53 @@ class Executor {
         return member(obj, k);
     }
 
-  public:
-    explicit Executor(Node &n) : node(n) {}
-    Json project(Text type, const Json &obj, const std::vector<Selection> &selection) {
+    Json project(Text type, const Json &obj, const std::vector<Selection> &selection,
+                 const Path *parent) {
         if (obj.is_null())
             return nullptr;
-        if (obj.is_array()) {
-            require(obj.size() <= remaining, "result too large");
-            Json list = Json::array();
-            for (const auto &row : obj)
-                list.push_back(project(type, row, selection));
-            return list;
-        }
         Json result = Json::object();
+        bool failed = false;
         for (auto &f : selection) {
             if (f.omit)
                 continue;
-            require(remaining > 0, "result too complex");
+            budget(remaining > 0, "result too complex");
             --remaining;
-            auto v = get(type, obj, f);
-            if (!f.children.empty() && !(type == "Query" && f.name == "blocks"))
-                v = project(f.type, v, f.children);
+            Path path{parent, f.key};
+            bool required = f.field->type.ends_with('!');
+            auto v = resolve(path, required, [&] {
+                auto value = get(type, obj, f, path);
+                if (f.children.empty() || (type == "Query" && f.name == "blocks"))
+                    return value;
+                if (value.is_array())
+                    return rows(path, f, value.size(),
+                                [&](size_t i) -> const Json & { return value.at(i); });
+                return project(f.type, value, f.children, &path);
+            });
+            if (v.is_null() && required) {
+                failed = true;
+                if (type == "Mutation")
+                    break;
+            }
             if (f.children.empty()) {
                 auto length = v.is_string() ? str(v).size() : v.dump().size();
-                require(length + f.key.size() + 4 <= bytes_left, "result too large");
+                budget(length + f.key.size() + 4 <= bytes_left, "result too large");
                 bytes_left -= length + f.key.size() + 4;
             }
-            result[f.key] = std::move(v);
+            if (!failed)
+                result[f.key] = std::move(v);
         }
-        return result;
+        return failed ? Json(nullptr) : std::move(result);
+    }
+
+  public:
+    explicit Executor(Node &n) : node(n) {}
+    GraphResponse execute(Text root, const std::vector<Selection> &selection) {
+        Json body;
+        body["data"] = project(root, Json::object(), selection, nullptr);
+        if (errors.empty())
+            return {200, std::move(body)};
+        body["errors"] = std::move(errors);
+        return {400, std::move(body)};
     }
 };
 } // namespace gql
@@ -776,7 +900,12 @@ GraphResponse graphql(Node &node, const Json &request) {
     };
     try {
         auto [root, selection] = gql::Parser(request).parse(request);
-        return {200, Json{{"data", gql::Executor(node).project(root, Json::object(), selection)}}};
+        return gql::Executor(node).execute(root, selection);
+    } catch (const gql::ValidationError &e) {
+        auto response = error(400, e.what());
+        response.body["errors"][0]["locations"] =
+            Json::array({{{"line", e.line}, {"column", e.column}}});
+        return response;
     } catch (const RpcError &e) {
         return error(400, e.what());
     } catch (const Invalid &e) {

@@ -31,6 +31,43 @@ reads and eight simulations. Parsing and fragment expansion each have a
 4,096 node budget. Expanded selections allow 15 levels, 256 response keys
 per selection set and 16 MiB of argument data across the operation.
 
+## Reading errors
+
+The client validates the full document before running any mutation.
+Unknown fields, unknown arguments and missing required field arguments
+include a one-based source line and column in `errors[].locations`.
+
+During execution, a failing field reports its response path. Each path
+uses aliases when present and zero-based indices inside lists. The schema
+determines where the result becomes `null`. For example, this query requests
+two block identifiers together, which the resolver rejects.
+
+```graphql
+{
+  head: block(number: 0, hash: "0x0000000000000000000000000000000000000000000000000000000000000000") {
+    number
+  }
+  chainID
+}
+```
+
+On the supplied development chain the HTTP 400 response preserves `chainID`.
+
+```json
+{
+  "data": {"head": null, "chainID": "0x7a69"},
+  "errors": [{"message": "only one of number or hash must be specified", "path": ["head"]}]
+}
+```
+
+If a non-null field fails, the error propagates to its nearest nullable
+parent. For example, `Block.transactions` allows a null list and requires
+non-null entries. If a transaction's required `from.balance` fails, the
+list becomes `null` and the block's other fields remain available. A
+non-null root failure sets `data` to `null`. A failed root mutation stops
+subsequent mutations. Exceeding 32 resolver errors or a query budget
+aborts the operation and returns only an error.
+
 ## Reusing selections
 
 This example selects the header once at each height. Set `withParent` to
@@ -128,9 +165,10 @@ Both cross-client runners exit nonzero on any difference.
 `references.lock` and Go with its module dependencies. The first run can
 download modules. It runs four [Geth GraphQL tests](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/graphql_test.go)
 with a temporary Go overlay to export their original requests, expectations,
-genesis and RLP chains. The C++ client matched 19 of 24 response bodies and
+genesis and RLP chains. The C++ client matched 21 of 24 response bodies and
 HTTP status codes, including all transaction, concurrent resolver and
-withdrawal cases. Three differences concern validation error details.
+withdrawal cases. One invalid block number produces a different scalar
+conversion error and Geth includes an empty `data` object in that response.
 Geth returns `null` for a missing positive height where Hive expects HTTP
 400. Its empty creation estimate includes a margin of 793 gas.
 
