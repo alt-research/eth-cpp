@@ -446,6 +446,55 @@ def test_access_list(rpc):
     assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x0", "latest") == original
 
 
+def test_access_list_fees(rpc):
+    # Geth api_test.go TestCreateAccessListFeeDefaults and
+    # TestCreateAccessListBlobFeeDefault. A fee opcode selects the SLOAD
+    # key so an incorrect default is visible even if gasUsed agrees.
+    call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x10000"}
+    blob = dict(call, blobVersionedHashes=["0x01" + "00" * 31])
+    premium = int(rpc("eth_maxPriorityFeePerGas"), 16)
+    for tag in ("earliest", "latest"):
+        head = rpc("eth_getBlockByNumber", tag, False)
+        base = int(head["baseFeePerGas"], 16)
+        assert head["excessBlobGas"] == "0x0"
+        method = "eth_createAccessList"
+        unfunded = {"from": "0x" + "ce" * 20, "to": TO}
+        assert rpc(method, unfunded, tag) == dict(accessList=[], gasUsed=hex(15000))
+        rpc(method, dict(unfunded, value="0x1"), tag, error=-32000)
+
+        def check(request, expected, opcode, key, balance=None):
+            state = {LOG_CONTRACT: dict(code="0x" + opcode + "545000")}
+            if balance is not None:
+                state[SENDER] = dict(balance=hex(balance))
+            result = rpc(method, request, tag, state)
+            assert result == rpc(method, expected, tag, state)
+            assert result["accessList"] == [dict(address=LOG_CONTRACT, storageKeys=[f"0x{key:064x}"])]
+            assert "error" not in result
+            if balance is not None:
+                state[SENDER]["balance"] = hex(balance - 1)
+                rpc(method, request, tag, state, error=-32000)
+
+        priority = dict(call, maxPriorityFeePerGas="0x1")
+        check(priority, dict(priority, maxFeePerGas=hex(2 * base + 1)), "3a", base + 1)
+        priced = dict(blob, maxFeePerGas=hex(2 * base + premium))
+        full = dict(priced, maxPriorityFeePerGas=hex(premium), maxFeePerBlobGas="0x2")
+        check(priced, full, "3a", base + premium)
+        check(priced, full, "4a", 1)
+        partial = dict(blob, maxPriorityFeePerGas="0x1")
+        costs = (2 * base + 1) * int(call["gas"], 16) + 2 * 131072
+        check(partial, dict(partial, maxFeePerGas=hex(2 * base + 1), maxFeePerBlobGas="0x2"),
+              "4a", 1, costs)
+
+        for invalid in (dict(blob, maxFeePerBlobGas="0x0"), dict(call, gasPrice="0x0"),
+                        dict(call, maxPriorityFeePerGas="0x0", maxFeePerGas="0x0"),
+                        dict(blob, gasPrice=hex(base)), dict(call, maxPriorityFeePerGas="0x" + "ff" * 32)):
+            rpc(method, invalid, tag, error=-32000)
+        # Other simulation methods retain their relaxed zero-cap behavior.
+        relaxed = dict(full, maxFeePerBlobGas="0x0")
+        code = {LOG_CONTRACT: dict(code="0x4a5f5260205ff3")}
+        assert rpc("eth_call", relaxed, tag, code) == ZERO
+
+
 def test_simulated_prices(rpc):
     # BASEFEE and GASPRICE are different even when the transaction is free.
     state = {LOG_CONTRACT: {"code": "0x485f523a60205260405ff3"}}
@@ -1344,7 +1393,8 @@ if __name__ == "__main__":
             test_estimates(rpc)
             print("Amsterdam and Bogota transfer, branch and blob estimates passed")
             test_access_list(rpc)
-            print("Bogota access-list convergence, reverted reads, refunds and bounds passed")
+            test_access_list_fees(rpc)
+            print("Bogota access-list convergence, fee defaults, reverted reads, refunds and bounds passed")
             test_simulated_prices(rpc)
             test_typed_gas_price(rpc)
             print("Bogota blob and delegation prices, tips and commitments passed")

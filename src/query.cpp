@@ -288,6 +288,48 @@ Json frame_slots(const AccessRecorder &reads) {
     return access_entries(reads.touched, true);
 }
 
+// Geth CreateAccessList fills partial fee fields before generating
+// entries. Resolve them once, using the selected block's base fees.
+// Keep a call with no execution pricing affordable by an unfunded sender.
+std::optional<Json> access_fees(const Json &call, const Header &h, auto suggest_tip) {
+    if (h.rev < Revision::LONDON)
+        return {};
+    const bool blobs = call.contains("blobVersionedHashes");
+    const bool blob_cap = call.contains("maxFeePerBlobGas");
+    const bool cap = call.contains("maxFeePerGas");
+    const bool tip = call.contains("maxPriorityFeePerGas");
+    if (blob_cap && !quantity(call.at("maxFeePerBlobGas")))
+        throw RpcError(-32000, "maxFeePerBlobGas must be non-zero");
+    if (call.contains("gasPrice")) {
+        if (blobs || call.contains("authorizationList") || cap || tip)
+            throw RpcError(-32000, "incompatible gasPrice fields");
+        if (!quantity(call.at("gasPrice")))
+            throw RpcError(-32000, "gasPrice must be non-zero after London");
+        return {};
+    }
+    if (!cap && !tip)
+        return {};
+    if (cap && tip) {
+        if (!quantity(call.at("maxFeePerGas")))
+            throw RpcError(-32000, "maxFeePerGas must be non-zero");
+        if (!blobs || blob_cap)
+            return {};
+    }
+    auto limit = [](uint256 base, uint256 premium = {}) {
+        if (base > (~uint256{} - premium) / 2)
+            throw RpcError(-32000, "fee cap overflow");
+        return qty(base * 2 + premium);
+    };
+    auto adjusted = call;
+    if (!tip)
+        adjusted["maxPriorityFeePerGas"] = suggest_tip();
+    if (!cap)
+        adjusted["maxFeePerGas"] = limit(h.base_fee, quantity(adjusted.at("maxPriorityFeePerGas")));
+    if (blobs && !blob_cap && h.blob_base_fee)
+        adjusted["maxFeePerBlobGas"] = limit(*h.blob_base_fee);
+    return adjusted;
+}
+
 #ifndef ETHCPP_BOGOTA
 Json frame_call(const Json &call, Header &h, World &state, History &history, const BlobParams &blob,
                 uint64_t limit, bool estimate, bool access, const Json *trace) {
@@ -543,6 +585,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     };
     if (rules.bogota && call.contains("chainId") && u64(call.at("chainId")) != h.chain_id)
         throw RpcError(-32000, "wrong chain id");
+    std::optional<Json> priced;
     std::optional<SimulationHashes> hashes;
     Json *moves = nullptr;
 #ifdef ETHCPP_BOGOTA
@@ -551,7 +594,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (rules.bogota)
         moves = &dispatch;
     auto bogota_input = [&](uint64_t gas) {
-        Json input = call;
+        Json input = priced ? *priced : call;
         input["gas"] = qty(gas);
         if (!input.contains("to"))
             input["to"] = nullptr;
@@ -644,7 +687,9 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         return item;
     }
 #endif
-    auto tx = frame ? Transaction{} : parse_call(call, h, state, access_list);
+    if (access_list && !frame)
+        priced = access_fees(call, h, [&] { return fees("eth_maxPriorityFeePerGas", Json::array()); });
+    auto tx = frame ? Transaction{} : parse_call(priced ? *priced : call, h, state, access_list);
     auto account = state.get_account(tx.sender);
     state.check();
     const CallValidation validation(state, tx.sender);
@@ -698,6 +743,17 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (access_list) {
         AccessRecorder trace(state);
         trace.fee_recipient = h.coinbase;
+        // EIP-7702 warms the recovered authority before its code and
+        // nonce checks. Do this once, and leave oversized lists to the
+        // validator without doing extra recoveries (at least 3000 gas each).
+        if (tx.authorization_list.size() <= limit / 3000) {
+            for (const auto &auth : tx.authorization_list) {
+                if ((auth.chain_id && auth.chain_id != tx.chain_id) || auth.nonce == UINT64_MAX)
+                    continue;
+                if (auto authority = recover_authority(auth))
+                    trace.authorities.insert(*authority);
+            }
+        }
         std::optional<ObserveAccessList> observe;
         auto to = tx.to.value_or(created(tx));
         for (auto &[address, keys] : tx.access_list)

@@ -159,6 +159,29 @@ def frame_access_lists(rpc):
     assert rpc("eth_getStorageAt", target, ZERO, "latest") == ZERO
 
 
+def authority_access_lists(rpc):
+    # Geth TestCreateAccessListAuthorizationGas with the offline
+    # types.SignSetCode vector. The signer is already delegated.
+    authority = LOG_CALLS[1][0]
+    target = "0x" + "bb" * 20
+    state = {authority: dict(code="0xef0100" + target[2:])}
+    call = {"from": SENDER, "to": SENDER, "authorizationList": [AUTH]}
+    entry = dict(address=authority, storageKeys=[])
+    for tag in ("earliest", "latest"):
+        gas = rpc("eth_estimateGas", call, tag, state)
+        result = rpc("eth_createAccessList", dict(call, gas=gas), tag, state)
+        assert result == dict(accessList=[], gasUsed=gas), result
+        # An explicit entry, BALANCE or storage read is still reported.
+        prior = rpc("eth_createAccessList", dict(call, accessList=[entry]), tag, state)
+        assert prior["accessList"] == [entry]
+        code = {**state, target: dict(code="0x73" + authority[2:] + "3100")}
+        explicit = rpc("eth_createAccessList", dict(call, to=target), tag, code)
+        assert explicit["accessList"] == [entry]
+        storage = {**state, TO: dict(code="0x60055400")}
+        delegated = rpc("eth_createAccessList", dict(call, to=authority), tag, storage)
+        assert dict(entry, storageKeys=[f"0x{5:064x}"]) in delegated["accessList"]
+
+
 def frame_call(rpc, receipt, block, reverted=False):
     tx = rpc("eth_getTransactionByHash", receipt["transactionHash"])
     call = {k: tx[k] for k in
@@ -199,6 +222,7 @@ def integration(root, client):
         head = install(rpc, head, attrs(1, []))["hash"]
         calls(rpc)
         frame_access_lists(rpc)
+        authority_access_lists(rpc)
         corrupt, same = signed(0, bad=True)
         assert txid == same and corrupt != raw
         for wire in (corrupt, signed(0, flags=1)[0], signed(0, chain=1)[0], raw + "00"):

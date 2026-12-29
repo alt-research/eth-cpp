@@ -41,11 +41,13 @@ struct AccessRecorder final : StateView {
             failure = std::current_exception();
         }
     }
-    // Fee settlement reads the beneficiary even without any EVM access.
-    // An explicit operand, supplied entry or storage key still counts.
+    // Fee settlement and authorization processing can read accounts
+    // even without an EVM access. Explicit operands, supplied entries
+    // and storage keys bypass this filter.
     std::optional<Address> fee_recipient;
+    std::set<Address> authorities;
     void account_read(const Address &a) const noexcept {
-        if (fee_recipient != a)
+        if (fee_recipient != a && !authorities.contains(a))
             note(a);
     }
     std::optional<Account> get_account(const Address &a) const noexcept override {

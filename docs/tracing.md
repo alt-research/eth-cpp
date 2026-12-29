@@ -292,10 +292,22 @@ charges for every duplicate.
 Both backends retain account and storage operands across reverts, including
 an instruction that runs out of gas before reading the account or slot.
 An explicit `BALANCE(COINBASE)` counts even when the beneficiary is warm.
-Fee settlement alone adds no entry. The [native](../src/query.cpp) and
+Fee settlement alone adds no entry. Likewise, the automatic warming of
+an [EIP-7702 authority](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L1416-L1436)
+adds no entry. Caller-supplied authority entries and explicit EVM accesses
+still count. The [native](../src/query.cpp) and
 [LEVM](../bogota/levm_access_list.rs) observers use the operand rules in
 [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/logger/access_list_tracer.go#L137-L158)
 and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/vm/levm/src/vm.rs#L5600-L5630).
+
+When the caller supplies part of an EIP-1559 price, list generation fills
+the missing tip from `eth_maxPriorityFeePerGas` or the missing execution
+cap from twice the selected block's base fee plus the tip. A priced blob
+call defaults its missing blob cap to twice that block's blob base fee.
+These [Geth defaults](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/transaction_args.go#L190-L294)
+are resolved once. Explicit zero blob caps and zero legacy gas prices after
+London are rejected. Omitting all execution prices leaves execution fees
+disabled. The sender must still cover value and any explicit blob charge.
 
 Each pass starts at the same state and uses the same gas limit. When the
 list stops growing, `gasUsed` is the post-refund cost with that list. A
