@@ -2,7 +2,7 @@
 """Sync the pinned 600-block Geth chain over real loopback RLPx, ETH and Snap/2."""
 import argparse
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -36,7 +36,7 @@ def recording(root, url):
     return root / f"frames-{urlsplit(url).port}"
 
 
-def observe(root, helper):
+def observe(root, helper, blocks=False):
     """Record the standard helper's local frames without rewriting any packets."""
     check("loopback helper", urlsplit(sys.argv[1]).hostname, "127.0.0.1")
     node = socket.socket(fileno=0)
@@ -49,7 +49,11 @@ def observe(root, helper):
                 while True:
                     for sock in select.select([node, parent], [], [])[0]:
                         code, raw = packet(sock)
-                        if 0x20 <= code <= 0x29 or code == 254:
+                        if blocks:
+                            log = code in ((3, 5) if sock == node else (0, 4, 6, 17, 254))
+                        else:
+                            log = 0x20 <= code <= 0x29 or code == 254
+                        if log:
                             print(json.dumps([code, raw.hex()]), file=stream, flush=True)
                         if sock == node and code == 5 and (root / "interrupt").exists():
                             bodies += 1
@@ -64,18 +68,23 @@ def observe(root, helper):
             peer.terminate()
 
 
-def sync(client, helper, providers, root, genesis, payloads, codes, missing):
-    folder = root / "replica"
-    folder.mkdir()
+def recorder(root, helper, blocks=False):
     transport = root / "record"
     transport.write_text(f"""#!{sys.executable}
 import sys
 from pathlib import Path
 sys.path.insert(0, {str(ROOT / 'tools')!r})
 from geth_snap import observe
-observe(Path({str(root)!r}), {str(helper)!r})
+observe(Path({str(root)!r}), {str(helper)!r}, blocks={blocks!r})
 """)
     transport.chmod(0o700)
+    return transport
+
+
+def sync(client, helper, providers, root, genesis, payloads, codes, missing):
+    folder = root / "replica"
+    folder.mkdir()
+    transport = recorder(root, helper)
     peers = root / "peers"
     flags = ["--sync", "snap", "--transport", transport, "--peers", peers]
     reference = [None]
@@ -302,14 +311,8 @@ def run(root, repo, pin, client, helper, geth, env, sparse, sparse_code):
     return report
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("client", type=Path)
-    parser.add_argument("--geth", type=Path, default=ROOT / ".cache/refs/go-ethereum")
-    parser.add_argument("--sparse", action="store_true", help="fill missing BALs from a second Geth node")
-    parser.add_argument("--sparse-code", action="store_true", help="also omit a contract on the first provider")
-    args = parser.parse_args()
-    repo = args.geth.resolve()
+@contextmanager
+def binaries(repo):
     pin = reference_pins()["ethereum/go-ethereum"]
     env = dict(os.environ, GOWORK="off", GOPROXY="off", GOMAXPROCS="3", GIT_ALLOW_PROTOCOL="",
                GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
@@ -326,6 +329,18 @@ def main():
             sources = sorted((ROOT / "tools" / "geth" / name).glob("*.go"))
             subprocess.run(["go", "build", "-mod=readonly", "-p", "3", "-o", exe, *sources],
                            cwd=repo, env=env, check=True)
+        yield root, pin, helper, geth, env
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("client", type=Path)
+    parser.add_argument("--geth", type=Path, default=ROOT / ".cache/refs/go-ethereum")
+    parser.add_argument("--sparse", action="store_true", help="fill missing BALs from a second Geth node")
+    parser.add_argument("--sparse-code", action="store_true", help="also omit a contract on the first provider")
+    args = parser.parse_args()
+    repo = args.geth.resolve()
+    with binaries(repo) as (root, pin, helper, geth, env):
         print(json.dumps(run(root, repo, pin, args.client.resolve(), helper, geth, env,
                              args.sparse, args.sparse_code), indent=2))
 

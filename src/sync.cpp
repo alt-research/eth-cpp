@@ -6,8 +6,9 @@
 #include <filesystem>
 #include <openssl/evp.h>
 #include <span>
-#include <thread>
 #include <sstream>
+#include <thread>
+#include <tuple>
 namespace eth {
 namespace {
 namespace fs = std::filesystem;
@@ -31,6 +32,7 @@ struct Download {
     const wire::Sessions *sessions = nullptr;
     std::shared_ptr<wire::Queries> active{};
     std::optional<unsigned> snap_bootstrap{};
+    std::vector<std::string> header_misses{};
     std::unique_lock<std::mutex> guard() const {
         if (stop.stop_requested())
             throw Missing("sync stopped");
@@ -202,6 +204,8 @@ struct Download {
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                     data = peer.query(3, request);
                 }
+                if (data.empty() && active && next < peers.size())
+                    header_misses.push_back(peers[next - 1]);
                 require(!data.empty(), "empty header reply");
                 View items{data};
                 while (!items.empty()) {
@@ -234,7 +238,10 @@ struct Download {
         }
         return path;
     }
-    void fetch(std::span<const Header> path) {
+    // A reserved range may shrink between replies, including when the
+    // peer returned only part of a batch. Return false to request a replan.
+    bool fetch(std::span<const Header> path, size_t limit = 64,
+               const wire::BlockRange *reserved = nullptr) {
         size_t i = 0;
         while (i < path.size()) {
             // A Snap pivot skips execution of earlier bodies. Verify staged
@@ -243,10 +250,17 @@ struct Download {
                 ++i;
                 continue;
             }
+            if (reserved && active) {
+                auto lock = guard();
+                const auto &live = active->range;
+                if (live.first > uint64_t(path[i].number) ||
+                    (live.last < reserved->last && live.last < uint64_t(path.back().number)))
+                    return false;
+            }
             attempt<true>([&](auto &peer) {
                 bytes hashes;
                 auto end = i;
-                while (end < path.size() && end - i < 64 && !fs::exists(file(path[end].hash)))
+                while (end < path.size() && end - i < limit && !fs::exists(file(path[end].hash)))
                     hashes += rlp::encode(path[end++].hash);
                 auto data = peer.query(5, list(hashes));
                 require(!data.empty(), "empty body reply");
@@ -265,12 +279,125 @@ struct Download {
                 std::cerr << "downloaded through " << path[i - 1].number << "\n";
             });
         }
+        return true;
+    }
+
+    // Headers remain available below the advertised history floor. A
+    // channel that served the head may need another peer's older bodies.
+    // Snapshot both endpoints under the node lock and plan only disjoint
+    // spans. Never hold the node lock while waiting for network traffic.
+    bool ranged_bodies(std::span<const Header> path, size_t connections, bool refresh = true) {
+        if (!sessions || !active || path.empty())
+            return false;
+        struct Provider {
+            std::string name;
+            std::shared_ptr<wire::Queries> channel;
+            wire::BlockRange range;
+            std::vector<std::span<const Header>> requests;
+            bool failed = false, moved = false;
+        };
+        const auto original = path;
+        const auto start = next - 1;
+        std::vector<Provider> providers;
+        {
+            auto lock = guard();
+            for (auto i = start; i < peers.size(); ++i) {
+                auto it = sessions->find(peers[i]);
+                if (it != sessions->end())
+                    if (auto q = it->second.lock())
+                        providers.push_back({peers[i], q, q->range, {}});
+            }
+        }
+        if (providers.size() < 2)
+            return false;
+        constexpr size_t batch = 128;
+        // Prefer an exact advertised range. If all heads lag, allow the
+        // same 64-block delay as Geth. Neither status nor a range update
+        // authorizes a block hash. All requests use the anchored headers.
+        constexpr uint64_t slack = 64;
+        while (!path.empty()) {
+            if (stop.stop_requested())
+                throw Missing("sync stopped");
+            auto height = uint64_t(path.front().number);
+            Provider *best = nullptr;
+            std::tuple<bool, size_t, std::ptrdiff_t> priority{};
+            auto next_floor = UINT64_MAX;
+            for (auto &p : providers) {
+                if (height < p.range.first) {
+                    next_floor = std::min(next_floor, p.range.first);
+                    continue;
+                }
+                auto last = p.range.last;
+                bool exact = height <= last;
+                if (!exact && height - last > slack)
+                    continue;
+                uint64_t remaining = exact ? last - height : slack - (height - last);
+                size_t n = std::min(batch, path.size());
+                if (remaining < n - 1)
+                    n = remaining + 1;
+                // For equal coverage prefer the less loaded session.
+                auto offer = std::tuple{exact, n, -std::ssize(p.requests)};
+                if (offer > priority) {
+                    best = &p;
+                    priority = offer;
+                }
+            }
+            if (!best)
+                return false; // Incomplete coverage. Retain ordinary peer failover.
+            auto count = std::get<1>(priority);
+            if (height > best->range.last)
+                count = std::min<uint64_t>(count, next_floor - height);
+            best->requests.push_back(path.first(count));
+            path = path.subspan(count);
+        }
+        parallel_for(providers.size(), unsigned(connections), [&](size_t i) {
+            auto &p = providers[i];
+            Download worker{db, genesis, cache, binary, {},      0,
+                            {}, db_lock, stop,  forks,  nullptr, p.channel};
+            try {
+                for (auto request : p.requests)
+                    if (!worker.fetch(request, batch, refresh ? &p.range : nullptr)) {
+                        p.moved = true;
+                        return;
+                    }
+            } catch (const NoPeers &) {
+                p.failed = true;
+            }
+        });
+        if (stop.stop_requested())
+            throw Missing("sync stopped");
+        // A rewind or pruning update during the transfer can move the
+        // boundary. Reassign at most once, after every writer has joined.
+        bool moved = std::any_of(providers.begin(), providers.end(), [](auto &p) { return p.moved; });
+        if (moved && std::none_of(providers.begin(), providers.end(), [](auto &p) { return p.failed; }))
+            return ranged_bodies(original, connections, false);
+        active.reset();
+        // Retain verified cache files. Let ordinary failover handle
+        // remaining gaps, excluding failed sessions.
+        next = start;
+        bool complete = !moved;
+        for (auto &p : providers)
+            if (p.failed) {
+                std::erase(peers, p.name);
+                complete = false;
+            }
+        return complete;
     }
 
     // Headers already bind each body to a unique position on the requested
     // branch. Sessions write disjoint cache files. Only the importer writes DB
     // state, in chain order, after each body has passed the root checks.
     void bodies(std::span<const Header> path, size_t connections) {
+        // A shorter chain or another tip can lack the requested head and
+        // still cover our shared prefix. Keep sessions that replied empty,
+        // excluding malformed responses and disconnected peers.
+        if (active && !header_misses.empty()) {
+            peers.erase(peers.begin(), peers.begin() + (next - 1));
+            peers.insert(peers.end(), header_misses.begin(), header_misses.end());
+            next = 1;
+        }
+        if (ranged_bodies(path, connections))
+            return;
         constexpr size_t chunk = 64;
         auto first = current || active ? next - 1 : next;
         auto workers = std::min({connections, peers.size() - first, (path.size() + chunk - 1) / chunk});
@@ -473,7 +600,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             std::vector<std::pair<uint64_t, std::string>> candidates;
             for (auto &[name, session] : active_sessions)
                 if (auto active = session.lock())
-                    candidates.emplace_back(active->last, name);
+                    candidates.emplace_back(active->range.last, name);
             std::sort(candidates.begin(), candidates.end(), [](auto &a, auto &b) {
                 if (a.first != b.first)
                     return a.first > b.first;
@@ -570,7 +697,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
                     snapshot = fetch_snapshot(peer, std::span(path).first(pivot), pages, stop, load,
                                               save, dl.snap_peers(spare));
                 } catch (const SnapshotUnavailable &) {
-                    if (!full && path.size() <= 8192 && peer.first <= 1)
+                    if (!full && path.size() <= 8192 && peer.range.first <= 1)
                         full = std::move(dl.current);
                     throw;
                 }

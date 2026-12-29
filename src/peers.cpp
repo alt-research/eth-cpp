@@ -185,7 +185,7 @@ struct SessionCount {
                              {"network", {{"inbound", inbound}}},
                              {"protocols", {{"eth", {{"version", peer.version}}}}}};
         }
-        queries->last = peer.last;
+        queries->range = peer.range;
         sessions[this->name] = queries;
         ++count;
     }
@@ -543,13 +543,9 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
             sync->response.set_value(bytes{single_list(fields)});
             sync.reset();
         } else if (code == 17) {
-            uint64_t first, last;
-            Hash hash;
-            require(rlp::decode_multi(fields, first, last, hash) && fields.empty() && first <= last &&
-                        hash != Hash{},
-                    "bad BlockRangeUpdate");
+            auto available = wire::BlockRange::decode(fields);
             std::lock_guard read(lock);
-            active.queries->last = last;
+            active.queries->range = available;
         } else if (code == 8) {
             auto types = take(fields);
             auto sizes = sublist(fields), ids = sublist(fields);

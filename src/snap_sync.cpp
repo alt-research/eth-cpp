@@ -561,7 +561,7 @@ class DownloadState {
                 // request by hash can still span a much longer interval.
                 bool replayed = false;
                 auto &base = path[path.size() - count - 1];
-                if (prefix && (count >= 64 || peer.last >= uint64_t(base.number) + 128)) {
+                if (prefix && (count >= 64 || peer.range.last >= uint64_t(base.number) + 128)) {
                     replayed = replay_ranges(base.state_root);
                     if (!replayed) {
                         directory = result.directories.front();

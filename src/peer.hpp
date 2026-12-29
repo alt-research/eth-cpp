@@ -25,6 +25,20 @@ constexpr uint8_t snap_base = 0x20;
 constexpr uint8_t negotiated = 254;
 constexpr auto timeout = std::chrono::seconds(20);
 
+// ETH/69+ Status and BlockRangeUpdate carry the same availability
+// announcement. The announced head never replaces a forkchoice target.
+struct BlockRange {
+    uint64_t first = 0, last = 0;
+    Hash head{};
+    static BlockRange decode(View fields) {
+        BlockRange range;
+        require(rlp::decode_multi(fields, range.first, range.last, range.head) && fields.empty() &&
+                    range.first <= range.last && range.head != Hash{},
+                "invalid peer range");
+        return range;
+    }
+};
+
 // A separate, replaceable RLPx transport handles key management, Snappy,
 // encryption and the base protocol. It has no access to the database API.
 class Transport {
@@ -135,7 +149,8 @@ class Transport {
         transfer(data.data(), length, false, until);
         return {frame[0], std::move(data)};
     }
-    bytes receive(uint8_t expected, unsigned version = 69, const Header *advertised = nullptr) {
+    bytes receive(uint8_t expected, unsigned version = 69, const Header *advertised = nullptr,
+                  BlockRange *range = nullptr) {
         auto until = Clock::now() + timeout;
         for (int packets = 0; packets < 256; ++packets) {
             auto [code, data] = read_packet(until);
@@ -144,8 +159,11 @@ class Transport {
             require(expected != 0 && expected != negotiated, "expected peer handshake first");
             switch (code) {
             case 2:
-            case 8:
-            case 17: // Transaction and block range announcements.
+            case 8: // Transaction announcements.
+                break;
+            case 17:
+                require(range, "unexpected block range update");
+                *range = BlockRange::decode(single_list(data));
                 break;
             case 3:
             case 5:
@@ -224,7 +242,7 @@ class Transport {
 // request at a time without opening a competing connection to the same node.
 struct Queries {
     // Node mutex protects the latest advertised range.
-    uint64_t last = 0;
+    BlockRange range;
     std::optional<Hash> remote;
     Json info;
     struct Call {
@@ -269,8 +287,7 @@ struct Peer {
     std::string client_name;
     unsigned version = 0, snapshot = 0;
     uint64_t request = 0;
-    uint64_t first = 0, last = 0;
-    Hash head{};
+    BlockRange range;
     Peer(const std::string &binary, const std::string &url, const Header &genesis, uint64_t network,
          const Header *tip = nullptr, int accepted = -1, View key = {}, const PeerForks &forks = {},
          unsigned max_snapshot = 2, const std::function<bool(View)> &accept_peer = {},
@@ -318,15 +335,13 @@ struct Peer {
                 "incompatible peer chain or fork");
         auto remote = take(body).raw;
         require(remote == View(fork) || forks.accepts(remote), "incompatible peer fork ID");
-        require(rlp::decode_multi(body, first, last, head) && body.empty() && first <= last &&
-                    head != Hash{},
-                "invalid peer range");
+        range = BlockRange::decode(body);
         std::cerr << "eth/" << version << " snap/" << snapshot << " peer " << url.substr(0, 20)
-                  << "... range " << first << "-" << last << "\n";
+                  << "... range " << range.first << "-" << range.last << "\n";
     }
     bytes exchange(uint8_t code, bytes request_body) {
         transport.send(code, list(rlp::encode(++request) + request_body));
-        auto raw = transport.receive(code + 1, version, &advertised);
+        auto raw = transport.receive(code + 1, version, &advertised, &range);
         auto body = single_list(raw);
         uint64_t reply;
         require(rlp::decode(body, reply) && reply == request, "wrong eth request ID");

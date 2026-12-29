@@ -123,6 +123,21 @@ func serve(stack *node.Node, backend *eth.Ethereum, dir string) {
 		// Capture the full replay first. The ordinary Snap handler serves
 		// all replies, including its own positional missing entries.
 		rows := canonical(chain, start)
+		// KeepCustom sets the advertised range. This ephemeral provider
+		// imported full blocks to derive a comparison chain, so also drop
+		// the older bodies and check the production ETH lookup misses.
+		if floor, anchor := chain.HistoryPruningCutoff(); floor > 0 {
+			if floor > height || chain.GetCanonicalHash(floor) != anchor {
+				panic("history cut-off disagrees with the imported chain")
+			}
+			for n := uint64(1); n < floor; n++ {
+				hash := chain.GetCanonicalHash(n)
+				rawdb.DeleteBody(backend.ChainDb(), hash, n)
+				if len(chain.GetBodyRLP(hash)) != 0 {
+					panic("unexpected old block body")
+				}
+			}
+		}
 		if request.MissingCode != nil {
 			gap = *request.MissingCode
 			code = rawdb.ReadCodeWithPrefix(backend.ChainDb(), gap)
@@ -245,6 +260,9 @@ func main() {
 	options.DatabaseCache, options.TrieCleanCache, options.TrieDirtyCache, options.SnapshotCache = 64, 32, 32, 32
 	switch os.Args[1] {
 	case "serve":
+		if len(os.Args) == 4 {
+			check(options.HistoryMode.UnmarshalText([]byte(os.Args[3])))
+		}
 		conf.NoDial, conf.ListenAddr = true, "127.0.0.1:0"
 		options.SyncMode = ethconfig.FullSync
 	case "download":

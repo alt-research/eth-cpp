@@ -35,6 +35,22 @@ Before Osaka, inbound and outbound sessions cap ETH at version 71 so Cancun and 
 
 New connections offer ETH/72 once the canonical head reaches Osaka. Existing ETH/71 sessions can still send complete Osaka wrappers. The wire version stays fixed for the life of a connection. If fork choice rewinds behind Osaka, an active ETH/72 gossip session disconnects and configured peers can reconnect using ETH/71.
 
+## Body downloads across history ranges
+
+[ETH/69–72](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L616-L635) peers advertise inclusive body and receipt ranges. Headers can extend below the history floor. Both persistent and dedicated sessions reject reversed ranges and a zero latest hash, matching [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handshake.go#L154-L163). The consensus client's fork choice still selects the branch. A peer missing that tip may have bodies for the common prefix.
+
+With at least two persistent sessions, the [full downloader](../src/sync.cpp) splits the verified header chain into disjoint body requests. Each request holds at most 128 hashes, matching [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/downloader.go#L44-L46) and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/snap/constants.rs#L139-L144). The scheduler prefers advertised coverage. A stale announcement can trail by up to [64 blocks](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/peer.go#L165-L191) when no peer advertises that height. A rewind or pruning update can reassign outstanding batches once per download. If the ranges cannot cover the chain, the client uses ordinary peer failover. A bad reply leaves verified bodies available for retry. Execution still follows chain order.
+
+Run the deterministic ETH/69–72 tests and the two Geth seed orders with the pinned checkout and cached Go modules.
+
+```sh
+ctest --test-dir build -R '^body-range-sync$' --output-on-failure
+python3 tools/geth_ranges.py build/eth-cpp --geth .cache/refs/go-ethereum
+python3 tools/geth_ranges.py build/eth-cpp --geth .cache/refs/go-ethereum --older-first
+```
+
+The [loopback test](../tools/geth_ranges.py) starts two real Geth ETH services. One replays through block 306. The other replays through 600 with a custom history cutoff at 307. To model missing history, the test removes earlier non-genesis bodies from its disposable database and checks that Geth's normal lookup misses. It records the ETH requests and replies without rewriting them. After a full sync and restart, the test compares all 600 raw blocks, the Amsterdam access lists, the head state root and the pinned account and storage values. The providers negotiate ETH/71 because the replica starts before Osaka. The [deterministic test](../tests/body_ranges.py) covers all four versions, including updates during header and body download.
+
 ## ETH packet checks
 
 The [downloader](../src/sync.cpp) matches block bodies to consecutive headers. The server stops at the first unavailable body, following [Geth's gap cases](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handler_test.go#L426-L447). [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L429-L455) skips the gap. Missing pooled transactions can safely be skipped because the recipient can identify each signed transaction. The [recommended request size](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L547-L581) is 256 hashes. Like [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handler.go#L65-L69), the server examines at most 4,096 hashes, subject to the 2 MiB soft response limit.

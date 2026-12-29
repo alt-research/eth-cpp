@@ -1,0 +1,213 @@
+"""Exercise ETH/69–72 block range updates, full body scheduling and recovery."""
+import json
+from pathlib import Path
+import select
+import socket
+import subprocess
+import sys
+import tempfile
+
+from engine import TO, ZERO, extended_genesis, fc, start
+from peers import await_value, data, encode, group, integer, node, receive, send, take
+from snap import code_rows, packet
+
+HEIGHT = 270
+SPLIT = 140
+
+
+def chain(root, client, genesis):
+    spec, empty = root / "genesis", root / "empty"
+    spec.write_text(json.dumps(genesis))
+    empty.touch()
+    calls = []
+
+    def add(method, *params):
+        calls.append(json.dumps(dict(jsonrpc="2.0", id=len(calls), method=method, params=params)))
+
+    # Every body differs, including across the boundary between providers.
+    for n in range(1, HEIGHT + 1):
+        withdrawal = dict(index=hex(n), validatorIndex="0x1", address=TO, amount=hex(n))
+        attrs = dict(timestamp=hex(12 * n), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     withdrawals=[withdrawal], slotNumber=hex(n), parentBeaconBlockRoot=ZERO,
+                     targetGasLimit=genesis["gasLimit"])
+        add("testing_commitBlockV1", attrs, [])
+        add("debug_getRawBlock", "latest")
+    out = subprocess.check_output([client, "rpc-fixtures", spec, empty], text=True, timeout=45,
+                                  input="\n".join(calls) + "\n")
+    values = [json.loads(row)["result"] for row in out.splitlines()]
+    hashes, headers, bodies = {}, {}, {}
+    for n in range(1, HEIGHT + 1):
+        hashes[n] = values[2 * n - 2]
+        raw = data(values[2 * n - 1])
+        _, block, _ = take(raw)
+        headers[n], _, fields = take(block)
+        bodies[n] = group(fields)
+    return hashes, headers, bodies
+
+
+def check(folder, client, genesis, blocks, version, mode):
+    hashes, headers, bodies = blocks
+    numbers = {encode(data(h)): n for n, h in hashes.items()}
+
+    def status(low, high):
+        # A peer's latest hash cannot substitute for the requested fork choice.
+        return integer(low) + integer(high) + encode(data(hashes[min(HEIGHT, high) - 1]))
+
+    ranges = [(SPLIT + 1, HEIGHT), (0, SPLIT)]
+    if mode in ("fault", "rewind", "partial"):
+        ranges = [(0, HEIGHT), (0, HEIGHT)]
+    elif mode == "lag":
+        ranges[0] = (SPLIT + 1, HEIGHT - 1)
+    elif mode == "bridge":
+        ranges[1] = (0, SPLIT - 1)
+    elif mode == "limit":
+        ranges[0] = (SPLIT + 1, (1 << 64) - 1)
+    with node(folder, client, version, count=2, genesis=genesis, keep_alive=True) as (call, peers):
+        if mode == "older":
+            # The first seed has the prefix but not the target's header.
+            peers.reverse()
+        for i, peer in enumerate(peers):
+            _, fields, _ = take(receive(peer, 0))
+            prefix = b""
+            for _ in range(4):
+                field, _, fields = take(fields)
+                prefix += field
+            initial = (0, HEIGHT) if mode == "update" else ranges[i]
+            send(peer, 0, group(prefix, status(*initial)))
+        await_value(lambda: call("net_peerCount"), "0x2")
+        result = call("engine_forkchoiceUpdatedV4", fc(hashes[HEIGHT]), None)
+        assert result["payloadStatus"]["status"] == "SYNCING"
+        if mode == "older":
+            _, fields, _ = take(receive(peers[1], 3))
+            token, _, query = take(fields)
+            key = take(take(query)[1])[0]
+            assert numbers[key] == HEIGHT
+            send(peers[1], 4, group(token, group()))
+        tip = HEIGHT
+        while tip:
+            _, fields, _ = take(receive(peers[0], 3))
+            token, _, query = take(fields)
+            _, params, _ = take(query)
+            key, _, params = take(params)
+            _, count, flags = take(params)
+            count = int.from_bytes(count, "big")
+            assert numbers[key] == tip and flags == integer(0) + integer(1)
+            if mode == "update" and tip == HEIGHT:
+                # Advertise the new split after headers have started. Wait for
+                # a barrier on the other session before answering the head.
+                for peer, bounds in zip(peers, ranges):
+                    send(peer, 17, group(status(*bounds)))
+                send(peers[1], 3, group(integer(9), group(integer(0) * 4)))
+                assert receive(peers[1], 4) == group(integer(9), group())
+            end = max(0, tip - count)
+            send(peers[0], 4, group(token, group(*(headers[n] for n in range(tip, end, -1)))))
+            tip = end
+
+        received = set()
+        counts = [[], []]
+        while len(received) < HEIGHT:
+            ready = select.select(peers, [], [], 4)[0]
+            assert ready, (mode, counts)
+            for peer in ready:
+                i = peers.index(peer)
+                token, ids = code_rows(receive(peer, 5))
+                want = [numbers[h] for h in ids]
+                assert 0 < len(want) <= 128 and not received.intersection(want)
+                assert want == list(range(want[0], want[0] + len(want)))
+                if mode in ("rewind", "partial"):
+                    # A range change can also arrive during a body reply.
+                    # Only the second provider now serves the final segment.
+                    if i == 0:
+                        assert want == list(range(1, 129)), counts
+                        # A short response also changes the destination
+                        # of the unserved suffix within this batch.
+                        send(peer, 17, group(status(0, 17 if mode == "partial" else 128)))
+                elif mode != "fault":
+                    assert all((n > SPLIT) == (i == 0) for n in want), (version, mode, i, want)
+                counts[i].append(len(want))
+                if mode == "fault" and i == 0:
+                    # Only the valid prefix can be retained. The surviving
+                    # provider must supply all remaining unverified bodies.
+                    assert counts[i] == [128] and want[0] == 1
+                    send(peer, 6, group(token, group(bodies[1], bodies[3])))
+                    received.add(1)
+                    continue
+                if mode == "partial" and i == 0:
+                    want = want[:17]
+                if mode == "short" and len(counts[i]) == 1:
+                    want = want[:9]
+                send(peer, 6, group(token, group(*(bodies[n] for n in want))))
+                received.update(want)
+        if mode == "rewind":
+            assert counts == [[128], [128, 14]], counts
+        if mode == "partial":
+            assert counts == [[128], [128, 111, 14]], counts
+        assert received == set(range(1, HEIGHT + 1))
+        await_value(lambda: call("eth_blockNumber"), hex(HEIGHT))
+        assert call("eth_getBlockByNumber", "latest", False)["hash"] == hashes[HEIGHT]
+        assert call("debug_getBadBlocks") == [] and call("eth_syncing") is False
+        for n in (1, 2, SPLIT, SPLIT + 1, HEIGHT):
+            _, payload, _ = take(bodies[n])
+            assert data(call("debug_getRawBlock", hex(n))) == group(headers[n], payload)
+        print(f"ETH/{version} {mode} body requests {counts}", flush=True)
+
+
+def dedicated(root, head, header, body):
+    """Inject a range update on a dedicated downloader's outstanding header request."""
+    mode = sys.argv[1].split("://")[1]
+    with socket.socket(fileno=0) as peer:
+        send(peer, 254, bytes((72, 0)))
+        send(peer, 0, receive(peer, 0))
+        token, _, _ = take(take(receive(peer, 3))[1])
+        update = group(integer(2 if mode == "reversed" else 1), integer(1),
+                       encode(data(ZERO if mode == "zero" else head)))
+        try:
+            send(peer, 17, update)
+            send(peer, 4, group(token, group(header)))
+            kind, request = packet(peer)
+        except (EOFError, BrokenPipeError, ConnectionResetError):
+            return
+        assert kind == 5
+        token, ids = code_rows(request)
+        assert ids == [encode(data(head))]
+        (root / "winner").write_text(mode)
+        send(peer, 6, group(token, group(body)))
+
+
+def check_dedicated(root, client, genesis, blocks):
+    root.mkdir()
+    hashes, headers, bodies = blocks
+    transport, peers = root / "transport", root / "peers"
+    transport.write_text(f"""#!{sys.executable}
+import sys
+from pathlib import Path
+sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
+from body_ranges import dedicated
+dedicated(Path({str(root)!r}), {hashes[1]!r}, {headers[1]!r}, {bodies[1]!r})
+""")
+    transport.chmod(0o700)
+    peers.write_text("enode://reversed\nenode://zero\nenode://valid\n")
+    flags = ["--sync", "snap", "--transport", transport, "--peers", peers]
+    with start(root, client, genesis, flags, keep_alive=True) as call:
+        call("engine_forkchoiceUpdatedV4", fc(hashes[1]), None)
+        await_value(lambda: call("eth_blockNumber"), "0x1")
+        assert (root / "winner").read_text() == "valid"
+        assert call("eth_getBlockByNumber", "latest", False)["hash"] == hashes[1]
+    print("Dedicated ETH/72 rejected reversed bounds and zero range head")
+
+
+if __name__ == "__main__":
+    client = Path(sys.argv[1]).resolve()
+    spec = extended_genesis()
+    spec["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0, amsterdamTime=0)
+    for address in ("0x00000961ef480eb55e80d19ad83579a64c007002", "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+                    "0x0000bff46984e3725691fa540a8c7589300d8282", "0x000064d678505ad48f8ccb093bc65613800e8282"):
+        spec["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        root = Path(tmp)
+        blocks = chain(root, client, spec)
+        check_dedicated(root / "direct", client, spec, blocks)
+        for version, mode in ((69, "static"), (70, "short"), (71, "lag"), (72, "update"),
+                              (72, "bridge"), (72, "limit"), (72, "fault"), (72, "rewind"),
+                              (72, "older"), (72, "partial")):
+            check(root / mode, client, spec, blocks, version, mode)
