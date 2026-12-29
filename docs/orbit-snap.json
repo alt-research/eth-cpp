@@ -1,0 +1,15 @@
+{
+  "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+  "initialTarget": 8156,
+  "head": 8160,
+  "headHash": "0xf0d3313918b1b90de369d8555f8bfcca955889fffb83e3db420a59348b6ff23f",
+  "pivot": 8092,
+  "pivotStateRoot": "0x615af2e5211d6706f20c0412ca915c4d612182f5f324d9f13c7570d69c478680",
+  "retainedAccessLists": 32,
+  "executedBlocks": 68,
+  "transactions": 20620,
+  "gasUsed": 1228320709,
+  "pivotThroughHeadSha256": "83424702de0d582ac39a8e14bbe24bdf1ff4a6a7a66c849bedc57698cf89bd8a",
+  "verifiedRowsSha256": "e76b38737079374ea960edea23e8d08309aff4b4e015af2542afdd45b8d7feae",
+  "clientSha256": "bde4396cefdc72efb2cd5ecf6f248da5ee80a1d5415dc2f56de2fa28c814007f"
+}

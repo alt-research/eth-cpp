@@ -38,6 +38,35 @@ Snap/2 uses messages `0x08` and `0x09` for BALs. A truncated prefix continues wi
 
 This bounded bootstrap still walks headers back to a known anchor. Public mainnet bootstrap, sustained pivot rotation and live cross-client Snap/2 healing remain unverified. The implementation follows the pinned [Snap specification](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md), [Geth pivot advancement](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/syncv2.go) and [Ethrex state updates](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/sync/bal_healing/apply.rs).
 
+## Live Orbit Snap/2
+
+The [moving-head run](orbit-snap.json) started with a fresh database and
+an empty block cache. An Orbit peer negotiated ETH/72 and Snap/2. The
+test sent a fork-choice target at 8,156. Once the headers were linked,
+it advanced the target to 8,160. The node retained the original pivot
+at 8,092, verified 32 block access lists through the pivot and executed
+the next 68 blocks containing 20,620 transactions.
+
+The test restarted the replica offline. The block hashes, parent links,
+state roots, transaction counts and header gas matched [both full
+executions](orbit.md) from pivot to head. The 100 stored access lists and
+68 blocks of encoded receipts matched the unpruned full node byte for
+byte. Each receipt's cumulative gas was checked separately. The
+[Bogota specification](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/src/ethereum/forks/bogota/fork.py)
+uses the larger of execution and state gas for header gas, while receipts
+accumulate transaction charges.
+
+Use the [dual verification command](orbit.md#run-the-client) first.
+Select a recent head because peers can evict old state. The test
+creates and removes its own temporary node and reads the full database
+in read-only mode. The recorded hashes pin one run. A later run will
+use the newer verified head.
+
+```sh
+python3 tests/orbit_live_snap.py build/eth-cpp --advance 4 \
+    --transport build/eth-rlpx --peers .cache/orbit-node/peers.txt
+```
+
 ## Reorgs below the Snap pivot
 
 On a short post-Merge chain, the running peer sync service can recover a fork choice whose branch joins the canonical chain before the installed pivot. It requires a pivot at or below block 8,192, the complete body history from genesis and no prior pruning. This limit bounds replay on local chains. Larger pivots, trimmed histories and pruned state still require an independent resync. The previous finalized checkpoint remains binding.

@@ -1,0 +1,137 @@
+"""Compare a fresh live Orbit Snap/2 node with two previously audited full executions."""
+import argparse
+from contextlib import closing
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import time
+
+from engine import start
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import orbit
+
+
+def inputs(path, advance):
+    snap = json.loads((path / "synced.json").read_bytes())
+    raw = (path / "verified.rows").read_bytes()
+    n = int(snap["latest"]["number"], 16)
+    assert snap["genesis"] == orbit.ANCHOR and snap["chainId"] == 708091751
+    assert n == snap["rpcVerifiedThrough"] == snap["blocksAfterGenesis"]
+    assert hashlib.sha256(raw).hexdigest() == snap["matchingImportRowsSha256"]
+    rows = [None] + [line.split() for line in raw.decode("ascii").splitlines()]
+    assert len(rows) == n + 1 and all(int(rows[i][0]) == i for i in range(1, n + 1))
+    final, safe = (int(snap[k]["number"], 16) for k in ("finalized", "safe"))
+    assert n - advance > 96 and 0 < final <= safe <= n - advance
+    for height, tag in ((n, "latest"), (safe, "safe"), (final, "finalized")):
+        assert rows[height][1] == snap[tag]["hash"] and rows[height][4] == snap[tag]["stateRoot"]
+    return snap, rows
+
+
+def check(args, directory):
+    snap, rows = inputs(args.verified, args.advance)
+    spec = args.genesis.read_bytes()
+    assert hashlib.sha256(spec).hexdigest() == orbit.SPEC_SHA256
+    genesis = json.loads(spec)
+    n = len(rows) - 1
+    initial = n - args.advance
+    pivot = initial - 64
+    opts = ["--orbit", "--sync", "snap", "--jobs", str(args.jobs), "--history", "256",
+            "--peers", args.peers, "--transport", args.transport]
+    deadline = time.monotonic() + args.timeout
+    with start(directory, args.client, genesis, opts) as call:
+        assert call("eth_getBlockByNumber", "earliest", False)["hash"] == orbit.ANCHOR
+
+        def choose(height):
+            choice = dict(headBlockHash=rows[height][1], safeBlockHash=snap["safe"]["hash"],
+                          finalizedBlockHash=snap["finalized"]["hash"])
+            status = call("engine_forkchoiceUpdatedV5", choice, None)["payloadStatus"]
+            assert status["status"] == "SYNCING", status
+
+        choose(initial)
+        advanced = not args.advance
+        while call("eth_blockNumber") != hex(n):
+            if time.monotonic() > deadline:
+                raise TimeoutError("live Snap bootstrap did not reach the recorded Orbit head")
+            if not advanced:
+                progress = call("eth_syncing")
+                if progress and progress.get("highestBlock") == hex(initial):
+                    choose(n)
+                    advanced = True
+            time.sleep(1 if advanced else 0.1)
+        assert advanced and call("eth_syncing") is False
+        bounds = call("eth_capabilities")
+        for key, expected in (("state", pivot), ("receipts", pivot + 1),
+                              ("blocks", max(0, pivot - 256))):
+            assert int(bounds[key]["oldestBlock"], 16) == expected, bounds
+
+    # Restart offline. A full execution fallback or Snap/1 cannot satisfy
+    # both the pivot floor and the pre-pivot block access list checks.
+    with start(directory, args.client, genesis, ["--orbit"]) as call:
+        for tag in ("latest", "safe", "finalized"):
+            block = call("eth_getBlockByNumber", tag, False)
+            assert all(block[k] == snap[tag][k] for k in ("number", "hash", "stateRoot")), tag
+        for i in range(pivot - 31, pivot + 1):
+            bal = call("debug_getRawBlockAccessList", hex(i))
+            assert bal and bal != "0x", i
+        txs = gas = 0
+        for i in range(pivot, n + 1):
+            block = call("eth_getBlockByNumber", hex(i), False)
+            assert block["parentHash"] == rows[i - 1][1]
+            assert rows[i] == [str(int(block["number"], 16)), block["hash"],
+                               str(len(block["transactions"])), str(int(block["gasUsed"], 16)),
+                               block["stateRoot"]], i
+            if i == pivot:
+                continue
+            receipts = call("eth_getBlockReceipts", hex(i))
+            assert [r["transactionHash"] for r in receipts] == block["transactions"], i
+            # Bogota header gas is max(execution gas, state gas). Receipts
+            # accumulate the per-transaction charge in a separate counter.
+            running = 0
+            for receipt in receipts:
+                running += int(receipt["gasUsed"], 16)
+                assert int(receipt["cumulativeGasUsed"], 16) == running, i
+            txs += len(receipts)
+            gas += int(rows[i][3])
+    # Compare all retained pre-pivot BALs and every executed receipt byte
+    # for byte against the unpruned full node, including typed envelopes.
+    def readonly(path):
+        return closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True))
+
+    with readonly(directory / "chain.sqlite") as replica, readonly(args.full_db) as full:
+        for i in range(pivot - 31, n + 1):
+            for prefix in (b"a",) if i <= pivot else (b"a", b"r"):
+                key = prefix + bytes.fromhex(rows[i][1][2:])
+                observed, expected = (db.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
+                                      for db in (replica, full))
+                assert observed and observed == expected, (i, prefix)
+    tail = "\n".join(" ".join(row) for row in rows[pivot:]) + "\n"
+    return dict(genesis=orbit.ANCHOR, initialTarget=initial, head=n, headHash=rows[n][1],
+                pivot=pivot, pivotStateRoot=rows[pivot][4], retainedAccessLists=32,
+                executedBlocks=n - pivot, transactions=txs, gasUsed=gas,
+                pivotThroughHeadSha256=hashlib.sha256(tail.encode("ascii")).hexdigest(),
+                verifiedRowsSha256=snap["matchingImportRowsSha256"],
+                clientSha256=hashlib.sha256(args.client.read_bytes()).hexdigest())
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("client", type=Path)
+    p.add_argument("--verified", type=Path, default=Path(".cache/orbit-node"))
+    p.add_argument("--full-db", type=Path, default=Path(".cache/orbit-node/chain.sqlite"))
+    p.add_argument("--genesis", type=Path, default=Path(".cache/orbit-node/genesis.json"))
+    p.add_argument("--peers", type=Path, default=Path(".cache/orbit-node/peers.txt"))
+    p.add_argument("--transport", type=Path, default=Path("build/eth-rlpx"))
+    p.add_argument("--advance", type=int, default=0, help="advance fork choice by N blocks mid-download")
+    p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--timeout", type=int, default=1200)
+    args = p.parse_args()
+    if not 0 <= args.advance <= 32 or not 1 <= args.jobs <= 64 or args.timeout < 1:
+        p.error("expected 0..32 blocks of advancement, 1..64 jobs and a positive timeout")
+    if not __debug__:
+        p.error("this integration test requires Python assertions")
+    with tempfile.TemporaryDirectory() as tmp:
+        print(json.dumps(check(args, Path(tmp)), indent=2))
