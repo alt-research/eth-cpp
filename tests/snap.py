@@ -159,6 +159,14 @@ def proxy(directory, helper):
                             pending[code + 1] = raw
                         send(parent, code, raw)
                         continue
+                    if mode == "clean" and code in (0x21, 6):
+                        gate = directory / ("hold-range" if code == 0x21 else "hold-body")
+                        if gate.exists():
+                            gate.with_suffix(".ready").touch()
+                            deadline = time.monotonic() + 6
+                            while gate.exists():
+                                assert time.monotonic() < deadline, "waiting for updated fork choice"
+                                time.sleep(0.01)
                     if code == 254:
                         assert raw[1] == (1 if mode in ("legacy", "snap-one") else 2)
                     if code in pending:
@@ -186,7 +194,7 @@ def proxy(directory, helper):
             peer.terminate()
 
 
-def grow(source, gas_limit):
+def grow(source, gas_limit, tip=None):
     parent = source("eth_getBlockByNumber", "latest", False)["hash"]
     # Deploy a contract, set, delete and rewrite its storage during the
     # access-list window. Each block also credits the withdrawal address.
@@ -224,7 +232,55 @@ def grow(source, gas_limit):
     assert source("eth_getCode", CREATED, "latest") == "0x60003560005500"
     assert source("eth_getStorageAt", CREATED, "0x0", hex(BASE + 3)) == ZERO
     assert source("eth_getStorageAt", CREATED, "0x0", "latest") == "0x" + "cd" * 32
+    if tip is not None:
+        tip.extend([payload, [], ZERO, proposal["executionRequests"]])
     return parent
+
+
+def moving_choice(source, root, client, genesis, options, tip):
+    """Pin two different network phases while the CL reports newer heads."""
+    method = "engine_forkchoiceUpdatedV4"
+
+    def update(target, height):
+        block = source("eth_getBlockByNumber", hex(height), False)
+        reply = target(method, fc(block["hash"]), None)
+        assert reply["payloadStatus"]["status"] == "SYNCING", reply
+        return block
+
+    for rewind in (False, True):
+        folder = root / ("retarget-rewind" if rewind else "retarget-forward")
+        folder.mkdir()
+        first = HEIGHT if rewind else HEIGHT - 4
+        last = HEIGHT - 6 if rewind else HEIGHT
+        gates = [root / "hold-range", root / "hold-body"]
+        for gate in gates:
+            gate.with_suffix(".ready").unlink(missing_ok=True)
+            gate.touch()
+        with start(folder, client, genesis, options) as target:
+            update(target, first)
+            deadline = time.monotonic() + 30
+            for index, gate in enumerate(gates):
+                while not gate.with_suffix(".ready").exists():
+                    assert time.monotonic() < deadline, "missing Snap/2 reply"
+                    time.sleep(0.01)
+                assert target("eth_blockNumber") == "0x0"
+                if index and not rewind:
+                    # The newest block is available from the CL before its parent.
+                    pending = target("engine_newPayloadV5", *tip)
+                    assert pending["status"] in ("SYNCING", "ACCEPTED"), pending
+                block = update(target, last if index else first + (-2 if rewind else 2))
+                gate.unlink()
+            while target("eth_blockNumber") != hex(last):
+                assert time.monotonic() < deadline, "changing forkchoice stalled bootstrap"
+                time.sleep(0.05)
+            caps = target("eth_capabilities")
+            # A descendant preserves the original pivot. An older target
+            # must select its own pivot and never publish the stale one.
+            assert caps["state"]["oldestBlock"] == hex(min(first, last) - 64), caps
+            assert target("eth_getBlockByNumber", "latest", False) == block
+            assert target("eth_syncing") is False
+            assert target("eth_getBlockReceipts", "latest") == source("eth_getBlockReceipts", hex(last))
+    print("Snap retained its pivot across two head advances and rejected a stale pivot after rewind")
 
 
 def bad_intermediate_root(source, root, client, genesis, options):
@@ -478,7 +534,8 @@ proxy(Path({str(root)!r}), {str(helper)!r})
                                        "--wallet-key", key]) as source:
         (root / "genesis-hash").write_bytes(data(source("eth_getBlockByNumber", "earliest", False)["hash"]))
         (root / "genesis-header").write_bytes(data(source("debug_getRawHeader", "earliest")))
-        head = grow(source, genesis["gasLimit"])
+        tip = []
+        head = grow(source, genesis["gasLimit"], tip)
         pivot = source("eth_getBlockByNumber", hex(PIVOT), False)
         base = source("eth_getBlockByNumber", hex(BASE), False)
         enode = source("admin_nodeInfo")["enode"]
@@ -598,6 +655,8 @@ proxy(Path({str(root)!r}), {str(helper)!r})
                 if not retry:
                     assert target("eth_getBlockReceipts", "0x1") == source("eth_getBlockReceipts", "0x1")
         print("Unavailable pivot preferred a second provider or executed from genesis")
+        peers.write_text(f"{enode}?discport={30000 + MODES.index('clean')}\n")
+        moving_choice(source, root, client, genesis, options, tip)
         peers.write_text(f"{enode}?discport={30000 + MODES.index('bad-state')}\n")
         bad_intermediate_root(source, root, client, genesis, options)
         pivot_reorg(source, root, client, genesis, helper, peers, staged, replica, head)

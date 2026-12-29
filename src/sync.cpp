@@ -123,10 +123,21 @@ struct Download {
 
     // Hashes are walked *backwards* from an external forkchoice anchor.
     // No peer can choose the branch by advertising a taller chain.
-    std::vector<Header> headers(int64_t height, Hash id, bool defer_validation = false) {
+    std::vector<Header> headers(int64_t height, Hash id, bool defer_validation = false,
+                                const Header *ancestor = nullptr) {
         std::vector<Header> path;
         std::optional<Header> found;
-        while (!(found = known(id))) {
+        // For a moving Snap target, prove a bounded extension of the exact
+        // branch we downloaded. A different branch needs a new pivot.
+        auto lookup = [&](const Hash &hash) -> std::optional<Header> {
+            if (ancestor && ancestor->hash == hash)
+                return *ancestor;
+            return known(hash);
+        };
+        while (!(found = lookup(id))) {
+            if (ancestor && !path.empty() &&
+                (height <= ancestor->number || path.front().number - ancestor->number > 1024))
+                return {};
             require(height != 0, "chain does not connect to local genesis");
             if (fs::exists(file(id))) {
                 Header h;
@@ -151,7 +162,8 @@ struct Download {
                 continue;
             }
             attempt<true>([&](auto &peer) {
-                auto n = height < 0 ? 1 : std::min<uint64_t>(height, 192);
+                const auto count = height < 0 ? 1 : height - (ancestor ? ancestor->number : 0);
+                auto n = std::min<uint64_t>(count, 192);
                 auto request = rlp::encode_tuple(id, n, uint64_t{0}, uint64_t{1});
                 auto data = peer.query(3, request);
                 // Keep verified progress across intermittent empty replies from
@@ -176,11 +188,13 @@ struct Download {
                     id = h.parent_hash;
                     --height;
                     // A reply can extend beyond the common ancestor on a short catch-up.
-                    if (!items.empty() && known(id))
+                    if (!items.empty() && lookup(id))
                         break;
                 }
             });
         }
+        if (ancestor && (found->hash != ancestor->hash || path.size() > 1024))
+            return {};
         auto parent = *found;
         require(defer_validation || height < 0 || parent.number == height, "wrong anchor height");
         std::reverse(path.begin(), path.end());
@@ -500,15 +514,21 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     fs::path pages;
     if (pivot) {
         pages = fs::path(cache).parent_path() / "snap" / hex_data(path[pivot - 1].state_root);
+        // Staged objects are immutable and have no canonical pointers.
+        // A newer FCU can reuse the same pivot, subject to the ancestry
+        // check immediately before installation.
+        auto stopped = [&] {
+            return stop.stop_requested() || sync_target() == Hash{} || db.state_floor || initialized();
+        };
         auto load = [&, read_object = db.state().load](const Hash &id) {
             std::lock_guard read(lock);
-            if (sync_target() != target || stop.stop_requested())
+            if (stopped())
                 throw Missing("superseded snapshot target");
             return read_object(id);
         };
         auto save = [&](const Store &objects) {
             std::lock_guard write(lock);
-            if (sync_target() != target || stop.stop_requested())
+            if (stopped())
                 throw Missing("superseded snapshot target");
             db.save_snapshot_objects(objects);
         };
@@ -543,14 +563,51 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         const size_t first = pivot > snap_history ? pivot - snap_history - 1 : 0;
         if (!first) {
             std::lock_guard write(lock);
-            if (sync_target() != target || stop.stop_requested())
+            if (sync_target() == Hash{} || stop.stop_requested())
                 return;
-            db.stage_snapshot(path);
+            if (sync_target() == target)
+                db.stage_snapshot(path);
         }
         // Reuse the Snap session. A single remote may not accept two dials.
         dl.fetch(std::span(path).subspan(first));
-        std::lock_guard write(lock);
-        if (sync_target() != target || stop.stop_requested())
+        std::unique_lock write(lock);
+        auto confirmed = target;
+        auto parent = path.back();
+        for (unsigned round = 0; sync_target() != confirmed; ++round) {
+            auto head = sync_target();
+            if (head == Hash{} || stop.stop_requested() || round == 4)
+                return;
+            // New payloads may have arrived from the CL before peers serve
+            // them. Copy the contiguous buffered tail while holding the lock.
+            std::vector<Header> buffered;
+            auto cursor = head;
+            while (cursor != parent.hash) {
+                auto it = std::find_if(waiting.begin(), waiting.end(), [&](const Waiting &item) {
+                    return item.block.h.hash == cursor;
+                });
+                if (it == waiting.end())
+                    break;
+                buffered.push_back(it->block.h);
+                cursor = buffered.back().parent_hash;
+                if (buffered.size() > waiting.size())
+                    return;
+            }
+            write.unlock();
+            if (cursor != parent.hash) {
+                auto extension = dl.headers(-1, cursor, false, &parent);
+                if (extension.empty())
+                    return;
+                parent = extension.back();
+            }
+            for (auto it = buffered.rbegin(); it != buffered.rend(); ++it) {
+                validate_header(*it, parent, db.chain);
+                parent = *it;
+            }
+            require(parent.hash == head, "disconnected snapshot target");
+            confirmed = head;
+            write.lock();
+        }
+        if (stop.stop_requested() || db.state_floor || initialized())
             return;
         db.install_snapshot(
             path, pivot, first ? path[first].number : 0, [&](auto hash) { return dl.read_block(hash); },
