@@ -7,7 +7,7 @@ import tempfile
 
 from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
-from tracing import check_mux
+from tracing import check_budgets, check_mux, check_response_budget
 
 
 def install(rpc, parent, attributes):
@@ -75,6 +75,35 @@ def test_calls(rpc):
         dict(stateOverrides={"0x" + "00" * 19 + "04": {"code": "0x00"}}), error=-32000)
     assert rpc("eth_getBlockByNumber", "latest", False) == block
     assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x1"
+
+
+def test_step_limits(client):
+    # Every signed transaction exceeds both capture limits. Reaching an
+    # explicit prefix must not prevent the second transaction from executing.
+    chain = genesis()
+    chain["alloc"][LOG_CONTRACT]["code"] = "0x" + "5f50" * 2050 + "00"
+    with tempfile.TemporaryDirectory() as tmp, start(Path(tmp), client, chain, keep_alive=True) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)
+        block = install(rpc, parent["hash"], attrs(1, [raw for _, raw in LOG_CALLS]))
+        txs = block["transactions"]
+        assert len(txs) == 2
+        queries = [("debug_traceTransaction", txs[1]), ("debug_traceBlockByNumber", "latest"),
+                   ("debug_traceBlockByHash", block["hash"])]
+        for method, key in queries:
+            for opts in [{}, {"limit": 4097}, {"enableMemory": True},
+                         {"enableReturnData": True, "limit": 65}]:
+                error = rpc(method, key, opts, error=-32000)
+                assert "step budget" in error["message"], error
+            reply = rpc(method, key, {"enableMemory": True, "limit": 64})
+            rows = reply if method != "debug_traceTransaction" else [dict(txHash=key, result=reply)]
+            assert [x["txHash"] for x in rows] == ([txs[1]] if method == "debug_traceTransaction" else txs)
+            for row in rows:
+                assert len(row["result"]["structLogs"]) == 64
+                receipt = rpc("eth_getTransactionReceipt", row["txHash"])
+                assert int(receipt["gasUsed"], 16) == row["result"]["gas"]
+        full = rpc("debug_traceTransaction", txs[0], {"limit": 4096})
+        assert len(full["structLogs"]) == 4096 and not full["failed"]
+        assert rpc("eth_getBlockByNumber", "latest", False) == block
 
 
 def test_simulation(rpc):
@@ -249,14 +278,19 @@ if __name__ == "__main__":
     parser.add_argument("binary")
     parser.add_argument("--rattle", type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as root, start(Path(root), args.binary, genesis()) as rpc:
-        test_calls(rpc)
-        check_mux(rpc, bogota=True)
-        print("Bogota block, transaction, call, overrides and transaction index passed")
-        test_simulation(rpc)
-        print("Bogota fork boundary, access lists and multi-block simulations passed")
-        test_precompile_dispatch(rpc)
-        print("Bogota precompile relocation, nested calls and override isolation passed")
+    with tempfile.TemporaryDirectory() as root:
+        with start(Path(root), args.binary, genesis(), keep_alive=True) as rpc:
+            test_calls(rpc)
+            check_mux(rpc, bogota=True)
+            check_budgets(rpc, bogota=True)
+            print("Bogota block, transaction, call, overrides and transaction index passed")
+            test_simulation(rpc)
+            print("Bogota fork boundary, access lists and multi-block simulations passed")
+            test_precompile_dispatch(rpc)
+            print("Bogota precompile relocation, nested calls and override isolation passed")
+        check_response_budget(Path(root), args.binary, genesis())
+        test_step_limits(args.binary)
+        print("Bogota trace timeouts, step limits, response sizes and recovery passed")
     if args.rattle:
         with tempfile.TemporaryDirectory() as root:
             test_frame(Path(root), args.binary, args.rattle)

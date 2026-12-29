@@ -1,5 +1,7 @@
 #include <test/state/system_contracts.hpp>
 #include "trace.hpp"
+#include <cstdlib>
+#include <ostream>
 #include "bogota.hpp"
 #include <test/state/precompiles.hpp>
 #include "interpreter.hpp"
@@ -11,7 +13,172 @@
 #include <evmone/instructions_traits.hpp>
 
 namespace eth {
-extern thread_local bool trace_implicit_stop;
+extern thread_local bool trace_implicit_stop, trace_interrupted;
+// Parse Go duration strings as used by Geth's trace timeout. Stay in integer
+// nanoseconds for whole values and round each fractional part towards zero.
+static std::chrono::nanoseconds trace_duration(std::string_view input) {
+    constexpr auto bad = "invalid trace timeout";
+    const bool negative = input.starts_with('-');
+    if (negative || input.starts_with('+'))
+        input.remove_prefix(1);
+    require(!input.empty(), bad);
+    if (input == "0")
+        return {};
+    uint64_t total = 0;
+    while (!input.empty()) {
+        auto digit = [&] { return !input.empty() && input.front() >= '0' && input.front() <= '9'; };
+        bool any = false;
+        uint64_t whole = 0;
+        while (digit()) {
+            auto d = unsigned(input.front() - '0');
+            require(whole <= (UINT64_MAX - d) / 10, bad);
+            whole = whole * 10 + d;
+            input.remove_prefix(1);
+            any = true;
+        }
+        uint64_t fraction = 0, scale = 1;
+        if (input.starts_with('.')) {
+            input.remove_prefix(1);
+            while (digit()) {
+                if (scale <= UINT64_MAX / 10) {
+                    fraction = fraction * 10 + unsigned(input.front() - '0');
+                    scale *= 10;
+                }
+                input.remove_prefix(1);
+                any = true;
+            }
+        }
+        require(any, bad);
+        auto n = input.find_first_of(".0123456789");
+        auto suffix = input.substr(0, n);
+        input.remove_prefix(suffix.size());
+        const uint64_t unit = suffix == "ns"                                         ? 1
+                              : (suffix == "us" || suffix == "µs" || suffix == "μs") ? 1000
+                              : suffix == "ms"                                       ? 1000000
+                              : suffix == "s"                                        ? 1000000000
+                              : suffix == "m"                                        ? 60000000000
+                              : suffix == "h"                                        ? 3600000000000
+                                                                                     : 0;
+        require(unit != 0, bad);
+        const auto part = uint64_t(intx::uint128{unit} * fraction / scale);
+        require(part <= INT64_MAX - total && whole <= (INT64_MAX - total - part) / unit, bad);
+        total += whole * unit + part;
+    }
+    return std::chrono::nanoseconds(negative ? 0 : total);
+}
+
+thread_local TraceBudget::Clock::time_point TraceBudget::deadline = Clock::time_point::max();
+
+// Geth embeds logger options at the top level. Ethrex accepts them in
+// tracerConfig for opcodeTracer. Besu prioritizes enableMemory when both
+// spellings are present. Normalize before either backend sees the options.
+Json opcode_options(const Json &options) {
+    const auto named = options.value("tracer", "") == "opcodeTracer";
+    auto cfg = Json::object();
+    auto add = [&](const Json &input, bool nested) {
+        for (auto &[key, value] : input.items()) {
+            if (key == "limit") {
+                require(value.is_number_unsigned() && value.get<uint64_t>() <= INT64_MAX,
+                        "expected a nonnegative integer trace limit");
+            } else if (key == "disableStack" || key == "disableStorage" || key == "enableMemory" ||
+                       key == "disableMemory" || key == "enableReturnData") {
+                require(value.is_boolean(), "expected boolean trace option");
+            } else {
+                require(!nested, "unsupported opcode tracer option");
+                continue;
+            }
+            require(!cfg.contains(key) || value == cfg.at(key), "conflicting opcode tracer options");
+            cfg[key] = value;
+        }
+    };
+    add(options, false);
+    if (named && options.contains("tracerConfig") && !options.at("tracerConfig").is_null()) {
+        require(options.at("tracerConfig").is_object(), "expected opcode tracer options");
+        add(options.at("tracerConfig"), true);
+    }
+    if (cfg.contains("disableMemory")) {
+        if (!cfg.contains("enableMemory"))
+            cfg["enableMemory"] = !cfg.at("disableMemory").get<bool>();
+        cfg.erase("disableMemory");
+    }
+    return cfg;
+}
+
+TraceBudget::TraceBudget(const Json &options) : previous(deadline), started(Clock::now()) {
+    require(options.is_object(), "expected trace options");
+    const auto tracer = options.value("tracer", "");
+    if (tracer.empty() || tracer == "opcodeTracer")
+        opcode_options(options);
+    else
+        require(!options.contains("limit"), "limit requires an opcode trace");
+    if (tracer != "opcodeTracer" && options.contains("tracerConfig")) {
+        const auto &cfg = options.at("tracerConfig");
+        require(!cfg.contains("timeout") && !cfg.contains("limit"),
+                "trace budgets must be top-level options");
+    }
+    if (options.contains("overrides") && !options.at("overrides").is_null())
+        throw RpcError(-32000, "trace chain overrides unavailable");
+    const auto duration = options.contains("timeout") && !options.at("timeout").is_null()
+                              ? trace_duration(str(options.at("timeout")))
+                              : std::chrono::seconds(5);
+    if (duration.count() <= 0)
+        throw RpcError(-32000, "execution timeout");
+    deadline =
+        std::min(previous, started + std::min(Clock::time_point::max() - started,
+                                              std::chrono::duration_cast<Clock::duration>(duration)));
+}
+uint64_t TraceBudget::remaining_ns() {
+    if (deadline == Clock::time_point::max())
+        return 0;
+    auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now());
+    if (left.count() <= 0)
+        throw RpcError(-32000, "execution timeout");
+    return uint64_t(left.count());
+}
+size_t TraceBudget::response_limit() {
+    static const auto limit = []() -> size_t {
+        constexpr size_t maximum = 32u << 20;
+        const auto value = std::getenv("ETHCPP_TRACE_BYTES");
+        if (!value)
+            return maximum;
+        auto cap = u64(std::string{value});
+        require(cap > 0 && cap <= maximum, "invalid ETHCPP_TRACE_BYTES");
+        return cap;
+    }();
+    return limit;
+}
+void TraceBudget::charge(size_t &remaining, const Json &value) {
+    check();
+    // Count the actual compact JSON including escaping. Avoid allocating
+    // another copy of a large result just to learn its wire size.
+    struct Counter final : std::streambuf {
+        size_t &left;
+        explicit Counter(size_t &n) : left(n) {}
+        std::streamsize xsputn(const char *, std::streamsize n) override {
+            if (size_t(n) > left)
+                throw RpcError(-32000, "trace exceeds response budget");
+            if ((left >> 16) != ((left - size_t(n)) >> 16))
+                TraceBudget::check();
+            left -= size_t(n);
+            return n;
+        }
+        int_type overflow(int_type ch) override {
+            if (!traits_type::eq_int_type(ch, traits_type::eof()))
+                xsputn(nullptr, 1);
+            return traits_type::not_eof(ch);
+        }
+    } counter{remaining};
+    std::ostream output(&counter);
+    output.exceptions(std::ios::badbit | std::ios::failbit);
+    output << value;
+    check();
+}
+Json TraceBudget::finish(Json item) {
+    auto remaining = response_limit();
+    charge(remaining, item);
+    return item;
+}
+
 void override_block(Header &h, const Json &opts) {
     require(opts.is_object(), "expected block overrides");
     for (auto &[k, v] : opts.items()) {
@@ -167,8 +334,9 @@ class Trace final : public Tracer {
             charge(80);
         selectors[key] = selectors.value(key, 0) + 1;
     }
-    bool calls, top, logs, stack, storage, memory, returndata, include_precompiles;
-    bool bogota = false, frame_tx = false;
+    bool calls, top, logs, stack{}, storage{}, memory{}, returndata{}, include_precompiles;
+    bool bogota = false, frame_tx = false, noop = false, named_opcode = false;
+    size_t ticks = 0, log_bytes = 0, byte_limit = 0;
     size_t step_cap = SIZE_MAX, limit = SIZE_MAX;
     size_t saved_logs = 0, saved_children = 0, saved_index = 0;
     size_t log_index = 0, budget = 32u << 20;
@@ -180,6 +348,7 @@ class Trace final : public Tracer {
                 fn();
             } catch (...) {
                 failure = std::current_exception();
+                trace_interrupted = true;
             }
     }
     void charge(size_t bytes) {
@@ -200,8 +369,12 @@ class Trace final : public Tracer {
         }
         last.key.clear();
         last.returned = 0;
+        if (byte_limit)
+            log_bytes += row.dump().size();
     }
     void on_execution_start(Revision, const evmc_message &m, bytes_view code) noexcept override {
+        if (noop)
+            return;
         guard([&] {
             auto addr = fixed<Address>({m.recipient.bytes, 20});
             ops.emplace_back().code = code;
@@ -309,6 +482,12 @@ class Trace final : public Tracer {
     void on_instruction_start(uint32_t pc, const uint256 *s, int height, int64_t gas,
                               const ExecutionState &st) noexcept override {
         guard([&] {
+            // Poll even with a completed prefix or a tracer that records no
+            // opcodes. The generated dispatch checks the flag after this hook.
+            if ((ticks++ & 255) == 0)
+                TraceBudget::check();
+            if (noop)
+                return;
             auto &op = ops.back();
             uint8_t byte = pc < op.code.size() ? op.code[pc] : 0;
             if (calls) {
@@ -334,7 +513,7 @@ class Trace final : public Tracer {
                 return;
             }
             settle(op, gas, height ? s : nullptr);
-            if (steps.size() >= limit) {
+            if (steps.size() >= limit || (byte_limit && log_bytes > byte_limit)) {
                 op.index = SIZE_MAX;
                 return;
             }
@@ -360,14 +539,18 @@ class Trace final : public Tracer {
                     values.push_back(qty(s[1 - i]));
                 row["stack"] = std::move(values);
             }
-            if (memory && st.memory.size()) {
+            if (named_opcode && !stack)
+                row["stack"] = nullptr;
+            if ((bogota || named_opcode) && memory)
+                row["memSize"] = st.memory.size();
+            if (memory && (bogota || named_opcode || st.memory.size())) {
                 charge(3 * st.memory.size());
                 auto words = Json::array();
                 for (size_t n = st.memory.size(); n >= 32; n -= 32)
                     words.push_back(hex_data({st.memory.end() - n, 32}));
                 row["memory"] = std::move(words);
             }
-            if (returndata && !st.memory.return_data().empty()) {
+            if (returndata && (bogota || named_opcode || !st.memory.return_data().empty())) {
                 charge(2 * st.memory.return_data().size());
                 row["returnData"] = hex_data(st.memory.return_data());
             }
@@ -388,6 +571,8 @@ class Trace final : public Tracer {
         });
     }
     void on_execution_end(const evmc_result &r) noexcept override {
+        if (noop)
+            return;
         guard([&] {
             pending.reset();
             auto &last = ops.back();
@@ -588,7 +773,11 @@ class Trace final : public Tracer {
         auto tracer = opts.value("tracer", std::string{});
         if (tracer == "4byteTracer")
             watch_selectors(tx);
-        if (!four && !tracer.empty() && tracer != "callTracer" && tracer != "flatCallTracer") {
+        noop = tracer == "noopTracer";
+        named_opcode = tracer == "opcodeTracer";
+        if (named_opcode)
+            tracer.clear();
+        if (!noop && !four && !tracer.empty() && tracer != "callTracer" && tracer != "flatCallTracer") {
             if (bogota)
                 throw RpcError(-32000, "unsupported Bogota tracer");
             throw Invalid("unsupported tracer");
@@ -596,19 +785,25 @@ class Trace final : public Tracer {
         calls = !tracer.empty();
         auto cfg = opts.value("tracerConfig", Json::object());
         // flatCallTracer has its own filters, applied by flat_trace().
-        top = four || (tracer == "callTracer" && cfg.value("onlyTopCall", false));
+        top = noop || four || (tracer == "callTracer" && cfg.value("onlyTopCall", false));
         include_precompiles = bogota || tracer != "callTracer" || cfg.value("includePrecompiles", true);
         logs = tracer == "callTracer" && cfg.value("withLog", false);
-        stack = !opts.value("disableStack", false);
-        storage = !opts.value("disableStorage", false);
-        memory = opts.value("enableMemory", false);
-        returndata = opts.value("enableReturnData", false);
-        if (bogota && !calls) {
-            step_cap = memory || returndata ? 64 : 4096;
-            const auto requested = opts.value("limit", uint64_t{0});
-            if (requested && requested <= step_cap)
-                limit = requested;
+        if (!calls) {
+            auto flags = opcode_options(opts);
+            stack = !flags.value("disableStack", false);
+            storage = !flags.value("disableStorage", false);
+            memory = flags.value("enableMemory", false);
+            returndata = flags.value("enableReturnData", false);
+            const auto requested = flags.value("limit", uint64_t{0});
+            if (bogota || named_opcode) {
+                step_cap = memory || returndata ? 64 : 4096;
+                if (requested && requested <= step_cap)
+                    limit = requested;
+            } else
+                byte_limit = requested;
         }
+        if (noop)
+            return;
         is_create = !tx.to;
         auto hash = digest(rlp::encode_tuple(tx.sender, tx.nonce));
         contract = fixed<Address>({hash.bytes + 12, 20});
@@ -627,14 +822,17 @@ class Trace final : public Tracer {
                           TraceExecution execution) {
         auto p = std::make_unique<Trace>(tx, opts, rev, execution);
         active = p.get();
+        trace_interrupted = false;
         trace_implicit_stop = true;
-        vm.execute = run;
+        if (!p->noop)
+            vm.execute = run;
         vm.add_tracer(std::move(p));
         return *active;
     }
     void check() const {
         if (failure)
             std::rethrow_exception(failure);
+        TraceBudget::check();
     }
     void set_log_index(size_t base) { log_index = base; }
     void frame_logs(bool rollback) {
@@ -672,11 +870,14 @@ class Trace final : public Tracer {
         if (active == this) {
             active = nullptr;
             trace_implicit_stop = false;
+            trace_interrupted = false;
         }
     }
     Json result(const TransactionReceipt &r) {
         if (failure)
             std::rethrow_exception(failure);
+        if (noop)
+            return Json::object();
         if (four)
             return std::move(selectors);
         auto output = r.output;
@@ -711,6 +912,7 @@ class Trace final : public Tracer {
 Json trace_tx(World &world, const Header &h, History &history, const Transaction &tx,
               const BlobParams &blobs, const Json &opts, bool apply, size_t *base, const Hash &id,
               size_t index, TraceExecution execution) {
+    TraceBudget::check();
     TransactionProperties props{};
     if (execution.frame.empty()) {
         const StateView &view = execution.call_validation ? *execution.call_validation : world;
@@ -767,9 +969,16 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     if (!execution.frame.empty()) {
         FrameTrace observer{exec, [&](bool rollback) { trace.frame_logs(rollback); }};
         const StateView &view = prestate ? static_cast<const StateView &>(reads) : world;
-        r = execute_frame(view, h, OrbitHashes{history}, execution.frame, h.gas_limit, h.gas_limit,
-                          max_blob_gas_per_block(blobs), 0, &observer)
-                .receipt;
+        try {
+            r = execute_frame(view, h, OrbitHashes{history}, execution.frame, h.gas_limit, h.gas_limit,
+                              max_blob_gas_per_block(blobs), 0, &observer)
+                    .receipt;
+        } catch (...) {
+            // A stopped verifier can look like a failed approval to the
+            // transaction runner. Prefer the original tracer error.
+            trace.check();
+            throw;
+        }
     } else if (execution.bogota)
         r = bogota_transition(world, h, history, tx, exec, props, execution.call_validation != nullptr);
     else
@@ -795,6 +1004,8 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
             bogota_calls(result, h.rev, opts.value("tracerConfig", Json::object()));
         return result;
     }
+    if (children.contains("noopTracer"))
+        out["noopTracer"] = Json::object();
     if (children.contains("4byteTracer"))
         out["4byteTracer"] = trace.take_selectors();
     if (children.contains("callTracer") || children.contains("flatCallTracer")) {
@@ -809,8 +1020,6 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
             out["callTracer"] = std::move(tree);
         }
     }
-    if (out.dump().size() > (32u << 20))
-        throw RpcError(-32000, "mux trace exceeds response budget");
     return out.is_null() ? Json::object() : std::move(out);
 }
 
@@ -823,6 +1032,7 @@ size_t replay_prefix(World &world, const Header &h, History &history, const Blob
     history.check();
     size_t logs = 0;
     for (auto &raw : prefix) {
+        TraceBudget::check();
         auto tx = signed_transaction(raw, h.rev);
         auto valid = validate_transaction(world, h, tx, h.rev, h.gas_limit, h.gas_limit,
                                           max_blob_gas_per_block(blobs));
@@ -848,6 +1058,7 @@ size_t replay_native_bogota(World &world, const Header &h, History &history, con
     size_t logs = 0;
     const auto capacity = max_blob_gas_per_block(blobs);
     for (auto &raw : prefix) {
+        TraceBudget::check();
         TransactionReceipt receipt;
         if (raw.front() == 6)
             receipt =
@@ -874,6 +1085,7 @@ size_t replay_native_bogota(World &world, const Header &h, History &history, con
 Json Node::trace_past(std::string_view method, const Json &params) {
     require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
     auto opts = params.size() == 2 ? params.at(1) : Json::object();
+    TraceBudget request(opts);
     bool one = method == "debug_traceTransaction";
     Hash id{}, wanted_tx{};
     if (one) {
@@ -890,6 +1102,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     if (!h.number)
         throw RpcError(-32000, "genesis is not traceable");
     auto rules = db.chain.at(h.timestamp);
+    if (rules.bogota)
+        request.bogota();
     auto parent = db.header(h.parent_hash);
     h.parent_timestamp = parent.timestamp;
     if (h.excess_blob_gas)
@@ -904,20 +1118,28 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         while (start < block.txs.size() && transaction_id(block.txs[start]) != wanted_tx)
             ++start;
     size_t prior_logs = 0;
+    TraceBudget::check();
     const auto prefix = std::span{block.txs}.first(start);
     if (rules.bogota) {
 #ifdef ETHCPP_BOGOTA
         if (one && start == block.txs.size())
             throw RpcError(-32000, "transaction not found");
-        return trace_bogota(store, history, parent.state_root, block, rules.blob, opts, nullptr,
-                            one ? std::optional{start} : std::nullopt);
+        return TraceBudget::finish(trace_bogota(store, history, parent.state_root, block, rules.blob,
+                                                opts, nullptr,
+                                                one ? std::optional{start} : std::nullopt));
 #else
         prior_logs = replay_native_bogota(world, h, history, rules.blob, prefix);
 #endif
     } else
         prior_logs = replay_prefix(world, h, history, rules.blob, prefix);
     auto results = Json::array();
-    size_t budget = 32u << 20;
+    size_t budget = TraceBudget::response_limit();
+    if (!one) {
+        const auto punctuation = block.txs.empty() ? 2 : block.txs.size() + 1;
+        if (budget < punctuation)
+            throw RpcError(-32000, "block trace exceeds response budget");
+        budget -= punctuation;
+    }
     for (size_t i = start; i < block.txs.size(); ++i) {
         auto &raw = block.txs[i];
         auto hash = transaction_id(raw);
@@ -935,15 +1157,13 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         if (opts.value("tracer", "") == "flatCallTracer")
             item = flat_trace(h, hash, i, item, opts.value("tracerConfig", Json::object()));
         if (one)
-            return item;
-        auto size = item.dump().size();
-        if (size > budget)
-            throw RpcError(-32000, "block trace exceeds response budget");
-        budget -= size;
+            return TraceBudget::finish(std::move(item));
         results.push_back({{"txHash", hex_data(hash)}, {"result", std::move(item)}});
+        TraceBudget::charge(budget, results.back());
     }
     if (one)
         throw RpcError(-32000, "transaction not found");
+    TraceBudget::check();
     return results;
 }
 } // namespace eth

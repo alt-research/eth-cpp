@@ -41,6 +41,7 @@ impl Call {
         block: &Block,
         call: Option<&ethrex_common::types::GenericTransaction>,
         index: Option<usize>,
+        cancel: &(dyn Fn() -> bool + Sync),
     ) -> Result<std::collections::BTreeMap<usize, (u64, bool)>, Box<dyn std::error::Error>> {
         use ethrex_common::types::Transaction;
         let mut result = std::collections::BTreeMap::new();
@@ -50,12 +51,13 @@ impl Call {
                 let nonce = vm.get_account_nonce(tx.from)?;
                 let frame = tx.to_frame_transaction(self.chain, nonce, U256::zero())?;
                 let report = vm
-                    .execute_tx_simulate(
+                    .execute_tx_simulate_with_cancel(
                         &Transaction::FrameTransaction(frame),
                         &block.header,
                         &mut 0,
                         tx.from,
                         &Default::default(),
+                        Some(cancel),
                     )
                     .map_err(|e| format!("frame simulation: {e:?}"))?;
                 result.insert(0, (report.gas_spent, report.is_success()));
@@ -68,8 +70,11 @@ impl Call {
             });
             if let Some((end, _)) = last {
                 let mut vm = vm.clone();
-                vm.rerun_block(block, Some(0))?;
+                vm.rerun_block_with_cancel(block, Some(0), Some(cancel))?;
                 for (i, tx) in txs.iter().enumerate().take(end + 1) {
+                    if cancel() {
+                        return Err("execution timeout".into());
+                    }
                     let (_, report) =
                         vm.execute_tx(tx, &block.header, &mut 0, tx.sender(&NativeCrypto)?)?;
                     if matches!(tx, Transaction::FrameTransaction(_)) {
@@ -92,8 +97,15 @@ impl Call {
         };
         use ethrex_vm::tracing::OpcodeTracerConfig;
 
+        let started = std::time::Instant::now();
         let args: serde_json::Value =
             serde_json::from_slice(unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) })?;
+        // The C++ request owner supplies the remaining time on each entry,
+        // including separate prestate and call tree passes for a mux trace.
+        let nanos = args["timeoutNanos"]
+            .as_u64()
+            .ok_or("missing trace timeout")?;
+        let cancel = || nanos != 0 && started.elapsed().as_nanos() >= u128::from(nanos);
         let opts = &args["options"];
         let tracer = opts["tracer"].as_str().unwrap_or("");
         let flag = |key: &str| opts["tracerConfig"][key].as_bool().unwrap_or(false);
@@ -107,7 +119,7 @@ impl Call {
             .transpose()?;
         let index = args["index"].as_u64().map(|i| i as usize);
         let usage = if tracer == "callTracer" || tracer.is_empty() {
-            self.frame_usage(vm, block, call.as_ref(), index)?
+            self.frame_usage(vm, block, call.as_ref(), index, &cancel)?
         } else {
             Default::default()
         };
@@ -128,10 +140,13 @@ impl Call {
         // suppresses descendant frames in the returned tree.
         if tracer == "callTracer" && index.is_none() && call.is_none() {
             for (i, (_, frames)) in vm
-                .trace_block_calls(block, only_top, with_log)?
+                .trace_block_calls_with_cancel(block, only_top, with_log, Some(&cancel))?
                 .into_iter()
                 .enumerate()
             {
+                if cancel() {
+                    return Err("execution timeout".into());
+                }
                 serde_json::to_writer(&mut buffer, &call_result(i, frames)?)?;
                 buffer.emit(self);
             }
@@ -147,9 +162,12 @@ impl Call {
         if call.is_none() {
             // Replay the pre-block system calls and any preceding transactions
             // against the parent trie. Never consume the target's post-state.
-            vm.rerun_block(block, Some(0))?;
+            vm.rerun_block_with_cancel(block, Some(0), Some(&cancel))?;
             let mut cumulative = 0;
             for tx in block.body.transactions.iter().take(start) {
+                if cancel() {
+                    return Err("execution timeout".into());
+                }
                 let (receipt, _) = vm.execute_tx(
                     tx,
                     &block.header,
@@ -160,20 +178,43 @@ impl Call {
             }
         }
         for i in start..end {
+            if cancel() {
+                return Err("execution timeout".into());
+            }
             match tracer {
                 "callTracer" => {
                     let frames = if let Some(tx) = &call {
-                        vm.trace_call_calls(&block.header, tx, only_top, with_log, 0)?
+                        vm.trace_call_calls_with_cancel(
+                            &block.header,
+                            tx,
+                            only_top,
+                            with_log,
+                            0,
+                            Some(&cancel),
+                        )?
                     } else {
-                        vm.trace_tx_calls(block, i, only_top, with_log, log_base)?
+                        vm.trace_tx_calls_with_cancel(
+                            block,
+                            i,
+                            only_top,
+                            with_log,
+                            log_base,
+                            Some(&cancel),
+                        )?
                     };
                     serde_json::to_writer(&mut buffer, &call_result(i, frames)?)?;
                 }
                 "prestateTracer" => {
                     let result = if let Some(tx) = &call {
-                        vm.trace_call_prestate(&block.header, tx, diff, empty)?
+                        vm.trace_call_prestate_with_cancel(
+                            &block.header,
+                            tx,
+                            diff,
+                            empty,
+                            Some(&cancel),
+                        )?
                     } else {
-                        vm.trace_tx_prestate(block, i, diff, empty)?
+                        vm.trace_tx_prestate_with_cancel(block, i, diff, empty, Some(&cancel))?
                     };
                     match result {
                         PrestateResult::Prestate(state) => {
@@ -181,6 +222,23 @@ impl Call {
                         }
                         PrestateResult::Diff(state) => serde_json::to_writer(&mut buffer, &state)?,
                     }
+                }
+                "noopTracer" => {
+                    // LEVM has no separate no-op hook. Retain only the first
+                    // step without snapshots, execute in the usual trace mode,
+                    // and discard the result (including EVM reverts).
+                    let cfg = OpcodeTracerConfig {
+                        disable_stack: true,
+                        disable_storage: true,
+                        limit: 1,
+                        ..Default::default()
+                    };
+                    if let Some(tx) = &call {
+                        vm.trace_call_opcodes_with_cancel(&block.header, tx, cfg, Some(&cancel))?;
+                    } else {
+                        vm.trace_tx_opcodes_with_cancel(block, i, cfg, Some(&cancel))?;
+                    }
+                    io::Write::write_all(&mut buffer, b"{}")?;
                 }
                 "" => {
                     let mut cfg: OpcodeTracerConfig = serde_json::from_value(opts.clone())?;
@@ -198,9 +256,9 @@ impl Call {
                         refund: false,
                     };
                     let mut result = if let Some(tx) = &call {
-                        vm.trace_call_opcodes(&block.header, tx, cfg)?
+                        vm.trace_call_opcodes_with_cancel(&block.header, tx, cfg, Some(&cancel))?
                     } else {
-                        vm.trace_tx_opcodes(block, i, cfg)?
+                        vm.trace_tx_opcodes_with_cancel(block, i, cfg, Some(&cancel))?
                     };
                     if let Some(&(spent, success)) = usage.get(&i) {
                         result.gas_used = spent;

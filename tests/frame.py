@@ -236,6 +236,14 @@ def policy(root, client):
         trace = rpc("debug_traceCall", request, "latest", opts)
         assert [s["op"] for s in trace["structLogs"]] == [
             "PUSH0", "POP", "STOP", "PUSH1", "PUSH0", "PUSH0", "APPROVE"]
+        assert rpc("debug_traceCall", request, "latest", dict(opts, tracer="noopTracer")) == {}
+        # Tracing a verifier still enforces its timeout after the prefix
+        # has filled. Aborting must leave the original approval unaffected.
+        looping = dict(request, frames=[dict(proof, executionGas="0x400000"), approval])
+        stopped = dict(timeout="1ms", limit=1, stateOverrides={verifier: {"code": "0x5b5f56"}})
+        error = rpc("debug_traceCall", looping, "latest", stopped, error=-32000)
+        assert error["message"] == "execution timeout", error
+        assert rpc("debug_traceCall", request, "latest", opts) == trace
         opts["stateOverrides"][verifier]["code"] = "0x6001545000"
         rpc("debug_traceCall", request, "latest", opts, error=-32000)
         print("Custom VERIFY contracts and expiry", block["hash"])

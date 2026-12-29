@@ -8,11 +8,13 @@ Json mux_options(const Json &opts) {
     require(children.is_object(), "expected mux tracer configuration");
     for (auto &[name, config] : children.items()) {
         require(name == "callTracer" || name == "flatCallTracer" || name == "4byteTracer" ||
-                    name == "prestateTracer",
+                    name == "prestateTracer" || name == "noopTracer",
                 "unsupported mux child tracer");
         if (config.is_null())
             config = Json::object();
         require(config.is_object(), "expected child tracer configuration");
+        require(!config.contains("timeout") && !config.contains("limit"),
+                "mux budgets belong to the request");
         for (auto key : {"onlyTopCall", "withLog", "includePrecompiles", "convertParityErrors",
                          "diffMode", "includeEmpty", "disableCode", "disableStorage"})
             if (config.contains(key))
@@ -100,6 +102,7 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
         return value;
     };
     for (auto &[addr, keys] : reads.touched) {
+        TraceBudget::check();
         auto acc = world.get_account(addr);
         if (!empty && (!acc || (!acc->nonce && !acc->balance &&
                                 acc->code_hash == evmone::state::Account::EMPTY_CODE_HASH)))
@@ -112,6 +115,7 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
     if (!diff)
         return pre;
     for (auto &[addr, keys] : reads.touched) {
+        TraceBudget::check();
         auto id = hex_data(addr);
         if (!world.get_account(addr)) {
             // An account created and destroyed in this transaction has
@@ -164,6 +168,7 @@ Json flat_trace(const Header &h, const Hash &id, size_t index, const Json &root,
     auto out = Json::array();
     auto include = cfg.value("includePrecompiles", false);
     auto walk = [&](auto &self, const Json &f, const Json &path) -> void {
+        TraceBudget::check();
         auto kind = str(f.at("type"));
         bool create = kind.starts_with("CREATE"), suicide = kind == "SELFDESTRUCT";
         Json action = {

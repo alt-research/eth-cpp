@@ -3,7 +3,7 @@
 The authenticated JSON-RPC endpoint supports `debug_traceCall`, `debug_traceTransaction`,
 `debug_traceBlockByHash` and `debug_traceBlockByNumber`. The default trace contains
 opcode steps. Named tracers include `callTracer`, `flatCallTracer`,
-`prestateTracer`, `4byteTracer` and `muxTracer`. Historical queries require the corresponding
+`prestateTracer`, `4byteTracer`, `opcodeTracer`, `noopTracer` and `muxTracer`. Historical queries require the corresponding
 state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
 `ETHCPP_NATIVE_BOGOTA=1` when serving with the experimental
 [C++ backend](frames.md) built with `-DBOGOTA=OFF`.
@@ -37,12 +37,61 @@ This request traces a call immediately before transaction 1 of the latest block.
 | `flatCallTracer` | `convertParityErrors` and `includePrecompiles` (default false) |
 | `prestateTracer` | `diffMode`, `includeEmpty`, `disableStorage` and `disableCode`. The first two are mutually exclusive. |
 | `4byteTracer` | Returns selector and trailing input length counts. Contract creations and precompiles are excluded. |
-| `muxTracer` | A map from one or more of the four tracer names above to their option objects. An empty map returns an empty object. |
+| `noopTracer` | Executes and validates the request, then returns an empty object per transaction. |
+| `muxTracer` | A map from one or more of the five tracer names above to their option objects. An empty map returns an empty object. |
+| `opcodeTracer` | An Ethrex-style standalone opcode trace. Put step capture options inside `tracerConfig`. |
 
 Flat traces keep CALLCODE and DELEGATECALL frames targeting precompiles.
 The ordinary precompile filter applies to CALL and STATICCALL. A block-number
 override of the selected height plus one allows BLOCKHASH to return the
 selected block's hash.
+
+## Time, step and response limits
+
+All four trace methods accept a top-level `timeout` in
+[Geth's duration format](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L1004).
+The default is five seconds. The deadline covers one request, including
+prefix replay and all mux children. Bogota caps the duration at 60 seconds
+as in [pinned Ethrex](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/networking/rpc/tracing.rs#L50).
+Invalid durations return `-32602`. Non-positive durations and expired requests
+return `-32000` with `execution timeout`.
+
+The native tracer checks time every 256 instructions, even after collecting
+a requested prefix. LEVM polls its cancellation callback on jumps. Untraced
+prefix transactions, system calls, protocol verifiers, precompiles and
+LEVM's extra historical frame gas pass can finish their current operation
+before the timeout is reported. A deadline therefore bounds which results
+the server accepts. An individual operation can delay the error response.
+
+This example requests the first 32 opcode steps with memory snapshots.
+
+```json
+{
+  "timeout": "750ms",
+  "tracer": "opcodeTracer",
+  "tracerConfig": {"limit": 32, "enableMemory": true, "disableStack": true}
+}
+```
+
+* For the default opcode logger, put `disableStack`, `disableStorage`,
+  `enableMemory`, `enableReturnData` and `limit` at the top level.
+  Besu's `disableMemory` is also accepted. An explicit `enableMemory` takes
+  precedence. With stack capture disabled the default logger omits the
+  field and the named Ethrex tracer returns `"stack": null`.
+* For `opcodeTracer` and for Bogota's default logger, `limit` counts steps
+  per transaction. The maximum is 4,096 steps, or 64 with memory or return
+  data capture. With an explicit positive limit at or below the maximum,
+  the VM finishes execution and returns the requested prefix with the final
+  gas and status. Without such a limit, exceeding the maximum returns an
+  error. Before Bogota, the default logger follows
+  [Geth's byte-based limit](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/logger/logger.go#L362)
+  and keeps the first step that takes the accumulated size past the limit.
+* The compact JSON result has a 32 MiB ceiling. This includes block array
+  punctuation, transaction wrappers, all mux results and the final flat
+  trace expansion. The outer JSON-RPC envelope is separate. Exceeding the
+  ceiling returns `-32000`. Native capture also uses conservative size
+  estimates. LEVM limits its serialized intermediate data to 32 MiB per
+  trace pass. These limits concern trace data, and peak VM memory can be higher.
 
 ## Combining tracers
 
@@ -128,10 +177,6 @@ precompile but cannot have its own override in the same block.
 
 Current limits apply to the Bogota path.
 
-* Each opcode trace can retain up to 4,096 steps, or 64 with memory or return
-  data capture. An explicit smaller `limit` requests a prefix. Otherwise
-  exceeding the cap returns an error. LEVM trace data shares a 32 MiB
-  serialization allowance across all transactions in a request.
 * Precompile overrides are limited to `eth_simulateV1`. Direct
   `blobBaseFee` overrides and unsigned `authority` entries in block
   simulations are unsupported. A trace timestamp override cannot cross
@@ -149,6 +194,7 @@ launching the client or fixture runner.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
+| `ETHCPP_TRACE_BYTES` | `33554432` | Lower the compact JSON result limit for all trace methods. The accepted range is 1 to 33,554,432 bytes. |
 | `ETHCPP_RPC_GAS_CAP` | `50000000` | Caps gas for local calls, tracing calls and estimation. In a multi-block simulation the remaining allowance decreases by gas used across all calls and blocks. A higher cap permits more work per request. |
 | `ETHCPP_LEGACY_LOGS` | unset | Set to `1` to omit `blockTimestamp` from stored receipt and filtered logs for older RPC consumers. |
 
@@ -182,7 +228,9 @@ ETHCPP_LEGACY_LOGS=1 ETHCPP_RLPX="$PWD/.cache/rpc-spec/eth-rlpx" \
 For Bogota, CTest selects the configured backend. The standard test
 imports a two-transaction block across the fork boundary and compares the
 state, receipt, request and block access list commitments with simulation.
-It also checks nested calls to a relocated precompile, address conflicts
+It checks trace interruption and recovery on one connection, exact response
+size boundaries, 4,096-step and 64-step capture limits, nested calls to a
+relocated precompile, address conflicts
 and isolation across simulated blocks. The optional eth-rattle check reads its original `KEY_REQUEST` and
 `genesis-1.json`, imports four blocks, and reproduces block four from block
 three with `eth_simulateV1`. It checks the full block, transaction identifiers,

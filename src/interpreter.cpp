@@ -3,6 +3,7 @@
 
 namespace eth {
 thread_local bool trace_implicit_stop = false;
+thread_local bool trace_interrupted = false;
 AnalysisCache::Entry AnalysisCache::get(View code) {
     if (code.size() < 64 || code.size() > max_size)
         return {};

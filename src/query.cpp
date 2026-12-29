@@ -325,6 +325,9 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
     return tx;
 }
 Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace) {
+    std::optional<TraceBudget> request;
+    if (trace)
+        request.emplace(*trace);
     const size_t max_params = trace ? 2 : access_list ? 3 : 4;
     require(!args.empty() && args.size() <= max_params && args.at(0).is_object(),
             "expected call, optional block and supported overrides");
@@ -334,6 +337,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         throw RpcError(trace ? -32000 : -32001, "Unknown block");
     auto h = db.header(hash);
     const auto rules = db.chain.at(h.timestamp);
+    if (trace && rules.bogota)
+        request->bogota();
     for (auto &[k, v] : call.items()) {
         if (rules.bogota && (k == "frames" || k == "maxFee" || k == "nonceKeys"))
             continue;
@@ -443,7 +448,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             Block b;
             b.h = h;
             auto input = bogota_input(gas_limit());
-            return trace_bogota(store, history, state.commit(), b, rules.blob, *trace, &input);
+            return TraceBudget::finish(
+                trace_bogota(store, history, state.commit(), b, rules.blob, *trace, &input));
         }
 #endif
     }
@@ -457,7 +463,11 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (frame) {
         if (db.chain.legacy_queues)
             throw RpcError(-32000, "frames require Hegota devnet 1");
-        return frame_call(call, h, state, history, rules.blob, limit, estimate, access_list, trace);
+        auto item =
+            frame_call(call, h, state, history, rules.blob, limit, estimate, access_list, trace);
+        if (trace)
+            return TraceBudget::finish(std::move(item));
+        return item;
     }
 #endif
     auto tx = frame ? Transaction{} : parse_call(call, h, state, access_list);
@@ -487,8 +497,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             trace_tx(state, h, history, tx, rules.blob, *trace, false, nullptr, {}, 0,
                      {.bogota = rules.bogota, .call_validation = rules.bogota ? &validation : nullptr});
         if (trace->value("tracer", "") == "flatCallTracer")
-            return flat_trace(h, {}, 0, result, trace->value("tracerConfig", Json::object()));
-        return result;
+            result = flat_trace(h, {}, 0, result, trace->value("tracerConfig", Json::object()));
+        return TraceBudget::finish(std::move(result));
     }
     auto run = [&](const StateView &view, TransactionProperties props) {
 #ifndef ETHCPP_BOGOTA

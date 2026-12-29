@@ -191,6 +191,7 @@ impl Call {
             }
             return Ok(());
         }
+        let started = std::time::Instant::now();
         let mut senders = Vec::new();
         let mut blobs = Vec::new();
         for tx in &block.body.transactions {
@@ -217,7 +218,12 @@ impl Call {
         if self.mode == 7 {
             self.simulate_block(&mut vm, block)?;
         } else if self.mode == 6 {
-            vm.rerun_block(&block, Some(block.body.transactions.len()))?;
+            // Prefix replay is synchronous. LEVM checks this callback between
+            // signed transactions, before starting the next one.
+            let nanos: u64 =
+                serde_json::from_slice(unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) })?;
+            let cancel = || nanos != 0 && started.elapsed().as_nanos() >= u128::from(nanos);
+            vm.rerun_block_with_cancel(&block, Some(block.body.transactions.len()), Some(&cancel))?;
         } else if self.mode == 1 {
             if block.body.transactions.len() != 1 {
                 return Err("state test needs one transaction".into());

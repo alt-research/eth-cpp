@@ -1,8 +1,29 @@
 #pragma once
 #include "node.hpp"
+#include <chrono>
 #include <set>
 #include <span>
 namespace eth {
+// One monotonic deadline for prefix replay, every mux child and response
+// construction. The synchronous VM callbacks see only this request's budget.
+class TraceBudget {
+    using Clock = std::chrono::steady_clock;
+    static thread_local Clock::time_point deadline;
+    Clock::time_point previous, started;
+
+  public:
+    explicit TraceBudget(const Json &);
+    ~TraceBudget() { deadline = previous; }
+    TraceBudget(const TraceBudget &) = delete;
+    TraceBudget &operator=(const TraceBudget &) = delete;
+    void bogota() { deadline = std::min(deadline, started + std::chrono::seconds(60)); }
+    static uint64_t remaining_ns();
+    static void check() { (void)remaining_ns(); }
+    static size_t response_limit();
+    static void charge(size_t &, const Json &);
+    static Json finish(Json);
+};
+
 // Record reads at the state boundary, including reads from reverted frames.
 // All callbacks crossing EVMC remain noexcept.
 struct AccessRecorder final : StateView {
@@ -37,6 +58,7 @@ struct AccessRecorder final : StateView {
 Json trace_state(AccessRecorder &, const StateDiff &, const Json &, bool);
 Json flat_trace(const Header &, const Hash &, size_t, const Json &, const Json &);
 Json mux_options(const Json &);
+Json opcode_options(const Json &);
 void filter_mux_calls(Json &, Revision, const Json &);
 uint64_t rpc_gas_budget();
 Transaction parse_call(const Json &, Header &, World &, bool,

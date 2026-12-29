@@ -273,6 +273,8 @@ struct Context {
                         rpc.size()};
         auto raw = b.encode();
         auto status = bogota_execute(&call, raw.data(), raw.size());
+        if (mode == Mode::Trace || mode == Mode::Prefix)
+            TraceBudget::check();
         if (failure)
             std::rethrow_exception(failure);
         if (status == 1)
@@ -434,7 +436,7 @@ void replay_bogota_prefix(Store &store, const Hash &root, World &world, History 
                           size_t count, const BlobParams &bp) {
     block.txs.resize(count);
     Context ctx(store, history, root);
-    ctx.run(block, bp, Mode::Prefix);
+    ctx.run(block, bp, Mode::Prefix, std::to_string(TraceBudget::remaining_ns()));
     history.check();
     world.apply(ctx.updates);
 }
@@ -460,26 +462,32 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
             options["tracerConfig"] = std::move(config);
             auto rows = trace_bogota(store, history, root, block, bp, options, call, index);
             for (size_t i = 0; i < (single ? 1 : block.txs.size()); ++i) {
+                TraceBudget::check();
                 auto &item = single ? rows : rows.at(i).at("result");
                 auto &target = single ? out : out.at(i).at("result");
                 process(target, item, index.value_or(i));
-                const auto used = target.dump().size();
-                if (used > remaining)
-                    throw RpcError(-32000, "mux trace exceeds response budget");
-                remaining -= used;
+                TraceBudget::charge(remaining, target);
             }
         };
         if (children.contains("prestateTracer"))
             collect("prestateTracer", children.at("prestateTracer"), [](Json &result, Json &row, size_t) {
                 result["prestateTracer"] = std::move(row);
             });
-        if (children.empty() || children.contains("callTracer") || children.contains("flatCallTracer") ||
+        if (children.contains("noopTracer")) {
+            if (single)
+                out["noopTracer"] = Json::object();
+            else
+                for (auto &tx : out)
+                    tx["result"]["noopTracer"] = Json::object();
+        }
+        // Even a no-output request executes and validates its transaction.
+        if (children.empty() || (children.size() == 1 && children.contains("noopTracer")))
+            collect("noopTracer", Json::object(), [](Json &, Json &, size_t) {});
+        if (children.contains("callTracer") || children.contains("flatCallTracer") ||
             children.contains("4byteTracer")) {
             auto cfg = children.value("callTracer", Json::object());
             const bool full = children.contains("flatCallTracer") || children.contains("4byteTracer");
             Json capture = full ? Json{{"withLog", cfg.value("withLog", false)}} : cfg;
-            if (children.empty())
-                capture["onlyTopCall"] = true;
             // Recount the complete aggregate, including any prestate rows.
             remaining = 32u << 20;
             collect("callTracer", std::move(capture), [&](Json &result, Json &tree, size_t i) {
@@ -516,13 +524,16 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
     Json args = {{"options", opts}};
     for (auto name : {"stateOverrides", "blockOverrides", "txIndex"})
         args["options"].erase(name);
-    if (tracer == "flatCallTracer" || tracer == "4byteTracer") {
+    const bool named_opcode = tracer == "opcodeTracer";
+    if (tracer.empty() || named_opcode)
+        args["options"] = opcode_options(opts);
+    else if (tracer == "flatCallTracer" || tracer == "4byteTracer") {
         args["options"]["tracer"] = "callTracer";
         args["options"]["tracerConfig"] = Json::object();
     } else if (tracer == "prestateTracer") {
         require(!config.value("diffMode", false) || !config.value("includeEmpty", false),
                 "cannot use diffMode with includeEmpty");
-    } else if (tracer != "callTracer" && !tracer.empty())
+    } else if (tracer != "callTracer" && tracer != "noopTracer" && !tracer.empty())
         throw RpcError(-32000, "unsupported Bogota tracer");
     if (call)
         args["call"] = *call;
@@ -531,6 +542,7 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
     Context ctx(store, history, root);
     try {
         ctx.traces = Json::array();
+        args["timeoutNanos"] = TraceBudget::remaining_ns();
         ctx.run(block, bp, Mode::Trace, args.dump());
     } catch (const Invalid &e) {
         history.check();
@@ -540,6 +552,7 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
     if (ctx.traces.size() != (call || index ? 1 : block.txs.size()))
         throw Missing("incomplete LEVM traces");
     for (size_t i = 0; i < ctx.traces.size(); ++i) {
+        TraceBudget::check();
         auto &item = ctx.traces[i];
         auto id = call ? Hash{} : transaction_id(block.txs[index.value_or(i)]);
         if (tracer == "4byteTracer") {
@@ -550,8 +563,8 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
             visit_calls(item, block.h.rev, nullptr);
         else if (tracer == "flatCallTracer")
             item = flat_trace(block.h, id, index.value_or(i), item, config);
-        if (tracer.empty()) {
-            const bool hide_stack = opts.value("disableStack", false);
+        if (tracer.empty() || named_opcode) {
+            const bool hide_stack = !named_opcode && opts.value("disableStack", false);
             for (auto &step : item.at("structLogs")) {
                 if (hide_stack)
                     step.erase("stack");

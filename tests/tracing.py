@@ -1,5 +1,7 @@
 """In-process chain fixtures for native tracing and eth_simulateV1."""
+import json
 import os
+from unittest.mock import patch
 from pathlib import Path
 import tempfile
 
@@ -88,6 +90,114 @@ def check_mux(rpc, bogota=False):
         query("muxTracer", bad, error=-32602)
 
 
+
+def check_budgets(rpc, *, bogota):
+    block = rpc("eth_getBlockByNumber", "latest", False)
+    tx = {"from": SENDER, "to": CONTRACT}
+    target = block["transactions"][-1]
+    methods = [("debug_traceCall", tx, "latest"), ("debug_traceTransaction", target),
+               ("debug_traceBlockByHash", block["hash"]), ("debug_traceBlockByNumber", "latest")]
+    for method, *params in methods:
+        for opts in [dict(timeout=""), dict(timeout="forever"), dict(timeout="5"),
+                     dict(timeout="1e3s"), dict(timeout="9223372036854775808ns"),
+                     dict(timeout=3), dict(limit=-1), dict(limit=1.25), dict(limit="1"),
+                     dict(disableStack=1), dict(tracer="callTracer", limit=2),
+                     dict(tracer="callTracer", tracerConfig={"timeout": "1s"}),
+                     dict(tracer="opcodeTracer", tracerConfig={"limit": -1}),
+                     dict(tracer="opcodeTracer", tracerConfig={"timeout": "1ms"}),
+                     dict(tracer="opcodeTracer", limit=3, tracerConfig={"limit": 1}),
+                     dict(tracer="muxTracer", tracerConfig={"callTracer": {"limit": 2}})]:
+            rpc(method, *params, opts, error=-32602)
+        for expired in ("0", "-1.5s", "1ns"):
+            msg = rpc(method, *params, {"timeout": expired}, error=-32000)
+            assert msg["message"] == "execution timeout", msg
+        noop = rpc(method, *params, dict(timeout="+0h1m.25s100µs", tracer="noopTracer"))
+        if method.startswith("debug_traceBlock"):
+            assert noop == [dict(txHash=h, result={}) for h in block["transactions"]]
+        else:
+            assert noop == {}
+        named = dict(tracer="opcodeTracer", tracerConfig={"limit": 2, "disableStack": True})
+        reply = rpc(method, *params, named)
+        if method.startswith("debug_traceBlock"):
+            reply = reply[-1]["result"]
+        # CONTRACT has no code until overridden below.
+        if method != "debug_traceCall":
+            assert len(reply["structLogs"]) == 2
+            assert all(step["stack"] is None for step in reply["structLogs"])
+    mux = dict(tracer="muxTracer", tracerConfig={"noopTracer": {}, "callTracer": {}})
+    result = rpc("debug_traceTransaction", target, mux)
+    assert result["noopTracer"] == {}
+    assert result["callTracer"] == rpc("debug_traceTransaction", target, {"tracer": "callTracer"})
+    assert rpc("debug_traceCall", tx, "latest", dict(
+        tracer="muxTracer", tracerConfig={"noopTracer": {}})) == {"noopTracer": {}}
+
+    # Stopping collection after a prefix must still run the remaining EVM
+    # instructions. Keep the same HTTP connection for the next untraced call.
+    overrides = {CONTRACT: {"code": "0x602a5f5260205ff3"}}
+    opts = dict(timeout="1.5s", stateOverrides=overrides)
+    complete = rpc("debug_traceCall", tx, "latest", opts)
+    short = rpc("debug_traceCall", tx, "latest", dict(opts, limit=2))
+    n = 2 if bogota else 1  # Ethrex counts steps, Geth counts serialized bytes.
+    assert short == dict(complete, structLogs=complete["structLogs"][:n])
+    assert int(short["returnValue"], 16) == 42
+    enabled = rpc("debug_traceCall", tx, "latest", dict(opts, enableMemory=True))
+    assert enabled == rpc("debug_traceCall", tx, "latest", dict(opts, disableMemory=False))
+    assert complete == rpc("debug_traceCall", tx, "latest", dict(opts, disableMemory=True))
+    assert enabled == rpc("debug_traceCall", tx, "latest", dict(
+        opts, disableMemory=True, enableMemory=True))
+    named = dict(opts, tracer="opcodeTracer", tracerConfig={
+        "limit": 2, "disableStack": True, "enableMemory": True, "enableReturnData": True})
+    result = rpc("debug_traceCall", tx, "latest", named)
+    assert len(result["structLogs"]) == 2 and result["returnValue"] == short["returnValue"]
+    for step in result["structLogs"]:
+        assert step["memory"] == [] and step["memSize"] == 0
+        assert step["returnData"] == "0x" and step["stack"] is None
+    if bogota:
+        steps = rpc("debug_traceCall", tx, "latest", dict(
+            opts, enableMemory=True, enableReturnData=True))["structLogs"]
+        assert steps[0]["memSize"] == 0 and steps[0]["memory"] == []
+        assert steps[-1]["memSize"] == 32 and steps[-1]["memory"] == [short["returnValue"]]
+        assert all(step["returnData"] == "0x" for step in steps)
+        for tracer in [dict(limit=1), dict(tracer="opcodeTracer", tracerConfig={"limit": 2}),
+                       dict(tracer="noopTracer"), dict(tracer="callTracer"),
+                       dict(tracer="prestateTracer"), mux]:
+            looping = dict(tracer, timeout="2ms", stateOverrides={CONTRACT: {"code": "0x5b5f56"}})
+            error = rpc("debug_traceCall", tx, "latest", looping, error=-32000)
+            assert error["message"] == "execution timeout", error
+            assert rpc("eth_call", tx, "latest", overrides) == short["returnValue"]
+            assert rpc("debug_traceCall", tx, "latest", opts) == complete
+
+
+def check_response_budget(folder, client, genesis):
+    # The existing chain has exactly two transactions. The compact no-op
+    # block response is one byte over this limit including its final ']'.
+    hashes = ["0x" + "00" * 32] * 2
+    rows = [dict(txHash=h, result={}) for h in hashes]
+    encoded = json.dumps(rows, separators=(",", ":"))
+    with patch.dict(os.environ, ETHCPP_TRACE_BYTES=str(len(encoded) - 1)):
+        with start(folder, client, genesis, keep_alive=True) as rpc:
+            block = rpc("eth_getBlockByNumber", "latest", False)
+            txid = block["transactions"][-1]
+            call = {"from": SENDER, "to": CONTRACT, "input": "0x" + "23" * 32}
+            for method, args in [("debug_traceTransaction", [txid]),
+                                 ("debug_traceCall", [call, "latest"])]:
+                assert rpc(method, *args, {"tracer": "noopTracer"}) == {}
+                for opts in [dict(tracer="callTracer", tracerConfig={"withLog": True}),
+                             dict(tracer="flatCallTracer"),
+                             dict(tracer="muxTracer", tracerConfig={"callTracer": {}})]:
+                    err = rpc(method, *args, opts, error=-32000)
+                    assert "response budget" in err["message"], err
+            for key in ["ByHash", "ByNumber"]:
+                selector = block["hash"] if key == "ByHash" else "latest"
+                err = rpc("debug_traceBlock" + key, selector, {"tracer": "noopTracer"}, error=-32000)
+                assert "response budget" in err["message"], err
+            assert rpc("eth_call", call, "latest") == "0x"
+    with patch.dict(os.environ, ETHCPP_TRACE_BYTES=str(len(encoded))):
+        with start(folder, client, genesis) as rpc:
+            expected = [dict(txHash=h, result={}) for h in block["transactions"]]
+            assert rpc("debug_traceBlockByNumber", "latest", {"tracer": "noopTracer"}) == expected
+
+
 def check_transfers(rpc):
     # One real log, a transfer, a reverted child (including its log), and
     # SELFDESTRUCT to a beneficiary. A second transaction reverts at the root.
@@ -146,7 +256,7 @@ def check_delegation(rpc):
 
 
 def check_prefix(folder):
-    with start(folder, genesis=extended_genesis()) as rpc:
+    with start(folder, genesis=extended_genesis(), keep_alive=True) as rpc:
         genesis = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         args = {"from": SENDER, "to": CONTRACT}
         rpc("debug_traceCall", args, "earliest", {"txIndex": "0x0"}, error=-32000)
@@ -193,6 +303,9 @@ def check_prefix(folder):
             assert row["result"]["flatCallTracer"][0]["transactionPosition"] == i
             assert row["result"]["callTracer"]["logs"][0]["index"] == hex(i * 2)
 
+        check_budgets(rpc, bogota=False)
+
+    check_response_budget(folder, None, extended_genesis())
     os.environ["ETHCPP_LEGACY_LOGS"] = "1"
     with start(folder, genesis=extended_genesis()) as rpc:
         old = rpc("eth_getLogs", {"blockHash": block["blockHash"]})

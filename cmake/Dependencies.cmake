@@ -208,11 +208,20 @@ patch_evmone("if (INTX_UNLIKELY(tracer != nullptr))\n    {"
 patch_evmone("if (offset < state.code.size())  // Skip STOP from code padding."
     "if (offset < state.code.size() || eth::trace_implicit_stop)"
     dispatch_source "${dispatch_source}")
+# EVMC tracer callbacks are noexcept. Stop only the traced interpreter
+# instance, then rethrow the saved RPC error after leaving the VM.
+patch_evmone("offset, position.stack_end - 1, stack_height, gas, state);"
+    [=[offset, position.stack_end - 1, stack_height, gas, state);
+                if (INTX_UNLIKELY(eth::trace_interrupted))
+                {
+                    state.status = EVMC_FAILURE;
+                    return gas;
+                }]=] dispatch_source "${dispatch_source}")
 list(REMOVE_ITEM vm_sources "${dispatch_path}")
 set(dispatch_path "${CMAKE_CURRENT_BINARY_DIR}/orbit_dispatch.cpp")
 list(APPEND vm_sources "${dispatch_path}")
 file(GENERATE OUTPUT "${dispatch_path}"
-    CONTENT "namespace eth { extern thread_local bool trace_implicit_stop; }\n#include \"${PROJECT_SOURCE_DIR}/include/orbit_vouch.hpp\"\n${dispatch_source}")
+    CONTENT "namespace eth { extern thread_local bool trace_implicit_stop, trace_interrupted; }\n#include \"${PROJECT_SOURCE_DIR}/include/orbit_vouch.hpp\"\n${dispatch_source}")
 set_source_files_properties("${dispatch_path}" PROPERTIES INCLUDE_DIRECTORIES "${evm}/lib/evmone")
 list(REMOVE_ITEM vm_sources "${host_path}")
 list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp")
