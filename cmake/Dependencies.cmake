@@ -105,11 +105,16 @@ patch_evmone("default:\n            state.status = EVMC_UNDEFINED_INSTRUCTION;"
 patch_evmone("TARGET_OP_UNDEFINED:\n    state.status = EVMC_UNDEFINED_INSTRUCTION;"
     "TARGET_OP_UNDEFINED:\n    if (eth::Vouches::step(position, stack_bottom, gas, state)) goto* cgoto_table[*position.code_it];"
     dispatch_source "${dispatch_source}")
+# Our RPC tracer also reports the implicit STOP reached after running
+# off the end of bytecode. Do not send it to evmone's own built-in tracers.
+patch_evmone("if (offset < state.code.size())  // Skip STOP from code padding."
+    "if (offset < state.code.size() || eth::trace_implicit_stop)"
+    dispatch_source "${dispatch_source}")
 list(REMOVE_ITEM vm_sources "${dispatch_path}")
 set(dispatch_path "${CMAKE_CURRENT_BINARY_DIR}/orbit_dispatch.cpp")
 list(APPEND vm_sources "${dispatch_path}")
 file(GENERATE OUTPUT "${dispatch_path}"
-    CONTENT "#include \"${PROJECT_SOURCE_DIR}/include/orbit_vouch.hpp\"\n${dispatch_source}")
+    CONTENT "namespace eth { extern thread_local bool trace_implicit_stop; }\n#include \"${PROJECT_SOURCE_DIR}/include/orbit_vouch.hpp\"\n${dispatch_source}")
 set_source_files_properties("${dispatch_path}" PROPERTIES INCLUDE_DIRECTORIES "${evm}/lib/evmone")
 list(REMOVE_ITEM vm_sources "${host_path}")
 list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp")
@@ -127,6 +132,14 @@ function(adapt_state unit before after)
         message(FATAL_ERROR "evmone ${unit} adapter no longer matches")
     endif()
     string(REPLACE "${before}" "${after}" adapted "${original}")
+    if(unit STREQUAL "state")
+        # A pre-Prague EF0100 prefix is ordinary (invalid) code, including at
+        # the top level of a simulated or historical transaction.
+        patch_evmone("const auto delegate = get_delegate_address(host, msg.recipient);"
+            "if (rev < Revision::PRAGUE) return true;
+        const auto delegate = get_delegate_address(host, msg.recipient);"
+            adapted "${adapted}")
+    endif()
     set(output "${CMAKE_CURRENT_BINARY_DIR}/adapted_${unit}.cpp")
     file(GENERATE OUTPUT "${output}" CONTENT "#include <evmone/delegation.hpp>\n${adapted}")
     set_source_files_properties("${output}" PROPERTIES INCLUDE_DIRECTORIES "${evm}/test/state")

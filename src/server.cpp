@@ -169,6 +169,10 @@ Node::Node(const Json &spec, View chain_rlp, unsigned workers) : db(":memory:"),
     while (!chain_rlp.empty()) {
         try {
             auto b = Block::decode(take(chain_rlp).raw, db.chain);
+            if (parent.number == 0 && b.h.number == 0) {
+                require(b.h.hash==parent.hash && b.txs.empty() && b.uncles.empty(),"genesis does not match test chain");
+                continue;
+            }
             require(b.h.parent_hash == parent.hash, "disconnected test chain");
             if (parent.rev < Revision::PARIS && spec.at("config").contains("terminalTotalDifficulty")) {
                 auto threshold = quantity(spec.at("config").at("terminalTotalDifficulty"));

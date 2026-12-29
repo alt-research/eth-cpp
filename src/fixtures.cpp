@@ -17,16 +17,6 @@ struct TestHistory final : BlockHashes {
 Rules state_rules(const std::string &fork, const Json &cfg, uint64_t timestamp) {
     return Chain::fixture(Json{{"network", fork}, {"config", cfg}}).at(timestamp);
 }
-// Standalone transaction fixtures assume mainnet's chain ID. Supply the
-// signed nonce and an unlimited balance to isolate state-independent checks.
-struct Funded final : StateView {
-    uint64_t nonce = 0;
-    std::optional<Account> get_account(const Address &) const noexcept override {
-        return Account{nonce, ~uint256{}, evmone::state::Account::EMPTY_CODE_HASH, false};
-    }
-    bytes get_account_code(const Address &) const noexcept override { return {}; }
-    Bytes32 get_storage(const Address &, const Bytes32 &) const noexcept override { return {}; }
-};
 void transaction_case(const Json &test, const std::string &fork, const Json &expected) {
     Json cfg = {{"chainid", "0x1"}, {"blobSchedule", Json::object()}};
     const Chain mainnet;
@@ -38,7 +28,20 @@ void transaction_case(const Json &test, const std::string &fork, const Json &exp
     cfg["blobSchedule"][fork] = {{"target", blob.target},
                                  {"max", blob.max},
                                  {"baseFeeUpdateFraction", blob.base_fee_update_fraction}};
-    auto rev = state_rules(fork, cfg, 0).rev;
+    // These historical names have the same envelope and intrinsic gas rules.
+    auto network = fork == "EIP150"           ? "TangerineWhistle"
+                   : fork == "EIP158"         ? "SpuriousDragon"
+                   : fork == "Constantinople" ? "ConstantinopleFix"
+                   : fork == "Cancnun"        ? "Cancun"
+                                              : fork;
+    if (network == "Cancun" && fork != network) {
+        auto schedule = mainnet.at(mainnet.cancun).blob;
+        cfg["blobSchedule"]["Cancun"] = {{"target", schedule.target},
+                                         {"max", schedule.max},
+                                         {"baseFeeUpdateFraction", schedule.base_fee_update_fraction}};
+        blob = schedule;
+    }
+    auto rev = state_rules(network, cfg, 0).rev;
     auto raw = data_of(test.at("txbytes"));
 #ifdef ETHCPP_BOGOTA
     if (fork == "Bogota" && !raw.empty() && raw.front() == 6) {
@@ -59,29 +62,17 @@ void transaction_case(const Json &test, const std::string &fork, const Json &exp
         return;
     }
 #endif
-    Transaction tx;
-    int64_t intrinsic = 0;
+    Address sender;
+    int64_t intrinsic;
     try {
-        tx = signed_transaction(raw, rev);
-        Funded funded;
-        funded.nonce = tx.nonce;
-        BlockInfo h;
-        h.chain_id = 1;
-        h.blob_base_fee = 0;
-        h.gas_limit = INT64_MAX;
-        auto check = validate_transaction(funded, h, tx, rev, h.gas_limit, h.gas_limit,
-                                          max_blob_gas_per_block(blob));
-        if (auto e = std::get_if<std::error_code>(&check))
-            throw Invalid(e->message());
-        auto &gas = std::get<TransactionProperties>(check);
-        intrinsic = tx.gas_limit - gas.execution_gas_limit - gas.state_gas_limit;
+        intrinsic = inspect_envelope(raw, rev, blob, sender);
     } catch (const Invalid &) {
         if (expected.contains("exception"))
             return;
         throw;
     }
     require(!expected.contains("exception"), "accepted a transaction expected to fail");
-    require(field<Address>(expected.at("sender")) == tx.sender, "sender");
+    require(field<Address>(expected.at("sender")) == sender, "sender");
     require(field<Hash>(expected.at("hash")) == digest(raw), "transaction hash");
     require(u64(expected.at("intrinsicGas")) == uint64_t(intrinsic), "intrinsic gas");
 }

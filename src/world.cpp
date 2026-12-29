@@ -98,6 +98,43 @@ Bytes32 World::get_storage(const Address &a, const Bytes32 &k) const noexcept {
         return it->second;
     });
 }
+// Confined to the scratch World and Store of a simulation.
+void World::overrides(const Json &items) {
+    require(items.is_object(), "expected account overrides");
+    for (auto &[address, options] : items.items()) {
+        require(options.is_object() && !(options.contains("state") && options.contains("stateDiff")),
+                "incompatible state overrides");
+        auto &c = access(fixed<Address>(unhex(address)));
+        if (!c.record)
+            c.record.emplace();
+        auto &r = *c.record;
+        for (auto &[key, value] : options.items()) {
+            if (key == "balance")
+                r.info.balance = quantity(value);
+            else if (key == "nonce")
+                r.info.nonce = u64(value);
+            else if (key == "code")
+                r.info.code_hash = store.save(data_of(value));
+            else if (key == "state" || key == "stateDiff") {
+                require(value.is_object(), "invalid storage override");
+                if (key == "state") {
+                    c.slots.clear();
+                    c.dirty.clear();
+                    r.storage = EMPTY_MPT_HASH;
+                    r.info.has_storage = false;
+                }
+                for (auto &[slot, v] : value.items()) {
+                    auto word = field<Bytes32>(v);
+                    c.dirty[fixed<Bytes32>(unhex(slot))] = word;
+                    if (word != Bytes32{})
+                        r.info.has_storage = true;
+                }
+            } else
+                throw Invalid("unknown state override");
+        }
+        c.changed = true;
+    }
+}
 void World::apply(const StateDiff &d) {
     check();
     for (auto &a : d.deleted_accounts) {

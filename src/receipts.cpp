@@ -55,9 +55,9 @@ struct LogFilter {
     Group<Address> addresses;
     std::vector<Group<Bytes32>> topics;
     explicit LogFilter(const Json &j) {
-        if (j.contains("address"))
+        if (j.contains("address") && !j.at("address").is_null())
             addresses.parse(j.at("address"));
-        if (j.contains("topics")) {
+        if (j.contains("topics") && !j.at("topics").is_null()) {
             auto &list = j.at("topics");
             require(list.is_array() && list.size() <= 4, "bad topics");
             for (auto &item : list) {

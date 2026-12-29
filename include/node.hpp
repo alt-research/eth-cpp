@@ -101,7 +101,8 @@ class Node {
     Json fees(const std::string &, const Json &);
     Json proof(const Json &);
     Json witness(const Hash &);
-    Json simulate(const Json &, bool, bool access_list = false);
+    Json simulate(const Json &, bool, bool access_list = false, const Json *trace = nullptr);
+    Json trace_past(std::string_view, const Json &);
     Json bodies(const Json &, bool, unsigned);
     Json logs(const Json &);
     Json submit(const Json &, unsigned);

@@ -114,7 +114,8 @@ Hash Node::resolve_tag(const Json &j) {
 }
 Json Node::submit(const Json &params, unsigned version) {
     auto &j = params.at(0);
-    if (version < 5 && (j.contains("slotNumber") || j.contains("blockAccessList")))
+    if (version < 5 && ((j.contains("slotNumber") && !j.at("slotNumber").is_null()) ||
+                        (j.contains("blockAccessList") && !j.at("blockAccessList").is_null())))
         throw RpcError(-32602, "Amsterdam fields require newPayloadV5");
     auto rev = db.chain.at(u64(j.at("timestamp"))).rev;
     if (version != payload_version(rev))
@@ -435,6 +436,15 @@ Json Node::request(const std::string &method, const Json &params) {
         return fees(method, params);
     if (method == "eth_getProof")
         return proof(params);
+    if (method == "debug_traceCall") {
+        require(params.size() >= 1 && params.size() <= 3, "expected call, block and options");
+        auto options = params.size() == 3 ? params.at(2) : Json::object();
+        return simulate(Json::array({params.at(0), params.size() >= 2 ? params.at(1) : Json("latest")}),
+                        false, false, &options);
+    }
+    if (method == "debug_traceTransaction" || method == "debug_traceBlockByNumber" ||
+        method == "debug_traceBlockByHash")
+        return trace_past(method, params);
     if (method == "eth_call" || method == "eth_estimateGas" || method == "eth_createAccessList")
         return simulate(params, method == "eth_estimateGas", method == "eth_createAccessList");
     if (auto v = version("engine_newPayloadV", '5'))

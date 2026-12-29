@@ -58,6 +58,45 @@ def testcases(p):
         yield vector
 
 
+def normalized(value):
+    if isinstance(value, list):
+        return [normalized(entry) for entry in value]
+    if isinstance(value, str) and value.startswith("#"):
+        value = int(value[1:])
+    if isinstance(value, int):
+        return "0x" + value.to_bytes((value.bit_length()+7)//8, "big").hex()
+    return "0x" + value.encode().hex()
+
+
+def external(refs):
+    # Port of the assertions in ethrex/test/tests/cmd/decode_tests.rs.
+    folder = refs / "ethrex"
+    path = folder / "fixtures/blockchain/chain.rlp"
+    hashes = re.findall(r'H256::from_str\("(0x[0-9a-f]{64})"\)',
+                        (folder / "test/tests/cmd/decode_tests.rs").read_text())
+    if len(hashes) != 3:
+        raise ValueError("review changed Ethrex decode assertions")
+    yield path, [dict(chain=path.read_bytes().hex(), count=20, hashes=dict(zip(["1","2","20"],hashes)))]
+    for path in sorted((refs / "tests/RLPTests").rglob("*.json")):
+        cases = []
+        for case in json.loads(path.read_text()).values():
+            vector = dict(rlp=case["out"], invalid=case["in"] == "INVALID")
+            if case["in"] not in ("VALID", "INVALID"):
+                vector["value"] = normalized(case["in"])
+            cases.append(vector)
+        yield path, cases
+    for path in sorted((refs / "tests/TrieTests").glob("*secure*json")):
+        cases = []
+        for case in json.loads(path.read_text()).values():
+            entries = case["in"]
+            if isinstance(entries,dict):
+                entries = entries.items()
+            def as_hex(text):
+                return text if text and text.startswith("0x") else normalized(text or "")
+            cases.append(dict(trie=[[as_hex(k),as_hex(v)] for k,v in entries],root=case["root"]))
+        yield path, cases
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("runner", type=Path)
@@ -87,6 +126,13 @@ def main():
                 rows.append(json.dumps(dict(row, id=f"{name}:{i}")))
                 total[source] += 1
             files[source] += 1
+    for path, cases in external(args.refs):
+        name = str(path.relative_to(args.refs))
+        source = name.split("/")[0]
+        for i, row in enumerate(cases):
+            rows.append(json.dumps(dict(row, id=f"{name}:{i}")))
+            total[source] += 1
+        files[source] += 1
     result = subprocess.run([args.runner.resolve()], input="\n".join(rows) + "\n", text=True,
                             stdout=subprocess.PIPE)
     if result.returncode not in (0, 1):

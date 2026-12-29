@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "trace.hpp"
 #include "bogota.hpp"
 #include "interpreter.hpp"
 #include <test/state/precompiles.hpp>
@@ -61,7 +62,6 @@ Json Node::proof(const Json &args) {
     }
     return response;
 }
-namespace {
 std::string revert_reason(View data) {
     std::string text = "execution reverted";
     if (data.size() >= 68 && intx::be::unsafe::load<uint32_t>(data.data()) == 0x08c379a0 &&
@@ -76,48 +76,20 @@ std::string revert_reason(View data) {
     return text;
 }
 
-// Record reads at the state boundary, including reads from reverted frames.
-// All callbacks crossing EVMC remain noexcept.
-struct AccessRecorder final : StateView {
-    World &base;
-    mutable std::map<Address, std::set<Bytes32>> touched;
-    mutable std::exception_ptr failure;
-    explicit AccessRecorder(World &state) : base(state) {}
-    void note(const Address &a, const Bytes32 *slot = nullptr) const noexcept {
-        try {
-            auto &keys = touched[a];
-            if (slot)
-                keys.insert(*slot);
-        } catch (...) {
-            failure = std::current_exception();
-        }
-    }
-    std::optional<Account> get_account(const Address &a) const noexcept override {
-        note(a);
-        return base.get_account(a);
-    }
-    bytes get_account_code(const Address &a) const noexcept override {
-        note(a);
-        return base.get_account_code(a);
-    }
-    Bytes32 get_storage(const Address &a, const Bytes32 &k) const noexcept override {
-        note(a, &k);
-        return base.get_storage(a, k);
-    }
-};
+namespace {
 Address created(const Transaction &tx) {
     auto hash = digest(rlp::encode_tuple(tx.sender, tx.nonce));
     return fixed<Address>({hash.bytes + 12, 20});
 }
 } // namespace
 
-Json Node::simulate(const Json &args, bool estimate, bool access_list) {
+Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace) {
     require(!args.empty() && args.size() <= 2 && args.at(0).is_object(),
             "expected call and optional block");
     const auto &call = args.at(0);
     auto hash = resolve_tag(args.size() == 2 ? args.at(1) : Json("latest"));
     if (!db.has(hash))
-        throw RpcError(-32001, "Unknown block");
+        throw RpcError(trace ? -32000 : -32001, "Unknown block");
     auto h = db.header(hash);
     const auto rules = db.chain.at(h.timestamp);
     for (auto &[k, v] : call.items()) {
@@ -144,6 +116,17 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list) {
     }
     auto store = db.state();
     World state(store, h.state_root);
+    if (trace) {
+        require(trace->is_object(), "expected trace options");
+        if (trace->contains("stateOverrides"))
+            state.overrides(trace->at("stateOverrides"));
+        if (trace->contains("blockOverrides"))
+            override_block(h, trace->at("blockOverrides"));
+        if (trace->contains("txIndex"))
+            throw Invalid("txIndex not supported");
+    }
+    if (h.rev < Revision::PARIS)
+        h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
     Transaction tx{};
     // RPC calls infer the envelope from the supplied fields. A bare type
     // hint alone does not introduce fees, authorizations, or blobs.
@@ -154,7 +137,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list) {
     if (h.rev < Revision::LONDON && (call.contains("maxFeePerGas") ||
                                       call.contains("maxPriorityFeePerGas")))
         throw RpcError(-32000, "dynamic fees unavailable before London");
-    if (call.contains("accessList") || access_list)
+    if (h.rev < Revision::LONDON && (call.contains("accessList") || access_list))
         tx.type = T::access_list;
     if (call.contains("maxFeePerBlobGas") || call.contains("blobVersionedHashes")) {
         if (h.rev < Revision::CANCUN || !call.contains("blobVersionedHashes") ||
@@ -220,6 +203,10 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list) {
         if (call.contains("maxPriorityFeePerGas"))
             tx.max_priority_gas_price = quantity(call.at("maxPriorityFeePerGas"));
     }
+    if (tx.max_priority_gas_price > tx.max_gas_price)
+        throw RpcError(-32000, "priority fee exceeds max fee");
+    if (rules.bogota && access_list && call.contains("frames"))
+        throw RpcError(-32000, "frame access list unavailable");
     // A zero-price simulation does not debit the sender for gas.
     if (!rules.bogota && !tx.max_gas_price && !tx.max_priority_gas_price)
         h.base_fee = 0;
@@ -234,6 +221,12 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list) {
             limit = uint64_t(affordable);
     }
     auto &[vm, context] = interpreter();
+    if (trace) {
+        if (rules.bogota)
+            throw RpcError(-32000, "Bogota tracing unavailable");
+        tx.gas_limit = limit;
+        return trace_tx(state, h, history, tx, rules.blob, *trace, false);
+    }
     if (access_list) {
         AccessRecorder trace(state);
         auto to = tx.to.value_or(created(tx));

@@ -10,14 +10,36 @@ Hash transaction_id(View raw) {
     return digest(raw);
 }
 void Chain::test_schedule(const Json &cfg) {
-    R last = R::FRONTIER;
-    schedule.emplace_back(0, last);
-    for (auto [key, rev] : std::initializer_list<std::pair<const char *, R>>{
-             {"homesteadBlock", R::HOMESTEAD}, {"eip150Block", R::TANGERINE_WHISTLE},
-             {"eip158Block", R::SPURIOUS_DRAGON}, {"byzantiumBlock", R::BYZANTIUM},
-             {"constantinopleBlock", R::PETERSBURG}, {"petersburgBlock", R::PETERSBURG},
-             {"istanbulBlock", R::ISTANBUL}, {"berlinBlock", R::BERLIN},
-             {"londonBlock", R::LONDON}, {"mergeNetsplitBlock", R::PARIS}}) {
+    // Historic fixture chains can use fork-specific EIP-7840 schedules.
+    if (cfg.contains("blobSchedule")) {
+        const auto &blobs = cfg.at("blobSchedule");
+        for (std::string fork : {"cancun", "prague", "osaka", "bpo1", "bpo2", "amsterdam"}) {
+            auto key = fork + "Time";
+            if (!cfg.contains(key) || !blobs.contains(fork))
+                continue;
+            auto &entry = blobs.at(fork);
+            auto target = u64(entry.at("target")), max = u64(entry.at("max")),
+                 fraction = u64(entry.at("baseFeeUpdateFraction"));
+            require(target <= max && max && max <= UINT16_MAX && fraction && fraction <= UINT32_MAX,
+                    "invalid fixture blob schedule");
+            test_blob_schedule[u64(cfg.at(key))] = {uint16_t(target), uint16_t(max),
+                                                    uint32_t(fraction)};
+        }
+    }
+    if (cfg.contains("terminalTotalDifficulty") && quantity(cfg.at("terminalTotalDifficulty")) == 0)
+        return;
+    schedule.emplace_back(0, R::FRONTIER);
+    for (auto [key, rev] :
+         std::initializer_list<std::pair<const char *, R>>{{"homesteadBlock", R::HOMESTEAD},
+                                                           {"eip150Block", R::TANGERINE_WHISTLE},
+                                                           {"eip158Block", R::SPURIOUS_DRAGON},
+                                                           {"byzantiumBlock", R::BYZANTIUM},
+                                                           {"constantinopleBlock", R::PETERSBURG},
+                                                           {"petersburgBlock", R::PETERSBURG},
+                                                           {"istanbulBlock", R::ISTANBUL},
+                                                           {"berlinBlock", R::BERLIN},
+                                                           {"londonBlock", R::LONDON},
+                                                           {"mergeNetsplitBlock", R::PARIS}}) {
         if (!cfg.contains(key))
             continue;
         auto at = u64(cfg.at(key));
@@ -45,6 +67,16 @@ Rules Chain::at(uint64_t t) const {
         return *fixed_rules;
     if (t < cancun)
         return {t < shanghai ? R::PARIS : R::SHANGHAI, {0, 0, 1}};
+    if (!test_blob_schedule.empty()) {
+        auto after = test_blob_schedule.upper_bound(t);
+        if (after != test_blob_schedule.begin()) {
+            auto rev = t < prague      ? R::CANCUN
+                       : t < osaka     ? R::PRAGUE
+                       : t < amsterdam ? R::OSAKA
+                                       : R::AMSTERDAM;
+            return {rev, std::prev(after)->second};
+        }
+    }
     if (t < prague)
         return {R::CANCUN, {3, 6, 3338477}};
     auto rev = t < osaka ? R::PRAGUE : (t < amsterdam ? R::OSAKA : R::AMSTERDAM);

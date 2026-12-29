@@ -46,6 +46,7 @@ class World final : public StateView {
             std::rethrow_exception(failure);
     }
     void apply(const StateDiff &);
+    void overrides(const Json &);
     Hash commit(unsigned jobs = 1);
 };
 } // namespace eth

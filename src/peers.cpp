@@ -14,6 +14,11 @@ uint8_t type(View raw) {
     return raw.front() >= 0xc0 ? 0 : raw.front();
 }
 
+bool take_first_is_list(View raw) {
+    auto body = single_list(raw.substr(1));
+    return take(body).is_list;
+}
+
 Hash network_id(View raw) {
     if (raw.front() == 3 || raw.front() == 6) {
         auto envelope = single_list(raw.substr(1));
@@ -257,7 +262,8 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 auto kind = type(raw);
                 require(tx.is_list == (kind == 0) && raw.size() <= max_tx, "bad wire envelope");
                 if (code == 2)
-                    require(kind != 3 && kind != 6, "blob or frame broadcast without announcement");
+                    require(kind != 3 && (kind != 6 || !take_first_is_list(raw)),
+                            "blob broadcast without announcement");
                 auto hash = network_id(raw);
                 if (code == 10) {
                     // Missing transactions can be omitted, but replies must

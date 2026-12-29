@@ -45,11 +45,10 @@ Address sender(const Transaction &tx, View raw, Revision rev) {
 // storage reads and writes are included in the same final BAL index.
 StateDiff orbit_requests(World &world, const Header &h, History &history, std::vector<Requests> &out,
                          bool legacy) {
-    const auto queues = legacy
-        ? std::array{0x0000a087e18201adfab5f03b33cb571f7e158344_address,
-                     0x00001d225e8c1148b8f9c412a514727f9808ee20_address}
-        : std::array{0x8874c93c00294137fc7f76089058d1cdf40a8483_address,
-                                0xb02e5e352e1abbd14ebb6968110cac90270b8483_address};
+    const auto queues = legacy ? std::array{0x0000a087e18201adfab5f03b33cb571f7e158344_address,
+                                            0x00001d225e8c1148b8f9c412a514727f9808ee20_address}
+                               : std::array{0x8874c93c00294137fc7f76089058d1cdf40a8483_address,
+                                            0xb02e5e352e1abbd14ebb6968110cac90270b8483_address};
     auto &[vm, ctx] = interpreter();
     State state{world};
     Transaction tx{};
@@ -79,6 +78,62 @@ void verify_hash(const Hash &actual, const Hash &expected, const char *name) {
                       hex_data(expected));
 }
 } // namespace
+// Standalone transaction fixtures assume mainnet's chain ID. Supply the
+// signed nonce and an unlimited balance to isolate state-independent checks.
+struct Funded final : StateView {
+    uint64_t nonce = 0;
+    std::optional<Account> get_account(const Address &) const noexcept override {
+        return Account{nonce, ~uint256{}, evmone::state::Account::EMPTY_CODE_HASH, false};
+    }
+    bytes get_account_code(const Address &) const noexcept override { return {}; }
+    Bytes32 get_storage(const Address &, const Bytes32 &) const noexcept override { return {}; }
+};
+int64_t inspect_envelope(View raw, Revision rev, const BlobParams &blob, Address &from) {
+    auto tx = decode_transaction(raw);
+    if (!tx && rev < Revision::OSAKA && !raw.empty()) {
+        // Wire gas limits are unsigned. Historical transaction validity does
+        // not impose a block limit. Keep the signed bytes for recovery and
+        // use the largest EVMC gas budget solely to measure intrinsic gas.
+        const auto type = raw.front() >= 0xc0 ? 0 : raw.front();
+        require(type <= 4 && (type || raw.front() >= 0xc0), "invalid envelope");
+        auto fields = single_list(raw.substr(type != 0));
+        auto suffix = fields;
+        for (int i = 0; i < (type == 0 ? 2 : type == 1 ? 3 : 4); ++i)
+            take(suffix);
+        bytes body{fields.substr(0, fields.size() - suffix.size())};
+        uint64_t limit = 0;
+        require(rlp::decode(suffix, limit) && limit > INT64_MAX, "invalid transaction encoding");
+        body += rlp::encode(uint64_t(INT64_MAX));
+        body.append(suffix);
+        auto bounded = list(body);
+        if (type)
+            bounded.insert(bounded.begin(), uint8_t(type));
+        tx = decode_transaction(bounded);
+        if (tx) {
+            auto max_cost = intx::uint512{limit} * tx->max_gas_price +
+                            intx::uint512{tx->blob_gas_used()} * tx->max_blob_gas_price;
+            require(max_cost <= intx::uint512{~uint256{}}, "gas cost overflow");
+        }
+    }
+    require(tx.has_value(), "invalid transaction encoding");
+    from = tx->sender = sender(*tx, raw, rev);
+    // The value was decoded and signed, but solvency is not an envelope
+    // constraint. Before EIP-2780 it has no effect on intrinsic gas.
+    if (rev < Revision::AMSTERDAM)
+        tx->value = 0;
+    Funded funded;
+    funded.nonce = tx->nonce;
+    BlockInfo h;
+    h.chain_id = 1;
+    h.blob_base_fee = 0;
+    h.gas_limit = INT64_MAX;
+    auto check = validate_transaction(funded, h, *tx, rev, h.gas_limit, h.gas_limit,
+                                      max_blob_gas_per_block(blob));
+    if (auto error = std::get_if<std::error_code>(&check))
+        throw Invalid(error->message());
+    auto &gas = std::get<TransactionProperties>(check);
+    return tx->gas_limit - gas.execution_gas_limit - gas.state_gas_limit;
+}
 Transaction signed_transaction(View raw, Revision rev) {
     auto tx = decode_transaction(raw);
     require(tx.has_value(), "invalid transaction encoding");

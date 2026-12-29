@@ -19,6 +19,7 @@ struct Chain {
     std::vector<std::pair<uint64_t, Revision>> schedule{};
     std::optional<uint64_t> bogota{};
     bool legacy_queues = false;
+    std::map<uint64_t, BlobParams> test_blob_schedule{};
     void test_schedule(const Json &config);
     Revision revision(uint64_t time, uint64_t number) const;
     Rules at(uint64_t time) const;
@@ -68,6 +69,8 @@ struct FrameInfo {
 FrameInfo frame_info(View, const Header * = nullptr, bool admission = false);
 #endif
 Transaction signed_transaction(View raw, Revision rev = Revision::PARIS);
+// Checks the wire format and intrinsic cost, without a block gas budget.
+int64_t inspect_envelope(View raw, Revision rev, const BlobParams &, Address &sender);
 struct Result {
     uint256 value{};
     std::vector<bytes> receipts;

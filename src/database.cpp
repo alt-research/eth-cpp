@@ -215,6 +215,7 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical) {
         auto cfg = spec.at("config");
         cfg.erase("terminalTotalDifficulty");
         cfg.erase("londonBlock");
+        cfg.erase("blobSchedule");
         chain = Chain::from_config(cfg);
         chain.test_schedule(spec.at("config"));
     } else
