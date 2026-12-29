@@ -60,6 +60,13 @@ prefix and after each timed import. SQLite used synchronous WAL commits.
 Geth used LevelDB with unsynchronized WAL writes. Other local jobs were
 active, so compare the two clients within this run.
 
+A [five-round repeat](history-172032-checkpoint.json) at `682bbed` with the
+512 MiB checkpoint interval measured **5.465 s** for eth-cpp (1,499 blocks/s)
+and **4.119 s** for Geth with external seals (1,989 blocks/s). The input,
+verified prefix and final commitments matched the earlier run. Host load
+varied between runs, so the [paired checkpoint measurements](#checkpoint-interval)
+are a better measure of the effect of that change.
+
 To repeat the test, give the harness consecutive mainnet block RLP from
 height 1 through at least 180,223 and use `--start 172032 --blocks 8192
 --jobs 6 --runs 5` with the [reproduction steps](#reproduction).
