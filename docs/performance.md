@@ -118,6 +118,38 @@ root at a commit boundary and checks that the following block detects the
 damage. It also checks whole-group rollback and restart on both database
 layouts.
 
+### Pre-Byzantium receipt roots
+
+Before Byzantium, every transaction receipt commits to a state root.
+[The updated importer](https://github.com/jiayaoqijia/eth-cpp/commit/12ae4e14c67761ff0232e7323f33c776c6cf4728)
+uses each root as the starting point for the next transaction. This avoids
+reapplying earlier transactions' writes for every receipt. The generated
+trie nodes remain in the block's store. Simulated blocks follow the same rule.
+
+The comparison used six jobs on arm64 macOS and alternated execution
+order across five runs per binary. Each run
+started from a fresh, warmed copy of the same indexed database for that
+range. The timer includes process startup, seal verification, execution and
+SQLite commits. Copies and verification after reopening are outside the
+timer. Other local validation jobs were active.
+
+| Mainnet blocks | Transactions | Earlier median | Updated median | Time reduction |
+| --- | ---: | ---: | ---: | ---: |
+| 65,536–73,727 | 5,821 | 2.890 s | 2.742 s | 5.1% |
+| 172,032–180,223 | 12,025 | 8.710 s | 6.781 s | 22.2% |
+
+On the second range every paired run was faster. On the first range the
+two distributions overlap. Both versions produced identical canonical
+headers and receipt lists at every height. An additional database
+comparison passed both integrity checks on each range and matched 998,099
+and 3,339,394 common rows respectively. The earlier database contained one
+extra trie node per range. No shared record referred to either extra node.
+
+[The simulation regression](../tests/engine.py) covers repeated writes to
+one storage slot across the transition to status receipts. Pinned Geth
+independently executed all eight calls and matched gas usage, returned
+values and the transaction, receipt and state roots for both blocks.
+
 ### Partitioning witness updates
 
 For a full root branch and at least 256 account edits, the
@@ -283,4 +315,29 @@ limit.
 ```sh
 python3 tools/engine_bench.py "$current" "$previous" --rounds 5
 python3 tools/engine_bench.py "$current" "$previous" --keep-alive --rounds 9 --blocks 384
+```
+
+### Repeating forkchoice requests
+
+On arm64 macOS, the [retry benchmark](../tools/engine_bench.py) submitted
+one signed transfer and repeatedly requested the same Cancun proposal
+over a persistent loopback connection. A retry had to return the original
+build ID and status. Each client then had to deliver the same complete
+payload envelope, including the transfer. The separate full-cycle run
+created fresh proposals with eight withdrawals each.
+
+| Workload | Rounds × requests or cycles | Earlier (`e9c815e`) | Updated (`ecd78ea`) |
+| --- | ---: | ---: | ---: |
+| Identical forkchoice requests | 12 × 384 | 4,132/s | 5,439/s |
+| Complete Engine cycles | 8 × 128 | 501/s | 517/s |
+
+[Per-round timings](engine-proposals.json) include both executable digests
+under `retryComparison`. Client order alternated across rounds while other
+validation jobs were active. Reusing an existing proposal raised median
+retry throughput by 31.6% in this workload. New proposals still require
+execution. The full-cycle results were close.
+
+```sh
+python3 tools/engine_bench.py "$current" "$previous" --keep-alive --warmup 32 --rounds 12 --retries 384
+python3 tools/engine_bench.py "$current" "$previous" --keep-alive --warmup 256 --rounds 8 --blocks 128
 ```

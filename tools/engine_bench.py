@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure a complete Engine build, lookup, import and head update on disposable chains."""
+"""Measure complete Engine cycles or repeated forkchoice requests on disposable chains."""
 import argparse
 import hashlib
 import json
@@ -10,7 +10,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-from engine import HASH_CONTRACT, ZERO, extended_genesis, fc, start
+from engine import HASH_CONTRACT, RAW, TO, ZERO, extended_genesis, fc, start
 
 
 def run(client, count, warmup, keep_alive=False):
@@ -51,37 +51,75 @@ def run(client, count, warmup, keep_alive=False):
         return times, chain
 
 
+def retry(client, count, warmup, keep_alive):
+    with tempfile.TemporaryDirectory() as folder, start(
+            Path(folder), client, extended_genesis(), keep_alive=keep_alive) as rpc:
+        head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        rpc("eth_sendRawTransaction", RAW)
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        request = ("engine_forkchoiceUpdatedV3", fc(head), attrs)
+        first = rpc(*request)
+        if first["payloadStatus"]["status"] != "VALID" or not first["payloadId"]:
+            raise RuntimeError("initial build failed")
+        times = []
+        for i in range(warmup + count):
+            begin = time.perf_counter_ns()
+            choice = rpc(*request)
+            ms = (time.perf_counter_ns() - begin) / 1e6
+            if choice != first:
+                raise RuntimeError("forkchoice retry changed payload ID or status")
+            if i >= warmup:
+                times.append(ms)
+        response = rpc("engine_getPayloadV3", first["payloadId"])
+        block = response["executionPayload"]
+        if block["parentHash"] != head or block["transactions"] != [RAW]:
+            raise RuntimeError("retried proposal has unexpected parent or transactions")
+        return times, response
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate")
     parser.add_argument("previous")
     parser.add_argument("--warmup", type=int, default=256)
-    parser.add_argument("--blocks", type=int, default=128)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--blocks", type=int, default=128)
+    mode.add_argument("--retries", type=int, help="time this many identical forkchoice requests per round")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--keep-alive", action="store_true",
                         help="reuse a connection for sequential Engine calls in each round")
     args = parser.parse_args()
-    if args.warmup < 256 or args.blocks < 1 or args.rounds < 1:
-        parser.error("need at least 256 warmup blocks, one timed block and one round")
+    repeated = args.retries is not None
+    count = args.retries if repeated else args.blocks
+    measure = retry if repeated else run
+    if args.warmup < 0 or count < 1 or args.rounds < 1:
+        parser.error("need nonnegative warmup and positive measurement and round counts")
+    if not repeated and args.warmup < 256:
+        parser.error("complete Engine cycles need at least 256 warmup blocks for BLOCKHASH")
     clients = {"eth-cpp": args.candidate, "previous": args.previous}
     results = {name: [] for name in clients}
     reference = None
     for n in range(args.rounds):
         for name in list(clients)[::1 if n % 2 == 0 else -1]:
-            times, chain = run(clients[name], args.blocks, args.warmup, args.keep_alive)
+            times, output = measure(clients[name], count, args.warmup, args.keep_alive)
             if reference is None:
-                reference = chain
-            if chain != reference:
-                raise RuntimeError("clients generated different block hashes")
+                reference = output
+            if output != reference:
+                raise RuntimeError("clients generated different Engine results")
             results[name].append(dict(elapsed_ms=sum(times), median_ms=statistics.median(times),
                                       p95_ms=sorted(times)[(95 * len(times) - 1) // 100]))
-    rates = {name: args.blocks * 1000 / statistics.median(row["elapsed_ms"] for row in runs)
+    rates = {name: count * 1000 / statistics.median(row["elapsed_ms"] for row in runs)
              for name, runs in results.items()}
-    print(json.dumps(dict(warmup=args.warmup, blocks=args.blocks, rounds=args.rounds, head=reference[-1],
-                          keep_alive=args.keep_alive,
+    if repeated:
+        summary = dict(retries=count, proposal=reference["executionPayload"]["blockHash"],
+                       median_retries_s=rates)
+    else:
+        summary = dict(blocks=count, head=reference[-1], median_cycles_s=rates)
+    print(json.dumps(dict(warmup=args.warmup, rounds=args.rounds, **summary, keep_alive=args.keep_alive,
                           binary_sha256={name: hashlib.sha256(Path(exe).read_bytes()).hexdigest()
                                          for name, exe in clients.items()},
-                          times=results, median_cycles_s=rates,
+                          times=results,
                           throughput_ratio=rates["eth-cpp"] / rates["previous"]), indent=2))
 
 
