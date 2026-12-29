@@ -55,14 +55,16 @@ void check(const Json &test) {
     if (test.contains("trie")) {
         Store store;
         auto root = EMPTY_MPT_HASH;
+        const bool secure = test.value("secure", true);
         for (auto &entry : test.at("trie")) {
-            auto path = path_of(digest(data_of(entry.at(0))));
+            auto key = data_of(entry.at(0));
+            auto path = secure ? path_of(digest(key)) : nibbles(key);
             auto value = data_of(entry.at(1));
             std::vector<Edit> changes{{path, value}};
             root = update(store, root, changes);
             require(lookup(store, root, path) == value, "lookup");
         }
-        require(root == field<Hash>(test.at("root")), "secure trie root");
+        require(root == field<Hash>(test.at("root")), "trie root");
         return;
     }
     if (test.contains("dump")) {

@@ -1,4 +1,4 @@
-# Offline Geth chain and cross-client precompile checks
+# Offline client execution and vector checks
 
 Use the local reference checkouts at the revisions in [references.lock](../references.lock). The adapters read the pinned Git objects with automatic fetching disabled. They leave the fixtures unchanged. Run from the project root with a configured build.
 
@@ -6,9 +6,35 @@ Use the local reference checkouts at the revisions in [references.lock](../refer
 cmake --build build --target eth-cpp el-vectors
 python3 tools/geth_chain.py build/eth-cpp
 python3 tools/upstream_vectors.py build/el-vectors --overlap
+python3 tools/ethrex_vectors.py build/eth-cpp --overlap
 ```
 
-The default input directory is `.cache/refs`. Pass `--geth PATH_TO_GETH` to the first adapter or `--refs PATH_TO_REFS` to the second. Omit `--overlap` if only Besu and Nethermind are available. Both commands exit nonzero on a mismatch.
+The default input directory is `.cache/refs`. Pass `--geth PATH_TO_GETH` to the first adapter or `--refs PATH_TO_REFS` to the other two. Omit `--overlap` to skip comparisons with earlier vectors. Each command exits nonzero on a mismatch.
+
+## Ethrex
+
+The [Ethrex adapter](../tools/ethrex_vectors.py) reads [guest-program v2 inputs](https://github.com/lambdaclass/ethrex/tree/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/guest-program-v2/crates) and a Hoodi witness. The following checks passed on macOS arm64. The counts describe separate formats and overlap existing execution tests.
+
+| Pinned input | Passed | Checked by the C++ client |
+| --- | ---: | --- |
+| `primitives/tests/data/u256.json` | 5,320 / 5,320 | All 256 output bits from 26 arithmetic, comparison and bitwise opcodes under Osaka |
+| `evm/tests/data/executed.json` | 36 / 36 | Amsterdam transaction acceptance, post-state root and log hash |
+| `evm/tests/data/state-tests.json` | 2 / 2 | Rejection, unchanged state root and log hash |
+| `evm/tests/data/post-states.json` | 2 / 2 | Already applied transactions rejected against the supplied post-state |
+| `trie/tests/data/roots.json` with prefix-free keys | 28 / 28 | Raw-key trie mutations, lookups and final root |
+| `fixtures/cache/rpc_prover/cache_hoodi_1265656.json` | 1 / 1 | Stateless execution of 11 signed transactions and 16 withdrawals |
+
+The opcode inputs include 5,319 distinct programs. The pinned Geth and Erigon opcode rows in [client_vectors.py](../tools/client_vectors.py) contain 475 of those programs. The other 4,844 are additional inputs relative to that comparison. The [EVMT state inputs](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/guest-program-v2/crates/evm/tests/fixture_vectors.rs) derive from Ethereum execution-spec tests. The adapter decodes their original signed transactions, allocations, block environments and 66-byte expected results. The client runs them through `fixtures` with zero skips.
+
+Hoodi block 1,265,656 used 4,402,947 gas. The adapter re-encodes the supplied Prague header, signed type-2 and type-3 transactions and withdrawals as RLP. The client replays them using the six supplied ancestor headers, 1,705 state nodes and 22 pieces of code. The computed block hash matched the [separate Ethrex assertion](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/test/tests/l2/storage/prover_input_compat_tests.rs#L55-L61) of `0xac77c202b2b33da757f785a4c240333c7d148bc2558f19c483e42fe3ca1ce6db`. This checks execution against the supplied witness. It establishes neither consensus finality nor blob data availability.
+
+Three negative controls require the client to reject an incorrect arithmetic result, an altered state root and a witness missing its trie nodes. They operate on temporary copies.
+
+The separate command below attempts **all 71** raw trie cases and exits nonzero. All 43 additional cases fail because one key is a prefix of another, which requires storing a value in a branch. The client's trie accepts prefix-free keys, as used by Ethereum's hashed account and storage paths and RLP-encoded transaction and receipt indices. The pinned [evmone test trie](https://github.com/ipsilon/evmone/blob/be2bba83c76e1caabbdbfa239e2c5580e06be60a/test/utils/mpt.hpp#L12-L20) also requires prefix-free keys. The existing 68 Ethereum RLP and secure trie adapter cases still pass.
+
+```sh
+python3 tools/ethrex_vectors.py build/eth-cpp --all-roots
+```
 
 ## Geth chain
 
