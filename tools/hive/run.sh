@@ -36,7 +36,7 @@ if [[ -n ${HIVE_SYNC_CLIENTS:-} ]]; then
     fi
     IFS=, read -ra requested <<<"$HIVE_SYNC_CLIENTS"
     for extra in "${requested[@]}"; do
-        if [[ ! -e clients/$extra/hive.yaml || ,$sync_clients, == *",$extra,"* ]]; then
+        if [[ ! -e clients/$extra/Dockerfile || ,$sync_clients, == *",$extra,"* ]]; then
             echo "Unknown or duplicate Hive client $extra" >&2
             exit 2
         fi

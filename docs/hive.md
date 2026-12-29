@@ -57,7 +57,7 @@ and executed through block 3,000. The source and receiver both ran eth-cpp.
 ### Cross-client sync
 
 ```sh
-HIVE_SYNC_CLIENTS=go-ethereum bash tools/hive/run.sh \
+HIVE_SYNC_CLIENTS=go-ethereum,ethrex bash tools/hive/run.sh \
     .cache/refs/hive build/eth-cpp build/eth-rlpx sync snapsync
 ```
 
@@ -68,8 +68,12 @@ receiver pair, including self-sync. It fails on skipped builds, missing
 tests or duplicates. The runner prints the reported client versions.
 Set `HIVE_LOGLEVEL=5` for detailed peer logs.
 
-In the Linux Docker run with Geth `v1.17.13-unstable-1f7f30ac`, both suites
-passed all six cases. Geth resolves bootnodes over UDP before dialing.
+On Linux, eth-cpp, Geth `v1.17.13-unstable-1f7f30ac` and Ethrex
+`v35.0.0-main-bf296277` passed all 12 cases per suite, including nine
+ordered peer pairings. Run `python3 tests/hive_sync.py` for the local
+report checks.
+
+Geth resolves bootnodes over UDP before dialing.
 Only the isolated Hive source with an imported fixture starts the
 [discovery helper](../tools/geth/rlpx/bridge.go). It uses the RLPx identity
 and answers on the private Docker bridge on port 30303, with discovery
