@@ -14,8 +14,11 @@ int run(int argc, char **argv) {
         throw Invalid("use replay, history, sync, audit, orbit, fixtures or serve");
     std::string cmd = argv[1];
     if (cmd == "rpc-fixtures") {
-        require(argc == 4 || argc == 5, "usage: eth-cpp rpc-fixtures GENESIS CHAIN.rlp [RLPX]");
-        return rpc_fixtures(argv[2], argv[3], argc == 5 ? argv[4] : "");
+        const bool refresh = argc >= 5 && std::string_view{argv[argc - 1]} == "--builder";
+        const auto end = argc - int(refresh);
+        require(end == 4 || end == 5,
+                "usage: eth-cpp rpc-fixtures GENESIS CHAIN.rlp [RLPX] [--builder]");
+        return rpc_fixtures(argv[2], argv[3], end == 5 ? argv[4] : "", refresh);
     }
     if (cmd == "audit") {
         const bool rows = argc == 5 && std::string_view{argv[4]} == "--rows";

@@ -322,12 +322,18 @@ Node::Node(const Json &spec, View chain_rlp, unsigned workers)
     db.choose(parent, {}, {});
     std::cerr << "fixture head " << parent.number << " " << hex_data(parent.hash) << "\n";
 }
-int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::string &transport) {
+int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::string &transport,
+                 bool refresh_proposals) {
     auto raw = read_file(blocks);
     Node node(Json::parse(read_file(spec)), {reinterpret_cast<const uint8_t *>(raw.data()), raw.size()},
               2);
     std::mutex lock;
     auto inbound = transport.empty() ? nullptr : node.listen_peers(transport, 0, 1, lock);
+    // Timed Engine sequences may add transactions after forkchoiceUpdated.
+    // Leave ordinary deterministic fixture replay independent of wall time.
+    std::jthread builder;
+    if (refresh_proposals)
+        builder = std::jthread([&](std::stop_token stop) { node.run_builder(lock, stop); });
     std::string line;
     while (std::getline(std::cin, line)) {
         std::lock_guard guard(lock);

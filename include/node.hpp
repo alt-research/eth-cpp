@@ -300,5 +300,6 @@ inline constexpr auto orbit_genesis =
 int sync_chain(int argc, char **argv);
 int audit_orbit(const std::string &path, const std::string &genesis, bool rows);
 int serve(int argc, char **argv);
-int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::string &transport);
+int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::string &transport,
+                 bool refresh_proposals);
 } // namespace eth

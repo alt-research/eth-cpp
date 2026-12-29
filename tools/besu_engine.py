@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Replay Besu's pinned Engine acceptance JSON in isolated, in-memory C++ nodes."""
+import argparse
+from collections import Counter
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+from besu_tests import diff
+from upstream_vectors import read_blob, reference_pins
+
+RESOURCES = "acceptance-tests/tests/src/acceptanceTest/resources"
+ENGINE = RESOURCES + "/jsonrpc/engine"
+COUNTS = {"paris": 9, "shanghai": 14, "cancun": 12, "prague": 18, "osaka": 26, "signed-division": 2}
+
+
+def fixtures(repo, revision, suite):
+    # Besu sorts by filename and reuses one node, except for the two signed
+    # division workloads, which each start at the same fresh Prague genesis.
+    division = suite == "signed-division"
+    folder = f"{ENGINE}/{suite}"
+    genesis = f"{RESOURCES}/dev/dev_prague.json" if division else folder + "/genesis.json"
+    cases = folder if division else folder + "/test-cases"
+    listing = subprocess.check_output(
+        ["git", "-C", repo, "ls-tree", "-r", "--name-only", revision, "--", cases],
+        text=True, env=dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL=""))
+    paths = sorted(p for p in listing.splitlines() if p.endswith(".json"))
+    if len(paths) != COUNTS[suite]:
+        raise ValueError(f"{suite} expected {COUNTS[suite]} cases, found {len(paths)}")
+    spec = json.loads(read_blob(repo, revision, genesis))
+    cfg = spec["config"]
+    if "chainID" in cfg:
+        cfg["chainId"] = cfg.pop("chainID")
+    if cfg.get("cancunTime") == 0:
+        cfg.setdefault("shanghaiTime", 0)
+    if "baseFeePerGas" in spec and spec["baseFeePerGas"] is None:
+        del spec["baseFeePerGas"]
+    for account in spec["alloc"].values():
+        for slot, word in account.get("storage", {}).items():
+            if re.fullmatch("[0-9a-fA-F]{64}", word):
+                account["storage"][slot] = "0x" + word
+    rows = [(Path(p).name, json.loads(read_blob(repo, revision, p))) for p in paths]
+    return spec, ([[r] for r in rows] if division else [rows])
+
+
+def rpc(proc, request):
+    print(json.dumps(request), file=proc.stdin, flush=True)
+    line = proc.stdout.readline()
+    if not line:
+        raise RuntimeError(f"client exited during {request['method']}")
+    return json.loads(line)
+
+
+def genesis_hash(rows):
+    for _, row in rows:
+        request = row["request"]
+        if request["method"] == "eth_getBlockByNumber":
+            return row["response"]["result"]["hash"]
+        if request["method"].startswith("engine_forkchoiceUpdated"):
+            return request["params"][0]["headBlockHash"]
+        if request["method"].startswith("engine_newPayload"):
+            return request["params"][0]["parentHash"]
+    raise ValueError("no genesis anchor")
+
+
+def block(proc, key):
+    return rpc(proc, dict(jsonrpc="2.0", id=1, method="eth_getBlockByHash", params=[key, False]))["result"]
+
+
+def controls(proc, request):
+    # Run only after the unmodified sequence. Each control changes one bit
+    # of a known valid payload hash and leaves all signed bytes untouched.
+    altered = deepcopy(request)
+    payload = altered["params"][0]
+    good = payload["blockHash"]
+    bad = payload["blockHash"] = f"0x{int(good, 16) ^ 1:064x}"
+    response = rpc(proc, altered)["result"]
+    if (response["status"] != "INVALID" or response["latestValidHash"] is not None
+            or block(proc, bad) is not None):
+        raise ValueError(f"altered payload hash accepted or stored at {bad}")
+    stored = block(proc, good)
+    # Prague request 09 spells gasUsed with uppercase digits. Compare the
+    # numeric input to the canonical quantity in the extra block lookup.
+    if (not stored or stored["hash"] != good or stored["gasUsed"] != hex(int(payload["gasUsed"], 16))
+            or any(stored[k] != payload[k] for k in ("stateRoot", "receiptsRoot", "parentHash"))):
+        raise ValueError(f"stored payload mismatch at {good}")
+
+
+def gas_limit_difference(actual, expected):
+    # Diagnostic only. Compare the enclosing bundle as well as every payload
+    # field other than the two differing fields. This still counts as a failure.
+    a, b = deepcopy(actual), deepcopy(expected)
+
+    def fields(body):
+        result = body.get("result", {})
+        return result.get("executionPayload", result) if isinstance(result, dict) else None
+
+    got, want = fields(a), fields(b)
+    if not isinstance(got, dict) or not isinstance(want, dict):
+        return False
+    for field in ("gasLimit", "blockHash"):
+        if field not in got or field not in want or got.pop(field) == want.pop(field):
+            return False
+    return a == b
+
+
+def without_error_detail(response):
+    if "error" not in response:
+        return response
+    error = response["error"].copy()
+    error.pop("message", None)
+    error.pop("data", None)
+    return dict(response, error=error)
+
+
+def compare(proc, rows, bind, counts):
+    anchor = genesis_hash(rows)
+    if not (genesis := block(proc, anchor)) or genesis["hash"] != anchor or genesis["number"] != "0x0":
+        raise ValueError(f"expected genesis {anchor}")
+    counts["genesis"] += 1
+    tokens, accepted = {}, []
+    for name, row in rows:
+        request, expected = row["request"], row["response"]
+        method, params = request["method"], request["params"]
+        if bind and method.startswith("engine_getPayloadV") and params[0] in tokens:
+            request = dict(request, params=[tokens[params[0]], *params[1:]])
+        if row.get("waitTime"):
+            time.sleep(row["waitTime"] / 1000)
+        actual = rpc(proc, request)
+        if bind and method.startswith("engine_forkchoiceUpdated"):
+            old = expected.get("result", {}).get("payloadId")
+            new = (actual.get("result") or {}).get("payloadId")
+            if old and isinstance(new, str) and re.fullmatch("0x[0-9a-f]{16}", new):
+                # Compare opaque handles by identity, preserving both null
+                # and distinct IDs. No response fields besides this ID change.
+                if tokens.get(old) == new or (old not in tokens and new not in tokens.values()):
+                    tokens[old] = new
+                    actual["result"]["payloadId"] = old
+        if json.dumps(actual, sort_keys=True) != json.dumps(expected, sort_keys=True):
+            reason = diff(actual, expected) or "different JSON types"
+            detail = actual.get("error") or (actual.get("result") or {})
+            if method.startswith("engine_getPayloadV") and gas_limit_difference(actual, expected):
+                counts["gas_limit_hash_only"] += 1
+                reason = "only gasLimit and blockHash differ"
+            elif "error" in actual and without_error_detail(actual) == without_error_detail(expected):
+                counts["error_detail_only"] += 1
+            elif isinstance(detail, dict):
+                detail = detail.get("payloadStatus", detail)
+                error = detail.get("validationError") or detail.get("message")
+                if error and error not in reason:
+                    reason += " " + error
+            print(f"{name} {reason[:260]}", file=sys.stderr)
+            counts["failed"] += 1
+        else:
+            counts["passed"] += 1
+            if method.startswith("engine_newPayload") and expected.get("result", {}).get("status") == "VALID":
+                accepted.append(request)
+    for request in accepted:
+        controls(proc, request)
+        counts["payload_controls"] += 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("client", type=Path)
+    parser.add_argument("--besu", type=Path, default=Path(".cache/refs/besu"))
+    parser.add_argument("--suite", choices=COUNTS, help="default: all six suites")
+    parser.add_argument("--bind-payload-ids", action="store_true",
+                        help="use returned payload handles for subsequent getPayload requests")
+    args = parser.parse_args()
+    revision = reference_pins()["besu-eth/besu"]
+    results = {}
+    with tempfile.TemporaryDirectory() as directory:
+        config = Path(directory) / "genesis.json"
+        chain = Path(directory) / "empty.rlp"
+        chain.touch()
+        # Osaka 14 and 19 reuse a payload ID. The proposal must remain live
+        # while the intervening blob transaction enters the pool.
+        command = [args.client.resolve(strict=True), "rpc-fixtures", config, chain, "--builder"]
+        for suite in [args.suite] if args.suite else COUNTS:
+            spec, groups = fixtures(args.besu, revision, suite)
+            config.write_text(json.dumps(spec))
+            counts = results[suite] = Counter()
+            for rows in groups:
+                with subprocess.Popen(command, text=True, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE) as proc:
+                    compare(proc, rows, args.bind_payload_ids, counts)
+                    proc.stdin.close()
+                    if proc.wait():
+                        raise RuntimeError(f"{suite} fixture driver failed")
+    totals = sum(results.values(), Counter())
+    print(json.dumps(dict(besu=revision, bind_payload_ids=args.bind_payload_ids,
+                          suites=results, totals=totals), indent=2))
+    return int(any(row["failed"] for row in results.values()))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

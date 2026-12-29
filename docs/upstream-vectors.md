@@ -97,6 +97,67 @@ The adapter compares the receipts root of every block with Geth. The metadata fo
 
 The head was `0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c` with state root `0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c`. This is Geth's synthetic chain. Both runs use stdin and stdout with no peer connections or listeners.
 
+## Besu Engine acceptance
+
+The [adapter](../tools/besu_engine.py) replays the [pinned Besu Engine requests](https://github.com/besu-eth/besu/tree/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/tests/src/acceptanceTest/resources/jsonrpc/engine)
+in filename order against one in-memory node per fork. Each
+[signed division case](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/tests/src/acceptanceTest/java/org/hyperledger/besu/tests/acceptance/jsonrpc/ExecutionEngineSignedDivisionAcceptanceTest.java)
+uses a fresh node with Besu's `dev_prague.json`. The adapter passes through
+all supplied signed bytes. It runs `rpc-fixtures --builder` and honors
+the four delays from [Besu's test harness](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/tests/src/acceptanceTest/java/org/hyperledger/besu/tests/acceptance/jsonrpc/AbstractJsonRpcTest.java).
+The comparison covers JSON response bodies. HTTP status, transport and
+Java client settings are outside its scope.
+
+```sh
+python3 tools/besu_engine.py build/eth-cpp
+python3 tools/besu_engine.py build/eth-cpp --bind-payload-ids
+python3 tools/besu_engine.py build/eth-cpp --suite signed-division
+```
+
+The default compares complete responses using Besu's original request IDs
+and payload IDs. The diagnostic run binds each opaque eight-byte payload ID
+to the corresponding handle returned by the client and uses it for later
+`getPayload` calls. It checks distinct and repeated handles and leaves
+`newPayload` inputs unchanged. Both modes exit nonzero on a mismatch.
+
+In temporary genesis files, the adapter normalizes `chainID`, omits a null
+base fee, adds the hex prefix to bare 32-byte storage words and makes the
+Shanghai prerequisite explicit for Cancun at genesis. All seven process
+starts matched their supplied genesis anchors. Both execution builds on
+macOS arm64 gave the same results.
+
+| Suite | Requests | Exact bodies | With payload IDs bound |
+| --- | ---: | ---: | ---: |
+| Paris | 9 | 4 | 5 |
+| Shanghai | 14 | 7 | 10 |
+| Cancun block production | 12 | 9 | 10 |
+| Prague | 18 | 8 | 12 |
+| Osaka | 26 | 13 | 17 |
+| Signed division | 2 | 2 | 2 |
+| Total | 81 | 43 | 56 |
+
+All ten valid `newPayload` responses matched, including Shanghai withdrawals
+and PUSH0, the Prague deposit and withdrawal requests, the Osaka transition
+and the SDIV and SMOD workloads. The Prague, Osaka and signed division
+chains use the request contracts configured in their genesis files.
+The ten accepted payloads passed additional controls in each run. Changing
+one bit of the block hash returned `INVALID` with null latest valid hash.
+The altered block was absent and the original parent, gas used, state
+and receipt roots were still readable. These checks add no fixture rows.
+
+With IDs bound, all eleven built payloads differed only in gas limit
+and block hash. The client kept the parent's limit where Besu increased
+it by `floor(parentGasLimit / 1024) - 1`. The Cancun transactions and
+blob bundle matched, including three blobs, three commitments and three
+proofs. Osaka case 20 included the blob transaction admitted after
+the first forkchoice call for that proposal.
+
+Twelve error responses differed in message or diagnostic data. Both
+clients rejected a version-one blob transaction before Osaka. The C++
+client returned `-32602` and Besu expected `-32603`. The Besu-specific
+`txpool_besuStatistics` method was unavailable. Together these differences
+account for all 25 failures with payload IDs bound.
+
 ## Precompiles
 
 [The vector adapter](../tools/upstream_vectors.py) passed 1,959 of 1,959 rows from 15 files. There were 1,410 distinct combinations of precompile address and input bytes. Of these, 338 were absent from [the previous adapter](../tools/client_vectors.py). The optional overlap comparison uses the other local reference checkouts and ignores differences in gas price and fork when counting duplicate inputs.
