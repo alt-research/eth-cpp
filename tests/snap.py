@@ -722,7 +722,161 @@ def pivot_reorg(source, root, client, genesis, helper, peers, staged, trimmed, o
     print("Snap pivot rewind, publication rollback, restart, finalized protection and peer fork passed")
 
 
-def check(client, helper, oracle, root):
+def long_resume(client, helper, oracle, root, genesis, wrapper):
+    """Advance by 224 blocks after the source has stopped serving the base."""
+    genesis["config"]["amsterdamTime"] = 0
+    folder = root / "replica"
+    transcript = root / "ranges"
+    peers = root / "peers"
+    options = ["--sync", "snap", "--peers", peers, "--transport", wrapper]
+    empty = root / "empty.rlp"
+    empty.touch()
+    (root / "track-code").touch()
+    first, last = 128, 352
+    base, initial, pivot = first - 96, first - 64, last - 64
+    # Build the fixture once over stdio. The loopback provider imports the
+    # original RLP and exposes only the selected head to Snap at each step.
+    spec, chain = root / "genesis.json", root / "chain.rlp"
+    spec.write_text(json.dumps(genesis))
+    messages = []
+
+    def queue(method, *params):
+        messages.append(json.dumps(dict(jsonrpc="2.0", id=len(messages), method=method, params=params)))
+
+    for n in range(1, last + 2):
+        withdrawal = dict(index=hex(n), validatorIndex="0x1", address=TO, amount=hex(n))
+        attrs = dict(timestamp=hex(12 * n), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     withdrawals=[withdrawal], slotNumber=hex(n), parentBeaconBlockRoot=ZERO,
+                     targetGasLimit=genesis["gasLimit"])
+        queue("testing_commitBlockV1", attrs, [])
+        queue("eth_getBlockByNumber", "latest", False)
+        queue("debug_getRawBlock", "latest")
+        queue("debug_getRawBlockAccessList", "latest")
+    replies = subprocess.check_output([client, "rpc-fixtures", spec, empty], text=True, timeout=60,
+                                      input="\n".join(messages) + "\n").splitlines()
+    assert len(replies) == len(messages)
+    answers = [json.loads(row)["result"] for row in replies]
+    blocks, lists = {}, {}
+    with chain.open("wb") as out:
+        for n in range(1, last + 2):
+            block, blocks[n], raw, lists[n] = answers[4 * (n - 1):4 * n]
+            assert blocks[n]["hash"] == block
+            out.write(data(raw))
+
+    def select_head(height):
+        reply = source("engine_forkchoiceUpdatedV4", fc(blocks[height]["hash"]), None)
+        assert reply["payloadStatus"]["status"] == "VALID"
+        assert source("eth_blockNumber") == hex(height)
+
+    def provider(*modes):
+        peers.write_text("".join(f"{enode}?discport={30000 + MODES.index(mode)}\n" for mode in modes))
+
+    def sync(directory, height, pause=False):
+        offset = transcript.stat().st_size if transcript.exists() else 0
+        gate, waiting = root / "interrupt", root / "waiting"
+        if pause:
+            waiting.unlink(missing_ok=True)
+            gate.touch()
+        then = time.monotonic()
+        with start(directory, client, genesis, options) as target:
+            target("engine_forkchoiceUpdatedV4", fc(blocks[height]["hash"]), None)
+            while not (waiting.exists() if pause else target("eth_blockNumber") == hex(height)):
+                assert time.monotonic() < then + 30, "moving Snap/2 pivot stalled"
+                time.sleep(0.02)
+            if pause:
+                assert target("eth_blockNumber") == "0x0"
+                assert target("eth_getBlockByNumber", hex(height - 64), False) is None
+                gate.unlink()
+            else:
+                assert target("eth_getBlockByNumber", "latest", False) == blocks[height]
+                assert target("eth_capabilities")["state"]["oldestBlock"] == hex(height - 64)
+                for method, args in (("eth_getBalance", [TO]), ("eth_getStorageAt", [CONTRACT, "0x3f"]),
+                                     ("eth_getCode", [CONTRACT])):
+                    selector = hex(height - 64)
+                    assert target(method, *args, selector) == source(method, *args, selector)
+        with transcript.open("rb") as f:
+            f.seek(offset)
+            records = [json.loads(line) for line in f]
+        size = sum(len(b64decode(r["response"])) for r in records)
+        print(f"Snap/2 target {height}: {len(records)} responses, {size} bytes", flush=True)
+        return records
+
+    def extension(rows, start, end):
+        hashes = []
+        for r in rows:
+            assert r["code"] == 8, "old state was downloaded again"
+            batch = code_rows(b64decode(r["request"]))[1]
+            assert 0 < len(batch) <= 32
+            hashes.extend(batch)
+        assert hashes == [encode(data(blocks[n]["hash"])) for n in range(start, end + 1)]
+
+    flags = ["--p2p-port", "0", "--transport", helper, "--testing", "--fixture-chain", chain]
+    with start(root / "source", client, genesis, flags) as source:
+        select_head(first)
+        enode = source("admin_nodeInfo")["enode"]
+        provider("wrong-bal", "shifted-bal", "extra-bal", "clean")
+        original = sync(folder, first, pause=True)
+        assert sum(r["invalid"] for r in original) >= 3
+        staged = root / "later"
+        shutil.copytree(folder, staged)
+        select_head(last)
+        provider("clean")
+        # Exactly 256 access lists including the 32-list initial window.
+        extra = sync(folder, last)
+        extension(extra, initial + 1, pivot)
+        assert not list((folder / "snap").glob("*/*"))
+        commitments = {blocks[i]["hash"]: blocks[i]["blockAccessListHash"] for i in range(base + 1, pivot + 1)}
+        wire = b"\n".join(json.dumps(r).encode() for r in original + extra if r["code"] != 4)
+        subprocess.run([oracle, blocks[base]["stateRoot"], json.dumps(commitments)], input=wire, check=True)
+        with start(folder, client, genesis, keep_alive=True) as restarted:
+            assert restarted("eth_getBlockByNumber", "latest", False) == blocks[last]
+            for i in range(base + 1, pivot + 1):
+                assert restarted("debug_getRawBlockAccessList", hex(i)) == lists[i]
+
+        # A second restart reuses both the initial 32 and a short 5-list
+        # extension even though their state root has aged out of service.
+        midway = root / "midway"
+        shutil.copytree(staged, midway)
+        cut = first + 37
+        extension(sync(midway, cut, pause=True), initial + 1, cut - 64)
+        extension(sync(midway, last), cut - 63, pivot)
+
+        # Incomplete or damaged proofs trigger an ordinary fresh BAL window.
+        # No request may target the aged base or penalize a healthy peer.
+        provider("repair")
+        for mode in ("bal", "missing", "damaged", "limit"):
+            case = root / mode
+            shutil.copytree(staged, case)
+            height = last
+            if mode == "missing":
+                next((case / "snap").glob("*/2-*")).unlink()
+            elif mode in ("bal", "damaged"):
+                entry = next((case / "snap").glob("*/8-*" if mode == "bal" else "*/0-*"))
+                raw = entry.read_bytes()
+                entry.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+            else:
+                height += 1
+                select_head(height)
+            sessions = root / "repair-sessions"
+            sessions.unlink(missing_ok=True)
+            rows = sync(case, height)
+            assert len(sessions.read_text().splitlines()) == 1
+            if mode == "bal":
+                # A corrupt local BAL can be repaired by hash even for an expired base.
+                extension(rows, base + 1, pivot)
+                continue
+            extension([r for r in rows if r["code"] == 8], height - 95, height - 64)
+            assert {r["code"] for r in rows} == {0, 2, 4, 8}
+            for row in rows:
+                if row["code"] in (0, 2):
+                    _, fields, _ = take(b64decode(row["request"]))
+                    _, _, fields = take(fields)
+                    _, state, _ = take(fields)
+                    assert state == data(blocks[height - 96]["stateRoot"])
+    print("Long Snap/2 restart, retained prefix, stale proof fallback and window limit passed")
+
+
+def check(client, helper, oracle, root, wide=False):
     genesis = extended_genesis()
     genesis["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0,
                              amsterdamTime=12 * ACTIVATION)
@@ -749,6 +903,8 @@ from snap import proxy
 proxy(Path({str(root)!r}), {str(helper)!r})
 """)
     wrapper.chmod(0o700)
+    if wide:
+        return long_resume(client, helper, oracle, root, genesis, wrapper)
     key = maker / "wallet"
     key.write_text(DEV_FILE)
     key.chmod(0o600)
@@ -895,6 +1051,7 @@ if __name__ == "__main__":
     parser.add_argument("client", type=Path)
     parser.add_argument("helper", type=Path)
     parser.add_argument("--geth", type=Path, default=Path(".cache/refs/go-ethereum"))
+    parser.add_argument("--long-resume", action="store_true", help="test an expired snapshot base")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -907,4 +1064,4 @@ if __name__ == "__main__":
         oracle = root / "snap-check"
         source = Path(__file__).resolve().parents[1] / "tools/geth/snap/main.go"
         subprocess.run(["go", "build", "-mod=readonly", "-o", oracle, source], cwd=args.geth, check=True)
-        check(args.client.resolve(), args.helper.resolve(), oracle, root)
+        check(args.client.resolve(), args.helper.resolve(), oracle, root, args.long_resume)

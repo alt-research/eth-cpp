@@ -197,6 +197,7 @@ class DownloadState {
     std::stop_token stop;
     const std::function<void(const Store &)> &persist;
     Store objects;
+    bool cached_only = false;
     void check() {
         if (stop.stop_requested())
             throw Missing("snapshot download interrupted");
@@ -233,6 +234,8 @@ class DownloadState {
                         // session. Fresh peer replies still fail validation below.
                         if (code != 8) {
                             fs::remove(file);
+                            if (cached_only)
+                                throw Unavailable{};
                             throw;
                         }
                     } catch (const Unavailable &) {
@@ -243,6 +246,8 @@ class DownloadState {
             }
             fs::remove(file);
         }
+        if (cached_only)
+            throw Unavailable{};
         auto reply = peer.snap_query(code, fields);
         verify(reply);
         auto part = file.string() + ".part";
@@ -362,10 +367,27 @@ class DownloadState {
         flush();
     }
 
+    // A base outside the Snap serving window is usable only with a
+    // complete local proof set. Reconstruct it before requesting new BALs.
+    bool replay_ranges(const Hash &state_root) {
+        cached_only = true;
+        try {
+            ranges(state_root);
+        } catch (const Unavailable &) {
+            objects = {};
+            cached_only = false;
+            return false;
+        }
+        cached_only = false;
+        return true;
+    }
+
+    static constexpr size_t batch_size = 32;
+    static constexpr size_t max_window = 256;
     // A mixed window can start at the last pre-Amsterdam root.
     static size_t window_size(std::span<const Header> path) {
         size_t count = 0;
-        while (count < 32 && count + 1 < path.size() &&
+        while (count < batch_size && count + 1 < path.size() &&
                path[path.size() - count - 1].rev >= Revision::AMSTERDAM)
             ++count;
         return count;
@@ -380,12 +402,13 @@ class DownloadState {
         if (!fs::exists(directory.parent_path()) || has_accounts(directory, path.back().state_root) ||
             has_accounts(directory, path[path.size() - count - 1].state_root))
             return 0;
-        // A normal base trails the peer anchor by 64 + 32 blocks. Keep the
-        // older base within the same 128-block Snap serving window.
-        for (size_t gap = 1; gap < 32 && gap + 1 < path.size(); ++gap) {
+        // Bound the whole catch-up, including its original prefix. Aged
+        // bases must pass replay_ranges before any network extension.
+        for (size_t gap = 1; gap < max_window && gap + 1 < path.size(); ++gap) {
+            check();
             auto prior = path.first(path.size() - gap);
             auto old = window_size(prior);
-            if (!old)
+            if (!old || old + gap > max_window)
                 break;
             auto candidate = directory.parent_path() / hex_data(prior.back().state_root);
             if (!has_accounts(candidate, prior[prior.size() - old - 1].state_root) ||
@@ -399,9 +422,8 @@ class DownloadState {
     }
 
     // Another restart can move the target beyond one or more staged suffixes.
-    // Try the longest exact hash sequence first, always on this branch. Only
-    // the bounded extension (at most 31 blocks) needs these lookups. If there
-    // is no match, send the whole remaining batch as usual.
+    // Try the longest exact hash sequence first, always on this branch.
+    // Limit each search and each new wire request to one batch.
     std::span<const Header> extension_request(std::span<const Header> headers) const {
         for (auto n = headers.size(); n > 0; --n) {
             auto batch = headers.first(n);
@@ -421,7 +443,7 @@ class DownloadState {
             if (result.size() < prefix)
                 remaining = remaining.first(prefix - result.size());
             else if (prefix)
-                remaining = extension_request(remaining);
+                remaining = extension_request(remaining.first(std::min(batch_size, remaining.size())));
             request(8, bal_request(remaining), [&](View reply) {
                 auto rows = single_list(reply);
                 // A late hash mismatch must leave both the prefix and its
@@ -470,10 +492,24 @@ class DownloadState {
                 auto prefix = resume(path, count);
                 if (prefix && directory != result.directories.front())
                     result.directories.push_back(directory);
+                // The pivot already trails the anchor by 64 blocks. Peers
+                // need serve only their most recent 128 state roots. A BAL
+                // request by hash can still span a much longer interval.
+                bool replayed = false;
+                auto &base = path[path.size() - count - 1];
+                if (prefix && (count >= 64 || peer.last >= uint64_t(base.number) + 128)) {
+                    replayed = replay_ranges(base.state_root);
+                    if (!replayed) {
+                        directory = result.directories.front();
+                        prefix = 0;
+                        count = window_size(path);
+                    }
+                }
                 fs::create_directories(directory);
                 auto window = path.last(count + 1);
                 auto lists = access_lists(window.subspan(1), prefix);
-                ranges(window.front().state_root);
+                if (!replayed)
+                    ranges(window.front().state_root);
                 for (size_t i = 0; i < lists.size(); ++i) {
                     check();
                     Store delta;
