@@ -44,9 +44,10 @@ Json replay_trace(const Json &input) {
     auto raw = data_of(input.at("input"));
     auto tx = signed_transaction(raw, h.rev);
     auto value = trace_tx(world, h, history, tx, rules.blob, input, false);
+    // Both native Go test runners pass new(tracers.Context). The EVM
+    // has the given environment but the trace has no containing block.
     if (input.at("tracer") == "flatCallTracer")
-        return flat_trace(h, transaction_id(raw), 0, value,
-                          input.value("tracerConfig", Json::object()));
+        return flat_trace(h, {}, 0, value, input.value("tracerConfig", Json::object()));
     return value;
 }
 } // namespace eth

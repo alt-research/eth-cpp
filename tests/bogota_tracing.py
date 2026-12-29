@@ -7,6 +7,7 @@ import tempfile
 
 from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
+from tracing import check_mux
 
 
 def install(rpc, parent, attributes):
@@ -25,12 +26,19 @@ def test_calls(rpc):
     assert len(txs) == 2
     with_logs = dict(tracer="callTracer", tracerConfig={"withLog": True})
     diff = dict(tracer="prestateTracer", tracerConfig={"diffMode": True})
-    for options in [with_logs, {}, diff, {"tracer": "flatCallTracer"}, {"tracer": "4byteTracer"}]:
+    children = {"callTracer": with_logs["tracerConfig"], "flatCallTracer": {},
+                "prestateTracer": diff["tracerConfig"], "4byteTracer": {}}
+    mux = dict(tracer="muxTracer", tracerConfig=children)
+    for options in [with_logs, {}, diff, {"tracer": "flatCallTracer"}, {"tracer": "4byteTracer"}, mux]:
         full = rpc("debug_traceBlockByHash", block["hash"], options)
         assert rpc("debug_traceBlockByNumber", "latest", options) == full
         for i, tx in enumerate(txs):
             trace = rpc("debug_traceTransaction", tx, options)
             assert full[i] == {"txHash": tx, "result": trace}, (full[i], trace)
+            if options == mux:
+                for name, config in children.items():
+                    solo = dict(tracer=name, tracerConfig=config)
+                    assert trace[name] == rpc("debug_traceTransaction", tx, solo)
             if options == with_logs:
                 assert [log["index"] for log in trace["logs"]] == [2 * i, 2 * i + 1]
                 assert trace["gasUsed"] == rpc("eth_getTransactionReceipt", tx)["gasUsed"]
@@ -45,6 +53,7 @@ def test_calls(rpc):
         return rpc("debug_traceCall", call, "latest", dict(opts, **options))
 
     assert check(tracer="4byteTracer") == {"0x01234567-2": 1}
+    assert check(**mux) == {k: check(tracer=k, tracerConfig=v) for k, v in children.items()}
     assert check(tracer="callTracer")["output"] == "0x" + "00" * 31 + "2a"
     steps = check(limit=2, disableStack=True)["structLogs"]
     assert len(steps) == 2 and all("stack" not in row for row in steps), steps
@@ -242,6 +251,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as root, start(Path(root), args.binary, genesis()) as rpc:
         test_calls(rpc)
+        check_mux(rpc, bogota=True)
         print("Bogota block, transaction, call, overrides and transaction index passed")
         test_simulation(rpc)
         print("Bogota fork boundary, access lists and multi-block simulations passed")

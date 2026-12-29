@@ -199,7 +199,8 @@ class Trace final : public Tracer {
                 create2 ? compute_create2_address(op.address, intx::be::store<Bytes32>(s[-3]), data)
                         : compute_create_address(op.address, st.host.get_nonce(st.msg->recipient));
             reads->note(target);
-        } else {
+        }
+        if (!top) {
             frames.back().value["calls"].push_back({{"type", create2 ? "CREATE2" : "CREATE"},
                                                     {"from", hex_data(op.address)},
                                                     {"input", hex_data(data)},
@@ -520,9 +521,8 @@ class Trace final : public Tracer {
     Trace(const Transaction &tx, const Json &opts, Revision rev) : revision(rev) {
         require(opts.is_object(), "expected trace options");
         auto tracer = opts.value("tracer", std::string{});
-        four = tracer == "4byteTracer";
-        if (four && tx.to)
-            count_selector(tx.data, *tx.to);
+        if (tracer == "4byteTracer")
+            watch_selectors(tx);
         require(four || tracer.empty() || tracer == "callTracer" || tracer == "flatCallTracer",
                 "unsupported tracer");
         calls = !tracer.empty();
@@ -562,6 +562,15 @@ class Trace final : public Tracer {
             std::rethrow_exception(failure);
     }
     void set_log_index(size_t base) { log_index = base; }
+    void watch_selectors(const Transaction &tx) {
+        four = true;
+        if (tx.to)
+            count_selector(tx.data, *tx.to);
+    }
+    Json take_selectors() {
+        four = false;
+        return std::move(selectors);
+    }
     ~Trace() override {
         if (active == this) {
             active = nullptr;
@@ -596,19 +605,39 @@ class Trace final : public Tracer {
 };
 } // namespace
 Json trace_tx(World &world, const Header &h, History &history, const Transaction &tx,
-              const BlobParams &blobs, const Json &opts, bool apply, size_t *base) {
+              const BlobParams &blobs, const Json &opts, bool apply, size_t *base, const Hash &id,
+              size_t index) {
     auto valid = validate_transaction(world, h, tx, h.rev, h.gas_limit, h.gas_limit,
                                       max_blob_gas_per_block(blobs));
     world.check();
     if (auto err = std::get_if<std::error_code>(&valid))
         throw RpcError(-32000, err->message());
-    if (opts.value("tracer", "") == "prestateTracer") {
-        Interpreter exec;
-        auto &[vm, context] = exec;
-        AccessRecorder reads(world);
-        auto &watch = Trace::install(
-            vm, tx, Json{{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", true}}}}, h.rev);
-        watch.reads = &reads;
+    const auto name = opts.value("tracer", "");
+    const bool mux = name == "muxTracer";
+    const auto children = mux ? mux_options(opts) : Json{};
+    const bool prestate = name == "prestateTracer" || children.contains("prestateTracer");
+    Json capture;
+    if (mux || prestate) {
+        // Share one VM transition among all requested tracers. Flat traces
+        // need the unfiltered call tree, including precompiles.
+        Json config{{"onlyTopCall", true}};
+        if (children.contains("callTracer"))
+            config = children.at("callTracer");
+        if (children.contains("flatCallTracer")) {
+            config["onlyTopCall"] = false;
+            config["includePrecompiles"] = true;
+        }
+        capture = {{"tracer", "callTracer"}, {"tracerConfig", std::move(config)}};
+    }
+    Interpreter exec;
+    AccessRecorder reads(world);
+    auto &trace = Trace::install(exec.vm, tx, mux || prestate ? capture : opts, h.rev);
+    if (base)
+        trace.set_log_index(*base);
+    if (children.contains("4byteTracer"))
+        trace.watch_selectors(tx);
+    if (prestate) {
+        trace.reads = &reads;
         // Geth samples top-level delegation before installing authorizations.
         // Record actual opcode accesses separately from the VM's bookkeeping
         // reads (including its legacy RIPEMD-160 rollback check).
@@ -623,30 +652,40 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         for (auto &auth : tx.authorization_list)
             if (auto authority = recover_authority(auth))
                 reads.note(*authority);
-        auto result = transition(world, h, history, tx, h.rev, vm, context,
-                                 std::get<TransactionProperties>(valid));
-        history.check();
-        world.check();
-        watch.check();
-        if (reads.failure)
-            std::rethrow_exception(reads.failure);
-        if (base)
-            *base += result.logs.size();
-        return trace_state(reads, result.state_diff, opts.value("tracerConfig", Json::object()), apply);
     }
-    Interpreter exec;
-    auto &trace = Trace::install(exec.vm, tx, opts, h.rev);
-    if (base)
-        trace.set_log_index(*base);
     auto r = transition(world, h, history, tx, h.rev, exec.vm, exec.context,
                         std::get<TransactionProperties>(valid));
     world.check();
     history.check();
-    if (apply)
-        world.apply(r.state_diff);
+    trace.check();
+    if (reads.failure)
+        std::rethrow_exception(reads.failure);
     if (base)
         *base += r.logs.size();
-    return trace.result(r);
+    Json out;
+    if (prestate) {
+        if (!mux)
+            return trace_state(reads, r.state_diff, opts.value("tracerConfig", Json::object()), apply);
+        out["prestateTracer"] = trace_state(reads, r.state_diff, children.at("prestateTracer"), apply);
+    } else if (apply)
+        world.apply(r.state_diff);
+    if (!mux)
+        return trace.result(r);
+    if (children.contains("4byteTracer"))
+        out["4byteTracer"] = trace.take_selectors();
+    if (children.contains("callTracer") || children.contains("flatCallTracer")) {
+        auto tree = trace.result(r);
+        if (children.contains("flatCallTracer"))
+            out["flatCallTracer"] = flat_trace(h, id, index, tree, children.at("flatCallTracer"));
+        if (children.contains("callTracer")) {
+            if (children.contains("flatCallTracer"))
+                filter_mux_calls(tree, h.rev, children.at("callTracer"));
+            out["callTracer"] = std::move(tree);
+        }
+    }
+    if (out.dump().size() > (32u << 20))
+        throw RpcError(-32000, "mux trace exceeds response budget");
+    return out.is_null() ? Json::object() : std::move(out);
 }
 
 // Reconstruct the pre-state of a transaction without tracing earlier calls.
@@ -722,7 +761,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         auto &raw = block.txs[i];
         auto hash = transaction_id(raw);
         auto tx = signed_transaction(raw, h.rev);
-        auto item = trace_tx(world, h, history, tx, rules.blob, opts, !one, &prior_logs);
+        auto item = trace_tx(world, h, history, tx, rules.blob, opts, !one, &prior_logs, hash, i);
         if (opts.value("tracer", "") == "flatCallTracer")
             item = flat_trace(h, hash, i, item, opts.value("tracerConfig", Json::object()));
         if (one)

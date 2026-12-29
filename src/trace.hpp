@@ -36,6 +36,8 @@ struct AccessRecorder final : StateView {
 
 Json trace_state(AccessRecorder &, const StateDiff &, const Json &, bool);
 Json flat_trace(const Header &, const Hash &, size_t, const Json &, const Json &);
+Json mux_options(const Json &);
+void filter_mux_calls(Json &, Revision, const Json &);
 uint64_t rpc_gas_budget();
 Transaction parse_call(const Json &, Header &, World &, bool,
                        std::map<size_t, Address> *simulated_authorities = nullptr);
@@ -43,5 +45,5 @@ void override_block(Header &, const Json &);
 std::string revert_reason(View);
 size_t replay_prefix(World &, const Header &, History &, const BlobParams &, std::span<const bytes>);
 Json trace_tx(World &, const Header &, History &, const Transaction &, const BlobParams &, const Json &,
-              bool, size_t *base = nullptr);
+              bool, size_t *base = nullptr, const Hash &id = {}, size_t index = 0);
 } // namespace eth

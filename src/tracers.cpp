@@ -1,6 +1,67 @@
 #include "trace.hpp"
 #include <test/state/precompiles.hpp>
 namespace eth {
+Json mux_options(const Json &opts) {
+    auto children = opts.value("tracerConfig", Json::object());
+    if (children.is_null())
+        return Json::object();
+    require(children.is_object(), "expected mux tracer configuration");
+    for (auto &[name, config] : children.items()) {
+        require(name == "callTracer" || name == "flatCallTracer" || name == "4byteTracer" ||
+                    name == "prestateTracer",
+                "unsupported mux child tracer");
+        if (config.is_null())
+            config = Json::object();
+        require(config.is_object(), "expected child tracer configuration");
+        for (auto key : {"onlyTopCall", "withLog", "includePrecompiles", "convertParityErrors",
+                         "diffMode", "includeEmpty", "disableCode", "disableStorage"})
+            if (config.contains(key))
+                require(config.at(key).is_boolean(), "expected boolean tracer option");
+        if (name == "prestateTracer")
+            require(!config.value("diffMode", false) || !config.value("includeEmpty", false),
+                    "cannot use diffMode with includeEmpty");
+    }
+    return children;
+}
+
+// The flat child needs all frames. Apply callTracer's narrower view only
+// after producing the flat rows. Log positions count visible subcalls.
+void filter_mux_calls(Json &frame, Revision rev, const Json &config) {
+    if (!frame.contains("calls"))
+        return;
+    if (config.value("onlyTopCall", false)) {
+        frame.erase("calls");
+        if (frame.contains("logs"))
+            for (auto &log : frame.at("logs"))
+                log["position"] = "0x0";
+        return;
+    }
+    if (config.value("includePrecompiles", true))
+        return;
+    auto &children = frame.at("calls").get_ref<Json::array_t &>();
+    std::vector<size_t> visible;
+    visible.reserve(children.size() + 1);
+    visible.push_back(0);
+    for (size_t i = 0; i < children.size(); ++i) {
+        auto &child = children[i];
+        const auto &kind = str(child.at("type"));
+        const bool hide = (kind == "CALL" || kind == "STATICCALL" || kind == "CALLCODE" ||
+                           kind == "DELEGATECALL") && is_precompile(rev, field<Address>(child.at("to")));
+        if (!hide) {
+            filter_mux_calls(child, rev, config);
+            if (visible.back() != i)
+                children[visible.back()] = std::move(child);
+        }
+        visible.push_back(visible.back() + !hide);
+    }
+    if (frame.contains("logs"))
+        for (auto &log : frame.at("logs"))
+            log["position"] = qty(visible.at(u64(log.at("position"))));
+    children.resize(visible.back());
+    if (children.empty())
+        frame.erase("calls");
+}
+
 Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cfg, bool apply) {
     auto &world = reads.base;
     const bool diff = cfg.value("diffMode", false), empty = cfg.value("includeEmpty", false),

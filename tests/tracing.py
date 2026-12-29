@@ -54,6 +54,40 @@ def check_traces(rpc):
     rpc("debug_traceCall", payment, "latest", opts, error=-32602)
 
 
+def check_mux(rpc, bogota=False):
+    # Mix a precompile, an ordinary call, two logs and a failed CREATE.
+    # The flat child keeps the full tree while the call child filters it.
+    code = "0x" + subcall(IDENTITY, 0) + "5f5fa0" + subcall(DEST, 0) + "5f5fa05f5f6001f050"
+    override = {CONTRACT: {"code": code}}
+    tx = {"from": SENDER, "to": CONTRACT, "input": "0x01234567abcd"}
+
+    def query(name, config, error=None):
+        opts = dict(tracer=name, tracerConfig=config, stateOverrides=override)
+        return rpc("debug_traceCall", tx, "latest", opts, error=error)
+
+    children = {"callTracer": {"withLog": True, "includePrecompiles": False},
+                "flatCallTracer": {"includePrecompiles": True, "convertParityErrors": True},
+                "prestateTracer": {"diffMode": True}, "4byteTracer": {}}
+    for top in (False, True):
+        children["callTracer"]["onlyTopCall"] = top
+        traces = query("muxTracer", children)
+        assert traces == {name: query(name, cfg) for name, cfg in children.items()}
+        assert traces["4byteTracer"] == {"0x01234567-2": 1}
+        assert len(traces["flatCallTracer"]) == 4
+        logs = traces["callTracer"]["logs"]
+        positions = [row["position"] for row in logs]
+        if bogota:
+            assert positions == ([0, 0] if top else [1, 2])
+        else:
+            assert positions == ["0x0", "0x0" if top else "0x1"]
+    assert query("muxTracer", {"4byteTracer": None}) == {"4byteTracer": {"0x01234567-2": 1}}
+    assert query("muxTracer", {}) == {}
+    for bad in ([], {"muxTracer": {}}, {"unknown": {}}, {"callTracer": 42},
+                {"prestateTracer": {"diffMode": True, "includeEmpty": True}},
+                {"flatCallTracer": {"convertParityErrors": "true"}}):
+        query("muxTracer", bad, error=-32602)
+
+
 def check_transfers(rpc):
     # One real log, a transfer, a reverted child (including its log), and
     # SELFDESTRUCT to a beneficiary. A second transaction reverts at the root.
@@ -144,6 +178,20 @@ def check_prefix(folder):
         assert rpc("debug_traceCall", args, "latest", opts)["output"] == block["blockHash"]
         logs = rpc("eth_getLogs", {"blockHash": block["blockHash"]})
         assert len(logs) == 4 and all(row["blockTimestamp"] == "0xc" for row in logs)
+        children = {"callTracer": {"withLog": True}, "flatCallTracer": {},
+                    "prestateTracer": {"diffMode": True}, "4byteTracer": {}}
+        opts = dict(tracer="muxTracer", tracerConfig=children)
+        rows = rpc("debug_traceBlockByHash", block["blockHash"], opts)
+        assert rows == rpc("debug_traceBlockByNumber", "latest", opts)
+        assert len(rows) == 2
+        for i, row in enumerate(rows):
+            tx = row["txHash"]
+            assert row["result"] == rpc("debug_traceTransaction", tx, opts)
+            for child, config in children.items():
+                solo = dict(tracer=child, tracerConfig=config)
+                assert row["result"][child] == rpc("debug_traceTransaction", tx, solo)
+            assert row["result"]["flatCallTracer"][0]["transactionPosition"] == i
+            assert row["result"]["callTracer"]["logs"][0]["index"] == hex(i * 2)
 
     os.environ["ETHCPP_LEGACY_LOGS"] = "1"
     with start(folder, genesis=extended_genesis()) as rpc:
@@ -166,6 +214,7 @@ if __name__ == "__main__":
                              REVERT: {"balance": "0x0", "code": "0x5f5fa05f5ffd"}})
     with tempfile.TemporaryDirectory() as folder, start(Path(folder), genesis=genesis) as rpc:
         check_traces(rpc)
+        check_mux(rpc)
         check_transfers(rpc)
         check_delegation(rpc)
     with tempfile.TemporaryDirectory() as folder:

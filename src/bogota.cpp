@@ -443,6 +443,69 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
                   std::optional<size_t> index) {
     require(opts.is_object(), "expected trace options");
     auto tracer = opts.value("tracer", "");
+    if (tracer == "muxTracer") {
+        // LEVM exposes separate state and call hooks. At most one call-tree
+        // pass and one prestate pass replay the same parent independently.
+        auto children = mux_options(opts);
+        bool single = call || index;
+        auto out = single ? Json::object() : Json::array();
+        if (!single)
+            for (auto &raw : block.txs)
+                out.push_back({{"txHash", hex_data(transaction_id(raw))}, {"result", Json::object()}});
+        size_t remaining = 32u << 20;
+        auto collect = [&](const char *name, Json config, auto &&process) {
+            auto options = opts;
+            options["tracer"] = name;
+            options["tracerConfig"] = std::move(config);
+            auto rows = trace_bogota(store, history, root, block, bp, options, call, index);
+            for (size_t i = 0; i < (single ? 1 : block.txs.size()); ++i) {
+                auto &item = single ? rows : rows.at(i).at("result");
+                auto &target = single ? out : out.at(i).at("result");
+                process(target, item, index.value_or(i));
+                const auto used = target.dump().size();
+                if (used > remaining)
+                    throw RpcError(-32000, "mux trace exceeds response budget");
+                remaining -= used;
+            }
+        };
+        if (children.contains("prestateTracer"))
+            collect("prestateTracer", children.at("prestateTracer"), [](Json &result, Json &row, size_t) {
+                result["prestateTracer"] = std::move(row);
+            });
+        if (children.empty() || children.contains("callTracer") || children.contains("flatCallTracer") ||
+            children.contains("4byteTracer")) {
+            auto cfg = children.value("callTracer", Json::object());
+            const bool full = children.contains("flatCallTracer") || children.contains("4byteTracer");
+            Json capture = full ? Json{{"withLog", cfg.value("withLog", false)}} : cfg;
+            if (children.empty())
+                capture["onlyTopCall"] = true;
+            // Recount the complete aggregate, including any prestate rows.
+            remaining = 32u << 20;
+            collect("callTracer", std::move(capture), [&](Json &result, Json &tree, size_t i) {
+                if (children.contains("4byteTracer")) {
+                    auto &selectors = result["4byteTracer"] = Json::object();
+                    visit_calls(tree, block.h.rev, &selectors);
+                }
+                if (children.contains("flatCallTracer")) {
+                    auto id = call ? Hash{} : transaction_id(block.txs[i]);
+                    result["flatCallTracer"] = flat_trace(block.h, id, i, tree, children.at("flatCallTracer"));
+                }
+                if (children.contains("callTracer")) {
+                    // LEVM uses numeric log positions and counts precompiles
+                    // before the optional callTracer display filter.
+                    if (full && cfg.value("onlyTopCall", false)) {
+                        tree.erase("calls");
+                        if (tree.contains("logs"))
+                            for (auto &log : tree.at("logs"))
+                                log["position"] = 0u;
+                    } else if (full && !cfg.value("includePrecompiles", true))
+                        visit_calls(tree, block.h.rev, nullptr);
+                    result["callTracer"] = std::move(tree);
+                }
+            });
+        }
+        return out;
+    }
     auto config = opts.value("tracerConfig", Json::object());
     require(config.is_object(), "expected tracer config");
     for (auto name : {"onlyTopCall", "withLog", "includeEmpty", "diffMode", "disableStorage",

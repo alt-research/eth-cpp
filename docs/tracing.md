@@ -3,7 +3,7 @@
 The authenticated JSON-RPC endpoint supports `debug_traceCall`, `debug_traceTransaction`,
 `debug_traceBlockByHash` and `debug_traceBlockByNumber`. The default trace contains
 opcode steps. Named tracers include `callTracer`, `flatCallTracer`,
-`prestateTracer` and `4byteTracer`. Historical queries require the corresponding
+`prestateTracer`, `4byteTracer` and `muxTracer`. Historical queries require the corresponding
 state. From Bogota onward, build with `-DBOGOTA=ON` to use the pinned Ethrex LEVM
 backend for traces and simulations.
 
@@ -35,11 +35,39 @@ This request traces a call immediately before transaction 1 of the latest block.
 | `callTracer` | `onlyTopCall`, `withLog` and Erigon's `includePrecompiles` (default true) |
 | `flatCallTracer` | `convertParityErrors` and `includePrecompiles` (default false) |
 | `prestateTracer` | `diffMode`, `includeEmpty`, `disableStorage` and `disableCode`. The first two are mutually exclusive. |
+| `4byteTracer` | Returns selector and trailing input length counts. Contract creations and precompiles are excluded. |
+| `muxTracer` | A map from one or more of the four tracer names above to their option objects. An empty map returns an empty object. |
 
 Flat traces keep CALLCODE and DELEGATECALL frames targeting precompiles.
 The ordinary precompile filter applies to CALL and STATICCALL. A block-number
 override of the selected height plus one allows BLOCKHASH to return the
 selected block's hash.
+
+## Combining tracers
+
+Use this options object with any of the four trace methods. Each result has
+one key per requested tracer. Block results preserve transaction order and
+wrap each combined result in the usual `txHash` and `result` fields.
+
+```json
+{
+  "tracer": "muxTracer",
+  "tracerConfig": {
+    "callTracer": {"withLog": true, "onlyTopCall": true},
+    "flatCallTracer": {"includePrecompiles": true},
+    "prestateTracer": {"diffMode": true},
+    "4byteTracer": {}
+  }
+}
+```
+
+The native VM executes each transaction once. The call and flat views share
+the complete call tree and apply their options separately. The Bogota LEVM
+adapter requests the call tree once for call, flat and selector views. It
+requests prestate separately against the same parent when needed. The
+combined output has a 32 MiB budget. Nested mux requests and unknown child
+tracers return an invalid-parameters error. Child configurations can be
+empty objects or `null` to use defaults.
 
 ## Simulation behavior
 
@@ -139,6 +167,8 @@ python3 tools/besu_tests.py build/eth-cpp
 python3 tools/besu_tests.py build/eth-cpp --suite testing_buildBlockV1
 ETHCPP_RPC_GAS_CAP=150000000 python3 tools/besu_tests.py build/eth-cpp --suite eth/simulateV1
 python3 tools/typed_trace_vectors.py build/trace-vectors
+python3 tools/native_trace_vectors.py build/trace-vectors
+python3 tools/native_trace_vectors.py build/trace-vectors --mux
 bash tools/rpc-spec/run.sh build/eth-cpp
 ETHCPP_LEGACY_LOGS=1 ETHCPP_RLPX="$PWD/.cache/rpc-spec/eth-rlpx" \
   .cache/rpc-spec/check build/eth-cpp .cache/rpc-spec/refs-openrpc.json \
@@ -182,7 +212,8 @@ python3 tools/reth_logs.py build/eth-cpp
 
 | Check | Default or raw comparison | Additional comparison |
 | --- | --- | --- |
-| Geth and Erigon traces | 128 of 158 | 158 of 158 using upstream Go types |
+| Geth and Erigon stored trace files | 128 of 158 | 158 of 158 using upstream Go types |
+| Geth and Erigon native tracer outputs | 158 of 158 | 158 of 158 for the corresponding child in a four-tracer request |
 | Besu simulation | 8 of 17 | 17 of 17 at 150 million gas |
 | Reth RPC | 20 of 24 | 24 of 24 with legacy logs |
 
@@ -194,3 +225,17 @@ compiles them in a temporary directory. It decodes both flat trace arrays
 through their client-specific structs and marshals expected native call
 fixtures through the client test type. It compares the resulting JSON
 objects, ignoring object key order. Prestate results stay unchanged.
+
+The [native check](../tools/native_trace_vectors.py) compares the actual
+JSON produced by the pinned [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/internal/tracetest/flat_calltrace_test.go)
+and [Erigon](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/execution/tracing/tracers/internal/tracetest/flat_calltrace_test.go)
+tracer tests. A temporary Go build overlay records the tracer output before
+the upstream tests decode it. All upstream assertions still run. The
+checkouts and fixture files stay unchanged. Both Go harnesses pass an
+empty transaction context, which the isolated C++ driver also supplies.
+The comparison includes all fields, including block metadata, with no
+zero filling. Geth matched 81 of 81 cases and Erigon matched 77 of 77.
+The `--mux` run compares each native result with the corresponding child
+in an eth-cpp request for all four views. These are repeated checks of
+the same cases. The first Go run may download dependencies from the pinned
+modules. Use `GOPROXY=off` once the module cache is populated.
