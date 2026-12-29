@@ -48,6 +48,11 @@ filtered report lists two tests including its loader. The [loopback
 regression](../tests/cells.py) checks all five payloads, the ten pool
 entries and the proof formats independently.
 
+The unfiltered Linux rerun at `ee6a2ff` passed **216/216 Cancun** and
+**35/35 withdrawals** entries, including one loader per suite. This
+covers 249 cases. The [results file](conformance.json) records the
+client and RLPx transport digests in `dockerHiveCancunRetest`.
+
 The fixture entry point verifies execution commitments but accepts simulated
 proof of work. It does not populate a persistent archive. Use the [mainnet
 history importer](era1.md) to check real PoW seals. For the exact GraphQL

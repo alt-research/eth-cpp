@@ -1222,5 +1222,28 @@
         "failed": 0
       }
     }
+  },
+  "dockerHiveCancunRetest": {
+    "dateUTC": "2026-12-29",
+    "platform": "Linux x86-64",
+    "source": "ee6a2ff",
+    "binarySHA256": "acc9ceb811819fba5856b83703e16f0f3d1e0ad22cff89f96091fcd1cda410ef",
+    "transportSHA256": "7b2944ebefec2185ec2bea5c34b8f3f370198862032652a51d04c15d4ffbfb1b",
+    "resultsIncludeLoaders": true,
+    "suites": {
+      "engine-cancun": {
+        "passed": 216,
+        "failed": 0
+      },
+      "engine-withdrawals": {
+        "passed": 35,
+        "failed": 0
+      }
+    },
+    "regression": {
+      "case": "Blob Transaction Ordering, Multiple Clients (Cancun)",
+      "failedAt": "24d7f8e",
+      "passedAt": "ee6a2ff"
+    }
   }
 }
