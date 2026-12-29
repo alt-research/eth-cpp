@@ -4,6 +4,7 @@
 #include <atomic>
 #include <charconv>
 #include <filesystem>
+#include <openssl/evp.h>
 #include <span>
 #include <thread>
 #include <sstream>
@@ -696,6 +697,11 @@ int audit_orbit(const std::string &path, const std::string &genesis, bool rows) 
     Header parent;
     uint64_t gas = 0, transactions = 0;
     bytes chain;
+    // Include the identifiers served over RPC, including proof-aware frame IDs.
+    // Stream the fixed-width values so memory use is independent of the tx count.
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ids{EVP_MD_CTX_new(), EVP_MD_CTX_free};
+    if (!ids || !EVP_DigestInit_ex(ids.get(), EVP_sha256(), nullptr))
+        throw Missing("audit SHA-256 unavailable");
     for (int64_t n = 0;; ++n) {
         auto id = db.canonical(n);
         auto block = db.block(id);
@@ -711,6 +717,11 @@ int audit_orbit(const std::string &path, const std::string &genesis, bool rows) 
             auto bal = db.access_list(id);
             require(bal && digest(*bal) == h.bal, "stored block access list");
             require(db.senders(block).size() == 20 * block.txs.size(), "stored sender count");
+            for (const auto &tx : block.txs) {
+                const auto hash = transaction_id(tx);
+                if (!EVP_DigestUpdate(ids.get(), hash.bytes, sizeof(hash.bytes)))
+                    throw Missing("cannot hash audit transaction ID");
+            }
         }
         auto raw = db.receipts(id);
         auto items = single_list(raw);
@@ -733,6 +744,9 @@ int audit_orbit(const std::string &path, const std::string &genesis, bool rows) 
             break;
     }
     require(parent.hash == head.hash, "latest not canonical");
+    Hash ordered_ids;
+    if (!EVP_DigestFinal_ex(ids.get(), ordered_ids.bytes, nullptr))
+        throw Missing("cannot finalize audit transaction IDs");
     auto summary = [](const Header &h) {
         return Json{{"number", qty(h.number)},
                     {"hash", hex_data(h.hash)},
@@ -747,6 +761,7 @@ int audit_orbit(const std::string &path, const std::string &genesis, bool rows) 
                    {"blocksAfterGenesis", head.number},
                    {"transactions", transactions},
                    {"gasUsed", gas},
+                   {"sha256OfOrderedTransactionHashes", hex_data(ordered_ids)},
                    {"keccak256OfOrderedBlockHashes", hex_data(digest(chain))}};
     if (rows)
         require(std::cout.flush().good(), "cannot write canonical rows");

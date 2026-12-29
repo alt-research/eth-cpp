@@ -34,6 +34,20 @@ class Comparison(unittest.TestCase):
     def test_matches(self):
         self.check(self.origin, self.one, self.two)
 
+    def test_ordered_transaction_hashes(self):
+        a, b = "0x" + "17" * 32, "0x" + "28" * 32
+        expected = hashlib.sha256(bytes.fromhex(a[2:] + b[2:])).hexdigest()
+        self.snapshot.update(transactions=2, sha256OfOrderedTransactionHashes="0x" + expected)
+        self.rows = self.rows.replace("first 1", "first 2")
+        for txs in ([a, b], [{"hash": a}, {"hash": b}]):
+            self.check(self.origin, dict(self.one, transactions=txs), self.two)
+        for txs in ([b, a], [a, a], [a, "0x" + "00" * 32]):
+            with self.subTest(txs=txs), self.assertRaisesRegex(ValueError, "ordered RPC"):
+                self.check(self.origin, dict(self.one, transactions=txs), self.two)
+        for bad in (None, {}, {"hash": "0x11"}, "0x" + "xx" * 32, "0x" + "  " * 32):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "invalid RPC transaction hash"):
+                self.check(self.origin, dict(self.one, transactions=[a, bad]), self.two)
+
     def test_checked_cache(self):
         snapshot = dict(self.snapshot, chainId=708091751)
         with tempfile.TemporaryDirectory() as folder, patch.object(orbit_sync.orbit, "ANCHOR", "genesis"), \

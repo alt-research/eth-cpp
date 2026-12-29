@@ -189,6 +189,10 @@ def main():
         args_audit = [args.client, "audit", root / "other.sqlite", args.genesis]
         report = json.loads(subprocess.check_output(args_audit))
         assert report["latest"]["hash"] == HEAD and report["blocksAfterGenesis"] == 201
+        # Concatenated binary transaction hashes from the independent Orbit RPC captures.
+        assert report["transactions"] == 21159
+        assert report["sha256OfOrderedTransactionHashes"] == (
+            "0x870b53f94db3a2e50c1b5e274c805007b4c1e8fdd9da8e9f666e21d95e9ab75e")
         assert report == json.loads(subprocess.check_output([args.client, "audit", crash_db, args.genesis]))
         audit = subprocess.run([*args_audit, "--rows"], check=True, capture_output=True, text=True)
         assert json.loads(audit.stderr) == report

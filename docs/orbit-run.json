@@ -37,11 +37,13 @@
       "parentHash",
       "stateRoot",
       "gasUsed",
-      "transactionCount"
+      "transactionCount",
+      "orderedTransactionHashes"
     ]
   },
   "localPaths": [
     "Bogota build with LEVM",
     "standalone C++ evmone build"
-  ]
+  ],
+  "sha256OfOrderedTransactionHashes": "0xf911069b088ebab5e69af576ea32d4cc5b65c99dcc6ae47778911b2dc6523b5c"
 }

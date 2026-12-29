@@ -49,6 +49,20 @@ def verify_block(block, n, block_hash, parent, count, used, root):
         raise RpcMismatch(f"RPC mismatch at height {n}")
 
 
+def transaction_id(tx, height):
+    # The replay cache contains full RPC objects. Hash-only responses come
+    # from live queries and the compact finalized cache.
+    value = tx.get("hash") if isinstance(tx, dict) else tx
+    if isinstance(value, str) and len(value) == 66 and value.startswith("0x"):
+        try:
+            raw = bytes.fromhex(value[2:])
+            if len(raw) == 32:
+                return raw
+        except ValueError:
+            pass
+    raise RpcMismatch(f"invalid RPC transaction hash at height {height}")
+
+
 def compare(snapshot, first, second, blocks=None):
     total = snapshot["blocksAfterGenesis"]
     gas = transactions = 0
@@ -71,6 +85,7 @@ def compare(snapshot, first, second, blocks=None):
         if not genesis or int(genesis["number"], 16) != 0 or genesis["hash"] != parent:
             raise ValueError("RPC genesis mismatch")
     fingerprint = hashlib.sha256()
+    ids = hashlib.sha256() if blocks is not None and "sha256OfOrderedTransactionHashes" in snapshot else None
     for n in range(1, total + 1):
         line = first.readline()
         fields = line.split()
@@ -84,18 +99,25 @@ def compare(snapshot, first, second, blocks=None):
             if not block:
                 raise ValueError(f"missing RPC block at height {n}")
             verify_block(block, n, block_hash, parent, int(count), int(used), root)
+            if ids is not None:
+                for tx in block["transactions"]:
+                    ids.update(transaction_id(tx, n))
         parent = block_hash
         fingerprint.update((" ".join(fields) + "\n").encode("ascii"))
         transactions += int(count)
         gas += int(used)
     if gas != snapshot["gasUsed"] or transactions != snapshot["transactions"]:
         raise ValueError("wrong totals")
+    if ids is not None and "0x" + ids.hexdigest() != snapshot["sha256OfOrderedTransactionHashes"]:
+        raise RpcMismatch("ordered RPC transaction hashes disagree with the audit")
     if snapshot.get("matchingImportRowsSha256", fingerprint.hexdigest()) != fingerprint.hexdigest():
         raise ValueError("import rows differ from the recorded digest")
     print(f"{total} matching blocks, {transactions} transactions, {gas} gas")
     print(f"SHA-256 of matching import rows {fingerprint.hexdigest()}")
     if blocks is not None:
         print(f"RPC matched genesis and every block through {total} {parent}")
+        if ids is not None:
+            print(f"RPC matched all {transactions} transaction hashes in order")
     return fingerprint.hexdigest()
 
 

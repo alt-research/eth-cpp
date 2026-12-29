@@ -57,8 +57,8 @@ build/eth-cpp serve --orbit --data "$d" --genesis "$d/genesis.json" --jobs 6 \
 1. The [public EL RPC](https://rpc.orb-devnet-1.ethpandaops.io/) supplies chain ID 708091751, genesis identity and the finalized, safe and latest anchors. The wrapper rechecks the selected height and latest hash after import. The default is six catch-up rounds. The recorded run allowed 16 rounds for the local catch-up and 40 for the fresh Linux sync. It also checks the finalized slot, height, hash, state root and finalized/non-optimistic flags in the [beacon payload envelope](https://beacon.orb-devnet-1.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/8639).
 2. [The C++ downloader](../src/sync.cpp) verifies [ETH/69–72](https://github.com/ethereum/network-specs/blob/master/execution/eth.md) status, network, fork ID and genesis. It follows the requested hash backward to a known ancestor and validates the headers in forward order. It checks transaction and withdrawal roots before caching bodies. The [transport](../tools/geth/rlpx/main.go) uses Geth libraries for RLPx authentication, encryption, compression, devp2p Hello and optional discovery. Neither a Geth node nor a state snapshot is needed.
 3. The client re-executes from the parent trie. It checks header fields, parent links, signatures or frame authorization, transactions, withdrawals, gas and blob gas, receipt root, bloom, execution requests, block access list and state root. Failed imports cannot become canonical. The public RPC supplies no bodies, receipts, post-state or witnesses to the peer import path.
-4. The optional read-only audit walks all canonical entries, verifies the stored headers, bodies, receipt roots, sender counts, access list hashes, root trie objects and fork-choice labels. It reports Keccak-256 of the concatenated 32-byte block hashes in height order, including genesis. This storage check complements execution. It does not traverse every stored trie node.
-5. An independent per-height RPC check matched genesis and every imported block hash, parent link, state root, gas total and transaction count through 8,262. It reused a finalized RPC capture through 8,128 and queried each subsequent block by number. The [signed frame test](../tests/bogota_tracing.py) separately covers EIP-8141.
+4. The optional read-only audit walks all canonical entries, verifies the stored headers, bodies, receipt roots, sender counts, transaction IDs, access list hashes, root trie objects and fork-choice labels. It reports Keccak-256 of the concatenated 32-byte block hashes in height order, including genesis. This storage check complements execution. It does not traverse every stored trie node.
+5. An independent per-height RPC check matched genesis and every imported block hash, parent link, state root, gas total, transaction count and ordered transaction IDs through 8,262. It reused a finalized RPC capture through 8,128 and queried each subsequent block by number. The [signed frame test](../tests/bogota_tracing.py) separately covers EIP-8141.
 
 ## Repeat the comparison
 
@@ -90,6 +90,12 @@ python3 tools/compare_orbit.py docs/orbit-run.json build.rows build-native.rows 
 ```
 
 The two canonical audit logs matched at every height from 1 through 8,262. The SHA-256 digest of the matching rows was `be2f5ccc78d6630e0c055d2c44c39d8eefd1f7cc5f6d5fcb4af56191c0b0ef1d`. Each line uses a single space between fields and a final LF. The database report separately commits to the sequence of binary block hashes.
+Both clients also compute `sha256OfOrderedTransactionHashes` by feeding
+the 32-byte IDs into SHA-256 in canonical block and transaction order,
+excluding genesis. Type 6 uses the frame transaction ID. With `--check-rpc`,
+the comparison computes the same digest from RPC transaction hashes
+and checks each block’s transaction count. The original five-column rows
+are unchanged. Reports without that digest support the earlier count check.
 
 A separate x86-64 Linux dev VM started with a fresh database and an empty block cache. The build at `eccd089` fetched the chain over ETH/72 with three outbound connections. At 18:58:05 UTC the peer import and database audit covered 8,235 descendants, 2,494,028 transactions and 151,362,244,502 gas. Every row matched both local execution paths. The [Linux report](conformance.json) records the binary digest, checkpoints and import digest.
 
