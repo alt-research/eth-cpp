@@ -74,6 +74,7 @@ def remote():
             prefix = [os.path.expanduser(p) for p in paths]
             os.environ[key] = os.pathsep.join(prefix + ([os.environ[key]] if os.getenv(key) else []))
     config = ["cmake", "-S", src, "-B", build, "-G", "Ninja", "-DETHCPP_SCCACHE=ON"]
+    config.append(f"-DETHCPP_ARCHIVE_REVISION={args['revision']}")
     if args["deps"]:
         deps = Path(args["deps"]).expanduser().resolve(strict=True)
         sources = sorted(p for p in deps.glob("*-src") if p.is_dir())
@@ -110,6 +111,10 @@ def main():
     if args.host.startswith("-") or any("=" not in d for d in args.define):
         parser.error("expected an SSH host and NAME=VALUE definitions")
     root = Path(__file__).resolve().parents[1]
+    # Send only the parent revision, never Git metadata. Working-tree edits
+    # share their local checkout's base, like a local incremental build.
+    args.revision = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "HEAD"], cwd=root, text=True).strip()[:8]
     names = subprocess.check_output(["git", "ls-files", "--cached", "-z"], cwd=root)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:

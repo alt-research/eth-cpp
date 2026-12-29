@@ -39,18 +39,15 @@ option(ETHCPP_PCH "Precompile stable dependency headers for local development" O
 if(ETHCPP_PCH)
     target_precompile_headers(execution PRIVATE <nlohmann/json.hpp> <test/state/state.hpp>)
 endif()
-# A source archive may have no Git metadata. The zero value then signals an
-# unknown revision to the client identification API.
-set(ETHCPP_REVISION "00000000")
-if(EXISTS "${PROJECT_SOURCE_DIR}/.git")
-    execute_process(COMMAND git rev-parse --verify HEAD WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-                    OUTPUT_VARIABLE revision ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
-    if(revision MATCHES "^[0-9a-f]+$")
-        string(SUBSTRING "${revision}" 0 8 ETHCPP_REVISION)
-    endif()
-endif()
-set_property(SOURCE src/node.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-             ETHCPP_REVISION="${ETHCPP_REVISION}" ETHCPP_VERSION="${PROJECT_VERSION}")
+set(ETHCPP_ARCHIVE_REVISION "00000000" CACHE STRING "Eight Git hex digits for builds without .git")
+set(revision_cpp "${CMAKE_CURRENT_BINARY_DIR}/client_revision.cpp")
+add_custom_target(client-revision
+    COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${revision_cpp}" "-DARCHIVE_REVISION=${ETHCPP_ARCHIVE_REVISION}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/ClientRevision.cmake"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" BYPRODUCTS "${revision_cpp}" VERBATIM)
+target_sources(execution PRIVATE "${revision_cpp}")
+add_dependencies(execution client-revision)
+set_property(SOURCE src/node.cpp APPEND PROPERTY COMPILE_DEFINITIONS ETHCPP_VERSION="${PROJECT_VERSION}")
 add_executable(eth-cpp src/main.cpp)
 target_link_libraries(eth-cpp PRIVATE execution)
 target_include_directories(execution PUBLIC ${SQLite3_INCLUDE_DIRS})
@@ -76,6 +73,9 @@ add_test(NAME orbit-compare COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_
 add_test(NAME tracing COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/tracing.py $<TARGET_FILE:eth-cpp>)
 add_test(NAME engine COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/engine.py $<TARGET_FILE:eth-cpp>)
 set_tests_properties(engine PROPERTIES TIMEOUT 40)
+if(NOT EXISTS "${PROJECT_SOURCE_DIR}/.git")
+    set_tests_properties(engine PROPERTIES ENVIRONMENT "ETHCPP_TEST_COMMIT=0x${ETHCPP_ARCHIVE_REVISION}")
+endif()
 add_test(NAME pruning COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/prune.py $<TARGET_FILE:eth-cpp>)
 option(BOGOTA "Enable Hegota devnet 1 execution via the pinned Ethrex LEVM" OFF)
 add_test(NAME bogota-tracing COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/bogota_tracing.py

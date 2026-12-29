@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import http.client
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -544,7 +545,9 @@ def check(directory):
         client = dict(code="TT", name="test", version="0", commit="0x00000000")
         version, = rpc("engine_getClientVersionV1", client)
         assert version["code"] == "EC" and version["name"] == "eth-c++"
-        assert len(bytes.fromhex(version["commit"][2:])) == 4
+        assert version["commit"].startswith("0x") and len(bytes.fromhex(version["commit"][2:])) == 4
+        if "ETHCPP_TEST_COMMIT" in os.environ:
+            assert version["commit"] == os.environ["ETHCPP_TEST_COMMIT"], version
         assert version["version"] in rpc("web3_clientVersion")
         exchange = "engine_exchangeCapabilities"
         capabilities = rpc(exchange, [])

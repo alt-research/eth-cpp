@@ -13,6 +13,23 @@ Both targets incrementally build the client and the core tests before running CT
 * `check-fast` runs all local tests except the `integration` label. That includes the Engine, RPC, pruning and tracing tests. Bogota builds also exercise inclusion lists and frame-aware simulation.
 * `check` runs every local CTest, including peer sessions and blob proofs. It still needs the separate [external test runs](conformance.md#reproduce) for release evidence.
 
+### Check the embedded revision
+
+A local build reads Git HEAD each time it runs. A changed revision recompiles
+one small generated object and relinks the client. The
+[Engine identification method](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/identification.md#L58)
+reports the first four bytes of that commit, including on a detached
+worktree. Uncommitted changes keep their base commit.
+
+```sh
+ETHCPP_TEST_COMMIT="0x$(git rev-parse HEAD | cut -c1-8)" python3 tests/engine.py build-dev/eth-cpp
+```
+
+The SSH helper passes the same eight hex digits to CMake without copying
+the Git directory. For a source archive, use `-DETHCPP_ARCHIVE_REVISION=1234abcd`
+with the actual revision. The fallback for an unidentified archive is
+`00000000`. CTest checks the reported revision automatically for archives.
+
 ## Cache unchanged compilations
 
 To use [sccache](https://github.com/mozilla/sccache), install it and put it on PATH. The opt-in setting adds C and C++ compiler launchers and sets `RUSTC_WRAPPER` for the optional Bogota Cargo build. Nothing is required for the default configuration.
