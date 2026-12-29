@@ -180,6 +180,7 @@ For EIP-1898 state reads, a known side branch can be queried with `{"blockHash":
 
 * Amsterdam and later support `eth_getBlockAccessList` and `debug_getRawBlockAccessList`. The Cancun example returns error `-32001`.
 * `debug_executionWitness` by number or tag and `debug_executionWitnessByBlockHash` return RLP headers. The original `debug_executionWitness(hash)` extension keeps decoded headers for replay. Authenticated `engine_newPayloadWithWitnessV1` through `V6` follow their matching fork rules and attach a witness on successful validation.
+* [`engine_forkchoiceUpdatedWithWitnessV1` through `V4`](stateless.md#building-a-payload-with-a-witness) request a proposal whose `getPayload` envelope includes the RLP witness.
 * [`engine_executeStatelessPayloadV1` through `V5`](stateless.md) recompute state and receipt roots from an RLP witness on the authenticated endpoint. The caller checks those roots against the original block. The client leaves its canonical state unchanged.
 * `debug_getBadBlocks` returns recent decodable invalid Engine blocks. The database retains ten entries. Reason files live under `bad/` in the data directory.
 

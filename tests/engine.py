@@ -286,6 +286,56 @@ def stateless_invalid(result):
         validationError=result["validationError"]), result
 
 
+def witnessed_proposal(rpc, parent, attrs, version, getter):
+    method = f"engine_forkchoiceUpdatedWithWitnessV{version}"
+    job = rpc(method, parent, attrs)
+    pid = job["payloadId"]
+    assert pid and job["payloadStatus"]["status"] == "VALID"
+    assert rpc(method, parent, attrs) == job
+    result = rpc(f"engine_getPayloadV{getter}", pid)
+    block = result["executionPayload"]
+    blank = dict(block, stateRoot=ZERO, receiptsRoot=ZERO)
+    args = [blank]
+    if version >= 3:
+        args.extend([[], attrs["parentBeaconBlockRoot"]])
+    if getter >= 4:
+        args.append(result["executionRequests"])
+    args.append(result["witness"])
+    replay = 1 if version == 1 else {2: 2, 3: 3, 4: 4, 5: 4, 6: 5}[getter]
+    assert rpc(f"engine_executeStatelessPayloadV{replay}", *args) == stateless_result(block)
+    return pid, result
+
+
+def check_witness_refresh(directory):
+    method = "engine_forkchoiceUpdatedWithWitnessV3"
+    with start(directory, genesis=extended_genesis(), keep_alive=True) as rpc:
+        origin = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        parent = fc(origin)
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        assert rpc(method, parent, None)["payloadId"] is None
+        rpc(method, parent, dict(attrs, prevRandao="0x"), error=-38003)
+        ordinary = rpc("engine_forkchoiceUpdatedV3", parent, attrs)["payloadId"]
+        job = rpc(method, parent, attrs)
+        assert ordinary != job["payloadId"]
+        plain = rpc("engine_getPayloadV3", ordinary)
+        assert "witness" not in plain and plain["executionPayload"]["transactions"] == []
+        # A late contract call changes both roots and needs the log contract's
+        # code. The refreshed envelope and its witness must be published together.
+        raw = LOG_CALLS[1][1]
+        rpc("eth_sendRawTransaction", raw)
+        time.sleep(0.8)
+        pid, packed = witnessed_proposal(rpc, parent, attrs, 3, 3)
+        assert pid == job["payloadId"]
+        block = packed["executionPayload"]
+        assert block["transactions"] == [raw]
+        assert rpc("eth_getBlockByHash", block["blockHash"], False) is None
+        assert rpc("engine_getPayloadV3", ordinary) == plain
+        assert rpc("engine_getPayloadV3", pid) == packed
+        submitted = rpc("engine_newPayloadWithWitnessV3", block, [], ZERO)
+        assert submitted["status"] == "VALID" and submitted["witness"] == packed["witness"]
+
+
 def check_stateless_bogota(directory):
     from unittest.mock import patch
     from bogota_tracing import install
@@ -303,6 +353,12 @@ def check_stateless_bogota(directory):
         proposal = build(rpc, head, attrs(2, []))
         block = proposal["executionPayload"]
         assert block["transactions"] == [wire]
+        legacy = attrs(2, [])
+        rpc("engine_forkchoiceUpdatedWithWitnessV4", fc(head), legacy, error=-38003)
+        del legacy["inclusionListTransactions"]
+        rpc("engine_forkchoiceUpdatedV4", fc(head), legacy, error=-38005)
+        _, witnessed = witnessed_proposal(rpc, fc(head), legacy, 4, 6)
+        assert witnessed["executionPayload"] == block
         rest = ([], ZERO, proposal["executionRequests"])
         rpc("engine_newPayloadV5", block, *rest, error=-38005)
         submitted = rpc("engine_newPayloadWithWitnessV6", block, *rest, [])
@@ -337,6 +393,10 @@ def check_engine_transitions(directory):
         assert rpc("engine_forkchoiceUpdatedV1", fc(origin), attrs)["payloadId"] == pid
         paris = rpc("engine_getPayloadV1", pid)
         assert "withdrawals" not in paris and paris["transactions"] == [RAW]
+        wid, proposal = witnessed_proposal(rpc, fc(origin), attrs, 1, 2)
+        assert wid != pid and rpc("engine_getPayloadV1", wid) == paris
+        assert rpc("engine_forkchoiceUpdatedWithWitnessV2", fc(origin), attrs)["payloadId"] == wid
+        assert proposal["executionPayload"] == paris
         assert rpc(get2, pid) == dict(executionPayload=paris,
                                       blockValue=hex((2_000_000_000 - 875_000_000) * 21000))
         rpc("engine_newPayloadV1", dict(paris, blockHash="0xzz"), error=-32602)
@@ -360,6 +420,8 @@ def check_engine_transitions(directory):
         rpc(fcu2, parent, dict(attrs, parentBeaconBlockRoot=ZERO), error=-38003)
         pid = rpc(fcu2, parent, attrs)["payloadId"]
         shanghai = rpc(get2, pid)["executionPayload"]
+        wid, proposal = witnessed_proposal(rpc, parent, attrs, 2, 2)
+        assert pid != wid and proposal["executionPayload"] == shanghai
         rpc(get3, pid, error=-38005)
         rpc(new2, dict(shanghai, withdrawals=None, stateRoot=ZERO), error=-32602)
         rpc(new2, dict(shanghai, gasUsed="0x00"), error=-32602)
@@ -434,6 +496,11 @@ def check_forkchoice_envelope(directory):
         job = rpc(method, fc(origin), attrs)
         built = rpc("engine_getPayloadV6", job["payloadId"])
         block = built["executionPayload"]
+        witness_method = "engine_forkchoiceUpdatedWithWitnessV4"
+        rpc(witness_method, fc(origin), attrs, "0xff", error=-32602)
+        wid, proposal = witnessed_proposal(rpc, fc(origin), attrs, 4, 6)
+        assert rpc(witness_method, fc(origin), attrs, "0x" + "ff" * 16)["payloadId"] == wid
+        assert wid != job["payloadId"] and proposal["executionPayload"] == block
         assert rpc("engine_newPayloadV5", block, [], ZERO, built["executionRequests"])["status"] == "VALID"
         head = block["blockHash"]
 
@@ -737,6 +804,9 @@ def check(directory):
         assert {name for name in capabilities if name.startswith("engine_executeStateless")} == {
             f"engine_executeStatelessPayloadV{i}" for i in range(1, 6)}
         rpc("engine_executeStatelessPayloadV6", error=-32601)
+        assert {name for name in capabilities if name.startswith("engine_forkchoiceUpdatedWithWitness")} == {
+            f"engine_forkchoiceUpdatedWithWitnessV{i}" for i in range(1, 5)}
+        rpc("engine_forkchoiceUpdatedWithWitnessV5", error=-32601)
         for args in [(), (None,), ("engine_newPayloadV1",), ([], []), (["engine_newPayloadV1", 1],)]:
             rpc(exchange, *args, error=-32602)
         reader = "0x" + "09" * 20
@@ -1004,6 +1074,8 @@ if __name__ == "__main__":
         check_engine_transitions(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_stateless_bogota(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_witness_refresh(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_forkchoice_envelope(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

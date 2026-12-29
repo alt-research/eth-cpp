@@ -435,11 +435,16 @@ namespace {
 Result assemble(Store &store, History &history, const Header &p, Block &b, const Chain &chain,
                 unsigned jobs, const std::vector<bytes> &listed, bool explicit_list) {
     const auto load = store.load;
+    auto *programs = store.code_reads;
     const auto ancestry = history;
     auto &h = b.h;
     auto reset = [&] {
         store = {};
         store.load = load;
+        if (programs) {
+            programs->clear();
+            store.code_reads = programs;
+        }
         history = ancestry;
     };
     // A pool entry can become invalid between admission and proposal. LEVM
@@ -514,11 +519,12 @@ GraphState Node::graph_pending() {
     if (rule.bogota)
         attrs["inclusionListTransactions"] = Json::array();
     GraphState state;
-    build(parent, attrs, rule.bogota ? 5u : attributes_version(rule.rev), nullptr, {}, false, &state);
+    build(parent, attrs, rule.bogota ? 5u : attributes_version(rule.rev), false, nullptr, {},
+          false, &state);
     return state;
 }
-Json Node::build(const Header &p, const Json &a, unsigned version, const Json *transactions,
-                 bytes extra, bool commit, GraphState *candidate) {
+Json Node::build(const Header &p, const Json &a, unsigned version, bool with_witness,
+                 const Json *transactions, bytes extra, bool commit, GraphState *candidate) {
     Block b;
     auto &h = b.h;
     const bool proposal = !transactions && !candidate;
@@ -556,8 +562,12 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
     if (version == 5)
         listed = read_inclusions(a.at("inclusionListTransactions"), legacy_engine,
                                  proposal ? &encoded_inclusions : nullptr);
+    // Geth's witness extension uses V4 through Bogota. An inclusion list
+    // still requires an ordinary V5 fork choice.
+    if (with_witness)
+        require(!supplied(a, "inclusionListTransactions"), "inclusion list requires forkchoiceUpdatedV5");
     if (version != (rule.bogota ? 5u : attributes_version(rule.rev)) &&
-        !((legacy_engine || transactions) && rule.bogota && version == 4))
+        !((legacy_engine || transactions || with_witness) && rule.bogota && version == 4))
         throw RpcError(-38005, "Unsupported fork");
     h.rev = rule.rev;
     h.timestamp = std::bit_cast<int64_t>(t);
@@ -609,6 +619,10 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
         if (h.rev >= R::AMSTERDAM)
             append(*h.slot_number, target);
         fields += encoded_inclusions;
+        // A cached ordinary proposal has no witness. Preserve its handle
+        // and give repeated witness requests their own stable handle.
+        if (with_witness)
+            append(uint64_t{1});
         key = digest(fields);
         for (const auto &item : pending)
             if (item->key == key)
@@ -616,6 +630,9 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
     }
     auto history = db.history(p);
     auto store = db.state();
+    std::unordered_set<Hash> programs;
+    if (with_witness)
+        store.code_reads = &programs;
     h.extra_data = std::move(extra);
     require(!candidate || (!commit && !transactions), "invalid pending simulation");
     if (!explicit_list)
@@ -637,6 +654,8 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
         return hex_data(h.hash);
     }
     auto response = envelope(b, r);
+    if (with_witness)
+        response["witness"] = encode_witness(store, history, programs);
     if (h.rev >= R::CANCUN)
         response["blobsBundle"] = blob_bundle(b);
     if (transactions)
@@ -648,8 +667,9 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
         id = hex_data({handle.bytes, 8});
     } while (std::any_of(pending.begin(), pending.end(), [&](const auto &x) { return x->id == id; }));
     pending.push_back(std::make_shared<Proposal>(
-        Proposal{key, id, get_version(h.rev), std::move(response), p, initial, std::move(listed),
-                 pool_generation, std::chrono::steady_clock::now() + std::chrono::seconds(12)}));
+        Proposal{key, id, get_version(h.rev), std::move(response), with_witness, p, initial,
+                 std::move(listed), pool_generation,
+                 std::chrono::steady_clock::now() + std::chrono::seconds(12)}));
     if (pending.size() > 8)
         pending.pop_front();
     return id;
@@ -684,6 +704,9 @@ void Node::run_builder(std::mutex &lock, std::stop_token stop) {
             select_transactions(job->parent, b, chain.at(b.h.timestamp));
             auto store = db.state();
             auto history = db.history(job->parent);
+            std::unordered_set<Hash> programs;
+            if (job->with_witness)
+                store.code_reads = &programs;
             // Execution reads immutable trie nodes and ancestors. Protect the
             // SQLite statements on cache misses, but run the EVM, signature
             // recovery and trie computations outside the RPC lock.
@@ -702,6 +725,10 @@ void Node::run_builder(std::mutex &lock, std::stop_token stop) {
             if (stop.stop_requested() || job->expires <= Clock::now() ||
                 job->generation != pool_generation || db.tag("latest") != job->parent.hash)
                 continue;
+            // Serialize the same execution that produced this envelope.
+            // Header lookups in encode_witness need the database lock.
+            if (job->with_witness)
+                response["witness"] = encode_witness(store, history, programs);
             if (b.h.rev >= R::CANCUN)
                 response["blobsBundle"] = blob_bundle(b);
             job->envelope = std::move(response);
@@ -712,7 +739,7 @@ void Node::run_builder(std::mutex &lock, std::stop_token stop) {
         }
     }
 }
-Json Node::choose(const Json &params, unsigned version) {
+Json Node::choose(const Json &params, unsigned version, bool with_witness) {
     auto &f = params.at(0);
     const Json empty = nullptr;
     auto &a = params.size() > 1 ? params.at(1) : empty;
@@ -770,7 +797,7 @@ Json Node::choose(const Json &params, unsigned version) {
     response["payloadStatus"] = status("VALID", hex_data(head));
     if (!a.is_null()) {
         try {
-            response["payloadId"] = build(h, a, version);
+            response["payloadId"] = build(h, a, version, with_witness);
         } catch (const Json::exception &) {
             throw RpcError(-38003, "Invalid payload attributes");
         } catch (const Invalid &e) {
@@ -879,7 +906,8 @@ Json Node::request(const std::string &method, const Json &params) {
             params.size() > i + 2 && !params.at(i + 2).is_null() ? data_of(params.at(i + 2)) : bytes{};
         require(extra.size() <= 32, "extraData too long");
         try {
-            return build(db.header(id), a, attributes_version(rev), &txs, std::move(extra), commit);
+            return build(db.header(id), a, attributes_version(rev), false, &txs, std::move(extra),
+                         commit);
         } catch (const Invalid &e) {
             throw RpcError(-32000, e.what());
         }
@@ -903,6 +931,7 @@ Json Node::request(const std::string &method, const Json &params) {
                                                                 {"newPayload", 6},
                                                                 {"getInclusionList", 1},
                                                                 {"forkchoiceUpdated", 5},
+                                                                {"forkchoiceUpdatedWithWitness", 4},
                                                                 {"getPayload", 6},
                                                                 {"newPayloadWithWitness", 6},
                                                                 {"executeStatelessPayload", 5},
@@ -970,6 +999,8 @@ Json Node::request(const std::string &method, const Json &params) {
     }
     if (auto v = version("engine_newPayloadV", '6'))
         return submit(params, v);
+    if (auto v = version("engine_forkchoiceUpdatedWithWitnessV", '4'))
+        return choose(params, v, true);
     if (auto v = version("engine_forkchoiceUpdatedV", '5')) {
         auto response = choose(params, v);
         if (v == 5) {

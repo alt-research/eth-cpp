@@ -183,6 +183,7 @@ class Node {
         std::string id;
         unsigned version;
         Json envelope;
+        bool with_witness;
         Header parent, initial;
         std::vector<bytes> listed;
         uint64_t generation;
@@ -245,9 +246,10 @@ class Node {
     Json bodies(const Json &, bool, unsigned);
     Json logs(const Json &);
     Json submit(const Json &, unsigned, std::string *raw_witness = nullptr);
-    Json choose(const Json &, unsigned);
-    Json build(const Header &, const Json &, unsigned, const Json *transactions = nullptr,
-               bytes extra = {}, bool commit = false, GraphState *candidate = nullptr);
+    Json choose(const Json &, unsigned, bool with_witness = false);
+    Json build(const Header &, const Json &, unsigned, bool with_witness,
+               const Json *transactions = nullptr, bytes extra = {}, bool commit = false,
+               GraphState *candidate = nullptr);
     void select_transactions(const Header &, Block &, const Rules &, bool preview = false);
     void pool_remove(std::vector<bytes> detached = {});
     std::vector<const PoolTx *> executable(const Header &);
