@@ -5,6 +5,60 @@
 namespace eth {
 // EIP-2124 feeds each distinct post-genesis fork in order. All block forks
 // precede timestamp forks, including bomb delays with no EVM revision change.
+void PeerForks::configure(const Hash &genesis, const Header &head, const std::set<uint64_t> &blocks,
+                          const std::set<uint64_t> &times) {
+    // Before Osaka blob transactions require the complete ETH/71 wrapper.
+    max_eth = head.rev < Revision::OSAKA ? 71 : 72;
+    timestamp = uint64_t(head.timestamp);
+    schedule.clear();
+    auto crc = crc32(0, genesis.bytes, 32);
+    auto record = [&](uint64_t next) {
+        bytes sum(4, 0);
+        intx::be::unsafe::store(sum.data(), uint32_t(crc));
+        schedule.push_back({std::move(sum), next});
+        uint8_t encoded[8];
+        intx::be::unsafe::store(encoded, next);
+        crc = crc32(crc, encoded, sizeof(encoded));
+    };
+    for (auto fork : blocks)
+        record(fork);
+    for (auto fork : times)
+        record(fork);
+    record(0);
+    active = 0;
+    while (active < blocks.size() && schedule[active].next <= uint64_t(head.number))
+        ++active;
+    position = uint64_t(head.number);
+    if (active == blocks.size() && !times.empty()) {
+        position = timestamp;
+        while (schedule[active].next && schedule[active].next <= timestamp)
+            ++active;
+    }
+    current = rlp::encode_tuple(schedule[active].checksum, schedule[active].next);
+}
+
+bool PeerForks::accepts(View encoded) const {
+    if (schedule.empty())
+        return false;
+    auto fields = single_list(encoded);
+    auto checksum = take(fields);
+    uint64_t next{};
+    if (checksum.is_list || checksum.payload.size() != 4 || !rlp::decode(fields, next) ||
+        !fields.empty())
+        return false;
+    // EIP-2124 with Geth's time-fork extension. Peers on the same fork
+    // can know different future schedules until an advertised fork passes.
+    if (checksum.payload == View(schedule[active].checksum)) {
+        constexpr uint64_t timestamp_threshold = 1438269973;
+        return !next || (next > position && (next <= timestamp_threshold || next > timestamp));
+    }
+    for (size_t i = 0; i < schedule.size(); ++i) {
+        if (checksum.payload == View(schedule[i].checksum))
+            return i > active || next == schedule[i].next;
+    }
+    return false;
+}
+
 Json Database::configuration(PeerForks *forks) {
     auto genesis = header(canonical(0));
     auto head = header(tag("latest"));
@@ -26,27 +80,8 @@ Json Database::configuration(PeerForks *forks) {
     };
     for (auto n : blocks)
         feed(n);
-    // Handshake compatibility is limited to exact local schedule pairs.
-    // A downloader may be behind the remote peer at a scheduled fork.
-    if (forks) {
-        // ETH/72 requires Osaka cell proofs. Earlier type-3 transactions
-        // carry a single blob proof and need the full ETH/71 envelope.
-        forks->max_eth = head.rev < Revision::OSAKA ? 71 : 72;
-        auto sum = crc;
-        auto record = [&](uint64_t next) {
-            bytes checksum(4, 0);
-            intx::be::unsafe::store(checksum.data(), uint32_t(crc));
-            forks->compatible.push_back(rlp::encode_tuple(checksum, next));
-            if (forks->current.empty() && (next == 0 || next > now))
-                forks->current = forks->compatible.back();
-        };
-        for (auto at : times) {
-            record(at);
-            feed(at);
-        }
-        record(0);
-        crc = sum;
-    }
+    if (forks)
+        forks->configure(genesis.hash, head, blocks, times);
     auto describe = [&](uint64_t t) {
         auto rule = chain.at(t);
         auto rev = rule.rev;

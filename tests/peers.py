@@ -5,6 +5,7 @@ import socket
 import sys
 import tempfile
 import time
+import zlib
 
 from engine import LOG_CALLS, SENDER, ZERO, TO, extended_genesis, fc, start
 from blobs import data, encode, group
@@ -120,6 +121,38 @@ def nonce_gap(rpc, peer, mask):
     assert receive(peer, 8) == group(encode(bytes(2)), sizes, hashes, mask)
     send(peer, 9, group(integer(23), hashes))
     assert receive(peer, 10) == group(integer(23), group(data(one["raw"]), data(two["raw"])))
+
+
+def fork_handshake(root, client):
+    chain = extended_genesis()
+    chain["timestamp"] = "0x10"
+    chain["config"].update(pragueTime=24, osakaTime=36)
+    with node(root / "forks", client, 71, genesis=chain, count=5) as (rpc, peers):
+        status = [receive(peer, 0) for peer in peers]
+        assert all(message == status[0] for message in status)
+        _, fields, trailing = take(status[0])
+        assert not trailing
+        version, _, fields = take(fields)
+        network, _, fields = take(fields)
+        genesis, origin, fields = take(fields)
+        fork, _, bounds = take(fields)
+        checksum = zlib.crc32(origin)
+        future = zlib.crc32((24).to_bytes(8, "big"), checksum)
+
+        def fork_id(value, next_fork):
+            return group(encode(value.to_bytes(4, "big")), integer(next_fork))
+
+        assert fork == fork_id(checksum, 24)
+        # Unknown future and no next fork are both compatible. A known
+        # superset can announce its own schedule, even before we catch up.
+        offers = [(checksum, 0), (checksum, 25), (future, 48),
+                  (checksum, 16), (checksum ^ 1, 0)]
+        for peer, offer in zip(peers, offers):
+            send(peer, 0, group(version, network, genesis, fork_id(*offer), bounds))
+        for peer in peers[3:]:
+            assert peer.recv(1) == b"", "incompatible fork accepted"
+        await_value(lambda: rpc("net_peerCount"), "0x3")
+    print("ETH status accepted compatible future forks and rejected stale and unknown forks")
 
 
 def fork_gas(root, client):
@@ -262,4 +295,5 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             check(Path(d), sys.argv[1], version)
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        fork_handshake(Path(d), sys.argv[1])
         fork_gas(Path(d), sys.argv[1])

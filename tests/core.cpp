@@ -36,6 +36,48 @@ void frame_rpc_tests() {
             "frame logs and gas");
 }
 #endif
+void fork_filter_tests() {
+    // Published mainnet vectors from EIP-2124 and Geth core/forkid.
+    const auto genesis =
+        fixed<Hash>(unhex("0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3"));
+    const std::set<uint64_t> blocks{1150000, 1920000, 2463000,  2675000,  4370000,  7280000,
+                                    9069000, 9200000, 12244000, 12965000, 13773000, 15050000};
+    const std::set<uint64_t> times{1681338455, 1710338135, 1746612311};
+    auto id = [](uint32_t checksum, uint64_t next) {
+        bytes bytes4(4, 0);
+        intx::be::unsafe::store(bytes4.data(), checksum);
+        return rlp::encode_tuple(bytes4, next);
+    };
+    Header head{};
+    PeerForks forks;
+    forks.configure(genesis, head, blocks, times);
+    require(forks.current == id(0xfc64ec04, 1150000), "Frontier fork ID");
+    head.number = 1150000;
+    head.timestamp = 1457981393;
+    forks.configure(genesis, head, blocks, times);
+    require(forks.current == id(0x97c2c34c, 1920000), "Homestead fork ID");
+    require(forks.accepts(id(0x97c2c34c, 0)) && forks.accepts(id(0x97c2c34c, 1150001)) &&
+                !forks.accepts(id(0x97c2c34c, 1150000)) && !forks.accepts(id(0x97c2c34c, 1457981393)),
+            "same chain, different next fork");
+    require(forks.accepts(id(0xfc64ec04, 1150000)) && !forks.accepts(id(0xfc64ec04, 0)) &&
+                !forks.accepts(id(0xfc64ec04, 1150001)) && forks.accepts(id(0xdce96c2d, 0)) &&
+                !forks.accepts(id(0xaffeaffe, 0)),
+            "fork subsets and supersets");
+    head.number = 20000000;
+    head.timestamp = 1681338455;
+    forks.configure(genesis, head, blocks, times);
+    require(forks.current == id(0xdce96c2d, 1710338135) && forks.accepts(id(0xf0afd0e3, 1681338455)) &&
+                !forks.accepts(id(0xf0afd0e3, 0)) && !forks.accepts(id(0xdce96c2d, 1681338455)) &&
+                forks.accepts(id(0xdce96c2d, 1681338456)),
+            "timestamp fork equality");
+    require(!forks.accepts(rlp::encode_tuple(bytes(3, 0), uint64_t{0})) &&
+                !forks.accepts(rlp::encode_tuple(unhex("dce96c2d"), uint64_t{0}, uint64_t{0})),
+            "malformed fork ID");
+    forks.configure(genesis, head, {}, {});
+    require(forks.current == id(0xfc64ec04, 0) && !forks.accepts(id(0xdce96c2d, 0)),
+            "a refreshed schedule must drop old checksums");
+}
+
 void orbit_precompile_tests() {
     // geth core/vm/testdata/precompiles/ecRecover.json, ValidKey.
     auto input = unhex("18c547e4f7b0f325ad1e56f57e26c745b09a3e503d86e00e5255ff7f715d3d1c"
@@ -343,6 +385,7 @@ int main() try {
 #ifdef ETHCPP_BOGOTA
     eth::frame_rpc_tests();
 #endif
+    eth::fork_filter_tests();
     eth::orbit_precompile_tests();
     eth::writeback_tests();
     eth::history_tests();

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <deque>
 #include <mutex>
+#include <set>
 #include <span>
 #include <stop_token>
 #include <thread>
@@ -13,8 +14,19 @@
 namespace eth {
 struct PeerForks {
     bytes current;
-    std::vector<bytes> compatible;
     unsigned max_eth = 72;
+    void configure(const Hash &genesis, const Header &head, const std::set<uint64_t> &blocks,
+                   const std::set<uint64_t> &times);
+    bool accepts(View encoded) const;
+
+  private:
+    struct Fork {
+        bytes checksum;
+        uint64_t next;
+    };
+    std::vector<Fork> schedule;
+    size_t active = 0;
+    uint64_t position = 0, timestamp = 0;
 };
 struct EventLog;
 struct RpcFilter;

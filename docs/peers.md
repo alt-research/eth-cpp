@@ -17,6 +17,14 @@ Use `--gossip --peers FILE --transport build/eth-rlpx` for persistent outbound s
 
 The [ETH handler](../src/peers.cpp) negotiates versions 69 through 72. It supports header and body retrieval, transaction announcements, pooled transactions and blob wrappers, range updates, split receipt responses on ETH/70+, access lists on ETH/71+ and [blob cell relay](txpool.md#eth72-blob-relay) on ETH/72. The [Snap handler](../src/snap_serve.cpp) serves account and storage ranges with proofs, bytecodes, Snap/1 trie nodes and Snap/2 access lists. The node limits state serving to recent canonical roots.
 
+The handshake uses [EIP-2124](https://eips.ethereum.org/EIPS/eip-2124)
+and [Geth's timestamp extension](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/forkid/forkid.go).
+The checksum includes each distinct activated block fork and then the
+activated timestamp forks. A peer with the current checksum may advertise
+an unknown future fork. A lagging peer must name the next local fork
+after its checksum. An ahead peer must have a checksum reachable on the
+local schedule. Header and execution checks still apply to every import.
+
 The RLPx helper reserves 18 ETH message codes for versions 69 and 70, 20 for version 71 and 22 for version 72. The negotiated Snap range follows the ETH range. The helper translates these offsets for the C++ client. The standalone helper profiles exercised below offer ETH/69 alone, ETH/69–71 with Snap/1 (`--mux-one`) or all implemented versions (`--mux`).
 
 Before Osaka, inbound and outbound sessions cap ETH at version 71 so Cancun and Prague blob transactions can propagate with their original KZG proofs. This applies to gossip and download connections. The helper's `--eth71` modifier works with both `--mux` and `--mux-node` and leaves Snap/2 available. Rebuild the helper with the client when upgrading.

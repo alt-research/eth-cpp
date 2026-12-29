@@ -317,9 +317,7 @@ struct Peer {
                     id == network && chain == genesis.hash,
                 "incompatible peer chain or fork");
         auto remote = take(body).raw;
-        require(remote == View(fork) || std::any_of(forks.compatible.begin(), forks.compatible.end(),
-                                                    [&](const auto &f) { return remote == View(f); }),
-                "incompatible peer fork ID");
+        require(remote == View(fork) || forks.accepts(remote), "incompatible peer fork ID");
         require(rlp::decode_multi(body, first, last, head) && body.empty() && first <= last &&
                     head != Hash{},
                 "invalid peer range");
