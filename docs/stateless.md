@@ -70,7 +70,7 @@ ctest --test-dir build -R '^engine$' --output-on-failure
 
 The [Go helper](../tools/geth/stateless/main.go) imports Geth's [devp2p chain](https://github.com/ethereum/go-ethereum/tree/3c308e7c515e72f6494fba4326a60fa1e440f7c5/cmd/devp2p/internal/ethtest/testdata) in memory and generates each witness. The [driver](../tools/geth_stateless.py) sends it to a fresh C++ process that remains at genesis. In the reverse direction another C++ process imports the same payloads and Geth [executes each C++ witness](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/stateless.go#L35-L100). Both directions blank the input roots and compare both computed roots with the original block.
 
-On macOS arm64, native and LEVM-enabled builds each matched all 600 blocks in each direction. The same blocks are used for the existing Geth chain tests. The distribution was 5 V2, 6 V3, 24 V4 and 565 V5 payloads. These Geth fixtures stop at Amsterdam. The [local Engine tests](../tests/engine.py) also cover Paris V1, a Bogota frame, disconnected headers, missing witness data, malformed requests and fork errors.
+On macOS arm64 and Linux x86-64, native and LEVM-enabled builds each matched all 600 blocks in each direction. The same blocks are used for the existing Geth chain tests. The distribution was 5 V2, 6 V3, 24 V4 and 565 V5 payloads. These Geth fixtures stop at Amsterdam. The [local Engine tests](../tests/engine.py) also cover Paris V1, a Bogota frame, disconnected headers, missing witness data, malformed requests and fork errors.
 
 ### Verify proposals with Geth
 
@@ -81,7 +81,7 @@ proposal at each height before importing the original block.
 GOMAXPROCS=2 python3 tools/geth_stateless.py build/eth-cpp .cache/geth-witnesses --proposals
 ```
 
-On each macOS build, Geth decoded all 600 envelopes, verified their block
+On all four builds, Geth decoded all 600 envelopes, verified their block
 hashes and recomputed both roots from the proposal witnesses. The driver
 retrieved 5 V2, 6 V3, 6 V4, 18 V5 and 565 V6 envelopes. It reconstructed
 the 45 missing blob sidecars from [Hive's fixture blob](https://github.com/ethereum/hive/blob/28abc34dfd2a8199560f0faee3a847a411b88ab4/cmd/hivechain/mod_txinvoke.go#L122-L153)
