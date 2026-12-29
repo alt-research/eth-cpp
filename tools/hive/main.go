@@ -80,13 +80,28 @@ func relay(port int) {
 	// on the application port for the client's own WebSocket users.
 	transport := &http.Transport{MaxConnsPerHost: 6, MaxIdleConnsPerHost: 4,
 		IdleConnTimeout: 800 * time.Millisecond}
+	s := &http.Server{Addr: fmt.Sprintf(":%d", port), Handler: relayHandler(dst, transport), ReadHeaderTimeout: 10 * time.Second}
+	check(s.ListenAndServe())
+}
+
+func relayHandler(dst string, transport http.RoundTripper) http.Handler {
 	reverse := &httputil.ReverseProxy{Transport: transport, Rewrite: func(p *httputil.ProxyRequest) {
 		p.Out.URL.Scheme = "http"
 		p.Out.URL.Host = dst
 		p.Out.Host = dst
 	}}
-	s := &http.Server{Addr: fmt.Sprintf(":%d", port), Handler: reverse, ReadHeaderTimeout: 10 * time.Second}
-	check(s.ListenAndServe())
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A fast reply can reach the first response flush while Transport
+		// still needs to read the POST body's EOF. HTTP/1's automatic drain
+		// would close that body and abort the active upstream response.
+		if r.ProtoMajor == 1 && r.ContentLength != 0 {
+			if err := http.NewResponseController(w).EnableFullDuplex(); err != nil {
+				http.Error(w, "HTTP relay requires full duplex", http.StatusInternalServerError)
+				return
+			}
+		}
+		reverse.ServeHTTP(w, r)
+	})
 }
 
 // Hive calls this executable via /hive-bin/enode.sh, then replaces the
