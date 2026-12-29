@@ -57,6 +57,17 @@ and `sync nethermind from besu`, each timed out after 60 seconds at
 head zero. [The receiver logs](#receiver-paths-at-681ff9f) distinguish
 state transfer from full execution in the successful cases.
 
+### Nine-suite retest
+
+The [aa37269](https://github.com/jiayaoqijia/eth-cpp/commit/aa3726951ea7c56b8fbe93da25c807d4821ba89d)
+retest on December 29 UTC reproduced every suite count above. All 11 full
+sync pairings and all nine Snap-mode pairings involving the C++ client
+passed. Each client pair counts once even when both ends run eth-cpp.
+The same three GraphQL cases and two Besu-source Snap cases failed, so
+the runner exited nonzero. The [results file](conformance.json) records
+the executable and transport digests under `dockerHiveMatrixRetest`.
+The receiver path breakdown below describes the earlier run.
+
 ## Engine reruns
 
 The December 29 Linux rerun at [ecd78ea](https://github.com/jiayaoqijia/eth-cpp/commit/ecd78ea92b765754d58d965c54db20e4a659493d)
