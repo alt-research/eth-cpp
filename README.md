@@ -30,6 +30,8 @@ build/eth-cpp serve --data data/dev --genesis tests/genesis.json --jobs 4 --port
 
 The sample genesis is a Cancun development chain with ID 31337 and public test accounts. Keep the same genesis and configuration on restart. A new data directory gets a SQLite database and an owner-only `jwt.hex`. The Engine listener binds to IPv4 loopback and requires an HS256 JWT with a recent `iat` on every request. Configure a local consensus driver with that file, or pass an existing secret file with `--jwt FILE`. Never publish the secret.
 
+On private Prague through Amsterdam chains, the genesis `config` may set `depositContractAddress`, `withdrawalRequestContractAddress` and `consolidationRequestContractAddress`. The client uses the specified accounts for payload processing, simulation and `eth_config`. Omitted addresses use the mainnet deployments, except for the Sepolia deposit contract on chain 11155111. The mainnet history importer, Orbit and chains with `bogotaTime` require the standard mainnet addresses. If an older build imported blocks past Prague with custom addresses, replay from genesis in a fresh directory to validate the request roots.
+
 Optional `--rpc-port 8545` adds a separate loopback endpoint without JWT for local applications. Anyone on that host can submit transactions through it. The Engine and tracing methods remain restricted. This listener also supports WebSocket subscriptions and Prometheus metrics at `/metrics`. See [RPC options](docs/rpc.md).
 
 **Upgrading an existing database** — back it up first. New transaction locations include the position in the block. This version reads old locations too. Earlier builds cannot read the new entries.

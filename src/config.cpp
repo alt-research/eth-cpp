@@ -122,15 +122,11 @@ Json Database::configuration(PeerForks *forks) {
         if (rev >= R::CANCUN)
             system["BEACON_ROOTS_ADDRESS"] = "0x000f3df6d732807ef1319fb7b8bb8522d0beac02";
         if (rev >= R::PRAGUE) {
-            system["DEPOSIT_CONTRACT_ADDRESS"] =
-                hex_data(config.contains("depositContractAddress")
-                             ? field<Address>(config.at("depositContractAddress"))
-                             : Address{});
+            system["DEPOSIT_CONTRACT_ADDRESS"] = hex_data(chain.contracts.deposit);
             system["CONSOLIDATION_REQUEST_PREDEPLOY_ADDRESS"] =
-                "0x0000bbddc7ce488642fb579f8b00f3a590007251";
+                hex_data(chain.contracts.consolidation);
             system["HISTORY_STORAGE_ADDRESS"] = "0x0000f90827f1c53a10cb7a02335b175320002935";
-            system["WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS"] =
-                "0x00000961ef480eb55e80d19ad83579a64c007002";
+            system["WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS"] = hex_data(chain.contracts.withdrawal);
         }
         if (rev >= R::AMSTERDAM) {
             system["BUILDER_DEPOSIT_CONTRACT_ADDRESS"] = "0x0000bff46984e3725691fa540a8c7589300d8282";

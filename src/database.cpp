@@ -37,6 +37,17 @@ void execution_rows(const Block &b, const Result &result, const Store &s, Write 
 Chain Chain::from_config(const Json &cfg, bool orbit_test, uint64_t genesis_difficulty) {
     Chain c;
     c.id = u64(cfg.at("chainId"));
+    c.contracts = RequestContracts{c.id};
+    auto address = [&](const char *key, Address &dest) {
+        if (cfg.contains(key))
+            dest = field<Address>(cfg.at(key));
+    };
+    address("depositContractAddress", c.contracts.deposit);
+    address("withdrawalRequestContractAddress", c.contracts.withdrawal);
+    address("consolidationRequestContractAddress", c.contracts.consolidation);
+    // Orbit and the LEVM Bogota backend use the canonical queue deployments.
+    if (orbit_test || cfg.contains("bogotaTime"))
+        require(c.contracts == RequestContracts{}, "unsupported Bogota request contracts");
     // A genesis that already reaches TTD is the terminal PoW block. Its
     // actual difficulty is part of the header hash. All descendants use PoS.
     const auto terminal = cfg.contains("terminalTotalDifficulty")

@@ -52,6 +52,7 @@ void validate_config(const Json &cfg) {
     live.erase("terminalTotalDifficulty");
     live.erase("londonBlock");
     auto rules = Chain::from_config(live);
+    require(rules.contracts == RequestContracts{}, "wrong mainnet request contracts");
     require(rules.amsterdam == Chain::network("mainnet").amsterdam, "wrong Amsterdam time");
 }
 

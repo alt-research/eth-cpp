@@ -110,6 +110,7 @@ Chain Chain::fixture(const Json &test) {
     auto &cfg = test.at("config");
     Chain c;
     c.id = u64(cfg.at("chainid"));
+    c.contracts = RequestContracts{c.id};
     auto parse = [&](std::string name) {
         bool bogota = false;
         if (name == "Bogota" || name == "BogotaBPOIncrease" || name == "BogotaBPODecrease") {

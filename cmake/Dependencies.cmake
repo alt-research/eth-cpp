@@ -256,6 +256,27 @@ function(adapt_state unit before after)
             "if (rev < Revision::PRAGUE) return true;
         const auto delegate = get_delegate_address(host, msg.recipient);"
             adapted "${adapted}")
+    elseif(unit STREQUAL "system_contracts")
+        # Choose the actual recipient before loading code or touching storage.
+        # Keep evmone's call order, failure handling, delegation and combined diff.
+        patch_evmone("system_call_block_end(const StateView&"
+            "system_call_block_end(const RequestContracts& contracts, const StateView&"
+            adapted "${adapted}")
+        patch_evmone("for (const auto& [since, addr, request_type] : REQUESTS_SYSTEM_CONTRACTS)"
+            [=[auto queues = REQUESTS_SYSTEM_CONTRACTS;
+    static_assert(REQUESTS_SYSTEM_CONTRACTS[0].request_type == Requests::Type::withdrawal);
+    static_assert(REQUESTS_SYSTEM_CONTRACTS[1].request_type == Requests::Type::consolidation);
+    queues[0].addr = contracts.withdrawal;
+    queues[1].addr = contracts.consolidation;
+    for (const auto& [since, addr, request_type] : queues)]=]
+            adapted "${adapted}")
+    elseif(unit STREQUAL "requests")
+        patch_evmone("collect_deposit_requests(std::span"
+            "collect_deposit_requests(const RequestContracts& contracts, std::span"
+            adapted "${adapted}")
+    endif()
+    if(unit STREQUAL "requests" OR unit STREQUAL "system_contracts")
+        string(PREPEND adapted "#include \"${PROJECT_SOURCE_DIR}/include/request_contracts.hpp\"\n")
     endif()
     set(output "${CMAKE_CURRENT_BINARY_DIR}/adapted_${unit}.cpp")
     file(GENERATE OUTPUT "${output}" CONTENT "#include <evmone/delegation.hpp>\n${adapted}")
@@ -285,6 +306,7 @@ adapt_state(bal [=[            assert(writes.empty() || writes.back().index < in
             }]=])
 adapt_state(state "!is_code_delegated(state_view.get_account_code(tx.sender))"
     "(rev < Revision::PRAGUE || !is_code_delegated(state_view.get_account_code(tx.sender)))")
+adapt_state(requests "log.addr != DEPOSIT_CONTRACT_ADDRESS" "log.addr != contracts.deposit")
 adapt_state(system_contracts [=[    return evmone::execute(vm, vm_ctx, host, rev, msg, code);]=]
     [=[    if (rev >= Revision::PRAGUE && is_code_delegated(code))
         {

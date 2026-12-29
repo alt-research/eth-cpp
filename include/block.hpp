@@ -1,6 +1,6 @@
 #pragma once
 #include "world.hpp"
-#include <test/state/requests.hpp>
+#include "request_contracts.hpp"
 namespace eth {
 struct Rules {
     Revision rev;
@@ -23,6 +23,7 @@ struct Chain {
     bool legacy_queues = false;
     bool test_pre_slot_headers = false;
     std::map<uint64_t, BlobParams> test_blob_schedule{};
+    RequestContracts contracts{id};
     void test_schedule(const Json &config);
     Revision revision(uint64_t time, uint64_t number) const;
     Rules at(uint64_t time) const;

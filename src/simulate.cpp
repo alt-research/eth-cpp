@@ -650,7 +650,7 @@ Json Node::simulate_blocks(const Json &args) {
                      1000000000000000000ULL;
         apply(end, finalize(execution, h.rev, h.coinbase, reward, h.ommers, h.withdrawals));
         if (h.rev >= R::PRAGUE) {
-            auto deposits = collect_deposit_requests(receipts);
+            auto deposits = collect_deposit_requests(db.chain.contracts, receipts);
             require(deposits.has_value(), "invalid deposits");
             std::vector<Requests> requests;
             requests.push_back(std::move(*deposits));
@@ -658,7 +658,8 @@ Json Node::simulate_blocks(const Json &args) {
                 for (auto &address : bogota_requests(db.chain))
                     apply(end, bogota_system(state, h, orbit, address, {}, &requests));
             } else {
-                auto system = system_call_block_end(execution, h, hashes, h.rev, vm, context);
+                auto system =
+                    system_call_block_end(db.chain.contracts, execution, h, hashes, h.rev, vm, context);
                 if (auto error = std::get_if<std::error_code>(&system))
                     throw RpcError(-32000, error->message());
                 auto &after = std::get<RequestsResult>(system);

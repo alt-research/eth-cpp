@@ -144,6 +144,62 @@ def check_receipt_fork(directory):
     ]
 
 
+def check_request_contracts(folder):
+    # Exercise real recipient accounts for EIP-7002 and EIP-7251, with no
+    # bytecode at either of the usual mainnet addresses.
+    genesis = extended_genesis()
+    withdrawal, consolidation = ("0x" + x * 20 for x in ("a3", "b4"))
+    genesis["config"].update(pragueTime=0, depositContractAddress=LOG_CONTRACT,
+                             withdrawalRequestContractAddress=withdrawal,
+                             consolidationRequestContractAddress=consolidation)
+    def word(n):
+        return n.to_bytes(32, "big")
+
+    # EIP-6110 requires canonical ABI offsets and lengths. Emit distinct
+    # values so reordering, padding or an incorrect emitter changes the hash.
+    fields = [bytes([i]) * n for i, n in enumerate((48, 32, 8, 96, 8), 1)]
+    data = b"".join(map(word, (160, 256, 320, 384, 512)))
+    data += b"".join(word(len(f)) + f.ljust((len(f) + 31) // 32 * 32, b"\0") for f in fields)
+    assert len(data) == 576
+    topic = "649bbc62d0e31342afea4e5cd82d4049e7e1ee912fc0889aa790803be39038c5"
+    # CODECOPY the data, LOG1 and stop.
+    genesis["alloc"][LOG_CONTRACT]["code"] = "0x610240602e5f397f" + topic + "6102405fa100" + data.hex()
+    queues = []
+    for i, (account, size) in enumerate(((withdrawal, 76), (consolidation, 116)), 1):
+        # Store ADDRESS in slot 0 and return it at the beginning of the request.
+        genesis["alloc"][account] = dict(balance="0x0", code=f"0x305f55305f5260{size:02x}5ff3")
+        queues.append(bytes([i]) + word(int(account, 16)).ljust(size, b"\0"))
+    requests = [b"\0" + b"".join(fields), *queues]
+    commitment = hashlib.sha256(b"".join(hashlib.sha256(r).digest() for r in requests))
+    with start(folder, genesis=genesis) as rpc:
+        system = rpc("eth_config")["current"]["systemContracts"]
+        assert system["DEPOSIT_CONTRACT_ADDRESS"] == LOG_CONTRACT
+        assert system["WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS"] == withdrawal
+        assert system["CONSOLIDATION_REQUEST_PREDEPLOY_ADDRESS"] == consolidation
+        head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        plan = {"blockStateCalls": [{"calls": [{"from": SENDER, "to": LOG_CONTRACT}]}]}
+        simulated, = rpc("eth_simulateV1", plan, "latest")
+        assert simulated["requestsHash"] == "0x" + commitment.hexdigest()
+        assert rpc("eth_getStorageAt", withdrawal, "0x0", "latest") == ZERO
+        tx = rpc("eth_sendRawTransaction", LOG_CALLS[0][1])
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        job = rpc("engine_forkchoiceUpdatedV3", fc(head), attrs)
+        built = rpc("engine_getPayloadV4", job["payloadId"])
+        expected = ["0x" + r.hex() for r in requests]
+        assert built["executionRequests"] == expected
+        block = built["executionPayload"]
+        assert rpc("engine_newPayloadV4", block, [], ZERO, expected)["status"] == "VALID"
+        rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        header = rpc("eth_getBlockByHash", block["blockHash"], False)
+        assert header["requestsHash"] == simulated["requestsHash"]
+        receipt = rpc("eth_getTransactionReceipt", tx)
+        assert receipt["logs"][0]["address"] == LOG_CONTRACT
+        assert receipt["logsBloom"] == header["logsBloom"] == simulated["logsBloom"]
+        for account in (withdrawal, consolidation):
+            assert rpc("eth_getStorageAt", account, "0x0", "latest") == "0x" + word(int(account, 16)).hex()
+
+
 def check_terminal_genesis(directory):
     # The genesis itself reaches terminal total difficulty. Its encoded PoW
     # difficulty must survive a restart, while block 1 must be a PoS block.
@@ -673,6 +729,8 @@ def check_history(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check_receipt_fork(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_request_contracts(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_terminal_genesis(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

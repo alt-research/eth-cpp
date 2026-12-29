@@ -92,6 +92,11 @@ def test(client, work, legacy=False):
         assert res.returncode == 0, res.stderr
         return json.loads(res.stdout)
 
+    for name in ('depositContractAddress', 'withdrawalRequestContractAddress',
+                 'consolidationRequestContractAddress'):
+        config = dict(spec['config'], **{name: '0x' + 'ab' * 20})
+        genesis.write_text(json.dumps(dict(spec, config=config)))
+        run(rows[0], 'wrong mainnet request contracts')
     genesis.write_text(json.dumps(dict(spec, nonce='0x43')))
     run(rows[0], 'wrong genesis')
     genesis.write_text(json.dumps(spec))

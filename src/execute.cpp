@@ -369,27 +369,15 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
                  1000000000000000000ULL;
     apply(end, finalize(world, h.rev, h.coinbase, reward, h.ommers, h.withdrawals));
     if (h.rev >= Revision::PRAGUE) {
-        // The EVM library's deposit decoder uses mainnet's contract. Filter by chain first.
-        auto deposit = DEPOSIT_CONTRACT_ADDRESS;
-        if (c.id == 11155111)
-            deposit = 0x7f02c3e3c98b133055b8b348b2ac625669ed295d_address;
-        if (deposit != DEPOSIT_CONTRACT_ADDRESS) {
-            for (auto &r : receipts)
-                for (auto &log : r.logs) {
-                    if (log.addr == deposit)
-                        log.addr = DEPOSIT_CONTRACT_ADDRESS;
-                    else if (log.addr == DEPOSIT_CONTRACT_ADDRESS)
-                        log.addr = {};
-                }
-        }
-        auto deposits = collect_deposit_requests(receipts);
+        // Filter by emitter without mutating the logs used to compute the bloom.
+        auto deposits = collect_deposit_requests(c.contracts, receipts);
         require(deposits.has_value(), "malformed deposit");
         out.requests.push_back(std::move(*deposits));
         if (bogota) {
             for (const auto &address : bogota_requests(c))
                 apply(end, bogota_system(world, h, orbit, address, {}, &out.requests));
         } else {
-            auto result = system_call_block_end(world, h, history, h.rev, vm, context);
+            auto result = system_call_block_end(c.contracts, world, h, history, h.rev, vm, context);
             world.check();
             history.check();
             if (auto ec = std::get_if<std::error_code>(&result))
