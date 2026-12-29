@@ -137,9 +137,46 @@ impl Call {
             return self.trace(&mut vm, &block);
         }
         if self.mode == 8 {
+            use ethrex_common::types::GenericTransaction;
+            use ethrex_vm::{
+                TxResult,
+                backends::levm::{call_from_generic, vm_from_generic},
+            };
             use serde_json::json;
-            let tx = serde_json::from_value(self.rpc_args(&mut vm)?["call"].take())?;
-            let (gas, entries, error) = vm.create_access_list(&tx, &block.header)?;
+            let tx: GenericTransaction =
+                serde_json::from_value(self.rpc_args(&mut vm)?["call"].take())?;
+            let (gas, entries, error) = if tx.is_frame() {
+                // Signed frame transactions have no access list to update.
+                vm.create_access_list(&tx, &block.header)?
+            } else {
+                // The C++ recorder also sees cold account reads and reverted
+                // children. Let it expand the list before the next execution.
+                let (env, converted) =
+                    call_from_generic(&tx, &block.header, &mut vm.db, vm.vm_type)?;
+                let mut pass = vm_from_generic(
+                    &converted,
+                    env,
+                    &mut vm.db,
+                    vm.vm_type,
+                    vm.crypto.as_ref(),
+                    None,
+                )?;
+                let report = pass.stateless_execute()?;
+                let error = match report.result {
+                    TxResult::Success => None,
+                    TxResult::Revert(err) if err.is_revert_opcode() => {
+                        Some("execution reverted".into())
+                    }
+                    TxResult::Revert(err) => Some(err.to_string()),
+                };
+                let slots = pass
+                    .make_access_list()
+                    .into_iter()
+                    .map(|entry| (entry.address, entry.storage_keys))
+                    .collect();
+                // EIP-7778 gas_used is block accounting. RPC users pay gas_spent.
+                (report.gas_spent, slots, error)
+            };
             let list: Vec<_> = entries
                 .into_iter()
                 .map(|(address, storage)| json!({"address":address, "storageKeys":storage}))

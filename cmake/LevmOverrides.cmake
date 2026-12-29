@@ -59,6 +59,11 @@ function(prepare_levm root output)
                     [=[None => eip7702_recover_address(auth_tuple, self.crypto)?,
                 },]=])
             else()
+                # Let the RPC adapter run one access-list trial with the exact
+                # same environment and VM constructors as LEVM::create_access_list.
+                # Only the private staged crate exposes these two functions.
+                levm_patch("pub(crate) fn call_from_generic(" "pub fn call_from_generic(")
+                levm_patch("\nfn vm_from_generic<'a>(" "\npub fn vm_from_generic<'a>(")
                 # Price frame budgets and simulated blocks before validation.
                 levm_patch("get_base_fee_per_blob_gas(block_header.excess_blob_gas, &config)?;"
                     [=[match db.rpc_blob_base_fee {

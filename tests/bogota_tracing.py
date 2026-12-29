@@ -227,6 +227,54 @@ def test_simulation(rpc):
     invalid(dict(call, authorizationList=[dict(authority=SENDER)]), -32602)
 
 
+def test_access_list(rpc):
+    call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x10000"}
+    one = "0x" + "00" * 31 + "01"
+    original = rpc("eth_getStorageAt", LOG_CONTRACT, "0x0", "latest")
+
+    def entry(address, *slots):
+        return dict(address=address, storageKeys=list(slots))
+
+    def check(state, expected, request=call):
+        result = rpc("eth_createAccessList", request, "latest", state)
+        assert result["accessList"] == expected and "error" not in result, result
+        # Replaying with the *returned* list must neither expand it nor change
+        # the gas. Compare against a separately executed top-level call.
+        warmed = dict(request, accessList=expected)
+        assert rpc("eth_createAccessList", warmed, "latest", state) == result
+        trace = rpc("debug_traceCall", warmed, "latest", dict(stateOverrides=state, tracer="callTracer"))
+        assert "error" not in trace and trace["gasUsed"] == result["gasUsed"], (result, trace)
+        return trace
+
+    # BALANCE reads an account without accessing its storage.
+    target = HASH_CONTRACT[2:]
+    check({LOG_CONTRACT: {"code": "0x73" + target + "3100"}}, [entry(HASH_CONTRACT)])
+
+    # A child reads two slots then reverts. Retain both, including the cold
+    # slot, and preserve caller-supplied entries while removing duplicates.
+    parent = "0x5f5f5f5f5f73" + target + "5af15000"
+    state = {LOG_CONTRACT: {"code": parent}, HASH_CONTRACT: {"code": "0x5f5450600154505f5ffd"}}
+    prior = [entry(TO, ZERO), entry(HASH_CONTRACT, ZERO), entry(TO, ZERO)]
+    trace = check(state, [entry(TO, ZERO), entry(HASH_CONTRACT, ZERO, one)], dict(call, accessList=prior))
+    assert trace["calls"][0]["error"] == "execution reverted"
+
+    # With no list the gas after SLOAD(0) is above 0xb000. Charging intrinsic
+    # gas for the new access list opens a second branch that reads slot one.
+    state = {LOG_CONTRACT: {"code": "0x5f545061b0005a10600c57005b60015400"}}
+    for initial, count in [([], 1), ([entry(LOG_CONTRACT, ZERO)], 2)]:
+        steps = rpc("debug_traceCall", dict(call, accessList=initial), "latest", {"stateOverrides": state})
+        assert sum(step["op"] == "SLOAD" for step in steps["structLogs"]) == count
+    check(state, [entry(LOG_CONTRACT, ZERO, one)])
+
+    # Clearing storage earns a refund. gasUsed is what the caller spent.
+    check({LOG_CONTRACT: {"code": "0x5f5f5500", "stateDiff": {ZERO: one}}}, [entry(LOG_CONTRACT, ZERO)])
+    # SLOAD(GAS()) reaches a distinct key on each pass. Bound the search.
+    moving = {LOG_CONTRACT: {"code": "0x5a5400"}}
+    err = rpc("eth_createAccessList", dict(call, gas="0x100000"), "latest", moving, error=-32000)
+    assert "did not stabilize" in err["message"]
+    assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x0", "latest") == original
+
+
 def test_blob_overrides(rpc):
     head = rpc("eth_getBlockByNumber", "latest", False)
     call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x186a0", "gasPrice": "0x77359400"}
@@ -475,6 +523,8 @@ if __name__ == "__main__":
             print("Bogota call, estimate, simulation and nested trace revert reasons passed")
             test_simulation(rpc)
             print("Bogota fork boundary, access lists and multi-block simulations passed")
+            test_access_list(rpc)
+            print("Bogota access-list convergence, reverted reads, refunds and bounds passed")
             test_blob_overrides(rpc)
             print("Bogota full-width blob fee overrides, fee caps and header isolation passed")
             test_precompile_dispatch(rpc)

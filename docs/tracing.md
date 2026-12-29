@@ -198,8 +198,6 @@ pinned LEVM frame path skips the ordinary top-level trace gas finalizer.
 For opcode and call traces the adapter runs an additional isolated execution
 through the last requested frame transaction to obtain its actual gas spent
 and execution status. This adds work on blocks containing frame transactions.
-`eth_createAccessList` reports the storage touched by a frame call. A frame
-transaction itself has no EIP-2930 field for this list.
 
 The [native simulator](../src/simulate.cpp) and
 [LEVM adapter](../bogota/src/simulate.rs) handle `eth_simulateV1` one block
@@ -208,6 +206,24 @@ against the evolving state, track regular and state gas, process
 withdrawals, extract execution requests and record a block access list.
 The C++ caller computes the resulting roots and makes them available to
 subsequent simulated blocks. The canonical database stays unchanged.
+
+## Creating access lists
+
+For ordinary calls, `eth_createAccessList` starts with the requested addresses
+and slots, then reruns the call on the same starting state until the list
+stops growing. Both Bogota backends count account reads such as `BALANCE`
+and storage reads in reverted children. The final `gasUsed` reflects the
+returned list and includes refunds. A gas-sensitive contract can touch new
+slots on every pass. The client returns `-32000` after 16 unsuccessful passes.
+
+This follows the iterative approach in
+[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L1437-L1474).
+The [private LEVM build](../cmake/LevmOverrides.cmake) exposes the pinned
+call and VM constructors to the [RPC adapter](../bogota/src/lib.rs) so it
+can collect reads after each execution and use the caller's post-refund gas.
+
+Frame transactions have no EIP-2930 field. The method reports the storage
+touched in one execution without modifying the signed envelope.
 
 ## Overriding precompiles
 

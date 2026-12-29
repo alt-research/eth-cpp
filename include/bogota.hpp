@@ -1,10 +1,11 @@
 #pragma once
 #include "block.hpp"
 namespace eth {
-Json access_bogota(Store &, History &, const Header &, const BlobParams &, const Json &);
+struct AccessRecorder;
+Json access_bogota(Store &, History &, const Header &, const BlobParams &, const Json &,
+                   AccessRecorder *);
 std::optional<bytes> simulate_bogota(Store &, History &, const Header &, const BlobParams &,
                                      const Json &, bool estimate, bool mandatory);
-struct AccessRecorder;
 std::pair<bytes, Json> simulate_bogota_block(Store &, History &, const Hash &, Block &,
                                              const BlobParams &, Json, bool, uint64_t &,
                                              AccessRecorder *);

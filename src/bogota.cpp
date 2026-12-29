@@ -337,10 +337,11 @@ FrameInfo frame_info(View raw, const Header *h, bool admission) {
     return info;
 }
 Json access_bogota(Store &store, History &history, const Header &h, const BlobParams &bp,
-                   const Json &input) {
+                   const Json &input, AccessRecorder *reads) {
     Block block;
     block.h = h;
     Context ctx(store, history, h.state_root);
+    ctx.reads = reads;
     try {
         ctx.run(block, bp, Mode::AccessList, input.dump());
     } catch (const Invalid &e) {
@@ -350,7 +351,17 @@ Json access_bogota(Store &store, History &history, const Header &h, const BlobPa
     history.check();
     if (ctx.traces.size() != 1)
         throw Missing("no LEVM access list");
-    return std::move(ctx.traces.front());
+    auto &result = ctx.traces.front();
+    if (reads) {
+        // Parent reads retain reverted accesses. The VM also knows about
+        // warm slots that needed no parent lookup, e.g. new contracts.
+        for (const auto &entry : result.at("accessList")) {
+            auto &keys = reads->touched[field<Address>(entry.at("address"))];
+            for (const auto &slot : entry.at("storageKeys"))
+                keys.insert(field<Bytes32>(slot));
+        }
+    }
+    return std::move(result);
 }
 std::optional<bytes> simulate_bogota(Store &store, History &history, const Header &h,
                                      const BlobParams &bp, const Json &call, bool estimate,

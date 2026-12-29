@@ -598,8 +598,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     // LEVM handles disabled fees in its own call environment.
     bool zero_price = !tx.max_gas_price && !tx.max_priority_gas_price;
 #ifdef ETHCPP_BOGOTA
-    if (rules.bogota && access_list)
-        return access_bogota(store, history, h, rules.blob, bogota_input(limit));
+    if (rules.bogota && access_list && frame)
+        return access_bogota(store, history, h, rules.blob, bogota_input(limit), nullptr);
     zero_price = zero_price && !rules.bogota;
 #endif
     if (zero_price)
@@ -635,7 +635,24 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         for (auto &[address, keys] : tx.access_list)
             trace.touched[address].insert(keys.begin(), keys.end());
         tx.gas_limit = limit;
-        for (size_t i = 0; i < 16; ++i) {
+        auto entries = [&] {
+            auto items = Json::array();
+            for (const auto &[addr, keys] : tx.access_list) {
+                auto slots = Json::array();
+                for (const auto &key : keys)
+                    slots.push_back(hex_data(key));
+                items.push_back({{"address", hex_data(addr)}, {"storageKeys", std::move(slots)}});
+            }
+            return items;
+        };
+        auto trial = [&] {
+#ifdef ETHCPP_BOGOTA
+            if (rules.bogota) {
+                auto input = bogota_input(limit);
+                input["call"]["accessList"] = entries();
+                return access_bogota(store, history, h, rules.blob, input, &trace);
+            }
+#endif
             auto valid = validate_transaction(validation, h, tx, h.rev, h.gas_limit, h.gas_limit,
                                               max_blob_gas_per_block(rules.blob));
             state.check();
@@ -644,6 +661,16 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             auto result = run(trace, std::get<TransactionProperties>(valid));
             state.check();
             history.check();
+            Json out{{"gasUsed", qty(result.gas_used)}};
+            if (result.status != EVMC_SUCCESS)
+                out["error"] = result.status == EVMC_REVERT ? "execution reverted"
+                                                            : evmc_status_code_to_string(result.status);
+            return out;
+        };
+        // Warming the previous pass's accesses changes both intrinsic and
+        // execution gas. A GAS-dependent branch can then touch more slots.
+        for (size_t i = 0; i < 16; ++i) {
+            auto out = trial();
             if (trace.failure)
                 std::rethrow_exception(trace.failure);
             decltype(tx.access_list) next;
@@ -656,18 +683,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 entry.second.assign(keys.begin(), keys.end());
             }
             if (next == tx.access_list) {
-                auto items = Json::array();
-                for (auto &[addr, keys] : next) {
-                    auto slots = Json::array();
-                    for (auto &key : keys)
-                        slots.push_back(hex_data(key));
-                    items.push_back({{"address", hex_data(addr)}, {"storageKeys", std::move(slots)}});
-                }
-                Json out{{"accessList", std::move(items)}, {"gasUsed", qty(result.gas_used)}};
-                if (result.status != EVMC_SUCCESS)
-                    out["error"] = result.status == EVMC_REVERT
-                                       ? "execution reverted"
-                                       : evmc_status_code_to_string(result.status);
+                out["accessList"] = entries();
                 return out;
             }
             tx.access_list = std::move(next);
