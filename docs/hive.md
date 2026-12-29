@@ -31,7 +31,7 @@ counts launcher and loader tests.
 
 For a targeted Engine rerun, set `HIVE_ENGINE_CASE` to a case-insensitive
 Go regular expression matching the test name. The runner records the
-filter in the result directory and fails if the simulator ran zero cases.
+filter in the result directory and fails if the simulator ran only its loader.
 Omit the variable for a complete run.
 
 ```sh

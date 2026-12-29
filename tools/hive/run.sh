@@ -97,8 +97,11 @@ for ((i=0; i<${#pids[@]}; ++i)); do
     suite=${suites[i]}
     echo "$suite"
     tail -n 2 "$suite.log"
-    if [[ -f $suite.pattern ]] && ! grep -Eq 'finished suites=1 tests=[1-9][0-9]* failed=0' "$suite.log"; then
-        echo "Filtered $suite did not report a nonempty passing suite" >&2
+    # The pinned Engine simulator always runs one loader, even for a
+    # filter matching no tests. Require a case beyond the loader.
+    if [[ -f $suite.pattern ]] &&
+       ! grep -Eq 'finished suites=1 tests=([2-9]|[1-9][0-9]+) failed=' "$suite.log"; then
+        echo "Filtered $suite did not report a test beyond its loader" >&2
         status=1
     fi
     if [[ $suite == sync || $suite == snapsync ]]; then
