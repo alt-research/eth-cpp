@@ -12,6 +12,9 @@ namespace fs = std::filesystem;
 using wire::Peer;
 
 struct Download {
+    struct NoPeers : Missing {
+        NoPeers() : Missing("no remaining peers for missing blocks") {}
+    };
     Database &db;
     Header genesis;
     fs::path cache;
@@ -71,7 +74,7 @@ struct Download {
                 active.reset();
             }
         }
-        throw Missing("no remaining peers for missing blocks");
+        throw NoPeers{};
     }
     fs::path file(const Hash &id) const { return cache / (hex_data(id) + ".rlp"); }
     bytes read_block(const Hash &id) const {
@@ -387,15 +390,14 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         }
     }
     constexpr size_t tail = 64;
-    const size_t pivot =
+    size_t pivot =
         bootstrap && valid_headers == path.size() && path.size() > tail && path.front().number == 1
             ? path.size() - tail
             : 0;
-    const size_t first = pivot > snap_history ? pivot - snap_history - 1 : 0;
+    std::vector<bytes> access_lists;
+    fs::path pages;
     if (pivot) {
-        auto &h = path[pivot - 1];
-        auto pages = fs::path(cache).parent_path() / "snap" / hex_data(h.state_root);
-        std::vector<bytes> access_lists;
+        pages = fs::path(cache).parent_path() / "snap" / hex_data(path[pivot - 1].state_root);
         auto load = [&, read_object = db.state().load](const Hash &id) {
             std::lock_guard read(lock);
             if (sync_target() != target || stop.stop_requested())
@@ -408,9 +410,35 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
                 throw Missing("superseded snapshot target");
             db.save_snapshot_objects(objects);
         };
-        dl.attempt([&](wire::Peer &peer) {
-            access_lists = fetch_snapshot(peer, std::span(path).first(pivot), pages, stop, load, save);
-        });
+        // A short chain may have only a recent state and no pivot in the
+        // server's cache. Prefer another Snap provider. Keep one ETH session
+        // for full execution only after an explicit unavailable response.
+        std::unique_ptr<wire::Peer> full;
+        try {
+            dl.attempt([&](wire::Peer &peer) {
+                try {
+                    access_lists = fetch_snapshot(peer, std::span(path).first(pivot), pages, stop,
+                                                  load, save);
+                } catch (const SnapshotUnavailable &) {
+                    if (!full && path.size() <= 8192 && peer.first <= 1)
+                        full = std::move(dl.current);
+                    throw;
+                }
+            });
+        } catch (const Download::NoPeers &) {
+            if (!full || stop.stop_requested())
+                throw;
+            std::lock_guard read(lock);
+            if (sync_target() != target)
+                return;
+            dl.current = std::move(full);
+            pivot = 0;
+            std::cerr << "snapshot pivot unavailable, executing from genesis\n";
+        }
+    }
+    if (pivot) {
+        auto &h = path[pivot - 1];
+        const size_t first = pivot > snap_history ? pivot - snap_history - 1 : 0;
         if (!first) {
             std::lock_guard write(lock);
             if (sync_target() != target || stop.stop_requested())

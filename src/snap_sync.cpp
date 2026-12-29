@@ -453,7 +453,7 @@ class DownloadState {
         try {
             ranges(path.back().state_root);
         } catch (const Unavailable &) {
-            throw Invalid("snapshot pivot unavailable");
+            throw SnapshotUnavailable{};
         }
         return {};
     }

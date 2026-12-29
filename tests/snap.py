@@ -31,7 +31,7 @@ HISTORY = 256
 CONTRACT = "0x" + "d4" * 20
 CREATED = "0xf2e246bb76df876cef8b38ae84130f4f55de395b"
 FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof", "code", "storage")
-MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state")
+MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state", "no-state")
 
 
 def packet(sock):
@@ -74,7 +74,7 @@ def inject(code, response, mode):
             return group(request_id, group(first, encode(b""), tail))
         if mode == "split":
             return group(request_id, group(first))
-    if mode == "old-root" and code == 0:
+    if mode in ("old-root", "no-state") and code == 0:
         return group(request_id, group(), group())
     if mode == "gap" and code == 0:
         return group(request_id, omit_second(entries), proof)
@@ -382,6 +382,27 @@ proxy(Path({str(root)!r}), {str(helper)!r})
                 if mode in ("missing", "old-root"):
                     assert (root / mode).exists()
         print("Snap/1 negotiation, BAL and stale-root fallback, pre-fork and mixed-fork windows passed")
+        # A provider with only the latest state cannot answer a pivot probe.
+        # Prefer another provider, otherwise verify the short chain from genesis.
+        for retry in (False, True):
+            modes = ["no-state", "clean"] if retry else ["no-state"]
+            peers.write_text("".join(f"{enode}?discport={30000 + MODES.index(m)}\n" for m in modes))
+            case = root / ("alternate-provider" if retry else "full-after-empty")
+            case.mkdir()
+            (root / "no-state").unlink(missing_ok=True)
+            with start(case, client, genesis, options[:-2]) as target:
+                target("engine_forkchoiceUpdatedV4", fc(head), None)
+                deadline = time.monotonic() + 30
+                while target("eth_blockNumber") != hex(HEIGHT):
+                    assert time.monotonic() < deadline, f"{modes} timed out"
+                    time.sleep(0.05)
+                assert (root / "no-state").exists()
+                caps = target("eth_capabilities")
+                assert caps["state"]["oldestBlock"] == hex(PIVOT if retry else 0), caps
+                assert target("eth_getBlockByNumber", "latest", False)["hash"] == head
+                if not retry:
+                    assert target("eth_getBlockReceipts", "0x1") == source("eth_getBlockReceipts", "0x1")
+        print("Unavailable pivot preferred a second provider or executed from genesis")
         peers.write_text(f"{enode}?discport={30000 + MODES.index('bad-state')}\n")
         bad_intermediate_root(source, root, client, genesis, options)
 
