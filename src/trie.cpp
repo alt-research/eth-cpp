@@ -62,10 +62,10 @@ bytes link(Store &s, bytes raw) {
         return raw;
     return rlp::encode(s.save(std::move(raw)));
 }
-bytes prefix(Store &s, View path, bytes ref) {
+template <bool RawKeys> bytes prefix(Store &s, View path, bytes ref) {
     if (path.empty() || ref == nil)
         return ref;
-    TrieNode n(resolve(s, ref));
+    mpt::ParsedNode<RawKeys> n(resolve(s, ref));
     if (n.branch)
         return link(s, list(compact(path, false) + ref));
     bytes joined(path);
@@ -76,12 +76,12 @@ bytes prefix(Store &s, View path, bytes ref) {
 }
 // Partition a sorted batch once at each dirty branch. Untouched siblings remain opaque,
 // including those omitted by a witness. Collapse a unary branch only after all edits.
-bytes change(Store &s, View ref, std::span<const Edit> edits, size_t depth) {
+template <bool RawKeys> bytes change(Store &s, View ref, std::span<const Edit> edits, size_t depth) {
     if (edits.empty())
         return bytes(ref);
     auto lo = View(edits.front().path).substr(depth);
     auto hi = View(edits.back().path).substr(depth);
-    std::optional<TrieNode> old;
+    std::optional<mpt::ParsedNode<RawKeys>> old;
     if (ref != nil)
         old.emplace(resolve(s, ref));
     if ((!old || old->leaf) && edits.size() == 1 && (!old || lo == old->path)) {
@@ -105,16 +105,16 @@ bytes change(Store &s, View ref, std::span<const Edit> edits, size_t depth) {
                 suffix = link(s, list(b));
             }
         }
-        return prefix(s, lo.substr(0, same), change(s, suffix, edits, depth + same));
+        return prefix<RawKeys>(s, lo.substr(0, same), change<RawKeys>(s, suffix, edits, depth + same));
     }
-    require(!lo.empty() && !hi.empty() && depth < 64, "key prefix in trie");
+    require(depth < 64 && (RawKeys || (!lo.empty() && !hi.empty())), "key prefix in trie");
     std::array<View, 16> refs;
     refs.fill(nil);
     bytes split;
     if (old) {
         if (old->branch)
             refs = old->children;
-        else {
+        else if (!RawKeys || !old->path.empty()) {
             require(!old->path.empty(), "key extends leaf");
             auto rest = View(old->path).substr(1);
             if (rest.empty() && !old->leaf)
@@ -125,6 +125,19 @@ bytes change(Store &s, View ref, std::span<const Edit> edits, size_t depth) {
                 split = link(s, list(b));
             }
             refs[old->path[0]] = split;
+        }
+    }
+    // A sorted batch places the branch's own value before all children.
+    // Keep it as an encoded string, just like the tail of a leaf.
+    View terminal = nil;
+    bytes replacement;
+    if constexpr (RawKeys) {
+        if (lo.empty()) {
+            replacement = rlp::encode(edits.front().value);
+            terminal = replacement;
+            edits = edits.subspan(1);
+        } else if (old && (old->branch || old->path.empty())) {
+            terminal = old->tail;
         }
     }
     bytes body;
@@ -139,7 +152,7 @@ bytes change(Store &s, View ref, std::span<const Edit> edits, size_t depth) {
         bytes next;
         auto child = refs[i];
         if (n) {
-            next = change(s, child, edits.first(n), depth + 1);
+            next = change<RawKeys>(s, child, edits.first(n), depth + 1);
             child = next;
             edits = edits.subspan(n);
         }
@@ -150,19 +163,30 @@ bytes change(Store &s, View ref, std::span<const Edit> edits, size_t depth) {
         body += child;
     }
     require(edits.empty(), "bad edit order");
+    if constexpr (RawKeys) {
+        if (terminal != nil) {
+            // A value by itself is a leaf. A value and even one child
+            // require a branch, since collapsing it would lose the value.
+            if (count == 0)
+                body = compact({}, true);
+            body += terminal;
+            return link(s, list(body));
+        }
+    }
     if (count == 0)
         return nil;
     // A deletion outside an extension may leave only the original edge. Its
     // child need not be in the witness and the original path is already canonical.
-    if (count == 1 && old && !old->branch && index == old->path.front() && survivor == split)
+    if (count == 1 && old && !old->branch && (!RawKeys || !old->path.empty()) &&
+        index == old->path.front() && survivor == split)
         return bytes(ref);
     if (count == 1)
-        return prefix(s, bytes{index}, std::move(survivor));
+        return prefix<RawKeys>(s, bytes{index}, std::move(survivor));
     body += nil;
     return link(s, list(body));
 }
-} // namespace
-bytes lookup(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
+template <bool RawKeys>
+bytes find_value(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
     if (root == EMPTY_MPT_HASH)
         return {};
     View raw = s.get(root);
@@ -173,14 +197,18 @@ bytes lookup(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
             proof->emplace_back(raw);
         first = false;
         if (mpt::full_branch(raw)) {
+            if (RawKeys && path.empty())
+                return {};
             require(!path.empty() && path.front() < 16, "unexpected branch");
             raw = s.get(fixed<Hash>(raw.substr(4 + 33 * path.front(), 32)));
             path.remove_prefix(1);
             continue;
         }
-        TrieNode node(raw);
+        mpt::ParsedNode<RawKeys> node(raw);
         if (node.branch) {
-            require(!path.empty(), "unexpected branch");
+            if (RawKeys && path.empty())
+                return bytes(take(node.tail).payload);
+            require(!path.empty() && path.front() < 16, "unexpected branch");
             auto ref = node.children[path.front()];
             path.remove_prefix(1);
             if (ref == nil)
@@ -199,13 +227,14 @@ bytes lookup(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
         }
     }
 }
-Hash update(Store &s, const Hash &root, std::vector<Edit> &entries, unsigned jobs) {
+template <bool RawKeys>
+Hash apply_edits(Store &s, const Hash &root, std::vector<Edit> &entries, unsigned jobs) {
     if (entries.empty())
         return root;
     std::sort(entries.begin(), entries.end(), [](auto &a, auto &b) { return a.path < b.path; });
     for (size_t i = 1; i < entries.size(); ++i)
         require(entries[i - 1].path != entries[i].path, "duplicate key");
-    if (jobs > 1 && s.witness_only && !s.base && !s.load && entries.size() >= 256 &&
+    if (!RawKeys && jobs > 1 && s.witness_only && !s.base && !s.load && entries.size() >= 256 &&
         root != EMPTY_MPT_HASH && mpt::full_branch(s.get(root))) {
         // Leave small batches serial. Worker startup and the final merge
         // dominate at low edit counts. Only a complete witness in memory
@@ -227,7 +256,7 @@ Hash update(Store &s, const Hash &root, std::vector<Edit> &entries, unsigned job
             output[i].base = &s;
             auto edits =
                 std::span<const Edit>{entries}.subspan(offsets[i], offsets[i + 1] - offsets[i]);
-            branches[i] = change(output[i], old.children[i], edits, 1);
+            branches[i] = change<false>(output[i], old.children[i], edits, 1);
         });
         unsigned count = 0;
         bytes body;
@@ -244,12 +273,32 @@ Hash update(Store &s, const Hash &root, std::vector<Edit> &entries, unsigned job
         }
         // Deleting all or all but one branch needs canonical path collapse.
     }
-    auto ref = change(s, root == EMPTY_MPT_HASH ? nil : rlp::encode(root), entries, 0);
+    auto ref = change<RawKeys>(s, root == EMPTY_MPT_HASH ? nil : rlp::encode(root), entries, 0);
     if (ref == nil)
         return EMPTY_MPT_HASH;
     if (ref.size() < 32)
         return s.save(std::move(ref));
     return fixed<Hash>(View(ref).substr(1));
+}
+void check_raw_path(View path) {
+    require(path.size() <= 64 && std::all_of(path.begin(), path.end(), [](auto n) { return n < 16; }),
+            "invalid raw trie path");
+}
+} // namespace
+bytes lookup(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
+    return find_value<false>(s, root, path, proof);
+}
+bytes lookup_raw(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
+    check_raw_path(path);
+    return find_value<true>(s, root, path, proof);
+}
+Hash update(Store &s, const Hash &root, std::vector<Edit> &entries, unsigned jobs) {
+    return apply_edits<false>(s, root, entries, jobs);
+}
+Hash update_raw(Store &s, const Hash &root, std::vector<Edit> &entries) {
+    for (const auto &entry : entries)
+        check_raw_path(entry.path);
+    return apply_edits<true>(s, root, entries, 1);
 }
 namespace {
 // A fresh ordered trie is never queried. Reduce each completed subtree to

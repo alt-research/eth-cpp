@@ -15,14 +15,16 @@ inline bool full_branch(View raw) {
         full &= raw[3 + i * 33] == 0xa0;
     return full;
 }
-struct TrieNode {
+template <bool RawKeys> struct ParsedNode {
     bool branch = false, leaf = false;
     bytes path;
     View tail;
     std::array<View, 16> children{};
-    explicit TrieNode(View raw) {
+    explicit ParsedNode(View raw) {
         if (full_branch(raw)) {
             branch = true;
+            if constexpr (RawKeys)
+                tail = nil;
             for (size_t i = 0; i != 16; ++i)
                 children[i] = raw.substr(3 + i * 33, 33);
             return;
@@ -45,11 +47,18 @@ struct TrieNode {
             children[1] = second.raw;
             for (size_t i = 2; i < 16; ++i)
                 children[i] = take(body).raw;
-            // Account, storage and RLP-index keys are prefix-free.
-            require(body == nil, "bad branch");
+            if constexpr (RawKeys) {
+                auto value = take(body);
+                require(!value.is_list && body.empty(), "bad branch value");
+                tail = value.raw;
+            } else {
+                // Account, storage and RLP-index keys are prefix-free.
+                require(body == nil, "bad branch");
+            }
         }
     }
 };
+using TrieNode = ParsedNode<false>;
 inline View resolve(Store &s, View ref) {
     if (ref.size() == 33 && ref[0] == 0xa0)
         return s.get(fixed<Hash>(ref.substr(1)));

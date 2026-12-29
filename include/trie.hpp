@@ -39,5 +39,9 @@ inline bytes slot_path(const Bytes32 &k) {
 }
 bytes lookup(Store &store, const Hash &root, View path, std::vector<bytes> *proof = nullptr);
 Hash update(Store &store, const Hash &root, std::vector<Edit> &entries, unsigned jobs = 1);
+// Raw-key tries may contain both a key and a longer key starting with it.
+// Paths use up to 64 unpacked nibbles. State and storage use the strict API above.
+bytes lookup_raw(Store &store, const Hash &root, View path, std::vector<bytes> *proof = nullptr);
+Hash update_raw(Store &store, const Hash &root, std::vector<Edit> &entries);
 Hash ordered_root(const std::vector<bytes> &values);
 } // namespace eth

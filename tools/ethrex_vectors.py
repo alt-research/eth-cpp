@@ -2,6 +2,7 @@
 """Execute the pinned Ethrex guest vectors and Hoodi RPC prover cache offline."""
 import argparse
 from copy import deepcopy
+from itertools import permutations
 import json
 from pathlib import Path
 import re
@@ -126,17 +127,36 @@ def state_cases(read):
     return cases
 
 
-def trie_cases(doc, all_roots):
+def trie_cases(doc):
     require(len(doc["vectors"]) == doc["count"] == 71, "unexpected trie vector count")
     for name, root, *pairs in doc["vectors"]:
         require(len(pairs) % 2 == 0, f"{name}: truncated key/value list")
-        keys = sorted(set(pairs[::2]))
-        # Account and storage keys have fixed widths. RLP-encoded transaction
-        # indices are also prefix-free. Generic branch values are a separate test.
-        if not all_roots and any(b.startswith(a) for a, b in zip(keys, keys[1:])):
-            continue
         entries = [["0x" + k, "0x" + v] for k, v in zip(pairs[::2], pairs[1::2])]
         yield dict(id=name, secure=False, trie=entries, root="0x" + root)
+
+
+def ethereum_roots(refs, pin):
+    def encoded(s):
+        if s is None:  # deletion
+            return "0x"
+        return s if s.startswith("0x") else "0x" + s.encode("ascii").hex()
+
+    for filename, count in (("trieanyorder.json", 7), ("trietest.json", 5)):
+        doc = json.loads(read_blob(refs / "tests", pin, f"TrieTests/{filename}"))
+        require(len(doc) == count, f"{filename}: vector count")
+        for label, case in doc.items():
+            # The seven unordered maps have at most four entries each.
+            # Lists include deletes and repeated writes. Preserve their order.
+            entries = case["in"]
+            if filename == "trieanyorder.json":
+                require(isinstance(entries, dict) and len(entries) <= 4, "unexpected unordered trie")
+                orders = permutations(entries.items())
+            else:
+                require(isinstance(entries, list), "expected ordered trie operations")
+                orders = [entries]
+            for i, order in enumerate(orders):
+                yield dict(id=f"{filename}:{label}:{i}", secure=False, root=case["root"],
+                           trie=[[encoded(k), encoded(v)] for k, v in order])
 
 
 def check_vectors(runner, rows):
@@ -204,12 +224,14 @@ def hoodi(doc):
     return dict(block="0x" + rlp([encoded, txs, [], withdrawals]).hex(), witness=doc["witness"])
 
 
-def negative_controls(client, runner, path, op, states, replay):
-    # Prove that this exact binary detects a changed expected word, a wrong
-    # state root and a missing witness. Never edit a pinned reference object.
+def negative_controls(client, runner, path, op, trie, states, replay):
+    # Distort only temporary copies. Each rejection must name the mismatch.
     wrong = dict(op, id="control", output=f'{int(op["output"], 16) ^ 1:064x}')
     result = subprocess.run([runner], input=json.dumps(wrong) + "\n", text=True, capture_output=True)
     require(result.returncode == 1 and result.stdout.strip() == "control output", "opcode control failed")
+    wrong = dict(trie, id="control", root=f'0x{int(trie["root"], 16) ^ 1:064x}')
+    result = subprocess.run([runner], input=json.dumps(wrong) + "\n", text=True, capture_output=True)
+    require(result.returncode == 1 and result.stdout.strip() == "control raw trie root", "trie control failed")
     bad = deepcopy(next(iter(states.values())))
     row = next(iter(bad["post"].values()))[0]
     row["hash"] = f'0x{int(row["hash"], 16) ^ 1:064x}'
@@ -228,8 +250,8 @@ def main():
     parser.add_argument("--refs", type=Path, default=Path(".cache/refs"))
     parser.add_argument("--overlap", action="store_true",
                         help="compare opcode inputs to the pinned Geth and Erigon checks")
-    parser.add_argument("--all-roots", action="store_true",
-                        help="also attempt generic trie inputs with key prefixes and report failures")
+    parser.add_argument("--all-roots", action="store_true", help=argparse.SUPPRESS)  # Now the default.
+    parser.add_argument("--ethereum", action="store_true", help="also check ethereum/tests raw trie roots")
     args = parser.parse_args()
     client = args.client.resolve()
     runner = args.vectors.resolve() if args.vectors else client.with_name("el-vectors")
@@ -239,8 +261,7 @@ def main():
         return json.loads(read_blob(args.refs / "ethrex", pin, path))
 
     ops = list(opcode_cases(read(f"{GUEST}/primitives/tests/data/u256.json")))
-    roots = list(trie_cases(read(f"{GUEST}/trie/tests/data/roots.json"), args.all_roots))
-    require(len(roots) == (71 if args.all_roots else 28), "unexpected trie key families")
+    roots = list(trie_cases(read(f"{GUEST}/trie/tests/data/roots.json")))
     states = state_cases(read)
     cache = read("fixtures/cache/rpc_prover/cache_hoodi_1265656.json")
     replay = hoodi(cache)
@@ -257,7 +278,8 @@ def main():
                                 stdout=subprocess.PIPE, check=True)
         gas = int(cache["blocks"][0]["header"]["gasUsed"], 16)
         require(result.stdout.strip() == f"1265656 {HOODI_HASH} is valid, with {gas} gas", result.stdout)
-        negative_controls(client, runner, root / "control.json", ops[0], states, replay)
+        prefix = next(row for row in roots if row["id"] == "prefix-chain")
+        negative_controls(client, runner, root / "control.json", ops[0], prefix, states, replay)
         op_results = check_vectors(runner, ops)
         programs = {bytes.fromhex(row["input"]) for row in ops}
         op_results["distinct_inputs"] = len(programs)
@@ -266,10 +288,18 @@ def main():
             op_results["also_in_geth_or_erigon"] = len(programs & prior)
             op_results["absent_from_geth_and_erigon"] = len(programs - prior)
         trie_results = check_vectors(runner, roots)
-    print(json.dumps(dict(pin=pin, arithmetic=op_results, states=STATE_FILES, trie=trie_results,
-                          generic_prefix_cases_excluded=71 - len(roots), negative_controls=3,
-                          hoodi=dict(number=1265656, hash=HOODI_HASH, gas=gas, transactions=11)), indent=2))
-    return int(bool(op_results["failed"] or trie_results["failed"]))
+    summary = dict(pin=pin, arithmetic=op_results, states=STATE_FILES, trie=trie_results,
+                   negative_controls=4, hoodi=dict(number=1265656, hash=HOODI_HASH, gas=gas, transactions=11))
+    failed = op_results["failed"] + trie_results["failed"]
+    if args.ethereum:
+        revision = reference_pins()["ethereum/tests"]
+        attempts = list(ethereum_roots(args.refs, revision))
+        require(len(attempts) == 48, "unexpected Ethereum trie permutation count")
+        results = check_vectors(runner, attempts)
+        summary["ethereum_trie"] = dict(pin=revision, fixtures=12, orders=results)
+        failed += results["failed"]
+    print(json.dumps(summary, indent=2))
+    return int(bool(failed))
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 #include <test/state/host.hpp>
 #include <test/state/precompiles.hpp>
 #include <iostream>
+#include <map>
 
 namespace eth {
 namespace {
@@ -55,16 +56,42 @@ void check(const Json &test) {
     if (test.contains("trie")) {
         Store store;
         auto root = EMPTY_MPT_HASH;
-        const bool secure = test.value("secure", true);
+        if (!test.value("secure", true)) {
+            std::map<bytes, bytes> latest;
+            for (const auto &entry : test.at("trie")) {
+                auto path = nibbles(data_of(entry.at(0)));
+                auto value = data_of(entry.at(1));
+                std::vector<Edit> changes{{path, value}};
+                root = update_raw(store, root, changes);
+                require(lookup_raw(store, root, path) == value, "raw lookup");
+                latest.insert_or_assign(std::move(path), std::move(value));
+            }
+            require(root == field<Hash>(test.at("root")), "raw trie root");
+            // Recheck all keys after later edits, including deletions and
+            // overwritten branch values. Build the same final map in one batch.
+            std::vector<Edit> batch;
+            for (const auto &[path, value] : latest) {
+                std::vector<bytes> proof;
+                require(lookup_raw(store, root, path, &proof) == value, "final raw lookup");
+                Store witness;
+                for (auto &node : proof)
+                    witness.save(std::move(node));
+                require(lookup_raw(witness, root, path) == value, "raw proof lookup");
+                if (!value.empty())
+                    batch.push_back({path, value});
+            }
+            Store fresh;
+            require(update_raw(fresh, EMPTY_MPT_HASH, batch) == root, "raw batch root");
+            return;
+        }
         for (auto &entry : test.at("trie")) {
-            auto key = data_of(entry.at(0));
-            auto path = secure ? path_of(digest(key)) : nibbles(key);
+            auto path = path_of(digest(data_of(entry.at(0))));
             auto value = data_of(entry.at(1));
             std::vector<Edit> changes{{path, value}};
             root = update(store, root, changes);
             require(lookup(store, root, path) == value, "lookup");
         }
-        require(root == field<Hash>(test.at("root")), "trie root");
+        require(root == field<Hash>(test.at("root")), "secure trie root");
         return;
     }
     if (test.contains("dump")) {

@@ -281,6 +281,73 @@ void parallel_trie_tests() {
         require(seed.writes.empty(), "published incomplete parallel result");
     }
 }
+void raw_trie_tests() {
+    Store s;
+    auto apply = [&](const Hash &root, std::vector<Edit> edits) { return update_raw(s, root, edits); };
+
+    // ethereum/tests TrieTests/trietest.json, branch-value-update.
+    const bytes abc{'a', 'b', 'c'}, abcd{'a', 'b', 'c', 'd'};
+    const Edit short_key{nibbles(abc), abc}, long_key{nibbles(abcd), abcd};
+    auto root = apply(EMPTY_MPT_HASH, {{short_key.path, {'1', '2', '3'}}});
+    root = apply(root, {long_key});
+    root = apply(root, {short_key});
+    auto leaf = apply(EMPTY_MPT_HASH, {long_key});
+    require(root == 0x7a320748f780ad9ad5b0837302075ce0eeba6c26e3d8562c67ccc0f1b273298a_hash &&
+                apply(EMPTY_MPT_HASH, {long_key, short_key}) == root &&
+                apply(leaf, {short_key}) == root,
+            "raw trie prefix root");
+    require(lookup_raw(s, root, short_key.path) == abc && lookup_raw(s, root, long_key.path) == abcd &&
+                lookup_raw(s, root, bytes{6, 1}).empty(),
+            "raw trie prefix lookup");
+    require(apply(root, {{short_key.path, {}}}) == leaf &&
+                apply(root, {{long_key.path, {}}}) == apply(EMPTY_MPT_HASH, {short_key}),
+            "collapse valued branch under extension");
+
+    // A literal zero at the root has the same encoded length as an empty
+    // terminal. The 532-byte full branch shortcut must distinguish the two.
+    const Edit zero{{}, {0}};
+    auto single = apply(EMPTY_MPT_HASH, {zero});
+    require(single == digest(unhex("c22000")), "empty path leaf");
+    std::vector<Edit> children;
+    for (uint8_t i = 0; i < 16; ++i)
+        children.push_back({bytes(64, i), bytes(48, i)});
+    auto full = apply(EMPTY_MPT_HASH, children);
+    auto valued = apply(full, {zero});
+    require(full == update(s, EMPTY_MPT_HASH, children) && lookup_raw(s, full, {}).empty() &&
+                valued == apply(single, children) && apply(valued, {{{}, {}}}) == full,
+            "full branch terminal insertion and deletion");
+    Store sparse;
+    sparse.known.emplace(valued, s.get(valued));
+    std::vector<bytes> proof;
+    require(lookup_raw(sparse, valued, {}, &proof) == zero.value && proof.size() == 1 &&
+                proof.front() == s.get(valued),
+            "root terminal proof");
+    for (auto &child : children) {
+        require(lookup_raw(s, valued, child.path) == child.value, "valued branch child");
+        child.value.clear();
+    }
+    require(apply(valued, children) == single && apply(full, children) == EMPTY_MPT_HASH,
+            "full branch collapse");
+
+    auto rejects = [](auto operation) {
+        try {
+            operation();
+        } catch (const Invalid &) {
+            return true;
+        }
+        return false;
+    };
+    require(rejects([&] { lookup(s, valued, children.front().path); }) &&
+                rejects([&] { update(s, valued, children); }),
+            "prefix-free trie accepted a valued branch");
+    for (const auto &bad : {bytes{16}, bytes(65, 0)})
+        require(rejects([&] { lookup_raw(s, full, bad); }) &&
+                    rejects([&] { apply(EMPTY_MPT_HASH, {{bad, {1}}}); }),
+                "invalid raw path accepted");
+    auto malformed = s.get(valued);
+    malformed.back() = 0xc0;
+    require(rejects([&] { lookup_raw(s, s.save(malformed), {}); }), "list used as branch value");
+}
 void trie_tests() {
     require(ordered_root({}) == EMPTY_MPT_HASH, "empty trie");
     // ethereum/tests TrieTests/trietest_secureTrie.json, emptyValues.
@@ -391,6 +458,7 @@ int main() try {
     eth::history_tests();
     eth::analysis_tests();
     eth::ordered_tests();
+    eth::raw_trie_tests();
     eth::trie_tests();
     eth::parallel_trie_tests();
     eth::invalid_encodings();

@@ -6,10 +6,10 @@ Use the local reference checkouts at the revisions in [references.lock](../refer
 cmake --build build --target eth-cpp el-vectors
 python3 tools/geth_chain.py build/eth-cpp
 python3 tools/upstream_vectors.py build/el-vectors --overlap
-python3 tools/ethrex_vectors.py build/eth-cpp --overlap
+python3 tools/ethrex_vectors.py build/eth-cpp --overlap --ethereum
 ```
 
-The default input directory is `.cache/refs`. Pass `--geth PATH_TO_GETH` to the first adapter or `--refs PATH_TO_REFS` to the other two. Omit `--overlap` to skip comparisons with earlier vectors. Each command exits nonzero on a mismatch.
+The default input directory is `.cache/refs`. Pass `--geth PATH_TO_GETH` to the first adapter or `--refs PATH_TO_REFS` to the other two. Omit `--overlap` to skip comparisons with earlier vectors. Omit `--ethereum` to run only Ethrex data in the final command. Each command exits nonzero on a mismatch.
 
 ## Ethrex
 
@@ -21,20 +21,22 @@ The [Ethrex adapter](../tools/ethrex_vectors.py) reads [guest-program v2 inputs]
 | `evm/tests/data/executed.json` | 36 / 36 | Amsterdam transaction acceptance, post-state root and log hash |
 | `evm/tests/data/state-tests.json` | 2 / 2 | Rejection, unchanged state root and log hash |
 | `evm/tests/data/post-states.json` | 2 / 2 | Already applied transactions rejected against the supplied post-state |
-| `trie/tests/data/roots.json` with prefix-free keys | 28 / 28 | Raw-key trie mutations, lookups and final root |
+| `trie/tests/data/roots.json` | 71 / 71 | Raw-key mutations, lookups, proof replay and batch roots |
 | `fixtures/cache/rpc_prover/cache_hoodi_1265656.json` | 1 / 1 | Stateless execution of 11 signed transactions and 16 withdrawals |
 
 The opcode inputs include 5,319 distinct programs. The pinned Geth and Erigon opcode rows in [client_vectors.py](../tools/client_vectors.py) contain 475 of those programs. The other 4,844 are additional inputs relative to that comparison. The [EVMT state inputs](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/guest-program-v2/crates/evm/tests/fixture_vectors.rs) derive from Ethereum execution-spec tests. The adapter decodes their original signed transactions, allocations, block environments and 66-byte expected results. The client runs them through `fixtures` with zero skips.
 
 Hoodi block 1,265,656 used 4,402,947 gas. The adapter re-encodes the supplied Prague header, signed type-2 and type-3 transactions and withdrawals as RLP. The client replays them using the six supplied ancestor headers, 1,705 state nodes and 22 pieces of code. The computed block hash matched the [separate Ethrex assertion](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/test/tests/l2/storage/prover_input_compat_tests.rs#L55-L61) of `0xac77c202b2b33da757f785a4c240333c7d148bc2558f19c483e42fe3ca1ce6db`. This checks execution against the supplied witness. It establishes neither consensus finality nor blob data availability.
 
-Three negative controls require the client to reject an incorrect arithmetic result, an altered state root and a witness missing its trie nodes. They operate on temporary copies.
+Four negative controls require the client to reject an incorrect arithmetic result, an altered trie root, an altered state root and a witness missing its trie nodes. They operate on temporary copies.
 
-The separate command below attempts **all 71** raw trie cases and exits nonzero. All 43 additional cases fail because one key is a prefix of another, which requires storing a value in a branch. The client's trie accepts prefix-free keys, as used by Ethereum's hashed account and storage paths and RLP-encoded transaction and receipt indices. The pinned [evmone test trie](https://github.com/ipsilon/evmone/blob/be2bba83c76e1caabbdbfa239e2c5580e06be60a/test/utils/mpt.hpp#L12-L20) also requires prefix-free keys. The existing 68 Ethereum RLP and secure trie adapter cases still pass.
+## Raw trie roots
 
-```sh
-python3 tools/ethrex_vectors.py build/eth-cpp --all-roots
-```
+The [vector runner](../tests/vectors.cpp) applies each write or deletion in order and immediately looks up the affected key. At the final root it checks every distinct key again, including deleted keys, and repeats each lookup with only its proof nodes. It also builds a fresh trie in one batch from the final values and compares the root. All 71 Ethrex cases run by default. They cover 3,867 operations, including repeated writes and empty keys.
+
+The previous raw-key run failed 43 cases where one key was a prefix of another. Such tries need a branch that can hold a value and children together. The [raw-key implementation](../src/trie.cpp) supports keys of up to 32 bytes. The separate path for hashed account and storage keys and RLP-encoded transaction and receipt indices keeps its prefix-free checks.
+
+With `--ethereum` the adapter also reads [ethereum/tests TrieTests](https://github.com/ethereum/tests/tree/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TrieTests). All five ordered cases in `trietest.json` passed, including the branch value update. All seven maps in `trieanyorder.json` passed every insertion permutation. This gives 48 runs across 12 fixtures. The existing 68 Ethereum RLP and secure trie adapter cases still pass. The separate predecessor and successor queries in `trietestnextprev.json` remain outside the root and lookup checks.
 
 ## Geth chain
 
