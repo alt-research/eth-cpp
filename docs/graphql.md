@@ -83,26 +83,63 @@ When selecting a block by hash, its transaction receipts and the transactions
 referenced by its logs follow that block even before fork choice selects it.
 The resolver reuses the most recent block's receipts within a query.
 
-`pending.account(address: …).transactionCount` includes executable pool
-transactions. Balance, code, storage and simulations use the latest canonical
-state. A pending transaction has no receipt, so `status` is `null` and
-`rawReceipt` is the empty byte string `"0x"`.
+`pending.transactions`, `pending.transactionCount` and the nonce from
+`pending.account(address: …).transactionCount` use the executable pool.
+A pending transaction has no block, index or receipt. Its `status` is
+`null` and `rawReceipt` is the empty byte string `"0x"`. Legacy transactions
+return an empty `accessList`. Negative transaction and ommer indices return
+`null`.
+
+Following [Geth's pending resolvers](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/graphql.go#L1243-L1305),
+the first pending balance, code, storage or call query executes a candidate
+child of the latest post-Merge block. Transactions that cannot fit in the
+candidate may still appear in the pool. The query reuses the resulting state
+and discards any writes from each call. The candidate never enters the block
+database or Engine payload cache. `pending.estimateGas` uses the latest
+canonical block.
+
+The candidate uses local time or the next second after the parent, whichever
+is later. It uses a zero fee recipient, randomness and beacon root, no
+withdrawals or forced inclusions, and the next slot when available. A
+proposer can choose different attributes or transactions. Building the
+candidate consumes one simulation from the query budget, accepts up to
+16 MiB of selected transactions and makes one execution attempt. If the
+block gas limit exceeds `ETHCPP_RPC_GAS_CAP`, selected transaction gas limits
+must also fit within that cap. The query returns an error if these bounds
+are exceeded or the parent predates the Merge.
+
+GraphQL [`gasPrice`](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/graphql.go#L1463-L1471)
+adds the local priority fee suggestion to the current head's base fee.
+`nextBaseFeePerGas` returns `null` before activation and the initial
+1,000,000,000 wei when the next block activates London.
 
 ## Reproduce checks
 
 ```sh
 python3 tests/graphql.py build/eth-cpp
 python3 tools/graphql_schema.py | diff - src/graphql_schema.inc
+python3 tools/geth_graphql.py build/eth-cpp
 python3 tools/hive_graphql.py build/eth-cpp
 ```
 
 The schema generator reads the [pinned execution API schema](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/schema.graphqls).
+Both cross-client runners exit nonzero on any difference.
+`tools/geth_graphql.py` needs a clean Geth checkout at the revision in
+`references.lock` and Go with its module dependencies. The first run can
+download modules. It runs four [Geth GraphQL tests](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/graphql_test.go)
+with a temporary Go overlay to export their original requests, expectations,
+genesis and RLP chains. The C++ client matched 19 of 24 response bodies and
+HTTP status codes, including all transaction, concurrent resolver and
+withdrawal cases. Three differences concern validation error details.
+Geth returns `null` for a missing positive height where Hive expects HTTP
+400. Its empty creation estimate includes a margin of 793 gas.
+
 The last command runs all 51 [Hive inputs](https://github.com/ethereum/hive/tree/28abc34dfd2a8199560f0faee3a847a411b88ab4/simulators/ethereum/graphql)
-in order on a single in-memory chain and exits nonzero on any difference.
+in order on a single in-memory chain.
 The Docker run and local runner each passed 48 cases. Three differences remain.
 
 | Case | Observed behavior |
 | --- | --- |
-| 07 | The local gas price suggestion uses the next base fee and a gas-weighted tip. The fixture accepts 1 or 16 wei. |
-| 35 | Estimating an empty creation on the pending chain costs 53,000 gas. The fixture expects 21,000. |
-| 38 | The second transaction with nonce 55 increases the gas price by one wei. The pool enforces a 10% replacement bump. |
+| 07 | Block 34 has a base fee of 876,019,786 wei. The local tip adds 1,000,000,000 wei. The fixture accepts 1 or 16 wei. |
+| 35 | Empty input without a destination creates a contract and costs 53,000 gas. The fixture expects 21,000. |
+| 38 | The second transaction with nonce 55 increases the gas price by one wei. The pool enforces a [10% replacement bump](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L163). |

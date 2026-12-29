@@ -1,11 +1,16 @@
 """GraphQL over the public loopback HTTP port, with real node state."""
 import http.client
 import json
+import os
 from pathlib import Path
 import socket
+import subprocess
+import sys
 import tempfile
-from engine import LOG_CALLS, RAW, SENDER, TO, ZERO, fc, start
+from unittest.mock import patch
+from engine import LOG_CALLS, RAW, SENDER, TO, ZERO, extended_genesis, fc, start
 from inclusion import genesis as fork_genesis
+from wallet import DEV_FILE, DYNAMIC
 
 
 def fragments(post, head):
@@ -51,6 +56,9 @@ def fragments(post, head):
     assert post("{block{" + "...Run " * 12 + "}} fragment Run on Block {" + call + "}") == {
         "block": {"call": {"status": "0x1"}}}
     post("{block{" + " ".join(f"a{i}:{call}" for i in range(9)) + "}}", status=400)
+    # A pending projection counts once, even across aliased calls.
+    assert len(post("{pending{" + " ".join(f"a{i}:{call}" for i in range(7)) + "}}")["pending"]) == 7
+    post("{pending{" + " ".join(f"a{i}:{call}" for i in range(8)) + "}}", status=400)
     for bad in [
             "{ ...Missing @skip(if:true) }",
             "{ ...F } fragment F on Account { address }",
@@ -88,6 +96,86 @@ def fragments(post, head):
     names = [f"a{i}:chainID" for i in range(257)]
     post("{ ...F " + names[-1] + " } fragment F on Query { " + " ".join(names[:-1]) + " }",
          status=400)
+
+
+def london_activation(root):
+    genesis, blocks = root / "genesis.json", root / "empty.rlp"
+    blocks.write_bytes(b"")
+    query = json.dumps({"query": "{ block { baseFeePerGas nextBaseFeePerGas } }"})
+    pending = json.dumps({"query": f'{{pending{{account(address:"{TO}"){{balance}}}}}}'})
+    for height, expected in ((1, hex(1_000_000_000)), (2, None)):
+        config = dict(chainId=31337, berlinBlock=0, londonBlock=height, terminalTotalDifficulty=10**15)
+        genesis.write_text(json.dumps(dict(config=config, gasLimit="0x1c9c380",
+                                           difficulty="0x100000", alloc={})))
+        result = subprocess.run([sys.argv[1], "rpc-fixtures", genesis, blocks], capture_output=True,
+                                text=True, input=query + "\n" + pending + "\n", timeout=5, check=True)
+        head, error = map(json.loads, result.stdout.splitlines())
+        assert head["body"]["data"]["block"] == dict(baseFeePerGas=None, nextBaseFeePerGas=expected)
+        assert error["status"] == 400 and "post-Merge" in str(error), error
+
+
+def pending_state(root, post, flags):
+    chain = extended_genesis()
+    # Return storage[0], first overwriting it from calldata when present.
+    code = "0x36156009575f355f555b5f545f5260205ff3"
+    chain["alloc"][TO] = dict(balance="0x0", code=code, storage={ZERO: "0x7"})
+    key = root / "dev-wallet"
+    key.write_text(DEV_FILE)
+    key.chmod(0o400)
+    flags = [*flags, "--graphql", "--wallet-key", str(key)]
+    def word(n):
+        return "0x" + format(n, "064x")
+
+    write = dict(DYNAMIC, gas="0x186a0", nonce="0x0", input=word(42), value="0x5")
+    directory = root / "pending"
+    directory.mkdir()
+    with start(directory, genesis=chain, extra=flags) as rpc:
+        head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        first = rpc("eth_sendTransaction", write)
+        initcode = "0x6001600c60003960016000f300"
+        rpc("eth_sendTransaction", dict(DYNAMIC, nonce="0x1", gas="0x186a0",
+                                       to=None, value="0x0", input=initcode))
+        created = "0x" + rpc("web3_sha3", "0xd694" + SENDER[2:] + "01")[-40:]
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=SENDER,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        ident = rpc("engine_forkchoiceUpdatedV3", fc(head), attrs)["payloadId"]
+        block = rpc("engine_getPayloadV3", ident)["executionPayload"]
+        assert len(block["transactions"]) == 2
+        query = """
+            query($a:Address!, $c:Address!, $s:Bytes32!, $v:Bytes!) {
+              pending {
+                account(address:$a) { balance storage(slot:$s) code }
+                deployed:account(address:$c) { code }
+                before:call(data:{to:$a}) { status data }
+                write:call(data:{to:$a,data:$v}) { status data }
+                after:call(data:{to:$a}) { status data }
+              }
+            }
+        """
+        expected = dict(account=dict(balance="0x5", storage=word(42), code=code),
+                        deployed=dict(code="0x00"), before=dict(status="0x1", data=word(42)),
+                        write=dict(status="0x1", data=word(99)), after=dict(status="0x1", data=word(42)))
+        variables = dict(a=TO, c=created, s=ZERO, v=word(99))
+        assert post(query, variables=variables)["pending"] == expected
+        assert rpc("engine_getPayloadV3", ident)["executionPayload"] == block
+        assert rpc("eth_getStorageAt", TO, ZERO, "latest") == word(7)
+        assert rpc("eth_getCode", created, "latest") == "0x"
+        assert rpc("eth_getTransactionReceipt", first) is None
+        assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+        assert rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+        assert rpc("eth_getStorageAt", TO, ZERO, "latest") == word(42)
+        assert rpc("eth_getCode", created, "latest") == "0x00"
+        assert post("{ pending { transactionCount } }")["pending"]["transactionCount"] == "0x0"
+        assert rpc("engine_forkchoiceUpdatedV3", fc(head), None)["payloadStatus"]["status"] == "VALID"
+        assert rpc("eth_getStorageAt", TO, ZERO, "latest") == word(7)
+        assert post(query, variables=variables)["pending"] == expected
+    directory = root / "budget"
+    directory.mkdir()
+    with patch.dict(os.environ, ETHCPP_RPC_GAS_CAP="21000"), start(directory, genesis=chain, extra=flags) as rpc:
+        rpc("eth_sendTransaction", write)
+        post(f'{{pending{{account(address:"{TO}"){{balance}}}}}}', status=400)
+        assert post("{pending{transactionCount}}")["pending"]["transactionCount"] == "0x1"
+        assert rpc("eth_getStorageAt", TO, ZERO, "latest") == word(7)
 
 
 def test(root):
@@ -135,6 +223,10 @@ def test(root):
         header = rpc("eth_getBlockByNumber", "latest", False)
         assert post("{chainID syncing { currentBlock }}") == {"chainID": "0x7a69", "syncing": None}
         fragments(post, header["hash"])
+        gas = post("{ gasPrice maxPriorityFeePerGas }")
+        assert int(gas["gasPrice"], 16) == int(gas["maxPriorityFeePerGas"], 16) + int(header["baseFeePerGas"], 16)
+        assert post("query($i:Long!){block{transactionAt(index:-1){hash} ommerAt(index:$i){hash}}}",
+                    variables={"i": -1}) == {"block": dict(transactionAt=None, ommerAt=None)}
         assert post('query($n:Long!){ a:block(number:-1){hash} b:block(number:"-33"){hash} '
                     'c:block(number:$n){hash} }', variables={"n": -500}) == dict(a=None, b=None, c=None)
         assert post("{blocks(from:1,to:3){number}}") == {"blocks": []}
@@ -194,13 +286,20 @@ def test(root):
         pending = post("""query ($a:Address!) {
           block { account(address:$a) { transactionCount } }
           pending { account(address:$a) { transactionCount balance }
-                    transactions { raw rawReceipt block { hash } status } }
+                    estimateGas(data:{})
+                    transactions { raw rawReceipt block { hash } status accessList { address } } }
         }""", variables={"a": SENDER})
+        signed = rpc("eth_getTransactionByHash", tx)
+        balance = int(rpc("eth_getBalance", SENDER, "latest"), 16)
+        balance -= int(signed["value"], 16) + 21000 * int(signed["gasPrice"], 16)
         assert pending["block"]["account"]["transactionCount"] == "0x0"
         assert pending["pending"] == {
-            "account": {"transactionCount": "0x1", "balance": rpc("eth_getBalance", SENDER, "latest")},
-            "transactions": [dict(raw=RAW, rawReceipt="0x", block=None, status=None)]}
+            "account": {"transactionCount": "0x1", "balance": hex(balance)},
+            "estimateGas": hex(53000),
+            "transactions": [dict(raw=RAW, rawReceipt="0x", block=None, status=None, accessList=[])]}
 
+    pending_state(root, post, flags)
+    london_activation(root)
     directory = root / "amsterdam"
     directory.mkdir()
     genesis = fork_genesis()
@@ -211,6 +310,9 @@ def test(root):
         missing = dict(slotNumber=None, blockAccessListHash=None)
         assert post("{block {slotNumber blockAccessListHash}}") == {"block": missing}
         signed = {rpc("eth_sendRawTransaction", raw): raw for _, raw in LOG_CALLS}
+        # The projected block crosses the Amsterdam activation boundary.
+        assert post(f'{{pending{{account(address:"{SENDER}"){{balance}}}}}}')["pending"]["account"]["balance"] != rpc(
+            "eth_getBalance", SENDER, "latest")
         attrs = dict(timestamp="0x24", slotNumber="0x3", prevRandao=ZERO,
                      suggestedFeeRecipient=TO, parentBeaconBlockRoot=ZERO,
                      withdrawals=[], targetGasLimit=genesis["gasLimit"])
@@ -252,4 +354,4 @@ def test(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         test(Path(folder))
-    print("GraphQL queries, fragments, merging, variables, validation and loopback mutations passed")
+    print("GraphQL validation, mutations, pending snapshots and London and Amsterdam activation passed")

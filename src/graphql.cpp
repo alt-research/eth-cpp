@@ -8,6 +8,19 @@
 #include <vector>
 
 namespace eth {
+Json Node::graph_next_fee(const Json &block) const {
+    if (!block.contains("baseFeePerGas")) {
+        if (db.chain.revision(u64(block.at("timestamp")), u64(block.at("number")) + 1) <
+            Revision::LONDON)
+            return nullptr;
+        return qty(1'000'000'000);
+    }
+    return qty(calc_base_fee(u64(block.at("gasLimit")), u64(block.at("gasUsed")),
+                             u64(block.at("baseFeePerGas"))));
+}
+Json Node::graph_call(const GraphState &candidate, const Json &data, const Json &trace) {
+    return simulate(Json::array({data}), false, false, &trace, &candidate);
+}
 namespace gql {
 using Text = std::string_view;
 struct Def {
@@ -375,7 +388,9 @@ class Parser {
             for (auto &[k, v] : f.args.items()) {
                 auto it = def.args.find(k);
                 require(it != def.args.end(), "unknown argument");
-                validate(it->second, v, true, type == "Query" && f.name == "block" && k == "number");
+                const bool allow_negative = (type == "Query" && f.name == "block" && k == "number") ||
+                                            (type == "Block" && k == "index");
+                validate(it->second, v, true, allow_negative);
             }
             for (auto [k, t] : def.args) {
                 require(!t.ends_with('!') || f.args.contains(k), "missing required argument");
@@ -460,10 +475,22 @@ class Executor {
     // A transaction can appear on multiple branches. Keep at most one block
     // of receipts per query, selected by the actual block in the result.
     Json receipt_block, receipts, raw_receipts;
+    std::optional<GraphState> candidate;
 
-    Json rpc(const std::string &method, Json params = Json::array()) {
+    void charge_lookup() {
         require(calls > 0, "too many lookups");
         --calls;
+    }
+    GraphState &pending_state() {
+        if (!candidate) {
+            require(simulations > 0, "too many simulations");
+            --simulations;
+            candidate.emplace(node.graph_pending());
+        }
+        return *candidate;
+    }
+    Json rpc(const std::string &method, Json params = Json::array()) {
+        charge_lookup();
         return node.request(method, params);
     }
     static Json member(const Json &obj, Text key) {
@@ -503,15 +530,19 @@ class Executor {
                     t = nullptr;
         return rpc("eth_getLogs", {filter});
     }
-    Json call(const Selection &sel, const Json &tag) {
+    Json call(const Selection &sel, const Json &tag, bool pending) {
         require(simulations > 0, "too many simulations");
         --simulations;
         const auto &data = sel.args.at("data");
         if (sel.name == "estimateGas")
             return rpc("eth_estimateGas", {data, tag});
-        auto trace =
-            rpc("debug_traceCall",
-                {data, tag, {{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", true}}}}});
+        Json opts{{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", true}}}};
+        Json trace;
+        if (pending) {
+            charge_lookup();
+            trace = node.graph_call(pending_state(), data, opts);
+        } else
+            trace = rpc("debug_traceCall", {data, tag, opts});
         return Json{{"data", trace.value("output", "0x")},
                     {"status", trace.contains("error") ? "0x0" : "0x1"},
                     {"gasUsed", trace.at("gasUsed")}};
@@ -544,6 +575,8 @@ class Executor {
             return tx.at("input");
         if (k == "index")
             return member(tx, "transactionIndex");
+        if (k == "accessList" && tx.at("type") == "0x0")
+            return Json::array();
         if (k == "from" || k == "to")
             return account(tx.at(k), s.args.value("block", "latest"));
         if (k == "block")
@@ -597,13 +630,17 @@ class Executor {
             if (k == "transaction")
                 return rpc("eth_getTransactionByHash", {args.at("hash")});
             if (k == "pending")
-                return Json{{"transactions", rpc("eth_pendingTransactions")}};
+                return Json::object();
             if (k == "syncing") {
                 auto v = rpc("eth_syncing");
                 return v == false ? Json(nullptr) : v;
             }
-            if (k == "gasPrice")
-                return rpc("eth_gasPrice");
+            if (k == "gasPrice") {
+                const auto head = rpc("eth_getHeaderByNumber", {"latest"});
+                const auto tip = quantity(rpc("eth_maxPriorityFeePerGas"));
+                const auto base = quantity(head.value("baseFeePerGas", "0x0"));
+                return qty(tip + std::min(base, ~tip));
+            }
             if (k == "maxPriorityFeePerGas")
                 return rpc("eth_maxPriorityFeePerGas");
             if (k == "chainID")
@@ -616,10 +653,20 @@ class Executor {
                 return address;
             if (k == "transactionCount")
                 return rpc("eth_getTransactionCount", {address, where});
-            // The node exposes the executable pool nonce, but has no
-            // pending state snapshot for balance, code or storage.
-            if (where == "pending")
-                where = "latest";
+            if (where == "pending") {
+                charge_lookup();
+                auto &state = pending_state();
+                auto record =
+                    read_account(state.store, state.header.state_root, field<Address>(address))
+                        .value_or(Record{});
+                if (k == "balance")
+                    return qty(record.info.balance);
+                if (k == "code")
+                    return record.info.code_hash == evmone::state::Account::EMPTY_CODE_HASH
+                               ? "0x"
+                               : hex_data(state.store.get(record.info.code_hash));
+                return hex_data(read_slot(state.store, record.storage, field<Hash>(args.at("slot"))));
+            }
             if (k == "balance")
                 return rpc("eth_getBalance", {address, where});
             if (k == "code")
@@ -629,15 +676,22 @@ class Executor {
         if (type == "Block" || type == "Pending") {
             if (k == "account")
                 return account(args.at("address"), type == "Pending" ? Json("pending") : at(obj));
+            if (type == "Pending" && k == "transactions")
+                return rpc("eth_pendingTransactions");
+            if (type == "Pending" && k == "transactionCount")
+                return rpc("txpool_status").at("pending");
             if (k == "transactionCount")
                 return qty(obj.at("transactions").size());
+            if ((k == "transactionAt" || k == "ommerAt") && args.at("index").is_number_integer() &&
+                args.at("index") < 0)
+                return nullptr;
             if (k == "transactionAt") {
                 auto i = u64(args.at("index"));
                 auto &list = obj.at("transactions");
                 return i < list.size() ? list[i] : Json(nullptr);
             }
             if (k == "call" || k == "estimateGas")
-                return call(s, at(obj));
+                return call(s, at(obj), type == "Pending");
             if (k == "parent")
                 return u64(obj.at("number")) == 0
                            ? Json(nullptr)
@@ -658,12 +712,8 @@ class Executor {
             }
             if (k == "totalDifficulty")
                 return qty(node.graph_difficulty(field<Hash>(obj.at("hash"))));
-            if (k == "nextBaseFeePerGas") {
-                if (!obj.contains("baseFeePerGas"))
-                    return nullptr;
-                return qty(calc_base_fee(u64(obj.at("gasLimit")), u64(obj.at("gasUsed")),
-                                         u64(obj.at("baseFeePerGas"))));
-            }
+            if (k == "nextBaseFeePerGas")
+                return node.graph_next_fee(obj);
             if (k == "rawHeader" || k == "raw")
                 return rpc(k == "rawHeader" ? "debug_getRawHeader" : "debug_getRawBlock",
                            {obj.at("hash")});

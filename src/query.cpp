@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "graphql.hpp"
 #include "trace.hpp"
 #include "bogota.hpp"
 #include "interpreter.hpp"
@@ -389,7 +390,8 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
         throw RpcError(-32000, "priority fee exceeds max fee");
     return tx;
 }
-Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace) {
+Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace,
+                    const GraphState *candidate) {
     std::optional<TraceBudget> request;
     if (trace)
         request.emplace(*trace);
@@ -400,7 +402,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     auto hash = args.size() < 2 || args.at(1).is_null() ? db.tag("latest") : resolve_tag(args.at(1));
     if (!db.has(hash))
         throw RpcError(trace ? -32000 : -32001, "Unknown block");
-    auto h = db.header(hash);
+    auto h = candidate ? candidate->header : db.header(hash);
     const auto rules = db.chain.at(h.timestamp);
     if (trace && rules.bogota)
         request->bogota();
@@ -416,6 +418,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (h.excess_blob_gas)
         h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);
     const bool indexed = trace && trace->contains("txIndex") && !trace->at("txIndex").is_null();
+    require(!candidate || (!indexed && hash == h.parent_hash), "stale pending call");
     History history;
     auto root = h.state_root;
     if (h.number) {
@@ -427,6 +430,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     } else if (indexed)
         throw RpcError(-32000, "no transaction in genesis");
     auto store = db.state();
+    if (candidate)
+        store.base = &candidate->store;
     World state(store, root);
     auto gas_limit = [&] {
         auto gas = std::min<uint64_t>(h.gas_limit, rpc_gas_budget());

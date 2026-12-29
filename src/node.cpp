@@ -2,6 +2,8 @@
 #include "bogota.hpp"
 #include "inclusion.hpp"
 #include "filters.hpp"
+#include "graphql.hpp"
+#include "trace.hpp"
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -345,8 +347,11 @@ void Node::resume_payloads() {
         }
     }
 }
-void Node::select_transactions(const Header &p, Block &b, const Rules &rule) {
+void Node::select_transactions(const Header &p, Block &b, const Rules &rule, bool preview) {
     size_t available = rule.blob.max;
+    size_t bytes_left = 16u << 20;
+    auto gas_left = preview ? rpc_gas_budget() : UINT64_MAX;
+    const bool check_gas = uint64_t(b.h.gas_limit) > gas_left;
     std::unordered_set<Address> blocked;
     for (auto entry : executable(p)) {
         auto &tx = *entry;
@@ -360,6 +365,22 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule) {
             if (tx.sender)
                 blocked.insert(*tx.sender);
             continue;
+        }
+        if (preview) {
+            require(tx.raw.size() <= bytes_left, "pending block too large");
+            bytes_left -= tx.raw.size();
+            if (check_gas) {
+                uint64_t gas;
+                if (tx.raw.front() == 6)
+                    gas = frame_info(tx.raw).gas;
+                else {
+                    auto decoded = decode_transaction(tx.raw);
+                    require(decoded && decoded->gas_limit >= 0, "invalid pending transaction");
+                    gas = uint64_t(decoded->gas_limit);
+                }
+                require(gas <= gas_left, "pending block exceeds RPC gas cap");
+                gas_left -= gas;
+            }
         }
         b.txs.push_back(tx.raw);
         if (rule.bogota)
@@ -426,8 +447,34 @@ Json envelope(const Block &b, const Result &r) {
     return response;
 }
 } // namespace
+GraphState Node::graph_pending() {
+    auto parent = db.header(db.tag("latest"));
+    require(parent.rev >= R::PARIS && parent.timestamp >= 0 && parent.timestamp < INT64_MAX,
+            "pending state requires a post-Merge parent");
+    auto now = std::chrono::duration_cast<std::chrono::seconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+                   .count();
+    auto timestamp = std::max<int64_t>(now, parent.timestamp + 1);
+    auto rule = db.chain.at(timestamp);
+    Json attrs{{"timestamp", qty(timestamp)},
+               {"prevRandao", hex_data(Hash{})},
+               {"suggestedFeeRecipient", hex_data(Address{})},
+               {"withdrawals", Json::array()}};
+    if (rule.rev >= R::CANCUN)
+        attrs["parentBeaconBlockRoot"] = hex_data(Hash{});
+    if (rule.rev >= R::AMSTERDAM) {
+        require(parent.slot_number != UINT64_MAX, "pending slot overflow");
+        attrs["slotNumber"] = qty(parent.slot_number ? *parent.slot_number + 1 : 0);
+        attrs["targetGasLimit"] = qty(parent.gas_limit);
+    }
+    if (rule.bogota)
+        attrs["inclusionListTransactions"] = Json::array();
+    GraphState state;
+    build(parent, attrs, rule.bogota ? 5u : attributes_version(rule.rev), nullptr, {}, false, &state);
+    return state;
+}
 Json Node::build(const Header &p, const Json &a, unsigned version, const Json *transactions,
-                 bytes extra, bool commit) {
+                 bytes extra, bool commit, GraphState *candidate) {
     Block b;
     auto &h = b.h;
     auto t = u64(a.at("timestamp"));
@@ -502,10 +549,17 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
     auto history = db.history(p);
     auto store = db.state();
     h.extra_data = std::move(extra);
+    require(!candidate || (!commit && !transactions), "invalid pending simulation");
     if (!explicit_list)
-        select_transactions(p, b, rule);
+        select_transactions(p, b, rule, candidate != nullptr);
     const auto initial = h;
-    auto r = assemble(store, history, p, b, db.chain, jobs, listed, explicit_list);
+    // A GraphQL snapshot gets a single bounded execution, without proposal retries.
+    auto r = assemble(store, history, p, b, db.chain, jobs, listed, explicit_list || candidate);
+    if (candidate) {
+        candidate->header = std::move(h);
+        candidate->store = std::move(store);
+        return nullptr;
+    }
     if (explicit_list && b.txs.size() != transactions->size())
         throw RpcError(-32000, "unapplicable transaction in explicit list");
     if (commit) {

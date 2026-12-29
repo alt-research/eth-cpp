@@ -18,6 +18,7 @@ struct PeerForks {
 struct EventLog;
 struct RpcFilter;
 struct FilterSet;
+struct GraphState;
 class Database {
     // Cache only decoded, hash-verified objects. Canonical mappings and
     // forkchoice labels must always be read from the current DB transaction.
@@ -209,7 +210,8 @@ class Node {
     Json fill_transaction(const Json &);
     std::shared_ptr<FilterSet> polling;
     Json changes(RpcFilter &, const EventLog &);
-    Json simulate(const Json &, bool, bool access_list = false, const Json *trace = nullptr);
+    Json simulate(const Json &, bool, bool access_list = false, const Json *trace = nullptr,
+                  const GraphState *candidate = nullptr);
     Json simulate_blocks(const Json &);
     Json trace_past(std::string_view, const Json &);
     Json bodies(const Json &, bool, unsigned);
@@ -217,8 +219,8 @@ class Node {
     Json submit(const Json &, unsigned, std::string *raw_witness = nullptr);
     Json choose(const Json &, unsigned);
     Json build(const Header &, const Json &, unsigned, const Json *transactions = nullptr,
-               bytes extra = {}, bool commit = false);
-    void select_transactions(const Header &, Block &, const Rules &);
+               bytes extra = {}, bool commit = false, GraphState *candidate = nullptr);
+    void select_transactions(const Header &, Block &, const Rules &, bool preview = false);
     void pool_remove(std::vector<bytes> detached = {});
     std::vector<const PoolTx *> executable(const Header &);
     Json pool_info(const std::string &, const Json &);
@@ -265,6 +267,9 @@ class Node {
         auto pos = fixture_difficulties.find(hash);
         return pos == fixture_difficulties.end() ? uint256{} : pos->second;
     }
+    GraphState graph_pending();
+    Json graph_call(const GraphState &, const Json &data, const Json &trace);
+    Json graph_next_fee(const Json &block) const;
     Transaction prepare_transaction(const Json &params);
     Json request(const std::string &method, const Json &params);
     Json filter_request(const std::string &, const Json &, FilterSet *connection = nullptr);
