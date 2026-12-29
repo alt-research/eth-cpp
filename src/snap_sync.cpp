@@ -1,5 +1,6 @@
 #include "snap_sync.hpp"
 #include "trie_node.hpp"
+#include <evmone/constants.hpp>
 #include <fstream>
 
 namespace eth {
@@ -150,9 +151,95 @@ struct Page {
     }
 };
 
+// EIP-7928 post-values are indexed by execution order. Only the last value
+// contributes to this block's final trie, but the whole encoding is checked.
+template <class T> std::optional<T> last_change(View &row) {
+    auto changes = sublist(row);
+    std::optional<T> last;
+    uint32_t previous = 0;
+    while (!changes.empty()) {
+        auto fields = sublist(changes);
+        uint32_t index;
+        T value;
+        require(rlp::decode_multi(fields, index, value) && fields.empty() &&
+                    (!last || index > previous),
+                "invalid snapshot access list change");
+        if constexpr (std::is_same_v<T, bytes>)
+            require(value.size() <= MAX_CODE_SIZE_AMSTERDAM, "oversized snapshot code");
+        last = std::move(value);
+        previous = index;
+    }
+    return last;
+}
+
+void advance(Store &objects, const Header &parent, const Header &child, View bal) {
+    require(child.parent_hash == parent.hash && child.number > 0 && parent.number == child.number - 1 &&
+                child.rev >= Revision::AMSTERDAM && digest(bal) == child.bal,
+            "disconnected snapshot access list");
+    auto accounts = single_list(bal);
+    std::optional<Address> previous;
+    std::vector<Edit> edits;
+    while (!accounts.empty()) {
+        auto fields = sublist(accounts);
+        Address address;
+        require(rlp::decode(fields, address) && (!previous || address > *previous),
+                "unordered snapshot accounts");
+        previous = address;
+        std::vector<uint256> keys;
+        std::vector<Edit> slots;
+        auto writes = sublist(fields);
+        while (!writes.empty()) {
+            auto row = sublist(writes);
+            uint256 key;
+            require(rlp::decode(row, key) && (keys.empty() || key > keys.back()),
+                    "unordered snapshot storage changes");
+            keys.push_back(key);
+            auto value = last_change<uint256>(row);
+            require(value && row.empty(), "invalid snapshot storage change");
+            slots.push_back({slot_path(intx::be::store<Bytes32>(key)),
+                             *value != 0 ? rlp::encode(*value) : bytes{}});
+        }
+        auto reads = sublist(fields);
+        std::optional<uint256> last_key;
+        while (!reads.empty()) {
+            uint256 key;
+            require(rlp::decode(reads, key) && (!last_key || key > *last_key) &&
+                        !std::binary_search(keys.begin(), keys.end(), key),
+                    "invalid snapshot storage reads");
+            last_key = key;
+        }
+        auto balance = last_change<uint256>(fields);
+        auto nonce = last_change<uint64_t>(fields);
+        auto code = last_change<bytes>(fields);
+        require(fields.empty(), "extra snapshot access list fields");
+        if (!balance && !nonce && !code && slots.empty())
+            continue;
+        auto record = read_account(objects, parent.state_root, address).value_or(Record{});
+        if (balance)
+            record.info.balance = *balance;
+        if (nonce)
+            record.info.nonce = *nonce;
+        if (code)
+            record.info.code_hash = objects.save_code(std::move(*code));
+        record.storage = update(objects, record.storage, slots);
+        bytes encoded;
+        if (record.info.nonce || record.info.balance != 0 || record.storage != EMPTY_MPT_HASH ||
+            record.info.code_hash != evmone::state::Account::EMPTY_CODE_HASH)
+            encoded = rlp::encode_tuple(record.info.nonce, record.info.balance, record.storage,
+                                        record.info.code_hash);
+        edits.push_back({path_of(address), std::move(encoded)});
+    }
+    require(update(objects, parent.state_root, edits) == child.state_root,
+            "snapshot access list state root mismatch");
+}
+
+// An honest peer can lack an older snapshot or a BAL in the requested
+// window. That is distinct from serving data that fails verification.
+struct Unavailable {};
+
 class DownloadState {
     wire::Peer &peer;
-    const Hash &root;
+    Hash root{};
     fs::path directory;
     std::stop_token stop;
     const std::function<void(const Store &)> &persist;
@@ -176,6 +263,9 @@ class DownloadState {
                         verify(data);
                         return;
                     } catch (const Invalid &) {
+                        fs::remove(file);
+                        throw;
+                    } catch (const Unavailable &) {
                         fs::remove(file);
                         throw;
                     }
@@ -208,7 +298,8 @@ class DownloadState {
                 hashes += rlp::encode(codes[i]);
             request(4, list(hashes) + rlp::encode(uint64_t{2 << 20}), [&](View fields) {
                 auto rows = single_list(fields);
-                require(!rows.empty(), "missing snapshot bytecode");
+                if (rows.empty())
+                    throw Unavailable{};
                 while (!rows.empty()) {
                     auto item = take(rows);
                     require(offset < end && !item.is_list && !item.payload.empty() &&
@@ -233,7 +324,10 @@ class DownloadState {
             request(2, fields, [&](View payload) {
                 auto ranges = sublist(payload);
                 auto proof = sublist(payload);
-                require(payload.empty() && !ranges.empty(), "missing storage ranges");
+                require(payload.empty(), "extra storage range fields");
+                if (ranges.empty() && proof.empty())
+                    throw Unavailable{};
+                require(!ranges.empty(), "missing storage ranges");
                 while (!ranges.empty()) {
                     require(i < end, "unexpected storage range");
                     auto rows = sublist(ranges);
@@ -260,13 +354,15 @@ class DownloadState {
         size_t verified = 0;
         do {
             const uint64_t budget = verified < (1 << 20) ? (32 << 10) : page_bytes;
-            auto fields = rlp::encode(root) + rlp::encode(start) + rlp::encode(highest()) +
-                          rlp::encode(budget);
+            auto fields =
+                rlp::encode(root) + rlp::encode(start) + rlp::encode(highest()) + rlp::encode(budget);
             Page page;
             request(0, fields, [&](View response) {
                 auto rows = sublist(response);
                 auto proof = sublist(response);
                 require(response.empty(), "unexpected account range fields");
+                if (rows.empty() && proof.empty())
+                    throw Unavailable{};
                 more = page.read(objects, root, start, true, rows, proof);
                 verified += rows.size();
             });
@@ -279,22 +375,94 @@ class DownloadState {
         } while (more);
     }
 
-  public:
-    DownloadState(wire::Peer &peer, const Hash &root, fs::path dir, std::stop_token stop,
-                  const std::function<void(const Store &)> &save)
-        : peer(peer), root(root), directory(std::move(dir)), stop(stop), persist(save) {}
-    void run() {
-        require(peer.snapshot == 1, "snap/1 unavailable");
-        fs::create_directories(directory);
+    void ranges(const Hash &state_root) {
+        root = state_root;
         if (root != EMPTY_MPT_HASH)
             accounts();
         flush();
     }
+
+    std::vector<bytes> access_lists(std::span<const Header> headers) {
+        std::vector<bytes> result;
+        size_t total = 0;
+        while (result.size() < headers.size()) {
+            auto remaining = headers.subspan(result.size());
+            bytes hashes;
+            for (auto &h : remaining)
+                hashes += rlp::encode(h.hash);
+            request(8, list(hashes) + rlp::encode(uint64_t{2 << 20}), [&](View reply) {
+                auto rows = single_list(reply);
+                size_t i = 0;
+                bool missing = false;
+                while (!rows.empty()) {
+                    require(i < remaining.size(), "extra snapshot access list");
+                    auto &h = remaining[i++];
+                    auto item = take(rows);
+                    // 0x80 occupies a position. 0xc0 is a real, empty BAL.
+                    if (!item.is_list && item.payload.empty()) {
+                        missing = true;
+                        continue;
+                    }
+                    require(item.is_list && digest(item.raw) == h.bal, "wrong snapshot access list");
+                    total += item.raw.size();
+                    if (total > (32 << 20))
+                        missing = true;
+                    if (!missing)
+                        result.emplace_back(item.raw);
+                }
+                // A shorter, nonempty prefix can be continued by block hash.
+                if (missing || !i)
+                    throw Unavailable{};
+            });
+        }
+        return result;
+    }
+
+  public:
+    DownloadState(wire::Peer &peer, fs::path dir, std::stop_token stop,
+                  const std::function<void(const Store &)> &save)
+        : peer(peer), directory(std::move(dir)), stop(stop), persist(save) {}
+    std::vector<bytes> run(std::span<const Header> path,
+                           const std::function<bytes(const Hash &)> &load) {
+        require(!path.empty() && (peer.snapshot == 1 || peer.snapshot == 2), "snap unavailable");
+        fs::create_directories(directory);
+        // Keep the base and pivot within the usual 128-block serving window.
+        // A mixed-fork range can advance from the last pre-Amsterdam root.
+        size_t count = 0;
+        while (peer.snapshot == 2 && count < 32 && count + 1 < path.size() &&
+               path[path.size() - count - 1].rev >= Revision::AMSTERDAM)
+            ++count;
+        if (count) {
+            try {
+                auto window = path.last(count + 1);
+                auto lists = access_lists(window.subspan(1));
+                ranges(window.front().state_root);
+                for (size_t i = 0; i < lists.size(); ++i) {
+                    check();
+                    Store delta;
+                    delta.load = load;
+                    advance(delta, window[i], window[i + 1], lists[i]);
+                    if (!delta.writes.empty())
+                        persist(delta);
+                }
+                return lists;
+            } catch (const Unavailable &) {
+                objects = {};
+            }
+        }
+        try {
+            ranges(path.back().state_root);
+        } catch (const Unavailable &) {
+            throw Invalid("snapshot pivot unavailable");
+        }
+        return {};
+    }
 };
 } // namespace
 
-void fetch_snapshot(wire::Peer &peer, const Hash &root, fs::path directory, std::stop_token stop,
-                    const std::function<void(const Store &)> &persist) {
-    DownloadState(peer, root, std::move(directory), stop, persist).run();
+std::vector<bytes> fetch_snapshot(wire::Peer &peer, std::span<const Header> path, fs::path directory,
+                                  std::stop_token stop, const std::function<bytes(const Hash &)> &load,
+                                  const std::function<void(const Store &)> &persist) {
+    return DownloadState(peer, std::move(directory), stop, persist).run(path, load);
 }
 } // namespace eth

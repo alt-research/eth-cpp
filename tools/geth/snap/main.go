@@ -1,5 +1,5 @@
-// Check the account and storage ranges captured by tests/snap.py against
-// Geth's independent wire decoder and Merkle range proof implementation.
+// Check the ranges and Snap/2 access lists captured by tests/snap.py against
+// Geth's independent wire decoder, range prover and EIP-7928 codec.
 package main
 
 import (
@@ -11,6 +11,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/core/types/bal"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/eth/protocols/snap"
 	"github.com/ethereum/go-ethereum/ethdb"
@@ -51,11 +52,18 @@ func decode(raw []byte, target any) {
 }
 
 func main() {
-	if len(os.Args) != 2 {
-		log.Fatal("expected authenticated pivot state root")
+	if len(os.Args) < 2 || len(os.Args) > 3 {
+		log.Fatal("expected authenticated base root and optional block-to-BAL commitments")
 	}
 	root := common.HexToHash(os.Args[1])
 	roots := make(map[common.Hash]common.Hash)
+	expected := make(map[common.Hash]common.Hash)
+	if len(os.Args) == 3 {
+		if err := json.Unmarshal([]byte(os.Args[2]), &expected); err != nil {
+			log.Fatal(err)
+		}
+	}
+	verified := make(map[common.Hash]bool)
 	in := json.NewDecoder(os.Stdin)
 	var accounts, storage, invalid int
 	for {
@@ -67,6 +75,37 @@ func main() {
 		}
 		var err error
 		switch e.Code {
+		case snap.GetAccessListsMsg:
+			var req snap.GetAccessListsPacket
+			var res snap.AccessListsPacket
+			decode(e.Request, &req)
+			decode(e.Response, &res)
+			if req.ID != res.ID || req.Bytes != 2<<20 || len(req.Hashes) == 0 {
+				log.Fatal("unexpected access list request")
+			}
+			items, decodeErr := res.AccessLists.Items()
+			if decodeErr != nil {
+				log.Fatal(decodeErr)
+			}
+			if len(items) > len(req.Hashes) {
+				err = fmt.Errorf("unexpected extra access list")
+				break
+			}
+			for i, item := range items {
+				var list bal.BlockAccessList
+				want, ok := expected[req.Hashes[i]]
+				if !ok || crypto.Keccak256Hash(item) != want {
+					err = fmt.Errorf("wrong access list for %v", req.Hashes[i])
+					break
+				}
+				decode(item, &list)
+				if list.Hash() != want {
+					log.Fatal("access list failed Geth round trip")
+				}
+				if !e.Invalid {
+					verified[req.Hashes[i]] = true
+				}
+			}
 		case snap.GetAccountRangeMsg:
 			var req snap.GetAccountRangePacket
 			var res snap.AccountRangePacket
@@ -125,7 +164,7 @@ func main() {
 			log.Fatal("unexpected captured packet")
 		}
 		if e.Invalid != (err != nil) {
-			log.Fatalf("wrong range verdict (invalid=%v, error=%v)", e.Invalid, err)
+			log.Fatalf("wrong packet verdict (invalid=%v, error=%v)", e.Invalid, err)
 		}
 		if err != nil {
 			invalid++
@@ -134,5 +173,8 @@ func main() {
 	if accounts < 2 || storage < 2 || invalid < 3 {
 		log.Fatalf("missing range tests: %d accounts, %d storage, %d invalid", accounts, storage, invalid)
 	}
-	fmt.Printf("Geth verified %d account pages and %d storage pages with proofs, rejected %d malformed ranges\n", accounts, storage, invalid)
+	if len(verified) != len(expected) {
+		log.Fatalf("only verified %d of %d access lists", len(verified), len(expected))
+	}
+	fmt.Printf("Geth verified %d account pages, %d storage pages, %d access lists and rejected %d replies\n", accounts, storage, len(verified), invalid)
 }

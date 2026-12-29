@@ -13,6 +13,10 @@ bool has_state(Database &db, const Hash &root) {
     auto hash = db.tag("latest");
     for (size_t i = 0; i < 128 && db.has(hash); ++i) {
         auto h = db.header(hash);
+        // Earlier roots can have unlinked range or BAL objects left by a
+        // bootstrap. Never offer them as a complete historical snapshot.
+        if (h.number < db.state_floor)
+            break;
         if (h.state_root == root)
             return true;
         if (!h.number)

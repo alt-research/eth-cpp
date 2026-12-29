@@ -1,7 +1,7 @@
 """Prove and import a multi-page Snap pivot from a live loopback EL.
 
 Run with the RLPx helper built from this tree and the pinned Geth checkout.
-The proxy injects four distinct invalid answers before a healthy peer is
+The proxy injects invalid range and BAL answers before a healthy peer is
 allowed to finish the sync. No test-only execution or RPC paths are enabled.
 """
 import argparse
@@ -9,6 +9,7 @@ from base64 import b64encode
 import json
 from pathlib import Path
 import select
+import shlex
 import socket
 import shutil
 import subprocess
@@ -17,14 +18,20 @@ import tempfile
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from engine import TO, ZERO, extended_genesis, fc, start
-from peers import encode, group, send, take
+from ancestor import change
+from engine import SENDER, TO, ZERO, extended_genesis, fc, start
+from peers import data, encode, group, send, take
+from wallet import DEV_FILE, DYNAMIC
 
 HEIGHT = 384
 PIVOT = HEIGHT - 64
+BASE = PIVOT - 32
+ACTIVATION = PIVOT - 60
 HISTORY = 256
 CONTRACT = "0x" + "d4" * 20
-FAULTS = ("gap", "proof", "code", "storage")
+CREATED = "0xf2e246bb76df876cef8b38ae84130f4f55de395b"
+FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof", "code", "storage")
+MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state")
 
 
 def packet(sock):
@@ -52,6 +59,23 @@ def inject(code, response, mode):
     _, fields, _ = take(response)
     request_id, _, fields = take(fields)
     raw, entries, proof = take(fields)
+    if code == 8:
+        first, _, rest = take(entries)
+        if mode == "wrong-bal":
+            return response[:-1] + bytes([response[-1] ^ 1])
+        if mode == "wrapped-bal":
+            return group(request_id, group(encode(first), rest))
+        if mode == "extra-bal":
+            return group(request_id, group(entries, first))
+        if mode == "shifted-bal":
+            return group(request_id, omit_second(entries))
+        if mode == "missing":
+            _, _, tail = take(rest)
+            return group(request_id, group(first, encode(b""), tail))
+        if mode == "split":
+            return group(request_id, group(first))
+    if mode == "old-root" and code == 0:
+        return group(request_id, group(), group())
     if mode == "gap" and code == 0:
         return group(request_id, omit_second(entries), proof)
     if mode == "proof" and code == 0:
@@ -78,9 +102,15 @@ def proxy(directory, helper):
     # Each enode uses the same loopback endpoint with a distinct discovery
     # port. Discovery is disabled. The port identifies the fault to inject.
     url, flags = sys.argv[1:]
-    assert flags == "--mux-one" and urlsplit(url).hostname == "127.0.0.1"
+    assert flags == "--mux" and urlsplit(url).hostname == "127.0.0.1"
     index = int(parse_qs(urlsplit(url).query)["discport"][0]) - 30000
-    mode = (*FAULTS, "clean")[index]
+    mode = MODES[index]
+    if mode == "legacy":
+        flags = "--mux-one"
+    if mode == "bad-state":
+        altered = json.loads((directory / "branch").read_text())
+        requests = [(data(new), data(old)) for old, new, _, _ in altered]
+        headers = [(data(old), data(new)) for _, _, old, new in altered]
     node = socket.socket(fileno=0)
     parent, child = socket.socketpair()
     pending = {}
@@ -91,6 +121,13 @@ def proxy(directory, helper):
             while True:
                 for sock in select.select([node, parent], [], [])[0]:
                     code, raw = packet(sock)
+                    if mode == "bad-state":
+                        if sock is node and code in (3, 0x28):
+                            for new, old in requests:
+                                raw = raw.replace(new, old)
+                        if sock is parent and code == 4:
+                            for old, new in headers:
+                                raw = raw.replace(old, new)
                     if sock is node:
                         if code == 5 and (directory / "interrupt").exists():
                             bodies += 1
@@ -98,19 +135,29 @@ def proxy(directory, helper):
                                 (directory / "waiting").touch()
                                 node.recv(1)
                                 return
-                        if code in (0x20, 0x22, 0x24):
+                        if code == 0x28:
+                            assert mode not in ("legacy", "before")
+                        if code in (0x20, 0x22, 0x24, 0x28):
                             pending[code + 1] = raw
                         send(parent, code, raw)
                         continue
+                    if code == 254:
+                        assert raw[1] == (1 if mode == "legacy" else 2)
                     if code in pending:
                         request = pending.pop(code)
                         kind = code - 0x21
-                        changed = inject(kind, raw, mode)
+                        action = mode
+                        if mode == "gap" and kind == 8 and not (directory / "split").exists():
+                            action = "split"
+                        if mode == "old-root" and (directory / mode).exists():
+                            action = "clean"
+                        changed = inject(kind, raw, action)
                         if changed != raw:
-                            (directory / mode).touch()
-                        if kind in (0, 2):
+                            (directory / action).touch()
+                        if kind in (0, 2, 8):
                             record = dict(code=kind, request=b64encode(request).decode(),
-                                          response=b64encode(changed).decode(), invalid=changed != raw)
+                                          response=b64encode(changed).decode(),
+                                          invalid=action in FAULTS and changed != raw)
                             with (directory / "ranges").open("a") as log:
                                 print(json.dumps(record), file=log)
                         raw = changed
@@ -121,22 +168,83 @@ def proxy(directory, helper):
             peer.terminate()
 
 
-def grow(source):
+def grow(source, gas_limit):
     parent = source("eth_getBlockByNumber", "latest", False)["hash"]
+    # Deploy a contract, set, delete and rewrite its storage during the
+    # access-list window. Each block also credits the withdrawal address.
+    calls = [(None, "0x666000356000550060005260076019f3"),
+             (CREATED, "0x" + "ab" * 32), (CREATED, ZERO), (CREATED, "0x" + "cd" * 32)]
     for number in range(1, HEIGHT + 1):
+        modern = number >= ACTIVATION
+        method = "engine_forkchoiceUpdatedV4" if modern else "engine_forkchoiceUpdatedV3"
+        i = number - BASE - 1
+        if 0 <= i < len(calls):
+            source(method, fc(parent), None)
+            to, data = calls[i]
+            tx = dict(DYNAMIC, to=to, input=data, value="0x0", nonce=hex(i), gas="0x600000")
+            txid = source("eth_sendTransaction", tx)
         withdrawal = dict(index=hex(number), validatorIndex="0x1", address=TO, amount=hex(number))
         attrs = dict(timestamp=hex(number * 12), prevRandao=ZERO, suggestedFeeRecipient=TO,
                      parentBeaconBlockRoot=ZERO, withdrawals=[withdrawal])
-        choice = source("engine_forkchoiceUpdatedV3", fc(parent), attrs)
-        payload = source("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
-        assert source("engine_newPayloadV3", payload, [], ZERO)["status"] == "VALID"
+        if modern:
+            attrs.update(slotNumber=hex(number), targetGasLimit=gas_limit)
+        choice = source(method, fc(parent), attrs)
+        proposal = source("engine_getPayloadV6" if modern else "engine_getPayloadV5", choice["payloadId"])
+        payload = proposal["executionPayload"]
+        if 0 <= i < len(calls):
+            assert len(payload["transactions"]) == 1, (number, source("txpool_status"))
+        submit = "engine_newPayloadV5" if modern else "engine_newPayloadV4"
+        assert source(submit, payload, [], ZERO, proposal["executionRequests"])["status"] == "VALID"
         parent = payload["blockHash"]
-    assert source("engine_forkchoiceUpdatedV3", fc(parent), None)["payloadStatus"]["status"] == "VALID"
+        if 0 <= i < len(calls):
+            source(method, fc(parent), None)
+            receipt = source("eth_getTransactionReceipt", txid)
+            assert receipt["status"] == "0x1", receipt
+            if not i:
+                assert receipt["contractAddress"] == CREATED, receipt
+    assert source(method, fc(parent), None)["payloadStatus"]["status"] == "VALID"
+    assert source("eth_getCode", CREATED, "latest") == "0x60003560005500"
+    assert source("eth_getStorageAt", CREATED, "0x0", hex(BASE + 3)) == ZERO
+    assert source("eth_getStorageAt", CREATED, "0x0", "latest") == "0x" + "cd" * 32
     return parent
+
+
+def bad_intermediate_root(source, root, client, genesis, options):
+    # Alter one *intermediate* state commitment, rehashing its descendants
+    # while leaving every access list and the final pivot root untouched.
+    # A downloader checking just the BAL hashes and final root would accept.
+    altered = []
+    for n in range(PIVOT - 1, HEIGHT + 1):
+        old = source("eth_getBlockByNumber", hex(n), False)["hash"]
+        header = source("debug_getRawHeader", old)
+        mutation = (0, "parentHash", altered[-1][1]) if altered else (3, "stateRoot", ZERO)
+        updated, raw = change(source, ({}, data(header)), *mutation)
+        altered.append((old, updated["blockHash"], header, "0x" + raw.hex()))
+    (root / "branch").write_text(json.dumps(altered))
+    case = root / "bad-state"
+    case.mkdir()
+    log, wrapper = case / "errors", case / "capture"
+    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(client))} "$@" 2>{shlex.quote(str(log))}\n')
+    wrapper.chmod(0o700)
+    with start(case, wrapper, genesis, options) as target:
+        target("engine_forkchoiceUpdatedV4", fc(altered[-1][1]), None)
+        deadline = time.monotonic() + 20
+        while "snapshot access list state root mismatch" not in log.read_text():
+            assert time.monotonic() < deadline, log.read_text()[-1200:]
+            time.sleep(0.05)
+        assert target("eth_blockNumber") == "0x0"
+        assert target("eth_getBlockByHash", altered[1][1], False) is None
+        assert target("eth_getCode", CREATED, "latest") == "0x"
+    print("Rejected mismatched intermediate state root with valid BAL hashes and final root")
 
 
 def check(client, helper, oracle, root):
     genesis = extended_genesis()
+    genesis["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0,
+                             amsterdamTime=12 * ACTIVATION)
+    for address in ("0x00000961ef480eb55e80d19ad83579a64c007002", "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+                    "0x0000bff46984e3725691fa540a8c7589300d8282", "0x000064d678505ad48f8ccb093bc65613800e8282"):
+        genesis["alloc"][address] = {"balance": "0x0", "code": "0x00"}
     # Both account and storage ranges exceed a 256 KiB sync page.
     for i in range(8192):
         genesis["alloc"][f"0x{0x10000+i:040x}"] = {"balance": hex(i + 1)}
@@ -154,21 +262,26 @@ from snap import proxy
 proxy(Path({str(root)!r}), {str(helper)!r})
 """)
     wrapper.chmod(0o700)
-    with start(maker, client, genesis, ["--p2p-port", "0", "--transport", helper]) as source:
-        head = grow(source)
+    key = maker / "wallet"
+    key.write_text(DEV_FILE)
+    key.chmod(0o600)
+    with start(maker, client, genesis, ["--p2p-port", "0", "--transport", helper,
+                                       "--wallet-key", key]) as source:
+        head = grow(source, genesis["gasLimit"])
         pivot = source("eth_getBlockByNumber", hex(PIVOT), False)
+        base = source("eth_getBlockByNumber", hex(BASE), False)
         enode = source("admin_nodeInfo")["enode"]
         peers = root / "peers"
         peers.write_text("".join(f"{enode}?discport={30000+i}\n" for i in range(len(FAULTS) + 1)))
         options = ["--sync", "snap", "--peers", peers, "--transport", wrapper, "--history", str(HISTORY)]
         with start(replica, client, genesis, options) as target:
-            reply = target("engine_forkchoiceUpdatedV3", fc(head), None)
+            reply = target("engine_forkchoiceUpdatedV4", fc(head), None)
             assert reply["payloadStatus"]["status"] == "SYNCING", reply
             deadline = time.monotonic() + 30
             while target("eth_blockNumber") != hex(HEIGHT):
                 assert time.monotonic() < deadline, "snapshot import timed out"
                 time.sleep(0.05)
-            assert all((root / mode).exists() for mode in FAULTS), "invalid response accepted"
+            assert all((root / mode).exists() for mode in (*FAULTS, "split")), "invalid response accepted"
             assert target("eth_syncing") is False
             caps = target("eth_capabilities")
             for kind, n in (("state", PIVOT), ("receipts", PIVOT + 1), ("blocks", PIVOT - HISTORY)):
@@ -178,13 +291,21 @@ proxy(Path({str(root)!r}), {str(helper)!r})
             target("eth_getBalance", TO, hex(PIVOT - 1), error=-32000)
         with start(replica, client, genesis) as reopened:
             assert reopened("eth_getBlockByNumber", "latest", False)["hash"] == head
+            for n in range(BASE + 1, PIVOT + 1):
+                method = "debug_getRawBlockAccessList"
+                assert reopened(method, hex(n)) == source(method, hex(n))
+            reopened(method, hex(BASE), error=4444)
             for method, params in (("eth_getCode", [CONTRACT]), ("eth_getBalance", [TO]),
+                                   ("eth_getCode", [CREATED]), ("eth_getStorageAt", [CREATED, "0x0"]),
+                                   ("eth_getTransactionCount", [SENDER]),
                                    ("eth_getStorageAt", [CONTRACT, "0x1ffe"]),
                                    ("eth_getProof", [CONTRACT, ["0x3", "0x1fff"]])):
                 for tag in (hex(PIVOT), "latest"):
                     assert reopened(method, *params, tag) == source(method, *params, tag)
+        blocks = [source("eth_getBlockByNumber", hex(n), False) for n in range(BASE + 1, PIVOT + 1)]
+        hashes = {b["hash"]: b["blockAccessListHash"] for b in blocks}
         with (root / "ranges").open("rb") as transcript:
-            subprocess.run([oracle, pivot["stateRoot"]], stdin=transcript, check=True)
+            subprocess.run([oracle, base["stateRoot"], json.dumps(hashes)], stdin=transcript, check=True)
         print(f"Snap pivot {PIVOT}, verified head {HEIGHT}, corrupt replies, history window and restart passed")
         # Stop between body batches, with all state ranges already proved.
         staged, full = root / "staged", root / "full"
@@ -192,12 +313,15 @@ proxy(Path({str(root)!r}), {str(helper)!r})
         peers.write_text(f"{enode}?discport={30000 + len(FAULTS)}\n")
         (root / "interrupt").touch()
         with start(staged, client, genesis, options[:-2]) as target:
-            target("engine_forkchoiceUpdatedV3", fc(head), None)
+            target("engine_forkchoiceUpdatedV4", fc(head), None)
             deadline = time.monotonic() + 30
             while not (root / "waiting").exists():
                 assert time.monotonic() < deadline, "interrupted sync never received the first batch"
                 time.sleep(0.05)
             assert target("eth_blockNumber") == "0x0"
+            assert target("eth_getBlockByHash", pivot["hash"], False) is None
+            assert target("eth_getCode", CREATED, "latest") == "0x"
+            target("debug_getRawBlockAccessList", pivot["hash"], error=-32001)
         (root / "interrupt").unlink()
         before = (root / "ranges").stat().st_size
         shutil.copytree(staged, full)
@@ -206,7 +330,7 @@ proxy(Path({str(root)!r}), {str(helper)!r})
             assert 0 < n < PIVOT, n
             assert target("eth_getBlockByNumber", "latest", False) == source("eth_getBlockByNumber", hex(n), False)
         with start(staged, client, genesis, options[:-2]) as target:
-            target("engine_forkchoiceUpdatedV3", fc(head), None)
+            target("engine_forkchoiceUpdatedV4", fc(head), None)
             deadline = time.monotonic() + 30
             while target("eth_blockNumber") != hex(HEIGHT):
                 assert time.monotonic() < deadline, "resumed sync timed out"
@@ -214,6 +338,32 @@ proxy(Path({str(root)!r}), {str(helper)!r})
             assert target("eth_getBlockByNumber", "latest", False)["hash"] == head
             assert before == (root / "ranges").stat().st_size
         print(f"Resumed Snap without downloading ranges again and full-sync replayed {n} cached blocks")
+        for mode, height in (("legacy", HEIGHT), ("missing", HEIGHT), ("old-root", HEIGHT),
+                             ("before", ACTIVATION - 1 + 64), ("cross", ACTIVATION + 7 + 64)):
+            case = root / f"case-{mode}"
+            case.mkdir()
+            peers.write_text(f"{enode}?discport={30000 + MODES.index(mode)}\n")
+            end = source("eth_getBlockByNumber", hex(height), False)
+            tag = hex(height - 64)
+            with start(case, client, genesis, options) as target:
+                target("engine_forkchoiceUpdatedV4", fc(end["hash"]), None)
+                deadline = time.monotonic() + 30
+                while target("eth_blockNumber") != hex(height):
+                    assert time.monotonic() < deadline, f"{mode} timed out"
+                    time.sleep(0.05)
+                assert target("eth_getBlockByNumber", "latest", False) == end
+                assert target("eth_getBalance", TO, tag) == source("eth_getBalance", TO, tag)
+                method = "debug_getRawBlockAccessList"
+                if mode == "cross":
+                    for n in range(ACTIVATION, height - 64 + 1):
+                        assert target(method, hex(n)) == source(method, hex(n))
+                elif mode != "before":
+                    target(method, tag, error=4444)
+                if mode in ("missing", "old-root"):
+                    assert (root / mode).exists()
+        print("Snap/1 negotiation, BAL and stale-root fallback, pre-fork and mixed-fork windows passed")
+        peers.write_text(f"{enode}?discport={30000 + MODES.index('bad-state')}\n")
+        bad_intermediate_root(source, root, client, genesis, options)
 
 
 if __name__ == "__main__":

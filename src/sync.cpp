@@ -23,7 +23,6 @@ struct Download {
     std::mutex *db_lock = nullptr;
     std::stop_token stop{};
     PeerForks forks{};
-    unsigned max_snapshot = 2;
     const wire::Sessions *sessions = nullptr;
     std::shared_ptr<wire::Queries> active{};
     std::unique_lock<std::mutex> guard() const {
@@ -56,7 +55,7 @@ struct Download {
                         continue;
                     if (!active)
                         current = std::make_unique<Peer>(binary, url, genesis, db.chain.id, nullptr, -1,
-                                                         View{}, forks, max_snapshot);
+                                                         View{}, forks);
                 }
                 if constexpr (reuse) {
                     if (active) {
@@ -209,8 +208,7 @@ struct Download {
         std::atomic_size_t cursor{};
         std::atomic_bool incomplete{};
         parallel_for(workers, unsigned(workers), [&](size_t t) {
-            Download worker{db, genesis, cache, binary, {},           0,
-                            {}, db_lock, stop,  forks,  max_snapshot, sessions};
+            Download worker{db, genesis, cache, binary, {}, 0, {}, db_lock, stop, forks, sessions};
             for (auto i = first + t; i < peers.size(); i += workers)
                 worker.peers.push_back(peers[i]);
             if (!t && (current || active)) {
@@ -320,7 +318,6 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     db.configuration(&dl.forks);
     const bool bootstrap = use_snap && !db.state_floor && !initialized();
     if (bootstrap) {
-        dl.max_snapshot = 1;
         if (peers.empty())
             dl.peers = dns_bootstrap;
     } else {
@@ -398,13 +395,21 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     if (pivot) {
         auto &h = path[pivot - 1];
         auto pages = fs::path(cache).parent_path() / "snap" / hex_data(h.state_root);
+        std::vector<bytes> access_lists;
+        auto load = [&, read_object = db.state().load](const Hash &id) {
+            std::lock_guard read(lock);
+            if (sync_target() != target || stop.stop_requested())
+                throw Missing("superseded snapshot target");
+            return read_object(id);
+        };
+        auto save = [&](const Store &objects) {
+            std::lock_guard write(lock);
+            if (sync_target() != target || stop.stop_requested())
+                throw Missing("superseded snapshot target");
+            db.save_snapshot_objects(objects);
+        };
         dl.attempt([&](wire::Peer &peer) {
-            fetch_snapshot(peer, h.state_root, pages, stop, [&](const Store &objects) {
-                std::lock_guard write(lock);
-                if (sync_target() != target)
-                    throw Missing("superseded snapshot target");
-                db.save_snapshot_objects(objects);
-            });
+            access_lists = fetch_snapshot(peer, std::span(path).first(pivot), pages, stop, load, save);
         });
         if (!first) {
             std::lock_guard write(lock);
@@ -417,10 +422,12 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         std::lock_guard write(lock);
         if (sync_target() != target || stop.stop_requested())
             return;
-        db.install_snapshot(path, pivot, first ? path[first].number : 0,
-                            [&](auto hash) { return dl.read_block(hash); });
+        db.install_snapshot(
+            path, pivot, first ? path[first].number : 0, [&](auto hash) { return dl.read_block(hash); },
+            access_lists);
         sync_current = h.number;
-        std::cerr << "verified snapshot at " << h.number << " " << hex_data(h.state_root) << "\n";
+        std::cerr << "verified snapshot at " << h.number << " " << hex_data(h.state_root) << " ("
+                  << access_lists.size() << " access lists)\n";
         std::error_code ignored;
         fs::remove_all(pages, ignored);
     } else

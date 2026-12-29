@@ -322,7 +322,10 @@ void Database::save_snapshot_objects(const Store &objects) {
     });
 }
 void Database::install_snapshot(const std::vector<Header> &path, size_t count, int64_t oldest,
-                                const std::function<bytes(const Hash &)> &read) {
+                                const std::function<bytes(const Hash &)> &read,
+                                std::span<const bytes> access_lists) {
+    require(access_lists.size() <= count, "unexpected snapshot access lists");
+    const auto first_list = count - access_lists.size();
     auto &pivot = path.at(count - 1);
     require(path.front().number == 1 && !state_floor && header(tag("latest")).number == 0,
             "snapshot is only for initial sync");
@@ -332,6 +335,12 @@ void Database::install_snapshot(const std::vector<Header> &path, size_t count, i
         for (size_t i = 0; i < count; ++i) {
             auto &h = path[i];
             put(key('h', h.hash), h.encode());
+            if (i >= first_list) {
+                const auto &bal = access_lists[i - first_list];
+                require(h.rev >= Revision::AMSTERDAM && digest(bal) == h.bal,
+                        "snapshot access list mismatch");
+                put(key('a', h.hash), bal);
+            }
             if (h.number < oldest)
                 continue;
             // Cached bodies can have survived a crash or a previous run.

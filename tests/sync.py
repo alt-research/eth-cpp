@@ -16,6 +16,36 @@ HEAD = "0x99e819e38d977c84549f1b1648c29207bd7b6b68efd1e52386158e4ca3d0ce92"
 PARENT = "0x9e6ae6d73961fc64022fe75497f2a21e1bd375c356a6a39ff04d566caf5fb35c"
 
 
+def check_snap(root, args, genesis, network, source):
+    """Compare a Snap/2 replica against the full execution of these same blocks."""
+    choice = dict(headBlockHash=HEAD, safeBlockHash=PARENT, finalizedBlockHash=GENESIS)
+    pivot = 201 - 64
+    with start(root, args.client, genesis, [*network, "--sync", "snap"]) as replica:
+        result = replica("engine_forkchoiceUpdatedV5", choice, None)
+        assert result["payloadStatus"]["status"] == "SYNCING", result
+        until = time.monotonic() + 120
+        while replica("eth_blockNumber") != hex(201):
+            assert time.monotonic() < until, "timed out importing Orbit snapshot"
+            time.sleep(0.2)
+        bounds = replica("eth_capabilities")
+        assert bounds["state"]["oldestBlock"] == hex(pivot), bounds
+        assert bounds["receipts"]["oldestBlock"] == hex(pivot + 1), bounds
+        for n in range(pivot - 31, pivot + 1):
+            assert replica("debug_getRawBlockAccessList", hex(n)) == source("debug_getRawBlockAccessList", hex(n))
+        assert replica("eth_getBlockByNumber", "safe", False)["hash"] == PARENT
+        assert replica("eth_getBlockByNumber", "latest", False)["hash"] == HEAD
+        assert replica("eth_syncing") is False
+    with start(root, args.client, genesis, ["--orbit"]) as replica:
+        for tag in (hex(pivot), "latest"):
+            header = source("eth_getBlockByNumber", tag, False)
+            assert replica("eth_getBlockByNumber", tag, False) == header
+            proof = ("eth_getProof", header["miner"], [], tag)
+            assert replica(*proof) == source(*proof)
+        for tag in (hex(pivot + 1), "latest"):
+            assert replica("eth_getBlockReceipts", tag) == source("eth_getBlockReceipts", tag)
+    print("Orbit Snap/2 matched full execution at pivot 137 and head 201, including all 32 access lists")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path)
@@ -25,7 +55,10 @@ def main():
     peers.add_argument("--cache", type=Path, help="seed a local RLPx peer from hash-named RLP blocks")
     p.add_argument("--transport", type=Path, default=Path("build/eth-rlpx"))
     p.add_argument("--native", action="store_true", help="test a BOGOTA=OFF build")
+    p.add_argument("--snap", action="store_true", help="compare a Snap/2 replica with the full --cache source")
     args = p.parse_args()
+    if args.snap and not args.cache:
+        p.error("--snap requires --cache for an independent full-execution comparison")
     genesis = json.loads(args.genesis.read_bytes())
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as nodes:
         root = Path(tmp)
@@ -51,6 +84,9 @@ def main():
             args.peers = root / "loopback.txt"
             args.peers.write_text(peer("admin_nodeInfo")["enode"] + "\n")
         network = ["--orbit", "--peers", args.peers, "--transport", args.transport]
+        if args.snap:
+            check_snap(root, args, genesis, network, peer)
+            return
         with start(root, args.client, genesis, network) as call:
             assert call("eth_blockNumber") == "0x0"
             fc = dict(headBlockHash=HEAD, safeBlockHash=PARENT, finalizedBlockHash=GENESIS)

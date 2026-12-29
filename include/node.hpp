@@ -5,6 +5,7 @@
 #include <chrono>
 #include <deque>
 #include <mutex>
+#include <span>
 #include <stop_token>
 #include <thread>
 #include <memory>
@@ -56,7 +57,8 @@ class Database {
     void stage_snapshot(const std::vector<Header> &);
     std::optional<bytes> staged_snapshot() { return get("snap-path"); }
     void install_snapshot(const std::vector<Header> &, size_t count, int64_t oldest,
-                          const std::function<bytes(const Hash &)> &read);
+                          const std::function<bytes(const Hash &)> &read,
+                          std::span<const bytes> access_lists = {});
     std::optional<bytes> bytecode(const Hash &);
     bool has(const Hash &id);
     Header header(const Hash &id);

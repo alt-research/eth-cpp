@@ -1,10 +1,13 @@
 #pragma once
 #include "peer.hpp"
 #include <filesystem>
+#include <span>
 
 namespace eth {
 // The callback persists verified, content-addressed trie objects, never chain
-// pointers. Only the caller can publish the pivot after all ranges complete.
-void fetch_snapshot(wire::Peer &, const Hash &, std::filesystem::path, std::stop_token,
-                    const std::function<void(const Store &)> &persist);
+// pointers. Return the verified suffix of access lists for atomic publication
+// with path.back(), or an empty vector for a direct range download.
+std::vector<bytes> fetch_snapshot(wire::Peer &, std::span<const Header> path, std::filesystem::path,
+                                  std::stop_token, const std::function<bytes(const Hash &)> &load,
+                                  const std::function<void(const Store &)> &persist);
 } // namespace eth
