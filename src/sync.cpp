@@ -478,10 +478,15 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     if (sync_target() == target && db.has(target))
         finish_sync(target);
 }
+static void import_row(std::ostream &out, const Header &h, size_t count) {
+    out << h.number << " " << hex_data(h.hash) << " " << count << " " << h.gas_used << " "
+        << hex_data(h.state_root) << "\n";
+}
+
 // Post-import check in one read-only SQLite snapshot. This verifies the
 // persisted canonical indexes and commitments. Full execution is done on
 // import and can be repeated from the raw cache into an empty database.
-int audit_orbit(const std::string &path, const std::string &genesis) {
+int audit_orbit(const std::string &path, const std::string &genesis, bool rows) {
     Database db(path, true);
     auto initial = db.start(Json::parse(read_file(genesis)), true);
     require(initial.hash == orbit_genesis, "wrong genesis");
@@ -521,6 +526,8 @@ int audit_orbit(const std::string &path, const std::string &genesis) {
                 "stored receipts");
         if (h.state_root != EMPTY_MPT_HASH)
             db.state().get(h.state_root);
+        if (rows && n)
+            import_row(std::cout, h, block.txs.size());
         chain.append(id.bytes, 32);
         gas += h.gas_used;
         transactions += block.txs.size();
@@ -544,7 +551,9 @@ int audit_orbit(const std::string &path, const std::string &genesis) {
                    {"transactions", transactions},
                    {"gasUsed", gas},
                    {"keccak256OfOrderedBlockHashes", hex_data(digest(chain))}};
-    std::cout << result.dump(2) << "\n";
+    if (rows)
+        require(std::cout.flush().good(), "cannot write canonical rows");
+    (rows ? std::cerr : std::cout) << result.dump(2) << "\n";
     return 0;
 }
 int sync_chain(int argc, char **argv) {
@@ -625,8 +634,7 @@ int sync_chain(int argc, char **argv) {
                     txs += b.txs.size();
                     gas += h.gas_used;
                     parent = b.h;
-                    report << h.number << " " << hex_data(h.hash) << " " << b.txs.size() << " "
-                           << h.gas_used << " " << hex_data(h.state_root) << "\n";
+                    import_row(report, h, b.txs.size());
                 } catch (const Invalid &e) {
                     throw Invalid("block " + std::to_string(h.number) + ": " + e.what());
                 }

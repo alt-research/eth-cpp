@@ -190,6 +190,10 @@ def main():
         report = json.loads(subprocess.check_output(args_audit))
         assert report["latest"]["hash"] == HEAD and report["blocksAfterGenesis"] == 201
         assert report == json.loads(subprocess.check_output([args.client, "audit", crash_db, args.genesis]))
+        audit = subprocess.run([*args_audit, "--rows"], check=True, capture_output=True, text=True)
+        assert json.loads(audit.stderr) == report
+        assert audit.stdout == bad.stdout + result.stdout
+        assert subprocess.run([*args_audit, "--unknown"], capture_output=True).returncode != 0
         with sqlite3.connect(root / "other.sqlite") as db:
             db.execute("UPDATE kv SET v=? WHERE k=?", (b"\xc0", b"r" + bytes.fromhex(HEAD[2:])))
         db.close()

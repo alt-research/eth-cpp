@@ -261,7 +261,7 @@ void reorg_case(const Json &test);
 inline constexpr auto orbit_genesis =
     0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6_bytes32;
 int sync_chain(int argc, char **argv);
-int audit_orbit(const std::string &path, const std::string &genesis);
+int audit_orbit(const std::string &path, const std::string &genesis, bool rows);
 int serve(int argc, char **argv);
 int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::string &transport);
 } // namespace eth
