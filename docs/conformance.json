@@ -1656,5 +1656,75 @@
     "levmSHA256": "405df8d673caacb726c60b251402406e9efbe49ef0c21a5d2d6f045a9a7e6f05",
     "nativeSHA256": "8c4e95acc6e02be25f4ca7fbce9839764395b59d46479f8ab9a7c49e8a45ac04",
     "transportSHA256": "e834fa31eb3be081e20e13b605fd0f996fc5aff85cd7d69bf88c5d554fcf9d0d"
+  },
+  "dockerHiveParityRetest": {
+    "dateUTC": "2026-12-29",
+    "source": "c7346f371dac7c7a902e36f223b875d5b698229b",
+    "platform": "Linux x86-64",
+    "binarySHA256": "0294fae8ddb0a960a897ba5fa398f46737260e0d9af7b0410cc1584644b17fd4",
+    "transportSHA256": "f5afc470d61df725f7229d396fd9a340189ea3b7f8945601dab33321aa082f86",
+    "resultsIncludeLoaders": true,
+    "suites": {
+      "sync": {
+        "passed": 41,
+        "failed": 1
+      },
+      "snapsync": {
+        "passed": 28,
+        "failed": 2
+      },
+      "rpc-compat": {
+        "passed": 471,
+        "failed": 0
+      },
+      "graphql": {
+        "passed": 49,
+        "failed": 3
+      },
+      "engine-api": {
+        "passed": 119,
+        "failed": 0
+      },
+      "engine-auth": {
+        "passed": 8,
+        "failed": 0
+      },
+      "engine-exchange-capabilities": {
+        "passed": 5,
+        "failed": 0
+      },
+      "engine-withdrawals": {
+        "passed": 35,
+        "failed": 0
+      },
+      "engine-cancun": {
+        "passed": 216,
+        "failed": 0
+      }
+    },
+    "peerPairsWithCpp": {
+      "sync": {
+        "passed": 11,
+        "failed": 0
+      },
+      "snapsync": {
+        "passed": 9,
+        "failed": 0
+      }
+    },
+    "failures": {
+      "sync": [
+        "sync ethrex from nethermind"
+      ],
+      "snapsync": [
+        "sync go-ethereum from besu",
+        "sync nethermind from besu"
+      ],
+      "graphql": [
+        "07_eth_gasPrice",
+        "35_graphql_pending",
+        "38_eth_sendRawTransaction_transferEther"
+      ]
+    }
   }
 }

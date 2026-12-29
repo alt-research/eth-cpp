@@ -84,6 +84,15 @@ the receiver at genesis. The simulator logs identify the following pairs.
 The runner exited nonzero. `dockerHiveWitnessRetest` in the [results file](conformance.json)
 records the executable hashes, all nine counts and all eight failures.
 
+The [Bogota trace build](https://github.com/jiayaoqijia/eth-cpp/commit/c7346f371dac7c7a902e36f223b875d5b698229b)
+passed **972/978** entries, or **954/960** without setup. All 383 Engine
+and 471 RPC entries passed, along with 11 full and nine Snap-mode pairings
+involving eth-cpp. GraphQL again differed on gas price, pending state and
+replacement. The other three failures were one-minute timeouts at genesis.
+Nethermind served Ethrex for full sync, and Besu served Geth and Nethermind
+in Snap mode. The runner exited nonzero. See `dockerHiveParityRetest` in
+the [results file](conformance.json) for suite totals and binary digests.
+
 ## Engine reruns
 
 The December 29 Linux rerun at [682bbed](https://github.com/jiayaoqijia/eth-cpp/commit/682bbed49740d8890ca64340ccb26150b6051023)
