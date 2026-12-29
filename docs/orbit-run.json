@@ -1,36 +1,36 @@
 {
-  "observed": "2026-12-29T18:29:52.689926+00:00",
+  "observed": "2026-12-29T18:42:34.019053+00:00",
   "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
   "finalized": {
-    "hash": "0x488cfe0fa9736111968ab5c7fe8e8740159f16d54530f5529c43c03d3a74c8e1",
-    "number": "0x1f62",
-    "slotNumber": "0x211f",
-    "stateRoot": "0x60490002d37a5e0eda19f4010552301532e6a94c8fa4eea1f77ab598107d779e"
-  },
-  "safe": {
     "hash": "0x4ebf9955bf08f8f17701f4eabb6c5c67880db2dd22c1b7851c293fcdc9c19eef",
     "number": "0x1f82",
     "slotNumber": "0x213f",
     "stateRoot": "0x61ef168bedadac5e054b531d7cacea144152a4a769eceab49990b22463a1af13"
   },
-  "latest": {
-    "hash": "0x225010fd67d242123ba20832febe0acc317786bc84d269eeac5b874c821947bc",
-    "number": "0x1fa2",
-    "slotNumber": "0x2160",
-    "stateRoot": "0x1afca18c1fe5d3fa4a95050baea16a6956baafc7e7c7a3e171960eb6cfd5baa0"
+  "safe": {
+    "hash": "0x26348ace05cd8b6d3c40b2ba80064cf4bdb33b121968014853ad42b572a1f5ca",
+    "number": "0x1fa1",
+    "slotNumber": "0x215f",
+    "stateRoot": "0xcf492603175df1ebbee4ebaf2e526b60f189ad233436b92d6d4f35cd8c374219"
   },
-  "rechecked": "2026-12-29T18:29:59.113401+00:00",
-  "blocksAfterGenesis": 8098,
+  "latest": {
+    "hash": "0xf0d3313918b1b90de369d8555f8bfcca955889fffb83e3db420a59348b6ff23f",
+    "number": "0x1fe0",
+    "slotNumber": "0x219f",
+    "stateRoot": "0xd9ac8eb558ab7b7cd27509b2da0aa6bc93261773aa66836213544dd93001c72d"
+  },
+  "rechecked": "2026-12-29T18:42:35.976703+00:00",
+  "blocksAfterGenesis": 8160,
   "chainId": 708091751,
-  "gasUsed": 148847566080,
-  "keccak256OfOrderedBlockHashes": "0x2c2b2a3ada000c644f7048fdb6c64d38a0a2ba5a7594c1cb661576572c79b407",
-  "transactions": 2452066,
-  "matchingImportRowsSha256": "f179535141c86797bfa9a621323dec006b05d2c6478bcbb253c02677bd6a6290",
-  "rpcVerifiedThrough": 8098,
+  "gasUsed": 149992574308,
+  "keccak256OfOrderedBlockHashes": "0xc688d0e0bfbbbe427119a75d03b25af348739e206c6177f328f8f148f01769ba",
+  "transactions": 2471182,
+  "matchingImportRowsSha256": "e76b38737079374ea960edea23e8d08309aff4b4e015af2542afdd45b8d7feae",
+  "rpcVerifiedThrough": 8160,
   "perHeightRpcComparison": {
     "genesisMatched": true,
-    "matchedDescendants": 8098,
-    "cachedFinalizedThrough": 7914,
+    "matchedDescendants": 8160,
+    "cachedFinalizedThrough": 8034,
     "fields": [
       "number",
       "hash",
