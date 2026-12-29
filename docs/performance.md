@@ -37,6 +37,31 @@ for ref in ethrex eth-rattle geth; do
 done
 ```
 
+## Engine X fixtures
+
+The [Engine RPC fixture runner](conformance.md#checking-engine-responses)
+used to write every preallocated trie node to SQLite for each payload
+graph. One 13.7 MB allocation in v21 is shared by 16,533 graphs. Using a
+read-only allocation beneath each graph's private writes reduced median
+elapsed time from **21.944 to 0.608 seconds** on a high-reuse sample.
+Median process CPU time fell from 49.802 to 1.432 seconds.
+
+The comparison used the native macOS arm64 build, three workers, one
+warmup pair and three measured pairs with alternating order. The
+[baseline](https://github.com/jiayaoqijia/eth-cpp/commit/da5389311c71ef4f54a4f447a55b64d4538a70c0)
+and candidate each passed all 1,037 cases from 108 files every time. Other
+builds and tests ran on the same machine. These timings apply to test
+setup and execution on this subset. They give no estimate of live
+block throughput or the speedup across the full fixture release.
+
+To select the subset, start from v21.0.3 `blockchain_tests_engine_x`.
+Group files that use a single `preHash`. Rank groups by allocation file
+size in bytes times graph count, and take the largest seven. For each,
+take files in lexicographic path order until at least 135 graphs have
+been selected, skipping files above 10,000,000 bytes or 500 graphs.
+Keep each corresponding `pre_alloc` file. Run
+`eth-cpp fixtures DIR --engine-rpc --jobs 3` on this directory.
+
 ## Persistent Orbit import
 
 With six jobs on arm64 macOS, importing the first 600 Orbit blocks into a fresh SQLite database took **13.10 s** versus **28.33 s** for [442fe25](https://github.com/jiayaoqijia/eth-cpp/commit/442fe25), a **2.16×** throughput increase. Median peak resident memory fell from 452.55 to 334.55 MiB. All import rows were identical across runs, covering 145,984 transactions and 11,092,581,121 gas.

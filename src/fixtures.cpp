@@ -291,8 +291,7 @@ void check_case(const Json &test, const Chain &c, bool engine, const Allocation 
         require(take(body).raw == genesis.encode(), "genesis RLP");
     }
     if (engine_rpc) {
-        Node node(c, genesis, group ? group->store : db);
-        node.check_engine_fixture(test);
+        Node::check_engine_fixture(c, genesis, group ? group->store : db, test);
         return;
     }
     auto last = genesis.hash;
@@ -375,28 +374,37 @@ void fixture_files(const std::vector<std::filesystem::path> &paths, unsigned job
     });
 }
 } // namespace
-// Basic Engine and Engine X share the same isolated RPC dispatcher. Save
-// a fresh genesis for each graph, even for cases sharing an allocation.
+// Engine X may reuse one large allocation in thousands of independent
+// graphs. Its trie is already built and checked against the genesis root.
+// Share only those immutable nodes. The header, indices, post-state and
+// rejected blocks still belong to a new in-memory database for each graph.
+Database::Database(const Store &fixture) : Database(":memory:") {
+    fixture_base = &fixture;
+}
+
 // The Hegotá fixture release still uses the V5 dialect on Bogota.
 Node::Node(const Chain &rules, const Header &genesis, const Store &pre)
-    : db(":memory:"), jobs(1), legacy_engine(true) {
+    : db(pre), jobs(1), legacy_engine(true) {
     db.chain = rules;
     Block block;
     block.h = genesis;
-    db.save(block, {}, pre);
+    db.save(block, {}, {});
 }
 
 // Exercise exactly the same JSON-RPC error mapping as authenticated requests.
 // EEST errorCode is a decimal string. It takes precedence over validationError,
 // which describes the reason for rejecting the block.
-void Node::check_engine_fixture(const Json &test) {
+void Node::check_engine_fixture(const Chain &rules, const Header &genesis, const Store &pre,
+                                const Json &test) {
+    Node node(rules, genesis, pre);
+    auto &db = node.db;
     auto last = db.tag("latest");
     size_t index = 0;
     for (const auto &entry : test.at("engineNewPayloads")) {
         auto method = "engine_newPayloadV" + str(entry.at("newPayloadVersion"));
         auto &params = entry.at("params");
         auto out = fixture_rpc(
-            *this, {{"jsonrpc", "2.0"}, {"method", method}, {"id", ++index}, {"params", params}});
+            node, {{"jsonrpc", "2.0"}, {"method", method}, {"id", ++index}, {"params", params}});
         auto mismatch = [&](const std::string &expected) {
             throw Invalid(method + " #" + std::to_string(index) + " expected " + expected + ", got " +
                           out.dump().substr(0, 320));

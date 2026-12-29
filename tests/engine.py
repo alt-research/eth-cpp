@@ -958,11 +958,14 @@ def check_engine_x(directory):
     source = root / "pre_alloc" / (group + ".json")
     source.write_text(json.dumps(genesis))
     config = dict(chainid="0x7a69", blobSchedule={"Cancun": dict(target=3, max=6, baseFeeUpdateFraction=3338477)})
+    # Both graphs must retain access to unchanged preallocation nodes even
+    # when only one branch created the recipient and advanced the nonce.
+    contract = "0x" + "09" * 20
     case = dict(network="Cancun", config=config, preHash=group, lastblockhash=block["blockHash"],
                 engineNewPayloads=[dict(newPayloadVersion="3", params=[block, [], ZERO])],
-                postStateDiff={SENDER: {"nonce": "0x1"}})
+                postStateDiff={SENDER: {"nonce": "0x1"}, contract: pre[contract]})
     unchanged = dict(case, lastblockhash=header["hash"], engineNewPayloads=[],
-                     postStateDiff={SENDER: {"nonce": "0x0"}})
+                     postStateDiff={SENDER: {"nonce": "0x0"}, TO: None, contract: pre[contract]})
     (root / "second.json").write_text(json.dumps({"unchanged": unchanged}))
 
     # An API-level parameter error and an INVALID payload both reject the
@@ -1001,6 +1004,9 @@ def check_engine_x(directory):
             assert proc.returncode == code and message in proc.stdout + proc.stderr, proc
 
     run(0, "2 passed, 0 failed, 0 skipped")
+    case["postStateDiff"][contract] = {"storage": {"0x0": "0x2b"}}
+    run(1, "post-state storage")
+    case["postStateDiff"][contract] = pre[contract]
     case["postStateDiff"][SENDER]["nonce"] = "0x2"
     run(1, "post-state nonce")
     case["preHash"] = "0x0000000000000002"

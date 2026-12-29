@@ -51,6 +51,7 @@ class Database {
     std::unique_ptr<Header> &header_slot(const Hash &id);
     Json config;
     sqlite3 *db = nullptr;
+    const Store *fixture_base = nullptr;
     std::vector<Hash> *prune_arrivals = nullptr;
     sqlite3_stmt *query = nullptr, *write = nullptr;
     void sql(const char *);
@@ -64,6 +65,9 @@ class Database {
   public:
     enum class Layout { Default, History };
     explicit Database(const std::string &path, bool read_only = false, Layout layout = Layout::Default);
+    // The immutable, root-checked allocation must outlive this in-memory graph.
+    explicit Database(const Store &fixture);
+    Database(Store &&) = delete;
     ~Database();
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;
@@ -140,6 +144,7 @@ using Sessions = std::unordered_map<std::string, std::weak_ptr<Queries>>;
 } // namespace wire
 struct PeerListener;
 class Node {
+    Node(const Chain &rules, const Header &genesis, const Store &pre);
     Database db;
     std::unordered_map<Hash, uint256> fixture_difficulties;
     unsigned jobs;
@@ -309,8 +314,7 @@ class Node {
     }
     void enable_testing() { fixture_mode = true; }
     explicit Node(const Json &fixture);
-    Node(const Chain &rules, const Header &genesis, const Store &pre);
-    void check_engine_fixture(const Json &test);
+    static void check_engine_fixture(const Chain &, const Header &, const Store &, const Json &);
     Node(const Json &spec, View chain_rlp, unsigned jobs);
     Node(const Json &spec, const std::string &archive_db, unsigned workers);
     Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);

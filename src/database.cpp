@@ -484,6 +484,7 @@ int64_t Database::replay_snapshot_batch(unsigned jobs, std::stop_token stop) {
 }
 Store Database::state() {
     Store s;
+    s.base = fixture_base;
     s.load = [this](const Hash &h) { return object(key('s', h)); };
     return s;
 }

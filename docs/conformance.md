@@ -28,7 +28,10 @@ Reorg tests use RPC dispatch and check permitted results. The dedicated sync fix
 
 Use `--engine-rpc` for a separate pass over the same
 [Engine and Engine X inputs](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1130-L1194).
-Each graph starts with its own in-memory database. The runner sends
+Every graph has its own in-memory database for headers, indexes and state
+changes. Engine X graphs with a shared pre-allocation read the same
+immutable trie after checking its root. An unchanged account remains
+visible even if another graph spends from it. The runner sends
 `engine_newPayload` requests through the authenticated JSON-RPC dispatcher
 in process, without opening a socket. The Hegotá fixtures use their
 historical V5 dialect on Bogota.
@@ -49,7 +52,8 @@ differences. It does not compare diagnostic wording or infer the
 For one input, run `build/eth-cpp fixtures --engine-rpc FILE`. For Engine X,
 pass the suite directory so the runner can find its `pre_alloc` groups.
 The standard seven-suite run continues to exercise the direct execution
-path. Counts from the extra pass overlap those tests.
+path. Counts from the extra pass overlap those tests. See the
+[Engine X timing comparison](performance.md#engine-x-fixtures).
 
 ## Docker Hive
 
