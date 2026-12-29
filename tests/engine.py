@@ -294,6 +294,7 @@ def check_engine_transitions(directory):
         assert "withdrawals" not in paris and paris["transactions"] == [RAW]
         assert rpc(get2, pid) == dict(executionPayload=paris,
                                       blockValue=hex((2_000_000_000 - 875_000_000) * 21000))
+        rpc("engine_newPayloadV1", dict(paris, blockHash="0xzz"), error=-32602)
         rpc(new2, dict(paris, withdrawals=[]), error=-32602)
         assert rpc(new2, dict(paris, withdrawals=None))["status"] == "VALID"
         parent = fc(paris["blockHash"])
@@ -307,6 +308,7 @@ def check_engine_transitions(directory):
         shanghai = rpc(get2, pid)["executionPayload"]
         rpc(get3, pid, error=-38005)
         rpc(new2, dict(shanghai, withdrawals=None, stateRoot=ZERO), error=-32602)
+        rpc(new2, dict(shanghai, gasUsed="0x00"), error=-32602)
         assert rpc(new2, shanghai)["status"] == "VALID"
         early = dict(shanghai, blobGasUsed="0x0", excessBlobGas="0x0")
         rpc(new3, early, [], ZERO, error=-38005)
@@ -314,6 +316,8 @@ def check_engine_transitions(directory):
             rpc(new3, dict(early, **{field: None}), [], ZERO, error=-32602)
         rpc(new3, early, None, ZERO, error=-32602)
         rpc(new3, early, [], None, error=-32602)
+        rpc(new3, early, [], ZERO[2:], error=-32602)
+        rpc(new3, early, [ZERO[2:]], ZERO, error=-32602)
 
         parent = fc(shanghai["blockHash"])
         attrs["timestamp"] = "0x24"
@@ -324,6 +328,7 @@ def check_engine_transitions(directory):
         rpc(get2, pid, error=-38005)
         cancun = rpc(get3, pid)["executionPayload"]
         rpc(new2, cancun, error=-38005)
+        rpc(new3, dict(cancun, receiptsRoot=ZERO[2:]), [], ZERO, error=-32602)
         rpc(new3, cancun, ["0x01"], ZERO, error=-32602)
         rpc(new3, cancun, [], None, error=-32602)
         assert rpc(new3, cancun, [], ZERO)["status"] == "VALID"
@@ -340,6 +345,60 @@ def check_engine_transitions(directory):
         assert rpc(new2, shanghai)["status"] == "SYNCING"
         assert rpc(new2, paris)["status"] == "VALID"
         assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == cancun["blockHash"]
+
+
+def check_payload_envelope(directory):
+    spec = extended_genesis()
+    spec["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0, amsterdamTime=0)
+    for address in ("0x00000961ef480eb55e80d19ad83579a64c007002", "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+                    "0x0000bff46984e3725691fa540a8c7589300d8282", "0x000064d678505ad48f8ccb093bc65613800e8282"):
+        spec["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    method = "engine_newPayloadV5"
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
+        head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        w = dict(index="0x0", validatorIndex="0x1", address=TO, amount="0x1")
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[w], slotNumber="0x1",
+                     targetGasLimit=spec["gasLimit"])
+        job = rpc("engine_forkchoiceUpdatedV4", fc(head), attrs)
+        built = rpc("engine_getPayloadV6", job["payloadId"])
+        block = built["executionPayload"]
+        rest = ([], ZERO, built["executionRequests"])
+
+        # JSON type, width and encoding failures occur before block verification.
+        for key, value in (("blockHash", "0xzz"), ("blockHash", "0x" + "zz" * 32),
+                           ("parentHash", head[2:]), ("stateRoot", None), ("feeRecipient", ZERO),
+                           ("logsBloom", "0x00"), ("extraData", "0x1"), ("prevRandao", 0),
+                           ("blockNumber", 1), ("gasLimit", "0x00"), ("gasUsed", "123"),
+                           ("timestamp", "0x0c"), ("baseFeePerGas", hex(2**256)),
+                           ("blobGasUsed", hex(2**64)), ("excessBlobGas", "0xg"),
+                           ("slotNumber", "0x"), ("blockAccessList", "0xgg"),
+                           ("transactions", {}), ("transactions", ["0xzz"]),
+                           ("withdrawals", [dict(w, address=ZERO)]),
+                           ("withdrawals", [dict(w, amount="0x01")])):
+            rpc(method, dict(block, **{key: value}), *rest, error=-32602)
+        for key in ("blockHash", "slotNumber", "blockAccessList"):
+            missing = dict(block)
+            del missing[key]
+            rpc(method, missing, *rest, error=-32602)
+        rpc("engine_newPayloadWithWitnessV5", dict(block, blockHash="0xzz"), *rest, error=-32602)
+        rpc(method, block, *rest, "0x", error=-32602)
+        rpc(method, block, [ZERO[2:]], ZERO, [], error=-32602)
+        rpc(method, block, [], ZERO[2:], [], error=-32602)
+        rpc(method, block, [], ZERO, ["0001"], error=-32602)
+        rpc(method, block, [], ZERO, ["0x0102", "0x0103"], error=-32602)
+        rpc("engine_newPayloadV4", block, *rest, error=-32602)
+
+        # Correctly encoded bytes can still describe an invalid transaction,
+        # access list, commitment or block. None may poison the valid submission.
+        for changes in (dict(blockHash=ZERO), dict(transactions=["0xff"]),
+                        dict(blockAccessList="0x"), dict(stateRoot=ZERO),
+                        dict(baseFeePerGas=hex(2**128)), dict(extraData="0x" + "00" * 33)):
+            bad = rpc(method, dict(block, **changes), *rest)
+            assert bad["status"] == "INVALID" and bad["latestValidHash"] is None, bad
+        assert rpc(method, block, *rest)["status"] == "VALID"
+        rpc(method, dict(block, blockHash="0xzz"), *rest, error=-32602)
+        assert rpc(method, block, *rest)["status"] == "VALID"
 
 
 def check_builder_limit(directory):
@@ -780,6 +839,8 @@ if __name__ == "__main__":
         check_checkpoints(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_engine_transitions(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_payload_envelope(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_builder_limit(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

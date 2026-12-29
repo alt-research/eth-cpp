@@ -1,5 +1,6 @@
 #include "block.hpp"
 #include "difficulty.hpp"
+#include <charconv>
 #include <limits>
 namespace eth {
 using R = Revision;
@@ -228,30 +229,72 @@ Header Header::decode(View raw, const Chain &c) {
     h.hash = digest(raw);
     return h;
 }
-static Header common(const Json &j, const Chain &c, bool engine) {
+uint64_t payload_quantity(const Json &j, bool fee) {
+    const auto &s = str(j);
+    if (!s.starts_with("0x") || s.size() <= 2 || s.size() > (fee ? 66 : 18) ||
+        (s.size() > 3 && s[2] == '0'))
+        throw PayloadFormatError("invalid payload QUANTITY");
+    uint64_t n;
+    const auto end = s.data() + s.size();
+    const auto [p, ec] = std::from_chars(s.data() + 2, end, n, 16);
+    if (p != end || ec == std::errc::invalid_argument)
+        throw PayloadFormatError("invalid payload QUANTITY");
+    // baseFeePerGas is a 256-bit parameter. A syntactically valid fee
+    // outside this execution backend's range is a block-level failure.
+    require(ec == std::errc{}, "quantity exceeds uint64");
+    return n;
+}
+namespace {
+// Fixtures and ordinary block JSON also use these decoders but may carry
+// unprefixed bytes or decimal numbers. Engine DATA and QUANTITY are stricter.
+struct PayloadReader {
+    bool rpc;
+    bytes data(const Json &j, size_t width = 0) const {
+        if (!rpc)
+            return data_of(j);
+        const auto &text = str(j);
+        if (!text.starts_with("0x") || (width && text.size() != 2 + 2 * width))
+            throw PayloadFormatError("invalid payload DATA");
+        try {
+            return unhex(text);
+        } catch (const Invalid &e) {
+            throw PayloadFormatError(e.what());
+        }
+    }
+    template <class T> T field(const Json &j) const { return fixed<T>(data(j, sizeof(T{}.bytes))); }
+    uint64_t number(const Json &j, bool fee = false) const {
+        if (!rpc)
+            return u64(j);
+        return payload_quantity(j, fee);
+    }
+};
+} // namespace
+static Header common(const Json &j, const Chain &c, bool engine, bool rpc = false) {
+    const PayloadReader read{rpc};
     Header h;
-    h.parent_hash = field<Hash>(j.at("parentHash"));
-    h.coinbase =
-        field<Address>(j.at(engine ? "feeRecipient" : (j.contains("miner") ? "miner" : "coinbase")));
-    h.state_root = field<Hash>(j.at("stateRoot"));
-    h.receipt_root = field<Hash>(j.at(j.contains("receiptTrie") ? "receiptTrie" : "receiptsRoot"));
-    h.bloom = field<BloomFilter>(j.at(j.contains("bloom") ? "bloom" : "logsBloom"));
-    h.number = narrow(u64(j.at(engine ? "blockNumber" : "number")));
-    h.gas_limit = narrow(u64(j.at("gasLimit")));
-    h.gas_used = narrow(u64(j.at("gasUsed")));
-    h.timestamp = std::bit_cast<int64_t>(u64(j.at("timestamp")));
-    h.extra_data = data_of(j.at("extraData"));
-    h.prev_randao = field<Bytes32>(j.at(engine ? "prevRandao" : "mixHash"));
+    h.parent_hash = read.field<Hash>(j.at("parentHash"));
+    h.coinbase = read.field<Address>(
+        j.at(engine ? "feeRecipient" : (j.contains("miner") ? "miner" : "coinbase")));
+    h.state_root = read.field<Hash>(j.at("stateRoot"));
+    h.receipt_root =
+        read.field<Hash>(j.at(!rpc && j.contains("receiptTrie") ? "receiptTrie" : "receiptsRoot"));
+    h.bloom = read.field<BloomFilter>(j.at(!rpc && j.contains("bloom") ? "bloom" : "logsBloom"));
+    h.number = narrow(read.number(j.at(engine ? "blockNumber" : "number")));
+    h.gas_limit = narrow(read.number(j.at("gasLimit")));
+    h.gas_used = narrow(read.number(j.at("gasUsed")));
+    h.timestamp = std::bit_cast<int64_t>(read.number(j.at("timestamp")));
+    h.extra_data = read.data(j.at("extraData"));
+    h.prev_randao = read.field<Bytes32>(j.at(engine ? "prevRandao" : "mixHash"));
     h.rev = c.at(h.timestamp).rev;
     if (h.rev >= R::LONDON)
-        h.base_fee = u64(j.at("baseFeePerGas"));
+        h.base_fee = read.number(j.at("baseFeePerGas"), true);
     h.chain_id = c.id;
     if (h.rev >= R::CANCUN) {
-        h.blob_gas_used = u64(j.at("blobGasUsed"));
-        h.excess_blob_gas = u64(j.at("excessBlobGas"));
+        h.blob_gas_used = read.number(j.at("blobGasUsed"));
+        h.excess_blob_gas = read.number(j.at("excessBlobGas"));
     }
     if (h.rev >= R::AMSTERDAM)
-        h.slot_number = u64(j.at("slotNumber"));
+        h.slot_number = read.number(j.at("slotNumber"));
     return h;
 }
 Header Header::from_json(const Json &j, const Chain &c) {
@@ -375,11 +418,13 @@ bytes Block::encode() const {
         body += rlp::encode(h.withdrawals);
     return list(body);
 }
-Block Block::payload(const Json &params, const Chain &c, unsigned version) {
+Block Block::payload(const Json &params, const Chain &c, unsigned version, bool rpc) {
+    const PayloadReader read{rpc};
     auto &j = params.at(0);
     Block b;
     auto &h = b.h;
-    h = common(j, c, true);
+    const auto expected_hash = read.field<Hash>(j.at("blockHash"));
+    h = common(j, c, true, rpc);
     unsigned want = h.rev >= R::AMSTERDAM  ? 5
                     : h.rev >= R::PRAGUE   ? 4
                     : h.rev >= R::CANCUN   ? 3
@@ -388,7 +433,7 @@ Block Block::payload(const Json &params, const Chain &c, unsigned version) {
     if (version == 6 && want == 5 && c.at(h.timestamp).bogota)
         want = 6;
     require(version == want && params.size() == (want == 6   ? 5
-                                                 : want >= 4   ? 4
+                                                 : want >= 4 ? 4
                                                  : want == 3 ? 3
                                                              : 1),
             "wrong payload version or arity");
@@ -399,40 +444,41 @@ Block Block::payload(const Json &params, const Chain &c, unsigned version) {
             "premature Cancun fields");
     require(want >= 2 || !supplied("withdrawals"), "premature withdrawals");
     require(j.at("transactions").is_array(), "transactions array");
-    for (auto &tx : j.at("transactions")) {
-        b.txs.push_back(data_of(tx));
-        require(!b.txs.back().empty(), "empty tx");
-    }
-    h.tx_root = ordered_root(b.txs);
+    b.txs.reserve(j.at("transactions").size());
+    for (auto &tx : j.at("transactions"))
+        b.txs.push_back(read.data(tx));
     if (want >= 2) {
         require(j.at("withdrawals").is_array(), "withdrawals array");
         for (auto &w : j.at("withdrawals"))
-            h.withdrawals.push_back({u64(w.at("index")), u64(w.at("validatorIndex")),
-                                     field<Address>(w.at("address")), u64(w.at("amount"))});
+            h.withdrawals.push_back({read.number(w.at("index")), read.number(w.at("validatorIndex")),
+                                     read.field<Address>(w.at("address")),
+                                     read.number(w.at("amount"))});
         h.withdrawal_root = withdrawal_root(h.withdrawals);
     }
     if (want >= 3) {
-        h.parent_beacon_block_root = field<Hash>(params.at(2));
+        h.parent_beacon_block_root = read.field<Hash>(params.at(2));
         require(params.at(1).is_array(), "blob hashes array");
         b.expected_blobs.emplace();
         for (auto &x : params.at(1))
-            b.expected_blobs->push_back(field<Hash>(x));
+            b.expected_blobs->push_back(read.field<Hash>(x));
     }
     if (want >= 4) {
         require(params.at(3).is_array(), "requests array");
         std::vector<Requests> reqs;
         for (auto &e : params.at(3)) {
-            auto d = data_of(e);
-            require(d.size() > 1 && (reqs.empty() || d.front() > reqs.back().raw_data.front()),
-                    "bad requests order or length");
+            auto d = read.data(e);
+            if (d.size() < 2 || (!reqs.empty() && d.front() <= reqs.back().raw_data.front()))
+                throw PayloadFormatError("Invalid request sequence");
             reqs.emplace_back(static_cast<Requests::Type>(d.front()), View(d).substr(1));
         }
         h.requests = calculate_requests_hash(reqs);
     }
     if (want >= 5)
-        h.bal = digest(data_of(j.at("blockAccessList")));
+        h.bal = digest(read.data(j.at("blockAccessList")));
+    require(std::none_of(b.txs.begin(), b.txs.end(), [](auto &tx) { return tx.empty(); }), "empty tx");
+    h.tx_root = ordered_root(b.txs);
     h.hash = digest(h.encode());
-    require(h.hash == field<Hash>(j.at("blockHash")), "payload hash mismatch");
+    require(h.hash == expected_hash, "payload hash mismatch");
     if (h.rev >= R::OSAKA)
         require(b.encode().size() <= 8388608, "block too large");
     return b;

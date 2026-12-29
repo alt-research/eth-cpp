@@ -183,7 +183,7 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
     auto &j = params.at(0);
     if (version < 5 && (supplied(j, "slotNumber") || supplied(j, "blockAccessList")))
         throw RpcError(-32602, "Amsterdam fields require newPayloadV5");
-    auto rule = db.chain.at(u64(j.at("timestamp")));
+    auto rule = db.chain.at(payload_quantity(j.at("timestamp")));
     // Shanghai's V2 methods also carry the V1 structure before activation.
     if (version == 2 && rule.rev < R::SHANGHAI)
         version = 1;
@@ -193,38 +193,40 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
         require(version == 1 ? !supplied(j, "withdrawals") : j.at("withdrawals").is_array(),
                 "invalid withdrawals for payload version");
     }
-    // V3 checks the parameter structure before the fork timestamp. A malformed
-    // envelope is a JSON-RPC error even when the block itself is invalid.
-    if (version == 3) {
-        require(params.size() == 3 && params.at(1).is_array() &&
-                    j.at("withdrawals").is_array() && j.at("transactions").is_array(),
-                "invalid Cancun payload parameters");
-        field<Hash>(params.at(2));
-        u64(j.at("blobGasUsed"));
-        u64(j.at("excessBlobGas"));
-        for (auto &hash : params.at(1))
-            field<Hash>(hash);
+    require(j.at("transactions").is_array(), "expected payload transactions");
+    if (version >= 3) {
+        const size_t arity = version == 3 ? 3 : (version == 6 ? 5 : 4);
+        require(params.size() == arity && params.at(1).is_array() && j.at("withdrawals").is_array(),
+                "invalid payload parameters");
     }
+    if (version >= 4 && !params.at(3).is_array())
+        throw RpcError(-32602, "Expected execution requests");
     if (version != (rule.bogota ? 6u : payload_version(rule.rev)) &&
-        !(legacy_engine && rule.bogota && version == 5))
+        !(legacy_engine && rule.bogota && version == 5)) {
+        // V3 requires structural errors before unsupported-fork errors.
+        // On a supported fork, decode these values once in Block::payload.
+        if (version >= 3) {
+            auto check_hash = [](const Json &value) {
+                require(str(value).size() == 66 && str(value).starts_with("0x"),
+                        "expected payload DATA32");
+                field<Hash>(value);
+            };
+            check_hash(params.at(2));
+            payload_quantity(j.at("blobGasUsed"));
+            payload_quantity(j.at("excessBlobGas"));
+            for (const auto &hash : params.at(1))
+                check_hash(hash);
+        }
         throw RpcError(-38005, "Unsupported fork");
+    }
     std::optional<std::vector<bytes>> listed;
     if (version == 6)
         listed = read_inclusions(params.at(4), legacy_engine);
-    if (version >= 4) {
-        if (params.size() != (version == 6 ? 5 : 4) || !params.at(3).is_array())
-            throw RpcError(-32602, "Expected execution requests");
-        int prev = -1;
-        for (auto &req : params.at(3)) {
-            auto d = data_of(req);
-            if (d.size() < 2 || int(d.front()) <= prev)
-                throw RpcError(-32602, "Invalid request sequence");
-            prev = d.front();
-        }
-    }
     Block b;
     try {
-        b = Block::payload(params, db.chain, version);
+        b = Block::payload(params, db.chain, version, true);
+    } catch (const PayloadFormatError &e) {
+        throw RpcError(-32602, e.what());
     } catch (const Invalid &e) {
         // A bad envelope can name an otherwise valid block. Only cache
         // invalidity after the hash and the committed inputs are bound.

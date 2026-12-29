@@ -31,6 +31,8 @@ The reorg check repeats the three deliberate expectation changes in Nethermind's
 
 Erigon's valid chain must return `VALID` with each supplied block hash. The two stored raw access lists and signed transactions must match the originals. Sending the child first must return `SYNCING`. Substituting its parent's access list must fail the payload hash check. The separate fixture has a recomputed header that commits to an incorrect balance change. The client must return `INVALID` for a computed access list mismatch, identify the parent as the latest valid block and leave the rejected block unavailable. The two final states include 23 account rows and 66 slots in total.
 
+The [separate Engine error probe](erigon-engine-errors.md) checks three parameter and fork errors from Erigon's harness.
+
 ## Mainnet envelopes
 
 The adapter uses all six heights in [EthereumJS's offline example](https://github.com/ethereumjs/ethereumjs-monorepo/blob/5312629d9ef8903f7d60d68aa62f84c2191156d1/packages/vm/examples/runMainnetBlock.ts), numbers 24,476,000, 24,476,001, 24,476,003, 24,476,004, 24,476,005 and 24,476,009. The adapter RLP-encodes the original signed fields for 292 legacy, 1,285 type-2, seven type-3 and five type-4 transactions. It compares the C++ sender and transaction hash with upstream RPC fields. Intrinsic gas is independently derived from [EthereumJS's gas schedule](https://github.com/ethereumjs/ethereumjs-monorepo/blob/5312629d9ef8903f7d60d68aa62f84c2191156d1/packages/tx/src/params.ts), with the calldata floor checked separately. Changing any of the expected sender, hash or intrinsic gas must fail the comparison.

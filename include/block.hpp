@@ -43,13 +43,19 @@ struct Header : BlockInfo {
     static Header from_json(const Json &, const Chain &);
     Json json() const;
 };
+// A malformed JSON-RPC argument has no payload status. A decoded but
+// inconsistent block is reported separately through the normal Invalid path.
+struct PayloadFormatError : Invalid {
+    using Invalid::Invalid;
+};
+uint64_t payload_quantity(const Json &, bool fee = false);
 struct Block {
     Header h;
     std::vector<bytes> txs;
     std::vector<Header> uncles;
     std::optional<std::vector<Hash>> expected_blobs;
     static Block decode(View, const Chain &);
-    static Block payload(const Json &params, const Chain &, unsigned version);
+    static Block payload(const Json &params, const Chain &, unsigned version, bool rpc = false);
     bytes encode() const;
 };
 struct History : BlockHashes {
