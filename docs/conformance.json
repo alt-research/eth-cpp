@@ -1200,12 +1200,12 @@
     }
   },
   "mainnetHistory": {
-    "number": 1220607,
-    "hash": "0x4f3414073008a84f4bd8037f09103af4ea2d9a2e8c1cadfe32930e43b7910b06",
-    "stateRoot": "0xcfeda79f07b87073d3c16cf521299a219a43a55d4fd08e381383f1353ca37b43",
-    "totalDifficulty": "0x9567edb623531ecf",
-    "transactions": 2702126,
-    "ommers": 94776,
+    "number": 1253375,
+    "hash": "0xa0061d77265c9d53e29238827227ba139afed46fc923dd13f56b826377beb14b",
+    "stateRoot": "0xe532ad88eb3aaa62158d2bba67e16e351966c1e23726f56909505369038b579c",
+    "totalDifficulty": "0x9fa31273e6f2da4c",
+    "transactions": 2887049,
+    "ommers": 96974,
     "linuxAndMacMatched": true,
     "linuxAlreadyPresentOnRestart": 98304,
     "linuxRestartTestHeight": 204799
