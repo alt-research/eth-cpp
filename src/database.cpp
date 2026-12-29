@@ -488,6 +488,58 @@ Store Database::state() {
     s.load = [this](const Hash &h) { return object(key('s', h)); };
     return s;
 }
+void Database::prefetch_parent(Store &store, const Hash &id, size_t rows) {
+    // execution_rows appends state and code markers before the receipt row.
+    // On indexed tables a single range scan can replace many point reads.
+    // Row order is only a hint. The exact key and its digest still matter.
+    constexpr size_t budget = 1u << 20;
+    if (rows < 64 || rows > 4096 || store.base || store.witness_only || !store.load ||
+        sqlite3_table_column_metadata(db, "main", "kv", "rowid", nullptr, nullptr, nullptr,
+                                      nullptr, nullptr) != SQLITE_OK)
+        return;
+    constexpr auto select =
+        "SELECT s.k,s.v FROM kv r CROSS JOIN kv s WHERE r.k=?1 "
+        "AND s.rowid>=r.rowid-?2 AND s.rowid<r.rowid "
+        "AND length(s.k)=33 AND length(s.v) BETWEEN 1 AND ?3";
+    sqlite3_stmt *raw = nullptr;
+    check(sqlite3_prepare_v2(db, select, -1, &raw, nullptr));
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> statement(raw, sqlite3_finalize);
+    const auto anchor = key('r', id);
+    check(sqlite3_bind_blob(raw, 1, anchor.data(), int(anchor.size()), SQLITE_TRANSIENT));
+    check(sqlite3_bind_int(raw, 2, int(rows)));
+    check(sqlite3_bind_int(raw, 3, int(budget)));
+    Data batch;
+    batch.reserve(rows);
+    size_t remaining = budget;
+    for (;;) {
+        const auto rc = sqlite3_step(raw);
+        if (rc == SQLITE_DONE)
+            break;
+        if (rc != SQLITE_ROW)
+            check(rc);
+        if (sqlite3_column_bytes(raw, 0) != 33)
+            continue;
+        const auto *k = static_cast<const uint8_t *>(sqlite3_column_blob(raw, 0));
+        if (!k || k[0] != 's')
+            continue;
+        const auto size = size_t(sqlite3_column_bytes(raw, 1));
+        if (size > remaining)
+            break;
+        const auto *v = static_cast<const uint8_t *>(sqlite3_column_blob(raw, 1));
+        if (v && size) {
+            batch.emplace(fixed<Hash>({k + 1, 32}), bytes(v, size));
+            remaining -= size;
+        }
+    }
+    if (!batch.empty()) {
+        // Unverified bytes go through Store::get's ordinary demand-time hash
+        // check. A missing key always falls back to the database.
+        store.load = [point = std::move(store.load), batch = std::move(batch)](const Hash &h) mutable {
+            auto entry = batch.extract(h);
+            return entry ? std::move(entry.mapped()) : point(h);
+        };
+    }
+}
 std::optional<bytes> Database::bytecode(const Hash &hash) {
     if (hash == evmone::state::Account::EMPTY_CODE_HASH)
         return bytes{};

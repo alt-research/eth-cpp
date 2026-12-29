@@ -263,6 +263,40 @@ void writeback_tests() {
             "code removal ignored");
     cleared.check();
 }
+void prefetch_tests() {
+    Database db(":memory:");
+    Block block{};
+    block.h.number = 1;
+    block.h.hash = digest(block.h.encode());
+    Store parent;
+    for (uint64_t i = 1; i <= 128; ++i)
+        parent.save(rlp::encode(i));
+    const auto damaged = parent.save(bytes{0x01, 0x02});
+    parent.writes.at(damaged) = bytes{0x03};
+    db.save(block, {}, parent);
+
+    Store child;
+    const bytes other{0x80, 0x81};
+    size_t points = 0;
+    child.load = [&](const Hash &) {
+        ++points;
+        return other;
+    };
+    db.prefetch_parent(child, block.h.hash, parent.writes.size());
+    require(child.known.empty(), "prefetch must not install unverified nodes");
+    for (const auto &[id, value] : parent.writes)
+        if (id != damaged)
+            require(child.get(id) == value, "prefetched state object");
+    bool rejected = false;
+    try {
+        child.get(damaged);
+    } catch (const Missing &) {
+        rejected = true;
+    }
+    require(rejected && points == 0 && !child.known.contains(damaged), "unchecked range read");
+    require(child.get(digest(other)) == other && points == 1, "missing point lookup");
+}
+
 void receipt_checkpoint_tests() {
     // Compare every receipt against cumulative writes from the block's parent.
     Store store, reference;
@@ -872,6 +906,7 @@ int main() try {
     eth::orbit_precompile_tests();
     eth::creation_storage_tests();
     eth::writeback_tests();
+    eth::prefetch_tests();
     eth::receipt_checkpoint_tests();
     eth::payload_root_tests();
     eth::history_tests();

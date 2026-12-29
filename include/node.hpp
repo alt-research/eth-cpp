@@ -80,6 +80,7 @@ class Database {
     uint256 historical_difficulty(const Header &h);
     void record_difficulty(const Header &h, uint256 total);
     Store state();
+    void prefetch_parent(Store &, const Hash &, size_t);
     int64_t state_floor = 0, block_floor = 0, receipt_floor = 0;
     uint64_t prune_target(uint64_t retain);
     Json prune(uint64_t retain, const std::function<void()> &yield = {});
@@ -203,6 +204,7 @@ class Node {
     struct ParentReads {
         Hash block;
         Data objects;
+        size_t rows;
     };
     std::optional<ParentReads> parent_reads;
     std::deque<Waiting> waiting;

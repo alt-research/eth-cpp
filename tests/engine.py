@@ -246,34 +246,63 @@ def check_verified_reads(directory):
     import sqlite3
     from prune import proposal, submit
 
+    # Exercise enough parent trie nodes for a range read. Each system call
+    # writes the current height into 128 distinct slots of the beacon contract.
+    genesis = json.loads(Path(__file__).with_name("genesis.json").read_text())
+    beacon = "0x000f3df6d732807ef1319fb7b8bb8522d0beac02"
+    code = "0x" + "".join(f"4360{i:02x}55" for i in range(128)) + "00"
+    genesis["alloc"][beacon] = dict(balance="0x0", code=code)
+
     # Consecutive imports can share verified reads. A request for a witness
     # still needs the exact set for this payload, independent of older reads.
-    with start(directory) as rpc:
+    with start(directory, genesis=genesis) as rpc:
         origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         rpc("eth_sendRawTransaction", RAW)
         first = proposal(rpc, origin, 1)
         second = proposal(rpc, submit(rpc, first), 2)
         parent = submit(rpc, second)
+        assert int(rpc("eth_getStorageAt", beacon, "0x7f", {"blockHash": parent}), 16) == 2
         child = proposal(rpc, parent, 3)
         hot = rpc("engine_newPayloadWithWitnessV3", child, [], ZERO)
         assert hot["status"] == "VALID" and hot["witness"]
-    with start(directory) as rpc:
+    with start(directory, genesis=genesis) as rpc:
         assert rpc("engine_newPayloadWithWitnessV3", child, [], ZERO) == hot
 
     # A newly written node has never been authenticated on a database read.
     # Damage it during publication and ensure the child cannot use a RAM copy.
     replica = directory / "damaged"
-    with start(replica):
+    replica.mkdir()
+    with start(replica, genesis=genesis):
         pass
     root = "73" + first["stateRoot"][2:]
     with closing(sqlite3.connect(replica / "chain.sqlite")) as db:
         db.execute(f"""CREATE TRIGGER damage AFTER INSERT ON kv WHEN NEW.k=x'{root}'
                        BEGIN UPDATE kv SET v=x'c0' WHERE k=NEW.k; END""")
-    with start(replica) as rpc:
+    with start(replica, genesis=genesis) as rpc:
         submit(rpc, first)
         rpc("engine_newPayloadV3", second, [], ZERO, error=-32603)
         assert rpc("eth_getBlockByHash", parent, False) is None
         assert rpc("debug_getBadBlocks") == []
+
+    # Physical row order is just a hint. Move the receipt away from the
+    # state rows in one copy and use a table without rowids in the other.
+    for mode in ("moved", "legacy"):
+        copy = directory / mode
+        copy.mkdir()
+        path = copy / "chain.sqlite"
+        if mode == "legacy":
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID")
+        else:
+            with start(copy, genesis=genesis):
+                pass
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("""CREATE TRIGGER move AFTER INSERT ON kv WHEN substr(NEW.k,1,1)=x'72'
+                              BEGIN UPDATE kv SET rowid=rowid+10000 WHERE k=NEW.k; END""")
+        with start(copy, genesis=genesis) as rpc:
+            submit(rpc, first)
+            assert submit(rpc, second) == parent
+            assert rpc("engine_newPayloadWithWitnessV3", child, [], ZERO) == hot
 
 
 def check_checkpoints(directory):

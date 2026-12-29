@@ -388,18 +388,20 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
     }
     auto history = db.history(p);
     auto store = db.state();
+    const auto start = std::chrono::steady_clock::now();
     // Only consecutive Engine imports can reuse hash-verified database reads.
     // Never seed the read set for witness generation or a prunable chain.
     const bool handoff = !raw_witness && !retain_states && !pruning && !db.state_floor && !use_snap;
     if (parent_reads) {
-        if (handoff && parent_reads->block == p.hash)
+        if (handoff && parent_reads->block == p.hash) {
             store.known.swap(parent_reads->objects);
+            db.prefetch_parent(store, p.hash, parent_reads->rows);
+        }
         parent_reads.reset();
     }
     std::unordered_set<Hash> programs;
     if (raw_witness)
         store.code_reads = &programs;
-    const auto start = std::chrono::steady_clock::now();
     Result result;
     try {
         result = decoded.execute(store, history, p, db.chain, jobs);
@@ -431,7 +433,8 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         for (const auto &[id, value] : store.known)
             total += value.capacity();
         if (total <= (4u << 20))
-            parent_reads.emplace(b.h.hash, std::move(store.known));
+            parent_reads.emplace(b.h.hash, std::move(store.known),
+                                 store.writes.size() + store.code_writes.size());
     }
     recent = ValidatedPayload{b.h.hash, list, satisfied};
     auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
