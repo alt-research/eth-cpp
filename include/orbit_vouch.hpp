@@ -10,27 +10,38 @@ class ExecutionState;
 }
 namespace eth {
 // Scoped to a type-6 execution. The baseline interpreter enters this path
-// only for frame opcodes and proof-mode verification.
+// only for frame opcodes, proof-mode verification and pool admission.
 struct FrameContext {
     bool pure = false;
+    bool validating = false;
     // State keeps stable slot nodes for its journal entries, so zeroing a
     // transient value between frames preserves the ability to roll back a batch.
     std::vector<uint8_t *> transient;
-    virtual bool storage(const evmc::address &, const evmc::bytes32 &, bool,
-                         int64_t &) noexcept = 0;
+    virtual bool storage(const evmc::address &, const evmc::bytes32 &, bool, int64_t &) noexcept = 0;
     virtual size_t checkpoint() const noexcept = 0;
     virtual void rollback(size_t) noexcept = 0;
     virtual bool step(uint8_t, intx::uint256 *&, int64_t &, evmone::ExecutionState &) noexcept = 0;
     virtual bool pure_call(const intx::uint256 &) const noexcept = 0;
-    bool admitted(uint8_t op, const intx::uint256 *end, const intx::uint256 *base) const noexcept {
+    bool admitted(const uint8_t *pc, const intx::uint256 *end,
+                  const intx::uint256 *base) const noexcept {
+        const auto op = *pc;
         // State-writing instructions are rejected in static mode as well.
         if (op == 0xfa)
             return end - base >= 6 && pure_call(end[-2]);
-        return op <= 0x0b || (op >= 0x10 && op <= 0x1e) || op == 0x20 ||
-               (op >= 0x34 && op <= 0x39) || op == 0x3d || op == 0x3e ||
-               (op >= 0x50 && op <= 0x53) || (op >= 0x56 && op <= 0x5b) ||
-               (op >= 0x5e && op <= 0x9f) || (op >= 0xe6 && op <= 0xe8) ||
-               op == 0xf3 || op == 0xfd;
+        if (validating) {
+            // Pool policy follows Ethrex's validation observer. No call can
+            // enter another account's bytecode, so SLOAD remains sender-only
+            // even for a sender whose code is delegated.
+            if (op == 0x5a)           // GAS can only supply the next STATICCALL.
+                return pc[1] == 0xfa; // evmone pads code with STOP.
+            if (op == 0xb3)           // FRAMEPARAM cannot expose execution gas used.
+                return end - base >= 2 && end[-2] != 10;
+            return op != 0x31 && (op < 0x3a || op > 0x3c) && (op < 0x3f || op > 0x45) && op != 0x47 &&
+                   op != 0x48 && op != 0x4a && op != 0x4b && op != 0xf1 && op != 0xf2 && op != 0xf4;
+        }
+        return op <= 0x0b || (op >= 0x10 && op <= 0x1e) || op == 0x20 || (op >= 0x34 && op <= 0x39) ||
+               op == 0x3d || op == 0x3e || (op >= 0x50 && op <= 0x53) || (op >= 0x56 && op <= 0x5b) ||
+               (op >= 0x5e && op <= 0x9f) || (op >= 0xe6 && op <= 0xe8) || op == 0xf3 || op == 0xfd;
     }
 };
 // EIP-8565 has its own transaction-wide journal, independent of TSTORE.
@@ -136,7 +147,9 @@ class Vouches {
         size_t n, m, frame;
     };
     static Checkpoint checkpoint() noexcept {
-        return active ? Checkpoint{active->undo.size(), active->changes.size(), active->frames ? active->frames->checkpoint() : 0} : Checkpoint{};
+        return active ? Checkpoint{active->undo.size(), active->changes.size(),
+                                   active->frames ? active->frames->checkpoint() : 0}
+                      : Checkpoint{};
     }
     static void rollback(Checkpoint check) noexcept {
         if (!active)

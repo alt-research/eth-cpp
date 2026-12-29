@@ -1,5 +1,7 @@
 #include "block.hpp"
+#include "difficulty.hpp"
 #include "pow.hpp"
+#include <filesystem>
 #include <iostream>
 
 namespace {
@@ -85,7 +87,37 @@ template <typename F> void reject(F check) {
     } catch (const Invalid &) {
         return;
     }
-    throw std::runtime_error("accepted invalid PoW seal");
+    throw std::runtime_error("accepted invalid PoW input");
+}
+
+void difficulty() {
+    using R = Revision;
+    Chain c;
+    c.muir = 9'200'000;
+    c.arrow = 13'773'000;
+    c.gray = 15'050'000;
+    const auto parent = uint256{1} << 192;
+    auto bomb = [&](R rev, uint64_t height, unsigned exponent) {
+        require(pow_difficulty(c, rev, height, 9, parent, false) == parent + (uint256{1} << exponent),
+                "bomb delay");
+    };
+    bomb(R::ISTANBUL, c.muir - 1, 39);
+    bomb(R::ISTANBUL, c.muir, 0);
+    bomb(R::LONDON, c.arrow - 1, 38);
+    bomb(R::LONDON, c.arrow, 28);
+    bomb(R::LONDON, c.gray - 1, 41);
+    bomb(R::LONDON, c.gray, 34);
+    require(pow_difficulty(c, R::FRONTIER, 200000, 13, 131072, false) == 131072,
+            "minimum after difficulty bomb");
+    require(pow_difficulty(c, R::HOMESTEAD, 1, UINT64_MAX, parent, false) ==
+                parent - 99 * (parent >> 11),
+            "wide timestamp or negative adjustment");
+    require(pow_difficulty(c, R::HOMESTEAD, 25'700'000, 10, parent, false) ==
+                parent + (uint256{1} << 255),
+            "largest bomb exponent");
+    reject([&] { pow_difficulty(c, R::FRONTIER, 25'800'000, 13, 131072, false); });
+    reject([&] { pow_difficulty(c, R::FRONTIER, 1, 1, ~uint256{}, false); });
+    reject([&] { pow_difficulty(c, R::HOMESTEAD, 25'700'000, 10, uint256{1} << 255, false); });
 }
 
 void frontier() {
@@ -129,9 +161,61 @@ void london_epoch() {
     ++h.base_fee;
     reject([&] { validate_pow_seal(h); });
 }
+
+// Optional offline integration with Nimbus tests/test_stateless. Both
+// Frontier witnesses supply one parent, no ommers and legacy transactions.
+void nimbus(const std::filesystem::path &dir, int64_t number, size_t txs, int64_t gas,
+            std::string_view hash) {
+    auto load = [&](std::string_view kind) {
+        const auto name = "mainnet_" + std::to_string(number) + "_" + std::string(kind) + ".json";
+        return Json::parse(read_file((dir / name).string()));
+    };
+    const auto doc = load("block"), witness = load("witness");
+    Chain c;
+    c.fixed_rules = Rules{Revision::FRONTIER, {0, 0, 1}};
+    Block block;
+    block.h = Header::from_json(doc, c);
+    require(doc.at("uncles").empty() && witness.at("headers").size() == 1, "unexpected Nimbus witness");
+    for (const auto &tx : doc.at("transactions")) {
+        require(u64(tx.at("type")) == 0, "expected a legacy transaction");
+        const auto to = tx.at("to").is_null() ? bytes{} : data_of(tx.at("to"));
+        auto raw =
+            rlp::encode_tuple(u64(tx.at("nonce")), quantity(tx.at("gasPrice")), u64(tx.at("gas")), to,
+                              quantity(tx.at("value")), data_of(tx.at("input")), u64(tx.at("v")),
+                              quantity(tx.at("r")), quantity(tx.at("s")));
+        require(digest(raw) == field<Hash>(tx.at("hash")), "Nimbus transaction hash");
+        block.txs.push_back(std::move(raw));
+    }
+    ReplayInput input;
+    input.block = Block::decode(block.encode(), c);
+    input.parent = Header::from_json(witness.at("headers").at(0), c);
+    input.history.hashes[input.parent.number] = input.parent.hash;
+    input.store.witness_only = true;
+    for (auto key : {"state", "codes"})
+        for (const auto &row : witness.at(key)) {
+            auto value = data_of(row);
+            input.store.known.try_emplace(digest(value), std::move(value));
+        }
+    validate_pow_seal(input.parent);
+    validate_pow_seals(input.block);
+    const auto report = input.run(c, 2);
+    require(report.number == number && report.txs == txs && report.gas == gas &&
+                hex_data(report.hash) == hash,
+            "wrong Nimbus replay result");
+    std::cout << "Nimbus mainnet " << number << " " << hash << " txs=" << txs << " gas=" << gas << "\n";
+}
 } // namespace
 
-int main() try {
+int main(int argc, char **argv) try {
+    if (argc == 3 && std::string_view{argv[1]} == "--nimbus") {
+        nimbus(argv[2], 100, 0, 0,
+               "0xdfe2e70d6c116a541101cecbb256d7402d62125f6ddc9b607d49edc989825c64");
+        nimbus(argv[2], 73141, 3, 231648,
+               "0xd24707ed7813e6fdbd8bdf8bbb9847639884f5fe72c3cbe2b3f754f4d58799fd");
+        return 0;
+    }
+    eth::require(argc == 1, "usage: pow-tests [--nimbus TEST_STATELESS_DIR]");
+    difficulty();
     frontier();
     london_epoch();
     frontier(); // The previous epoch remains safe to share after switching.

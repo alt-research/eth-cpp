@@ -9,7 +9,9 @@ namespace {
 constexpr size_t n = 20;
 constexpr uint8_t chain = 0, wots = 1, tree = 2, fors = 3, roots = 4, digits = 7;
 using Node = std::array<uint8_t, n>;
-View view(const Node &node) { return {node.data(), n}; }
+View view(const Node &node) {
+    return {node.data(), n};
+}
 void put32(uint8_t *out, uint32_t word) {
     for (size_t i = 0; i < 4; ++i)
         out[i] = uint8_t(word >> (24 - 8 * i));
@@ -105,8 +107,8 @@ bool frame_sphincs(View key, View message, View signature) {
     input += message;
     auto hash = digest(input);
     const auto *h = hash.bytes;
-    uint32_t index = ((uint32_t(h[22]) & 1) << 29) | (uint32_t(h[23]) << 21) |
-                     (uint32_t(h[24]) << 13) | (uint32_t(h[25]) << 5) | (h[26] & 31);
+    uint32_t index = ((uint32_t(h[22]) & 1) << 29) | (uint32_t(h[23]) << 21) | (uint32_t(h[24]) << 13) |
+                     (uint32_t(h[25]) << 5) | (h[26] & 31);
     verify.address(0, index >> 5, index & 31);
     auto node = verify.forest({h, 32});
     unsigned level = 0;

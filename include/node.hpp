@@ -40,7 +40,10 @@ class Database {
     Chain chain;
     std::weak_ptr<EventLog> events;
     Json configuration(PeerForks *forks = nullptr);
-    Header start(const Json &spec, bool orbit_test = false, bool historical = false);
+    Header start(const Json &spec, bool orbit_test = false, bool historical = false,
+                 Hash expected_genesis = {});
+    uint256 historical_difficulty(const Header &h);
+    void record_difficulty(const Header &h, uint256 total);
     Store state();
     int64_t state_floor = 0, block_floor = 0, receipt_floor = 0;
     uint64_t prune_target(uint64_t retain);

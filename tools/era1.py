@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Export mainnet genesis and checked RLP from Era1 and ERE archives for eth-cpp history."""
+import argparse
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+from upstream_vectors import reference_pins
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = Path("src/Nethermind/Nethermind.Era1.Test/testdata/mainnet")
+ARCHIVES = ["mainnet-00000-5ec1ffb8.era1", "mainnet-00001-a5364e9a.era1",
+            "mainnet-00002-98cbd8a9.era1"]
+
+
+def checkout(refs, name, path="."):
+    repo = refs / name.split("/")[-1].lower()
+    pin = reference_pins()[name]
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    if head != pin or subprocess.check_output(["git", "status", "--porcelain", "--", path], cwd=repo):
+        raise ValueError(f"need a clean {name} checkout at {pin}")
+    return repo
+
+
+def build(geth, work):
+    # Compile the helper at Geth's own cmd/era path to access internal/era.
+    # The temporary overlay leaves every file in the checkout untouched.
+    virtual = geth / "cmd/era"
+    source = ROOT / "tools/geth/era1"
+    overlay = work / "overlay.json"
+    files = {str(virtual / path.name): str(path) for path in source.glob("*.go")}
+    overlay.write_text(json.dumps({"Replace": files}))
+    binary = work / "ethcpp-era1"
+    subprocess.run(["go", "build", "-mod=readonly", f"-overlay={overlay}", "-o", binary,
+                    "./cmd/era"], cwd=geth, check=True)
+    return binary
+
+
+def export(args, binary, *, stderr=None):
+    refs = args.refs.resolve()
+    archives = [path.resolve(strict=True) for path in args.eras]
+    if args.chain and not archives:
+        sample = checkout(refs, "NethermindEth/nethermind", SAMPLE) / SAMPLE
+        archives = [sample / name for name in ARCHIVES]
+
+    with ExitStack() as stack:
+        outputs = {}
+        for path in (args.genesis, args.chain):
+            if not path:
+                continue
+            if path.resolve() in archives or path.resolve() in outputs:
+                raise ValueError(f"input/output path collision at {path}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            work = stack.enter_context(tempfile.TemporaryDirectory(dir=path.parent))
+            outputs[path.resolve()] = Path(work) / path.name
+        if args.genesis:
+            genesis = json.loads(subprocess.check_output([binary, "-genesis"]))
+            cfg = genesis["config"]
+            # Keep the TTD exact in JSON readers with 64-bit integer limits.
+            cfg["terminalTotalDifficulty"] = hex(cfg["terminalTotalDifficulty"])
+            outputs[args.genesis.resolve()].write_text(json.dumps(genesis, separators=(",", ":")) + "\n")
+        if args.chain:
+            with outputs[args.chain.resolve()].open("wb") as out:
+                command = [binary, "-start", str(args.start), "-end", str(args.end)]
+                if args.allow_no_receipts:
+                    command.append("-allow-no-receipts")
+                subprocess.run([*command, *archives], stdout=out, stderr=stderr, check=True)
+        # Publish only after checking every input, including the last accumulator.
+        for dest, temp in outputs.items():
+            temp.replace(dest)
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refs", type=Path, default=ROOT / ".cache/refs")
+    parser.add_argument("--genesis", type=Path, help="write pinned Geth mainnet genesis JSON")
+    parser.add_argument("--chain", type=Path, help="write RLP blocks, excluding genesis")
+    parser.add_argument("--start", type=int, default=0, help="first child to export, inclusive")
+    parser.add_argument("--end", type=int, default=0, help="last child to export, inclusive")
+    parser.add_argument("--allow-no-receipts", action="store_true",
+                        help="permit ERE profiles omitting receipts, still checked during C++ execution")
+    parser.add_argument("eras", nargs="*", type=Path,
+                        help="consecutive .era1 or .ere files in order, default to 3 pinned Nethermind samples")
+    args = parser.parse_args(argv)
+    if not (args.genesis or args.chain):
+        parser.error("specify --genesis or --chain")
+    if not args.chain and (args.eras or args.start or args.end or args.allow_no_receipts):
+        parser.error("archives and ranges need --chain")
+    if min(args.start, args.end) < 0 or (args.end and args.end < args.start):
+        parser.error("invalid block range")
+    return args
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    try:
+        geth = checkout(args.refs.resolve(), "ethereum/go-ethereum")
+        with tempfile.TemporaryDirectory() as work:
+            export(args, build(geth, Path(work)))
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"archive export failed: {exc}") from None

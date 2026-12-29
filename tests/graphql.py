@@ -32,9 +32,23 @@ def test(root):
         finally:
             conn.close()
 
+    def public(method, params):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("POST", "/", json.dumps(dict(jsonrpc="2.0", id=1, method=method,
+                                                      params=params)), {"Content-Type":"application/json"})
+            return json.loads(conn.getresponse().read())
+        finally:
+            conn.close()
+
+    trace = ["debug_traceCall", [{"to": SENDER}, "latest", {"tracer": "callTracer"}]]
     with start(root, extra=flags):
         post("{chainID}", status=404)
-    with start(root, extra=[*flags, "--graphql"]) as rpc:
+        assert public(*trace)["error"]["code"] == -32601
+    with start(root, extra=[*flags, "--graphql", "--rpc-trace"]) as rpc:
+        assert public(*trace)["result"] == rpc(trace[0], *trace[1])
+        assert public("engine_exchangeCapabilities", [[]])["error"]["code"] == -32601
+        assert public("admin_prune", [])["error"]["code"] == -32601
         header = rpc("eth_getBlockByNumber", "latest", False)
         assert post("{chainID syncing { currentBlock }}") == {"chainID": "0x7a69", "syncing": None}
         source = """query Info($address: Address!, $height: Long = 0, $flag: Boolean!){

@@ -105,6 +105,14 @@ patch_evmone("const auto state_checkpoint = m_state.checkpoint();"
 patch_evmone("m_state.rollback(state_checkpoint);"
     "m_state.rollback(state_checkpoint);\n        eth::Vouches::rollback(vouch_checkpoint);"
     host_source "${host_source}")
+# SELFDESTRUCT and final code deposit are terminal operations. A state-gas
+# shortage in a frame cannot consume execution gas. Fail the call before
+# committing any writes, including when it is nested.
+patch_evmone("auto result = execute_message(msg);"
+    [=[auto result = execute_message(msg);
+    if (result.state_gas.spilled != 0 && eth::Vouches::context())
+        result = evmc::Result{EVMC_OUT_OF_GAS, {.left = msg.state_gas}};]=]
+    host_source "${host_source}")
 # EIP-7851 deposits a delegation indicator instead of the initcode output.
 patch_evmone("const bytes_view code{result.output_data, result.output_size};"
     [=[const auto indicator = eth::Vouches::deposit(msg.recipient);
@@ -166,21 +174,21 @@ patch_evmone("default:\n            state.status = EVMC_UNDEFINED_INSTRUCTION;"
 patch_evmone("TARGET_OP_UNDEFINED:\n    state.status = EVMC_UNDEFINED_INSTRUCTION;"
     "TARGET_OP_UNDEFINED:\n    if (eth::Vouches::step(position, stack_bottom, gas, state)) goto* cgoto_table[*position.code_it];"
     dispatch_source "${dispatch_source}")
-# Only proof contracts use the restricted switch loop. All ordinary
+# Proof contracts and pool validation use the restricted switch loop. Ordinary
 # executions retain the original branch-free per-opcode dispatcher.
 patch_evmone("template <bool TracingEnabled>\nint64_t dispatch("
-    "template <bool TracingEnabled, bool Pure = false>\nint64_t dispatch("
+    "template <bool TracingEnabled, bool Restricted = false>\nint64_t dispatch("
     dispatch_source "${dispatch_source}")
 patch_evmone("const auto op = *position.code_it;"
     [=[const auto op = *position.code_it;
-        if constexpr (Pure) {
-            if (!eth::Vouches::context()->admitted(op, position.stack_end, stack_bottom)) {
+        if constexpr (Restricted) {
+            if (!eth::Vouches::context()->admitted(position.code_it, position.stack_end, stack_bottom)) {
                 state.status = EVMC_UNDEFINED_INSTRUCTION;
                 return gas;
             }
         }]=] dispatch_source "${dispatch_source}")
 patch_evmone("if (INTX_UNLIKELY(tracer != nullptr))\n    {"
-    [=[if (const auto frames = eth::Vouches::context(); frames && frames->pure)
+    [=[if (const auto frames = eth::Vouches::context(); frames && (frames->pure || frames->validating))
     {
         tracer = nullptr;
         gas = dispatch<false, true>(cost_table, state, gas, code_begin);
@@ -239,6 +247,25 @@ function(adapt_state unit before after)
     list(APPEND vm_sources "${output}")
     set(vm_sources "${vm_sources}" PARENT_SCOPE)
 endfunction()
+# Multiple system calls can write the same slot at the same BAL index.
+# Keep the last value and omit writes which ended where the phase started.
+adapt_state(bal [=[            assert(writes.empty() || writes.back().index < index);
+            writes.push_back({index, intx::be::load<uint256>(value)});]=]
+    [=[            if (!writes.empty() && writes.back().index == index)
+            {
+                const auto initial = pre_block_state.get_storage(entry.addr, slot);
+                record(writes, index, intx::be::load<uint256>(value), intx::be::load<uint256>(initial));
+                if (writes.empty())
+                {
+                    ad.storage_writes.erase(slot);
+                    ad.storage_reads.push_back(slot);
+                }
+            }
+            else
+            {
+                assert(writes.empty() || writes.back().index < index);
+                writes.push_back({index, intx::be::load<uint256>(value)});
+            }]=])
 adapt_state(state "!is_code_delegated(state_view.get_account_code(tx.sender))"
     "(rev < Revision::PRAGUE || !is_code_delegated(state_view.get_account_code(tx.sender)))")
 adapt_state(system_contracts [=[    return evmone::execute(vm, vm_ctx, host, rev, msg, code);]=]

@@ -1,4 +1,5 @@
 #include "block.hpp"
+#include "difficulty.hpp"
 #include <limits>
 namespace eth {
 using R = Revision;
@@ -29,6 +30,14 @@ void Chain::test_schedule(const Json &cfg) {
     }
     if (cfg.contains("terminalTotalDifficulty") && quantity(cfg.at("terminalTotalDifficulty")) == 0)
         return;
+    const auto activation = [&](const char *key) {
+        return cfg.contains(key) ? u64(cfg.at(key)) : UINT64_MAX;
+    };
+    muir = activation("muirGlacierBlock");
+    arrow = activation("arrowGlacierBlock");
+    gray = activation("grayGlacierBlock");
+    if (cfg.value("daoForkSupport", false) && cfg.contains("daoForkBlock"))
+        dao_block = activation("daoForkBlock");
     schedule.emplace_back(0, R::FRONTIER);
     for (auto [key, rev] :
          std::initializer_list<std::pair<const char *, R>>{{"homesteadBlock", R::HOMESTEAD},
@@ -427,40 +436,61 @@ Block Block::payload(const Json &params, const Chain &c, unsigned version) {
         require(b.encode().size() <= 8388608, "block too large");
     return b;
 }
-// Frontier through London fixed-fork test rules. Historical Ethash seals are outside
-// the scope of the transition runner. Keep bomb arithmetic bounded on bad inputs.
-static int64_t difficulty(const Header &h, const Header &parent) {
-    const auto elapsed = uint64_t(h.timestamp) - uint64_t(parent.timestamp);
+uint256 pow_difficulty(const Chain &chain, Revision rev, uint64_t height, uint64_t elapsed,
+                       uint256 parent_difficulty, bool parent_has_ommers) {
+    require(rev < R::PARIS && height > 0 && elapsed > 0, "invalid PoW difficulty input");
     int64_t factor;
-    int64_t delay = 0;
-    if (h.rev == R::FRONTIER)
+    uint64_t delay = 0;
+    if (rev == R::FRONTIER)
         factor = elapsed < 13 ? 1 : -1;
-    else if (h.rev < R::BYZANTIUM)
+    else if (rev < R::BYZANTIUM)
         factor = 1 - int64_t(std::min<uint64_t>(100, elapsed / 10));
     else {
-        factor = std::max<int64_t>(-99, (parent.ommers_hash == EmptyListHash ? 1 : 2) -
+        factor = std::max<int64_t>(-99, (parent_has_ommers ? 2 : 1) -
                                             int64_t(std::min<uint64_t>(101, elapsed / 9)));
-        delay = h.rev == R::BYZANTIUM ? 3000000
-                : h.rev < R::BERLIN   ? 5000000
-                : h.rev == R::BERLIN  ? 9000000
-                                      : 9700000;
+        // Bomb-only forks do not change the EVM revision.
+        delay = height >= chain.gray                       ? 11400000
+                : height >= chain.arrow                    ? 10700000
+                : rev >= R::LONDON                         ? 9700000
+                : height >= chain.muir || rev == R::BERLIN ? 9000000
+                : rev == R::BYZANTIUM                      ? 3000000
+                                                           : 5000000;
     }
-    const int64_t exponent = (std::max<int64_t>(h.number - delay, 0) / 100000) - 2;
-    require(exponent < 63, "difficulty bomb overflow");
-    auto adjustment = (parent.difficulty / 2048) * factor;
-    require(adjustment < 0 || parent.difficulty <= INT64_MAX - adjustment, "difficulty overflow");
-    auto d = std::max<int64_t>(131072, parent.difficulty + adjustment);
-    auto bomb = exponent < 0 ? 0 : int64_t{1} << exponent;
-    require(d <= INT64_MAX - bomb, "difficulty overflow");
-    return d + bomb;
+    auto checked_add = [](uint256 a, uint256 b) {
+        auto sum = intx::addc(a, b);
+        require(!sum.carry, "difficulty overflow");
+        return sum.value;
+    };
+    // The magnitude is at most 99/2048 of the parent, so neither the
+    // multiplication nor a negative adjustment can wrap.
+    const auto adjustment = (parent_difficulty >> 11) * uint64_t(std::abs(factor));
+    auto value =
+        factor < 0 ? parent_difficulty - adjustment : checked_add(parent_difficulty, adjustment);
+    const auto period = height > delay ? (height - delay) / 100000 : 0;
+    if (period >= 2) {
+        require(period - 2 < 256, "difficulty bomb overflow");
+        value = checked_add(value, uint256{1} << (period - 2));
+    }
+    // The execution specs apply the floor after adding the bomb.
+    return std::max(value, uint256{131072});
 }
 void validate_header(const Header &h, const Header &p, const Chain &c) {
     require(h.parent_hash == p.hash && h.number > 0 && h.number - 1 == p.number, "wrong parent");
     require(uint64_t(h.timestamp) > uint64_t(p.timestamp), "timestamp");
     require(h.extra_data.size() <= 32, "extra data too long");
-    if (h.rev < R::PARIS)
-        require(h.difficulty == difficulty(h, p), "difficulty");
-    else
+    if (c.dao_block && uint64_t(h.number) >= *c.dao_block && uint64_t(h.number) - *c.dao_block < 10) {
+        const std::string_view marker = "dao-hard-fork";
+        require(h.extra_data.size() == marker.size() &&
+                    std::equal(marker.begin(), marker.end(), h.extra_data.begin()),
+                "DAO fork marker");
+    }
+    if (h.rev < R::PARIS) {
+        require(h.difficulty > 0 && p.difficulty >= 0, "difficulty");
+        const auto expected =
+            pow_difficulty(c, h.rev, uint64_t(h.number), uint64_t(h.timestamp) - uint64_t(p.timestamp),
+                           uint64_t(p.difficulty), p.ommers_hash != EmptyListHash);
+        require(expected == uint64_t(h.difficulty), "difficulty");
+    } else
         require(h.difficulty == 0 && h.nonce == bytes(8, 0) && h.ommers_hash == EmptyListHash,
                 "PoS header");
     const bool london = h.rev >= R::LONDON && p.rev < R::LONDON;

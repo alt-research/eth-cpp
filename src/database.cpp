@@ -25,13 +25,13 @@ Chain Chain::from_config(const Json &cfg, bool orbit_test) {
                 "expected orb-devnet-1 configuration");
         c.orbit_devnet_1 = true;
     } else if (cfg.contains("bogotaTime")) {
+        require(c.id != 708091751, "use --orbit to verify the Orbit allocation");
 #ifndef ETHCPP_BOGOTA
         const auto native = std::getenv("ETHCPP_NATIVE_BOGOTA");
         if (!native || std::string_view{native} != "1")
             throw Missing("Bogota requires -DBOGOTA=ON or experimental ETHCPP_NATIVE_BOGOTA=1");
 #endif
         c.bogota = u64(cfg.at("bogotaTime"));
-        require(c.id != 708091751, "use --orbit to verify the Orbit allocation");
     }
     c.shanghai = number(cfg, "shanghaiTime", UINT64_MAX);
     c.cancun = number(cfg, "cancunTime", UINT64_MAX);
@@ -215,7 +215,7 @@ Hash Database::tag(const std::string &name) {
     auto v = get(name);
     return v ? fixed<Hash>(*v) : Hash{};
 }
-Header Database::start(const Json &spec, bool orbit_test, bool historical) {
+Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash expected_genesis) {
     config = spec.at("config");
     if (historical) {
         auto cfg = spec.at("config");
@@ -270,11 +270,14 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical) {
                         oldest >= uint64_t(state_floor), "bad state retention boundary");
             state_floor = int64_t(oldest);
         }
-        return header(canonical(0));
+        auto saved = header(canonical(0));
+        require(expected_genesis == Hash{} || saved.hash == expected_genesis, "wrong genesis");
+        return saved;
     }
     Store s;
     Block b;
     b.h = genesis(spec, s, chain);
+    require(expected_genesis == Hash{} || b.h.hash == expected_genesis, "wrong genesis");
     save(b, {}, s, fingerprint);
     return b.h;
 }

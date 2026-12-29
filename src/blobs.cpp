@@ -126,22 +126,34 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
     auto head = db.header(db.tag("latest"));
     auto rules = db.chain.at(head.timestamp);
     auto tx = unpack(std::move(wire), head.rev);
-    tx.id = transaction_id(tx.raw);
+    std::optional<FrameInfo> frame;
+    if (tx.raw.front() == 6)
+        frame = frame_info(tx.raw);
+    tx.id = frame ? frame->hash : transaction_id(tx.raw);
     require(!expected || tx.id == *expected, "wrong pooled transaction hash");
     auto store = db.state();
     if (head.rev >= Revision::CANCUN)
         head.blob_base_fee = compute_blob_gas_price(rules.blob, *head.excess_blob_gas);
     std::vector<Hash> hashes;
-    if (tx.raw.front() == 6) {
-        require(rules.bogota, "premature frame transaction");
+    if (frame) {
+        require(rules.bogota && !db.chain.legacy_queues, "premature frame transaction");
         auto history = db.history(head);
         validate_frame(store, history, head, rules.blob, tx.raw);
         auto fields = single_list(View{tx.raw}.substr(1));
-        for (unsigned i = 0; i < 6; ++i)
+        for (unsigned i = 0; i < 5; ++i)
             take(fields);
-        require(rlp::decode(fields, hashes) && fields.empty(), "invalid frame blob hashes");
-    } else
-    {
+        auto budget = sublist(fields);
+        uint256 max_fee;
+        require(rlp::decode_multi(budget, max_fee, tx.tip_cap) && budget.empty() &&
+                    rlp::decode(fields, hashes) && fields.empty(), "invalid frame fee or blob fields");
+        // The public validation prefix requires the sender to pay. Keep
+        // nonces and replacement prices comparable to ordinary pool entries.
+        tx.sender = frame->sender;
+        tx.nonce = frame->nonce;
+        tx.fee_cap = max_fee / frame->gas;
+        const auto sender = read_account(store, head.state_root, frame->sender);
+        require(sender.value_or(Record{}).info.balance >= max_fee, "insufficient frame fee balance");
+    } else {
         auto signed_tx = signed_transaction(tx.raw, head.rev);
         require(!signed_tx.chain_id_protected() || signed_tx.chain_id == db.chain.id, "wrong chain id");
         World state(store, head.state_root);

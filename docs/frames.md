@@ -1,0 +1,68 @@
+# Hegotá devnet 1 frame transactions
+
+The client has two execution paths for type 6. A build with `-DBOGOTA=ON` uses [Ethrex LEVM](https://github.com/lambdaclass/ethrex/tree/4ee3793b10c305a519d10958c0822286b0fba4cd) through the [Bogota interface](../bogota/src/lib.rs). A build with `-DBOGOTA=OFF` uses the [C++ transition](../src/frame.cpp) and evmone. Both target the [Bogota revision in execution-specs](https://github.com/ethereum/execution-specs/tree/2f3393a821974b33256dd86a33f144fcff74c25c/src/ethereum/forks/bogota). Later drafts can change transaction encoding, gas prices and verifier rules.
+
+The C++ path is experimental. The fixture driver selects its rules from each fixture. Set `ETHCPP_NATIVE_BOGOTA=1` to serve the [Orbit network](orbit.md) or a local post-Merge genesis with a configured `bogotaTime`. The server checks the Orbit genesis allocation and activates Bogota at genesis. On other chains activation follows the configured timestamp. Native frame transactions require the devnet 1 request queues. Bogota `eth_call`, gas estimation, access list generation, tracing and simulation still require the LEVM build.
+
+## Execution and pool policy
+
+* The transaction trie commits to the full wire bytes. The RPC transaction ID is the first 32 bytes of the SHAKE256 digest of the proof-elided signing message. Changing a proof while keeping its length can preserve the ID. Each backend authenticates the proof before admitting the transaction and again when independently validating a block.
+* Native verification supports the protocol secp256k1 and [leanSPHINCS 160-v1](../src/frame_sphincs.cpp) verifiers and contract proofs in a restricted static context. Frame execution covers approval, sender nonce and payer escrow, per-frame execution and state gas, introspection, transient storage, rollback of atomic batches, default account keys, delegation and vouches. Receipts expose the payer and per-frame status, gas and logs.
+* The [public pool](../src/blobs.cpp) requires explicit protocol verifiers in the leading proof frames, an optional canonical expiry verifier and one sender verification approving both execution and payment. The prefix may declare at most 100,000 execution gas and 500,000 state gas. The sender must fund the fee budget. Sender contracts may read their own storage and issue static calls to state-independent precompiles. The [validation observer](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/vm/levm/src/vm.rs#L5511) also restricts block context, gas introspection and external account reads. Block execution permits a separate payer and other consensus-valid arrangements.
+* The pool checks the prefix against the current head. It does not maintain a dependency index of every storage slot read by a pending sender. The builder re-executes selected transactions against the candidate block.
+
+## Reproduction
+
+Run the offline test on either build. It creates disposable chains, verifies signed transfers, rollback, key rotation and delegation, and rejects altered proofs, invalid approval, malformed encoding, stale nonces and wrong chain IDs. It also exercises contract senders and expiry. The optional final command reads the original signed `KEY_REQUEST` and genesis from an authorized checkout of [eth-rattle](../references.lock) at `ee5e89af87af2d35f2e61c16bd077180de972c59`. It checks the ID, exact EIP-8483 execution request, gas used and final block hash.
+
+```sh
+cmake -S . -B build-native -G Ninja -DBOGOTA=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build-native --target eth-cpp -j4
+ctest --test-dir build-native -R '^frames$' --output-on-failure
+python3 tests/frame.py build-native/eth-cpp --rattle .cache/refs/eth-rattle
+```
+
+### Orbit sync and payload tests
+
+The native server supports full peer sync, block execution, payload building and validation. The following commands use the [Orbit genesis, peer list and Go transport](orbit.md#run-the-client). Use a separate node directory for the experimental server.
+
+```sh
+ETHCPP_NATIVE_BOGOTA=1 build-native/eth-cpp serve --orbit --data .cache/native-orbit \
+    --genesis .cache/orbit-node/genesis.json --peers .cache/orbit-node/peers.txt \
+    --transport build/eth-rlpx --sync full
+```
+
+[The sync test](../tests/sync.py) uses disposable databases. The first command connects to live peers. The second starts a loopback RLPx peer using an existing cache of hash-named RLP blocks. Both tests retrieve and execute the first 201 blocks on a fresh node, check the safe head and receipts, build and resubmit a payload, and exercise restart and corruption handling. The native option verifies that serving is disabled without opt-in and unsupported Bogota RPCs return errors.
+
+```sh
+python3 tests/sync.py build-native/eth-cpp --native --genesis .cache/orbit-node/genesis.json \
+    --transport build/eth-rlpx --peers .cache/orbit-node/peers.txt
+python3 tests/sync.py build-native/eth-cpp --native --genesis .cache/orbit-node/genesis.json \
+    --transport build/eth-rlpx --cache .cache/orbit-node/blocks
+```
+
+### Execution-spec fixtures
+
+The targeted [Hegotá devnet 1 v1.0.0 fixtures](https://github.com/ethereum/execution-specs/releases/tag/tests-hegota-devnet%40v1.0.0) passed on each backend with zero skips. The counts include Amsterdam to Bogota transition fixtures for EIP-8141. The Engine column uses the local payload decoder and transition in the fixture driver. The Python tests above exercise the HTTP Engine API.
+
+| EIPs | Transactions | State | Blockchain | Engine | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8141 | 116 | 2,740 | 2,800 | 2,800 | 8,456 |
+| 7851, 8151, 8565 | 0 | 3,128 | 3,332 | 3,332 | 9,792 |
+| 4758, 8483 | 0 | 59 | 245 | 245 | 549 |
+| Total | 116 | 5,927 | 6,377 | 6,377 | 18,797 |
+
+To repeat this selection, extract the archive as described in [fork coverage](orbit.md#fork-coverage-and-limits), then run the following commands from the repository root. See [conformance](conformance.md) for broader release testing.
+
+```sh
+fixtures=path/to/hegota/fixtures
+for suite in transaction_tests state_tests blockchain_tests blockchain_tests_engine; do
+    for path in "$fixtures/$suite"/for_*/bogota/eip*; do
+        case "${path##*/}" in
+            eip8141_*|eip7851_*|eip8151_*|eip8565_*|eip4758_*|eip8483_*)
+                build-native/eth-cpp fixtures "$path" --jobs 4 || exit 1
+                ;;
+        esac
+    done
+done
+```

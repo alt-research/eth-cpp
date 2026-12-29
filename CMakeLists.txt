@@ -27,6 +27,7 @@ find_package(OpenSSL REQUIRED)
 find_package(ZLIB REQUIRED)
 include(cmake/Dependencies.cmake)
 add_library(execution
+    src/history.cpp src/dao.cpp
     src/core.cpp src/frame.cpp src/frame_sphincs.cpp src/wallet.cpp src/graphql.cpp src/dns_peers.cpp src/trie.cpp src/world.cpp src/block.cpp src/execute.cpp src/interpreter.cpp
     src/replay.cpp src/orbit.cpp src/sync.cpp src/snap_sync.cpp src/peers.cpp src/snap_serve.cpp src/fixtures.cpp src/reorg.cpp
     src/database.cpp src/prune.cpp src/config.cpp src/node.cpp src/inclusion.cpp src/receipts.cpp src/fees.cpp src/query.cpp src/simulate.cpp src/trace.cpp src/tracers.cpp src/server.cpp)
@@ -59,6 +60,11 @@ target_link_libraries(core-tests PRIVATE execution)
 add_test(NAME core COMMAND core-tests)
 find_package(Python3 3.9 COMPONENTS Interpreter REQUIRED)
 include(cmake/Ethash.cmake)
+add_executable(dao-tests tests/dao.cpp)
+target_include_directories(dao-tests PRIVATE src)
+target_link_libraries(dao-tests PRIVATE execution)
+add_dependencies(core-tests dao-tests)
+add_test(NAME dao COMMAND dao-tests)
 add_test(NAME frames COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/frame.py $<TARGET_FILE:eth-cpp>)
 add_test(NAME graphql COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/graphql.py $<TARGET_FILE:eth-cpp>)
 add_test(NAME wallet COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/wallet.py $<TARGET_FILE:eth-cpp>)

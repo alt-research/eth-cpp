@@ -1,6 +1,8 @@
 """Exercise Engine-driven Orbit peer recovery, offline replay and bad input."""
 import argparse
+from contextlib import ExitStack
 import json
+import os
 from pathlib import Path
 import subprocess
 import sqlite3
@@ -18,12 +20,36 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path)
     p.add_argument("--genesis", type=Path, default=Path(".cache/orbit/genesis-spec.json"))
-    p.add_argument("--peers", type=Path, required=True)
+    peers = p.add_mutually_exclusive_group(required=True)
+    peers.add_argument("--peers", type=Path)
+    peers.add_argument("--cache", type=Path, help="seed a local RLPx peer from hash-named RLP blocks")
     p.add_argument("--transport", type=Path, default=Path("build/eth-rlpx"))
+    p.add_argument("--native", action="store_true", help="test a BOGOTA=OFF build")
     args = p.parse_args()
     genesis = json.loads(args.genesis.read_bytes())
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as nodes:
         root = Path(tmp)
+        if args.native:
+            disabled = subprocess.run(
+                [args.client, "serve", "--orbit", "--genesis", args.genesis, "--port", "0",
+                 "--data", root / "disabled"], env=dict(os.environ, ETHCPP_NATIVE_BOGOTA="0"),
+                capture_output=True, text=True, timeout=5)
+            assert disabled.returncode == 2 and "ETHCPP_NATIVE_BOGOTA=1" in disabled.stderr, disabled
+            os.environ["ETHCPP_NATIVE_BOGOTA"] = "1"
+        if args.cache:
+            assert args.cache.is_dir(), args.cache
+            # Only the source sees the cache. The fresh replica must retrieve
+            # all 201 headers and bodies over the actual loopback RLPx session.
+            source = root / "source"
+            source.mkdir()
+            subprocess.run([args.client, "sync", "--genesis", args.genesis, "--cache", args.cache,
+                            "--db", source / "chain.sqlite", "--hash", HEAD, "--height", "201"],
+                           check=True, stdout=subprocess.DEVNULL)
+            opts = ["--orbit", "--p2p-port", "0", "--transport", args.transport]
+            peer = nodes.enter_context(start(source, args.client, genesis, opts))
+            assert peer("eth_getBlockByNumber", "latest", False)["hash"] == HEAD
+            args.peers = root / "loopback.txt"
+            args.peers.write_text(peer("admin_nodeInfo")["enode"] + "\n")
         network = ["--orbit", "--peers", args.peers, "--transport", args.transport]
         with start(root, args.client, genesis, network) as call:
             assert call("eth_blockNumber") == "0x0"
@@ -39,10 +65,17 @@ def main():
             assert top["hash"] == HEAD
             assert call("eth_syncing") is False
             identity = {"to": "0x" + "00" * 19 + "04", "data": "0xabcd"}
-            assert call("eth_call", identity, "latest") == "0xabcd"
-            estimate = call("eth_estimateGas", identity, "latest")
-            assert 12000 < int(estimate, 16) < 21000, estimate
-            assert call("eth_call", dict(identity, gas=estimate)) == "0xabcd"
+            if args.native:
+                for method in ("eth_call", "eth_estimateGas", "eth_createAccessList", "debug_traceCall"):
+                    call(method, identity, "latest", error=-32000)
+                call("debug_traceBlockByNumber", "latest", {}, error=-32000)
+                call("eth_simulateV1", {"blockStateCalls": [{"calls": [identity]}]}, "latest",
+                     error=-32000)
+            else:
+                assert call("eth_call", identity, "latest") == "0xabcd"
+                estimate = call("eth_estimateGas", identity, "latest")
+                assert 12000 < int(estimate, 16) < 21000, estimate
+                assert call("eth_call", dict(identity, gas=estimate)) == "0xabcd"
             receipts = call("eth_getBlockReceipts", "latest")
             assert len(receipts) == len(top["transactions"]) > 0
             # The two-dimensional block gas total differs from cumulative

@@ -21,8 +21,12 @@ constexpr auto rev = Revision::AMSTERDAM;
 constexpr unsigned verify = 1, sender_mode = 2, proof_mode = 3;
 constexpr unsigned approve_pay = 1, approve_exec = 2, approve_both = 3, atomic = 4;
 constexpr uint64_t gas_cap = 1 << 24;
-bool verifier(const Address &a) { return a == secp || a == sphincs; }
-bool zero(View b) { return std::all_of(b.begin(), b.end(), [](auto c) { return !c; }); }
+bool verifier(const Address &a) {
+    return a == secp || a == sphincs;
+}
+bool zero(View b) {
+    return std::all_of(b.begin(), b.end(), [](auto c) { return !c; });
+}
 
 struct Frame {
     uint64_t mode, flags, gas, state;
@@ -49,7 +53,8 @@ size_t FrameTx::prefix() const {
         require(frames[n].explicit_target && verifier(frames[n].target), "non-protocol pool proof");
         ++n;
     }
-    if (n < frames.size() && frames[n].mode == verify && frames[n].target == expiry)
+    if (n < frames.size() && frames[n].mode == verify && frames[n].explicit_target &&
+        frames[n].target == expiry)
         ++n;
     require(n < frames.size() && frames[n].mode == verify && frames[n].flags == approve_both &&
                 frames[n].target == info.sender,
@@ -90,8 +95,7 @@ FrameTx decode_frame(View raw, const BlockInfo *h) {
         auto v = sublist(frames);
         auto encoded = prior.substr(0, prior.size() - frames.size());
         bytes target;
-        require(rlp::decode_multi(v, f.mode, f.flags, target) && f.mode <= proof_mode &&
-                    f.flags <= 7,
+        require(rlp::decode_multi(v, f.mode, f.flags, target) && f.mode <= proof_mode && f.flags <= 7,
                 "frame mode, flags or target");
         f.explicit_target = !target.empty();
         f.target = f.explicit_target ? fixed<Address>(target) : info.sender;
@@ -119,15 +123,17 @@ FrameTx decode_frame(View raw, const BlockInfo *h) {
             const auto k = f.data[0], m = f.data[1];
             f.claim = literal = 2 + k + m;
             require(k >= 32 && k <= 64 && m >= 32 && m <= 64 && f.claim <= f.data.size() &&
-                        !zero(View{f.data}.substr(2, k)), "invalid claim");
+                        !zero(View{f.data}.substr(2, k)),
+                    "invalid claim");
             uint32_t length = static_cast<uint32_t>(f.data.size() - f.claim);
             if (f.explicit_target && verifier(f.target))
                 t.floor -= 16 * length;
             bytes claim = f.data.substr(0, f.claim);
             for (auto bits : {24, 16, 8, 0})
                 claim.push_back(uint8_t(length >> bits));
-            elided += list(rlp::encode(f.mode) + rlp::encode(uint64_t{0x40}) + rlp::encode(target) +
-                           rlp::encode_tuple(f.gas, f.state) + rlp::encode(f.value) + rlp::encode(claim));
+            elided +=
+                list(rlp::encode(f.mode) + rlp::encode(uint64_t{0x40}) + rlp::encode(target) +
+                     rlp::encode_tuple(f.gas, f.state) + rlp::encode(f.value) + rlp::encode(claim));
         } else {
             proofs = false;
             elided += encoded;
@@ -145,9 +151,10 @@ FrameTx decode_frame(View raw, const BlockInfo *h) {
     preimage += list(elided);
     preimage += body;
     auto fees = sublist(body);
-    require(rlp::decode_multi(fees, t.fee, t.priority) && fees.empty() &&
-                !(t.fee >> 128) && !(t.priority >> 128) && body.size() <= 200 &&
-                rlp::decode(body, t.blobs) && body.empty() && t.blobs.size() <= 6, "frame fees or blobs");
+    require(rlp::decode_multi(fees, t.fee, t.priority) && fees.empty() && !(t.fee >> 128) &&
+                !(t.priority >> 128) && body.size() <= 200 && rlp::decode(body, t.blobs) &&
+                body.empty() && t.blobs.size() <= 6,
+            "frame fees or blobs");
     for (const auto &hash : t.blobs)
         require(hash.bytes[0] == 1, "blob hash version");
 
@@ -182,12 +189,12 @@ void check_secp(const Frame &f) {
     using namespace intx;
     constexpr auto half_order = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0_u256;
     View sig = View{f.data}.substr(f.claim);
-    require(f.gas >= 3100 && f.data[0] == 32 && f.data[1] == 32 && sig.size() == 65 &&
-                sig[0] <= 1 && be::unsafe::load<uint256>(sig.data() + 33) <= half_order,
+    require(f.gas >= 3100 && f.data[0] == 32 && f.data[1] == 32 && sig.size() == 65 && sig[0] <= 1 &&
+                be::unsafe::load<uint256>(sig.data() + 33) <= half_order,
             "invalid secp256k1 proof");
     uint8_t pub[64];
     require(ecrecover_libsecp256k1(pub, std::span<const uint8_t, 32>{f.data.data() + 34, 32},
-                                     std::span<const uint8_t, 64>{sig.data() + 1, 64}, sig[0]),
+                                   std::span<const uint8_t, 64>{sig.data() + 1, 64}, sig[0]),
             "secp256k1 recovery failed");
     auto key = keccak256(pub);
     std::fill_n(key.bytes, 12, 0);
@@ -221,9 +228,7 @@ class Execution final : public FrameContext {
         Approval approval;
         int64_t refund;
     };
-    Snapshot snapshot() const {
-        return {state.checkpoint(), Vouches::checkpoint(), approval, refund};
-    }
+    Snapshot snapshot() const { return {state.checkpoint(), Vouches::checkpoint(), approval, refund}; }
     void rollback(const Snapshot &s) {
         Vouches::rollback(s.vouches);
         state.rollback(s.journal);
@@ -259,7 +264,9 @@ class Execution final : public FrameContext {
         ExecutionState vm{space, msg, rev, host.get_interface(), host.to_context(), {}};
         int64_t gas = msg.gas;
         auto &left = vm.state_gas.left;
-        auto fail = [&]() -> FrameReceipt { return {.gas = int64_t(f.gas) - std::max(gas,int64_t{0})}; };
+        auto fail = [&]() -> FrameReceipt {
+            return {.gas = int64_t(f.gas) - std::max(gas, int64_t{0})};
+        };
         auto out = [&]() -> FrameReceipt { return {.gas = int64_t(f.gas)}; };
         auto success = [&]() -> FrameReceipt {
             refund += vm.gas_refund;
@@ -269,8 +276,7 @@ class Execution final : public FrameContext {
         const auto op = f.mode == verify ? 3 : f.data.front();
         if ((op == 3 && (!f.data.empty() || !(f.flags & approve_both))) ||
             (op == 2 && f.data.size() != 65) ||
-            (op == 1 && (f.data.size() < 53 || f.data.size() > 85)) ||
-            (op == 0 && f.data.size() != 21))
+            (op == 1 && (f.data.size() < 53 || f.data.size() > 85)) || (op == 0 && f.data.size() != 21))
             return fail();
         Address delegate;
         if (op == 0) {
@@ -295,7 +301,7 @@ class Execution final : public FrameContext {
                 if (i == 1 && (record[20] < 32 || record[20] > 64))
                     return fail();
             }
-            if (!proves(fixed<Address>({record,20}), {record + 21, record[20]}))
+            if (!proves(fixed<Address>({record, 20}), {record + 21, record[20]}))
                 return fail();
         }
         if (op == 3)
@@ -310,7 +316,7 @@ class Execution final : public FrameContext {
             return success();
         }
         if (op == 1) {
-            if (!proves(fixed<Address>(View{f.data}.substr(1,20)), View{f.data}.substr(21)))
+            if (!proves(fixed<Address>(View{f.data}.substr(1, 20)), View{f.data}.substr(21)))
                 return fail();
             delegate = default_account;
         }
@@ -379,11 +385,11 @@ class Execution final : public FrameContext {
         return true;
     }
 
-    using Slot = std::pair<evmc::address,evmc::bytes32>;
+    using Slot = std::pair<evmc::address, evmc::bytes32>;
     struct Charge {
         Slot slot;
         size_t owner;
-        bool add;
+        bool add, earlier;
     };
     std::map<Slot, size_t> owners;
     struct Indicator {
@@ -409,7 +415,7 @@ class Execution final : public FrameContext {
                 return false;
             left -= STORAGE_SET_STATE_GAS;
             owners[slot] = index;
-            undo.emplace_back(Charge{slot, index, true});
+            undo.emplace_back(Charge{slot, index, true, false});
         } else {
             const auto it = owners.find(slot);
             if (it == owners.end())
@@ -419,7 +425,7 @@ class Execution final : public FrameContext {
                 left += STORAGE_SET_STATE_GAS;
             else
                 receipts[owner].state -= STORAGE_SET_STATE_GAS;
-            undo.emplace_back(Charge{slot, owner, false});
+            undo.emplace_back(Charge{slot, owner, false, owner != index});
             owners.erase(it);
         }
         return true;
@@ -440,7 +446,7 @@ class Execution final : public FrameContext {
                     owners.erase(change.slot);
                 else {
                     owners[change.slot] = change.owner;
-                    if (change.owner < receipts.size())
+                    if (change.earlier)
                         receipts[change.owner].state += STORAGE_SET_STATE_GAS;
                 }
             }
@@ -490,7 +496,10 @@ class Execution final : public FrameContext {
         if (gas < 0)
             return halt(EVMC_OUT_OF_GAS);
         auto pop = [&] { return *--end; };
-        auto push = [&](uint256 value) { *end++ = value; return true; };
+        auto push = [&](uint256 value) {
+            *end++ = value;
+            return true;
+        };
         auto region = [&](const uint256 &offset, const uint256 &size) {
             return check_memory(gas, vm.memory, offset, size) &&
                    (gas -= copy_cost(uint64_t(size))) >= 0;
@@ -514,16 +523,26 @@ class Execution final : public FrameContext {
             if (first > 11)
                 return halt(EVMC_FAILURE);
             switch (unsigned(first)) {
-            case 0: return push(6);
-            case 1: return push(tx.info.nonce);
-            case 2: return push(intx::be::load<uint256>(tx.info.sender));
-            case 3: return push(tx.priority);
-            case 4: return push(tx.fee);
-            case 7: return push(tx.blobs.size());
-            case 9: return push(tx.frames.size());
-            case 10: return push(index);
-            case 11: return push(uint64_t(vm.state_gas.left));
-            default: return halt(EVMC_FAILURE);
+            case 0:
+                return push(6);
+            case 1:
+                return push(tx.info.nonce);
+            case 2:
+                return push(intx::be::load<uint256>(tx.info.sender));
+            case 3:
+                return push(tx.priority);
+            case 4:
+                return push(tx.fee);
+            case 7:
+                return push(tx.blobs.size());
+            case 9:
+                return push(tx.frames.size());
+            case 10:
+                return push(index);
+            case 11:
+                return push(uint64_t(vm.state_gas.left));
+            default:
+                return halt(EVMC_FAILURE);
             }
         }
         if (op == 0xb4) {
@@ -543,19 +562,32 @@ class Execution final : public FrameContext {
             if ((param == 5 || param >= 10) && i >= index)
                 return halt(EVMC_FAILURE);
             switch (unsigned(param)) {
-            case 0: return push(intx::be::load<uint256>(f.target));
-            case 1: return push(f.gas);
-            case 2: return push(f.mode);
-            case 3: return push(f.flags);
-            case 4: return push(f.data.size());
-            case 5: return push(receipts[i].status);
-            case 6: return push(f.flags & approve_both);
-            case 7: return push((f.flags & atomic) != 0);
-            case 8: return push(f.value);
-            case 9: return push(f.state);
-            case 10: return push(uint64_t(receipts[i].gas));
-            case 11: return push(uint64_t(receipts[i].state));
-            default: return halt(EVMC_FAILURE);
+            case 0:
+                return push(intx::be::load<uint256>(f.target));
+            case 1:
+                return push(f.gas);
+            case 2:
+                return push(f.mode);
+            case 3:
+                return push(f.flags);
+            case 4:
+                return push(f.data.size());
+            case 5:
+                return push(receipts[i].status);
+            case 6:
+                return push(f.flags & approve_both);
+            case 7:
+                return push((f.flags & atomic) != 0);
+            case 8:
+                return push(f.value);
+            case 9:
+                return push(f.state);
+            case 10:
+                return push(uint64_t(receipts[i].gas));
+            case 11:
+                return push(uint64_t(receipts[i].state));
+            default:
+                return halt(EVMC_FAILURE);
             }
         }
         const auto offset = op == 0xb1 ? first : pop();
@@ -579,7 +611,8 @@ class Execution final : public FrameContext {
     void contract_proof(const Frame &f) {
         require(f.gas >= 3000 && !is_precompile(rev, f.target), "invalid proof target");
         auto code = state.get_code(f.target);
-        require(!code.empty() && !(code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] <= 1),
+        require(!code.empty() &&
+                    !(code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] <= 1),
                 "empty or delegated proof verifier");
         auto &[vm, ctx] = interpreter();
         context.sender = entry;
@@ -607,8 +640,9 @@ class Execution final : public FrameContext {
                 check_secp(f);
             else if (f.target == sphincs)
                 require(f.gas >= 23600 && f.data[0] == 40 && f.data[1] == 40 &&
-                            frame_sphincs(View{f.data}.substr(2,40), View{f.data}.substr(42,40),
-                                          View{f.data}.substr(f.claim)), "invalid leanSPHINCS proof");
+                            frame_sphincs(View{f.data}.substr(2, 40), View{f.data}.substr(42, 40),
+                                          View{f.data}.substr(f.claim)),
+                        "invalid leanSPHINCS proof");
             else
                 contract_proof(f);
             r.status = 1;
@@ -624,16 +658,20 @@ class Execution final : public FrameContext {
             return r;
         int64_t left = f.state;
         auto code = state.get_code(f.target);
+        if (pool && f.mode == verify && f.explicit_target && f.target == expiry) {
+            // This is the only prefix frame allowed to read TIMESTAMP.
+            static const auto runtime = unhex("60083614600a575f5ffd5b5f3560c01c4211601657005b5f5ffd");
+            require(code == runtime, "noncanonical expiry verifier");
+        }
         const bool keyed = code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] == 1 &&
-                           code.substr(3) == View{default_account.bytes,20};
-        const bool defaults = (code.empty() || keyed) && !verifier(f.target) && !is_precompile(rev, f.target);
+                           code.substr(3) == View{default_account.bytes, 20};
+        const bool defaults =
+            (code.empty() || keyed) && !verifier(f.target) && !is_precompile(rev, f.target);
         if (f.value && state.get(context.sender).balance < f.value)
             return {.gas = access};
         if (defaults && (f.mode == verify || (f.mode == sender_mode && f.target == tx.info.sender &&
                                               !f.data.empty() && f.data[0] <= 2)))
             return default_code(f, host, keyed, access);
-        if (pool && f.mode == verify && f.target != expiry)
-            throw Missing("custom approval pool validation unavailable");
         if (defaults && keyed) {
             // EIP-8141 does not read, charge or warm the reserved default address.
             if (f.value && context.sender != f.target) {
@@ -665,16 +703,19 @@ class Execution final : public FrameContext {
         msg.value = intx::be::store<evmc::uint256be>(f.value);
         if (f.mode == verify)
             msg.flags = EVMC_STATIC;
-        if (!verifier(f.target) && !is_precompile(rev, f.target) && code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] <= 1) {
+        if (!verifier(f.target) && !is_precompile(rev, f.target) && code.size() == 23 &&
+            code[0] == 0xef && code[1] == 1 && code[2] <= 1) {
             msg.flags |= EVMC_DELEGATED;
             std::copy_n(code.data() + 3, 20, msg.code_address.bytes);
             msg.gas -= host.access_account(msg.code_address) == EVMC_ACCESS_WARM ? 100 : 3000;
             if (msg.gas < 0)
                 return r;
         }
+        validating = pool && f.mode == verify && f.flags == approve_both;
         auto result = host.call(msg);
+        validating = false;
         if (result.state_gas.spilled || result.state_gas.left > left)
-            throw Missing("native frame state gas transfer unavailable");
+            throw Missing("inconsistent frame state gas");
         r.gas -= result.gas_left;
         if (result.status_code == EVMC_SUCCESS) {
             r.status = 1;
@@ -690,20 +731,24 @@ class Execution final : public FrameContext {
         : tx{t}, block{h}, hashes{history}, state{world} {
         vouches.frames = this;
         require(t.info.chain == h.chain_id, "frame chain id");
-        auto &sender = state.get(t.info.sender);
-        require(sender.nonce == t.info.nonce, "frame nonce");
-        sender.access_status = EVMC_ACCESS_WARM;
-        state.access(h.coinbase).access_status = EVMC_ACCESS_WARM;
         context.max_gas_price = context.max_priority_gas_price = intx::be::load<uint256>(t.info.price);
         context.blob_hashes = t.blobs;
     }
     void execute(bool pool) {
         const auto count = pool ? tx.prefix() : tx.frames.size();
         receipts.reserve(count);
+        // Public pool proof targets are protocol verifiers. Authenticate
+        // them before any account lookups and retain their receipts.
+        while (pool && receipts.size() < count && tx.frames[receipts.size()].mode == proof_mode)
+            receipts.push_back(run(tx.frames[receipts.size()], true));
+        auto &sender = state.get(tx.info.sender);
+        require(sender.nonce == tx.info.nonce, "frame nonce");
+        sender.access_status = EVMC_ACCESS_WARM;
+        state.access(block.coinbase).access_status = EVMC_ACCESS_WARM;
         bool skip = false;
         size_t first = 0;
         std::optional<Snapshot> batch;
-        for (size_t i = 0; i < count; ++i) {
+        for (size_t i = receipts.size(); i < count; ++i) {
             const auto &f = tx.frames[i];
             const auto more = f.flags & atomic;
             if (skip) {
@@ -753,8 +798,8 @@ class Execution final : public FrameContext {
             if (f.status != 1)
                 r.status = EVMC_FAILURE;
             r.logs.insert(r.logs.end(), f.logs.begin(), f.logs.end());
-            encoded += list(rlp::encode(f.status) + rlp::encode_tuple(f.gas, f.state) +
-                            rlp::encode(f.logs));
+            encoded +=
+                list(rlp::encode(f.status) + rlp::encode_tuple(f.gas, f.state) + rlp::encode(f.logs));
         }
         const int64_t floor = tx.floor;
         const auto paid = gas - std::min(refund, (gas + r.state_gas_used) / 5);
@@ -763,14 +808,15 @@ class Execution final : public FrameContext {
         r.cumulative_gas_used = cumulative + r.gas_used;
         r.logs_bloom_filter = compute_bloom_filter(r.logs);
         const auto payer = *approval.payer;
-        const auto remainder = tx.max_cost - uint256{block.base_fee} * uint64_t(r.gas_used) - tx.blob_fee;
+        const auto remainder =
+            tx.max_cost - uint256{block.base_fee} * uint64_t(r.gas_used) - tx.blob_fee;
         result.tip = std::min(remainder, tx.priority * uint64_t(r.gas_used));
         state.touch(payer).balance += remainder - result.tip;
         state.touch(block.coinbase).balance += result.tip;
         r.state_diff = state.build_diff(rev);
         vouches.apply(r.state_diff);
-        result.encoded = bytes{6} + list(rlp::encode(r.cumulative_gas_used) +
-                                         rlp::encode(payer) + list(encoded));
+        result.encoded =
+            bytes{6} + list(rlp::encode(r.cumulative_gas_used) + rlp::encode(payer) + list(encoded));
         return result;
     }
 };
@@ -787,12 +833,14 @@ FrameTransition execute_frame(const StateView &world, const BlockInfo &h, const 
                               int64_t cumulative) {
     auto tx = decode_frame(raw, &h);
     require(int64_t(tx.info.gas - tx.state) <= regular && int64_t(tx.state) <= state_left &&
-                int64_t(tx.blobs.size() * GAS_PER_BLOB) <= blobs, "frame block gas capacity");
+                int64_t(tx.blobs.size() * GAS_PER_BLOB) <= blobs,
+            "frame block gas capacity");
     Execution execution{world, h, history, tx};
     execution.execute(false);
     return execution.settle(cumulative);
 }
-void validate_frame(Store &store, History &history, const Header &h, const BlobParams &, const bytes &raw) {
+void validate_frame(Store &store, History &history, const Header &h, const BlobParams &,
+                    const bytes &raw) {
     auto tx = decode_frame(raw, &h);
     require(int64_t(tx.info.gas) <= h.gas_limit, "frame pool gas limit");
     World world{store, h.state_root};

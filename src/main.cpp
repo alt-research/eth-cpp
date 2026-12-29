@@ -1,5 +1,6 @@
 #include "block.hpp"
 #include "node.hpp"
+#include "history.hpp"
 #include <iostream>
 #include <chrono>
 #include <filesystem>
@@ -10,7 +11,7 @@
 namespace eth {
 int run(int argc, char **argv) {
     if (argc < 2)
-        throw Invalid("use replay, sync, audit, orbit, fixtures or serve");
+        throw Invalid("use replay, history, sync, audit, orbit, fixtures or serve");
     std::string cmd = argv[1];
     if (cmd == "rpc-fixtures") {
         require(argc == 4 || argc == 5, "usage: eth-cpp rpc-fixtures GENESIS CHAIN.rlp [RLPX]");
@@ -20,6 +21,8 @@ int run(int argc, char **argv) {
         require(argc == 4, "usage: eth-cpp audit DB GENESIS");
         return audit_orbit(argv[2], argv[3]);
     }
+    if (cmd == "history")
+        return import_history(argc, argv);
     if (cmd == "sync")
         return sync_chain(argc, argv);
     if (cmd == "serve")

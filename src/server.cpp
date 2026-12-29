@@ -180,7 +180,7 @@ struct ReceiptWait {
 };
 Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
               const ReceiptWait *wait = nullptr, FilterSet *subscriptions = nullptr,
-              bool loopback_admin = false, const Wallet *wallet = nullptr) {
+              bool loopback_admin = false, const Wallet *wallet = nullptr, bool rpc_trace = false) {
     Json response = {{"jsonrpc", "2.0"}, {"id", nullptr}};
     auto error = [&](int code, const char *msg) {
         response["error"] = {{"code", code}, {"message", msg}};
@@ -193,6 +193,9 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
             response["id"] = req.at("id");
         auto &method = str(req.at("method"));
         if (!authenticated_api &&
+            !(rpc_trace &&
+              (method == "debug_traceCall" || method == "debug_traceTransaction" ||
+               method == "debug_traceBlockByHash" || method == "debug_traceBlockByNumber")) &&
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&
             method != "admin_nodeInfo" && method != "debug_getRawHeader" &&
             method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&
@@ -292,7 +295,7 @@ int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::
 int serve(int argc, char **argv) {
     std::string data, genesis, secret, transport, peers, host_names, prefix = "eth_cpp_";
     bool orbit = false, gossip = false, legacy_engine = false, testing = false;
-    bool loopback_admin = false, graph = false;
+    bool loopback_admin = false, graph = false, rpc_trace = false;
     bool local_discovery = false;
     std::string advertise, wallet_file, fixture;
     std::vector<std::string> seeds, trees;
@@ -302,6 +305,10 @@ int serve(int argc, char **argv) {
     uint64_t history = UINT64_MAX, retain = 0, prune_interval = 0;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
+        if (arg == "--rpc-trace") {
+            rpc_trace = true;
+            continue;
+        }
         if (arg == "--graphql") {
             graph = true;
             continue;
@@ -327,12 +334,13 @@ int serve(int argc, char **argv) {
             continue;
         }
         if (arg == "--orbit") {
-#ifdef ETHCPP_BOGOTA
+#ifndef ETHCPP_BOGOTA
+            const auto native = std::getenv("ETHCPP_NATIVE_BOGOTA");
+            if (!native || std::string_view{native} != "1")
+                throw Missing("--orbit server requires -DBOGOTA=ON or experimental ETHCPP_NATIVE_BOGOTA=1");
+#endif
             orbit = true;
             continue;
-#else
-            throw Missing("--orbit server requires -DBOGOTA=ON");
-#endif
         }
         require(i + 1 < argc, "missing option value");
         auto value = argv[++i];
@@ -413,6 +421,7 @@ int serve(int argc, char **argv) {
     require(trees.empty() || (trees.size() <= 4 && peer_port < 0 && peers.empty() && !local_discovery &&
                               !transport.empty() && std::filesystem::is_regular_file(transport)),
             "use up to four --discovery-tree entries with --transport and no local or static peers");
+    require(!rpc_trace || public_port != -1, "--rpc-trace requires --rpc-port");
     require(!graph || public_port != -1, "--graphql requires --rpc-port");
     require(!prune_interval || retain, "--prune-interval requires --retain-states");
     std::filesystem::create_directories(data);
@@ -422,7 +431,8 @@ int serve(int argc, char **argv) {
             "peer mode requires --orbit or --gossip, --peers FILE and --transport PATH");
     std::unique_ptr<Node> instance;
     if (!fixture.empty()) {
-        require(testing && !orbit && transport.empty() && !snap && !retain && wallet_file.empty(),
+        require(testing && !orbit && peers.empty() && trees.empty() && !local_discovery && !snap &&
+                    !retain && wallet_file.empty(),
                 "--fixture-chain requires --testing and isolated in-memory execution");
         auto raw = read_file(fixture);
         auto blocks = View{reinterpret_cast<const uint8_t *>(raw.data()), raw.size()};
@@ -515,10 +525,10 @@ int serve(int argc, char **argv) {
                 out = Json::array();
                 for (auto &item : request)
                     out.push_back(dispatch(node, item, engine, &wait, subscriptions, loopback_admin,
-                                           engine ? wallet.get() : nullptr));
+                                           engine ? wallet.get() : nullptr, rpc_trace));
             } else
                 out = dispatch(node, request, engine, &wait, subscriptions, loopback_admin,
-                               engine ? wallet.get() : nullptr);
+                               engine ? wallet.get() : nullptr, rpc_trace);
         }
         ready.notify_all();
         return out.dump();

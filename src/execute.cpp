@@ -1,4 +1,5 @@
 #include "bogota.hpp"
+#include "dao.hpp"
 #include "frame.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
@@ -178,11 +179,17 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
 #ifndef ETHCPP_BOGOTA
         if (!raw.empty() && raw.front() == 6 && c.at(h.timestamp).bogota && !c.legacy_queues) {
             // The sender is in the envelope and authorizes execution in a frame.
-            txs[i].sender = frame_info(raw).sender;
+            // Read only the fields needed by the block-level precheck. The
+            // full envelope, fee budget and signature hash are validated once
+            // during execution against the current state.
             auto fields = single_list(View{raw}.substr(1));
-            for (unsigned j = 0; j < 6; ++j)
+            for (unsigned j = 0; j < 3; ++j)
                 take(fields);
-            require(rlp::decode(fields, txs[i].blob_hashes) && fields.empty(), "frame blob hashes");
+            require(rlp::decode(fields, txs[i].sender), "frame sender");
+            take(fields);
+            take(fields);
+            require(fields.size() <= 200 && rlp::decode(fields, txs[i].blob_hashes) && fields.empty(),
+                    "frame blob hashes");
             return;
         }
 #endif
@@ -232,6 +239,8 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     const OrbitHashes orbit{history};
     const BlockHashes &hashes = bogota ? static_cast<const BlockHashes &>(orbit) : history;
     World world(store, parent.state_root), initial(store, parent.state_root);
+    if (c.dao_block && uint64_t(h.number) == *c.dao_block)
+        apply_dao(world);
     BalBuilder builder;
     auto apply = [&](size_t index, const StateDiff &diff) {
         history.check();

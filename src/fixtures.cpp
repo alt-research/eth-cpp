@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "difficulty.hpp"
 #include "bogota.hpp"
 #include "frame.hpp"
 #include "orbit_evm.hpp"
@@ -18,6 +19,46 @@ struct TestHistory final : BlockHashes {
 };
 Rules state_rules(const std::string &fork, const Json &cfg, uint64_t timestamp) {
     return Chain::fixture(Json{{"network", fork}, {"config", cfg}}).at(timestamp);
+}
+// DifficultyTests nest individually counted rows under each fork. Detect
+// them by their fields, including single-file runs outside the source tree.
+bool difficulty_group(const Json &test) {
+    for (const auto &[fork, rows] : test.items())
+        if (fork != "_info" && rows.is_object())
+            for (const auto &row : rows)
+                if (row.contains("currentDifficulty") || row.contains("parentUncles"))
+                    return true;
+    return false;
+}
+Chain difficulty_chain(std::string fork) {
+    Chain chain;
+    if (fork == "Constantinople")
+        fork = "ConstantinopleFix";
+    else if (fork == "MuirGlacier") {
+        chain.muir = 0;
+        fork = "Istanbul";
+    } else if (fork == "ArrowGlacier" || fork == "GrayGlacier") {
+        if (fork == "GrayGlacier")
+            chain.gray = 0;
+        else
+            chain.arrow = 0;
+        fork = "London";
+    }
+    chain.fixed_rules = state_rules(fork, Json{{"chainid", "0x1"}}, 0);
+    require(chain.fixed_rules->rev < Revision::PARIS, "not a PoW fork");
+    return chain;
+}
+void difficulty_case(const Json &row, const Chain &chain) {
+    const auto timestamp = u64(row.at("currentTimestamp"));
+    const auto parent_time = u64(row.at("parentTimestamp"));
+    const auto ommers = u64(row.at("parentUncles"));
+    require(timestamp > parent_time && ommers <= 1, "invalid difficulty case");
+    const auto calculated =
+        pow_difficulty(chain, chain.fixed_rules->rev, u64(row.at("currentBlockNumber")),
+                       timestamp - parent_time, quantity(row.at("parentDifficulty")), ommers != 0);
+    const auto expected = quantity(row.at("currentDifficulty"));
+    if (calculated != expected)
+        throw Invalid("difficulty " + qty(calculated) + ", expected " + qty(expected));
 }
 void transaction_case(const Json &test, const std::string &fork, const Json &expected) {
     Json cfg = {{"chainid", "0x1"}, {"blobSchedule", Json::object()}};
@@ -420,7 +461,33 @@ int fixtures(const std::string &dir, unsigned jobs) {
                 }
                 bool engine = test.contains("engineNewPayloads");
                 if (!engine && !test.contains("blocks")) {
-                    ++skipped;
+                    if (!difficulty_group(test)) {
+                        ++skipped;
+                        continue;
+                    }
+                    for (auto &[fork, rows] : test.items()) {
+                        if (fork == "_info")
+                            continue;
+                        Chain chain;
+                        try {
+                            require(rows.is_object() && !rows.empty(), "empty difficulty group");
+                            chain = difficulty_chain(fork);
+                        } catch (const Missing &) {
+                            skipped += rows.size();
+                            continue;
+                        } catch (const std::exception &e) {
+                            fail(name + " " + fork, e);
+                            continue;
+                        }
+                        for (auto &[id, row] : rows.items()) {
+                            try {
+                                difficulty_case(row, chain);
+                                ++passed;
+                            } catch (const std::exception &e) {
+                                fail(name + " " + fork + " " + id, e);
+                            }
+                        }
+                    }
                     continue;
                 }
                 try {

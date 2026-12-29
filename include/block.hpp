@@ -17,6 +17,8 @@ struct Chain {
     // Opt-in historical fixture schedules only. A live post-Merge chain
     // cannot silently enable PoW imports.
     std::vector<std::pair<uint64_t, Revision>> schedule{};
+    uint64_t muir = UINT64_MAX, arrow = UINT64_MAX, gray = UINT64_MAX;
+    std::optional<uint64_t> dao_block{};
     std::optional<uint64_t> bogota{};
     bool legacy_queues = false;
     bool test_pre_slot_headers = false;
