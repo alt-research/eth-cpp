@@ -122,6 +122,19 @@ class Scenario {
         blocks[str(step.at("bind"))] = {
             {"params", args}, {"newPayloadVersion", blocks.at(str(parent)).at("newPayloadVersion")}};
     }
+    // EEST supplies a finite in-memory peer. Resolve the missing branch
+    // from the outstanding FCU, then use the node's normal import path.
+    void peer(const Json &head) {
+        require(hash(head) == hex_data(node.sync_target()), "unexpected peer head");
+        node.sync_from([&](const Hash &id, const Chain &chain) {
+            for (auto &entry : blocks) {
+                const auto &args = entry.at("params");
+                if (field<Hash>(args.at(0).at("blockHash")) == id)
+                    return Block::payload(args, chain, unsigned(u64(entry.at("newPayloadVersion"))));
+            }
+            throw Missing("missing fixture peer block");
+        });
+    }
     void state(const Json &step) {
         Json tag = step.at("at");
         if (tag != "latest" && tag != "safe" && tag != "finalized")
@@ -161,7 +174,7 @@ class Scenario {
     }
     void transaction(const Json &step) {
         auto tx = raw(step.at("tx"));
-        auto id = hex_data(digest(data_of(tx)));
+        auto id = hex_data(transaction_id(data_of(tx)));
         auto &op = step.at("type");
         if (op == "sendRawTransaction") {
             require(rpc("eth_sendRawTransaction", {tx}) == id, "submission hash");
@@ -205,7 +218,9 @@ class Scenario {
                 engine(step);
             else if (op == "getPayload")
                 proposal(step);
-            else if (op == "assertHead") {
+            else if (op == "servePeer")
+                peer(step.at("head"));
+            else if (op == "assertHead" || op == "awaitHead") {
                 for (auto tag : {"latest", "safe", "finalized"})
                     if (step.contains(tag))
                         check_block(tag, step.at(tag));

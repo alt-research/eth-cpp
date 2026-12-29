@@ -2,6 +2,13 @@
 #include <limits>
 namespace eth {
 using R = Revision;
+Hash transaction_id(View raw) {
+#ifdef ETHCPP_BOGOTA
+    if (!raw.empty() && raw.front() == 6)
+        return frame_info(raw).hash;
+#endif
+    return digest(raw);
+}
 Rules Chain::at(uint64_t t) const {
     if (later_rules && t >= 15000)
         return *later_rules;
@@ -16,7 +23,7 @@ Rules Chain::at(uint64_t t) const {
         return {rev, {6, 9, 5007716}};
     if (t < bpo2)
         return {rev, {10, 15, 8346193}};
-    return {rev, {14, 21, 11684671}};
+    return {rev, {14, 21, 11684671}, orbit_devnet_1};
 }
 Chain Chain::network(std::string_view name) {
     if (name == "mainnet")
@@ -33,6 +40,15 @@ Chain Chain::fixture(const Json &test) {
     Chain c;
     c.id = u64(cfg.at("chainid"));
     auto parse = [&](std::string name) {
+        bool bogota = false;
+#ifdef ETHCPP_BOGOTA
+        if (name == "Bogota" || name == "BogotaBPOIncrease" || name == "BogotaBPODecrease") {
+            bogota = true;
+        } else if (name == "BPOIncrease" || name == "BPODecrease") {
+            bogota = str(test.at("network")).starts_with("Bogota");
+            name = (bogota ? "Bogota" : "Amsterdam") + name;
+        }
+#endif
         if (name == "BPOIncrease" || name == "BPODecrease")
             name = "Amsterdam" + name;
         static const std::map<std::string, R> early{{"Frontier", R::FRONTIER},
@@ -57,7 +73,7 @@ Chain Chain::fixture(const Json &test) {
             rev = R::PRAGUE;
         else if (name == "Osaka" || name == "BPO1" || name == "BPO2")
             rev = R::OSAKA;
-        else if (name == "Amsterdam" || name == "AmsterdamBPOIncrease" ||
+        else if (bogota || name == "Amsterdam" || name == "AmsterdamBPOIncrease" ||
                  name == "AmsterdamBPODecrease")
             rev = R::AMSTERDAM;
         else
@@ -74,7 +90,7 @@ Chain Chain::fixture(const Json &test) {
                     "bad blob params");
             b = {uint16_t(target), uint16_t(max), uint32_t(fraction)};
         }
-        return Rules{rev, b};
+        return Rules{rev, b, bogota};
     };
     auto name = str(test.at("network"));
     auto cut = name.find("To");

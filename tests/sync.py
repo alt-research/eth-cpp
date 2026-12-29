@@ -1,0 +1,100 @@
+"""Exercise Engine-driven Orbit peer recovery, offline replay and bad input."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sqlite3
+import tempfile
+import time
+
+from engine import start, TO, ZERO
+
+GENESIS = "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6"
+HEAD = "0x99e819e38d977c84549f1b1648c29207bd7b6b68efd1e52386158e4ca3d0ce92"
+PARENT = "0x9e6ae6d73961fc64022fe75497f2a21e1bd375c356a6a39ff04d566caf5fb35c"
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("client", type=Path)
+    p.add_argument("--genesis", type=Path, default=Path(".cache/orbit/genesis-spec.json"))
+    p.add_argument("--peers", type=Path, required=True)
+    p.add_argument("--transport", type=Path, default=Path("build/eth-rlpx"))
+    args = p.parse_args()
+    genesis = json.loads(args.genesis.read_bytes())
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        network = ["--orbit", "--peers", args.peers, "--transport", args.transport]
+        with start(root, args.client, genesis, network) as call:
+            assert call("eth_blockNumber") == "0x0"
+            fc = dict(headBlockHash=HEAD, safeBlockHash=PARENT, finalizedBlockHash=GENESIS)
+            result = call("engine_forkchoiceUpdatedV4", fc, None)
+            assert result["payloadStatus"]["status"] == "SYNCING"
+            until = time.monotonic() + 120
+            while call("eth_blockNumber") != "0xc9":
+                assert time.monotonic() < until, "timed out on ancestor retrieval"
+                time.sleep(0.2)
+            assert call("eth_getBlockByNumber", "safe", False)["hash"] == PARENT
+            top = call("eth_getBlockByNumber", "latest", False)
+            assert top["hash"] == HEAD
+            assert call("eth_syncing") is False
+            identity = {"to": "0x" + "00" * 19 + "04", "data": "0xabcd"}
+            assert call("eth_call", identity, "latest") == "0xabcd"
+            estimate = call("eth_estimateGas", identity, "latest")
+            assert 12000 < int(estimate, 16) < 21000, estimate
+            assert call("eth_call", dict(identity, gas=estimate)) == "0xabcd"
+            receipts = call("eth_getBlockReceipts", "latest")
+            assert len(receipts) == len(top["transactions"]) > 0
+            # The two-dimensional block gas total differs from cumulative
+            # receipt gas. These values were cross-checked against the EL RPC.
+            assert top["gasUsed"] == "0x110e898"
+            assert receipts[-1]["transactionHash"] == "0x1f9fa6baded4c61298fdbe3c1bdcaff98d5a7a1eab9b21e00ffeee861f3dcbd5"
+            assert receipts[-1]["cumulativeGasUsed"] == "0x1350c76"
+            assert receipts[-1]["gasUsed"] == "0xa333"
+            call("eth_sendRawTransaction", "0x06c0", error=-32602)
+            attrs = dict(timestamp=hex(int(top["timestamp"], 16) + 12), prevRandao=ZERO,
+                         suggestedFeeRecipient=TO, withdrawals=[], parentBeaconBlockRoot=ZERO,
+                         slotNumber=hex(int(top["slotNumber"], 16) + 1), targetGasLimit=top["gasLimit"])
+            candidate = call("engine_forkchoiceUpdatedV4", fc, attrs)
+            proposal = call("engine_getPayloadV6", candidate["payloadId"])
+            payload = proposal["executionPayload"]
+            assert payload["parentHash"] == HEAD and payload["transactions"] == []
+            inputs = [[], ZERO, proposal["executionRequests"]]
+            invalid = dict(payload, stateRoot=ZERO)
+            assert call("engine_newPayloadV5", invalid, *inputs)["status"] == "INVALID"
+            reply = call("engine_newPayloadV5", payload, *inputs)
+            assert reply["status"] == "VALID", reply
+            assert call("eth_blockNumber") == "0xc9"  # No new forkchoice yet.
+            assert call("engine_forkchoiceUpdatedV4", fc, None)["payloadStatus"]["status"] == "VALID"
+        with start(root, args.client, genesis, ["--orbit"]) as call:
+            assert call("eth_getBlockByNumber", "latest", False)["hash"] == HEAD
+            assert call("eth_getBlockByNumber", "earliest", False)["hash"] == GENESIS
+        cache = root / "blocks"
+        assert len(list(cache.glob("*.rlp"))) == 201
+        base = [args.client, "sync", "--genesis", args.genesis, "--cache", cache,
+                "--db", root / "other.sqlite", "--hash", HEAD]
+        def run(n):
+            return subprocess.run([*base, "--height", str(n)], capture_output=True, text=True)
+        assert run(202).returncode != 0
+        f = cache / (HEAD + ".rlp")
+        raw = f.read_bytes()
+        f.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+        assert run(201).returncode != 0
+        f.write_bytes(raw)
+        result = run(201)
+        assert result.returncode == 0, result.stderr
+        again = run(201)
+        assert again.returncode == 0 and "executed 0 blocks" in again.stderr
+        args_audit = [args.client, "audit", root / "other.sqlite", args.genesis]
+        report = json.loads(subprocess.check_output(args_audit))
+        assert report["latest"]["hash"] == HEAD and report["blocksAfterGenesis"] == 201
+        with sqlite3.connect(root / "other.sqlite") as db:
+            db.execute("UPDATE kv SET v=? WHERE k=?", (b"\xc0", b"r" + bytes.fromhex(HEAD[2:])))
+        db.close()
+        bad = subprocess.run(args_audit, capture_output=True, text=True)
+        assert bad.returncode != 0 and "stored receipts" in bad.stderr
+        print("Engine peer recovery, payload round trip, safe head, restart, corrupt data and resume passed")
+
+
+if __name__ == "__main__":
+    main()

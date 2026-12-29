@@ -101,13 +101,18 @@ void Database::check(int code) {
 void Database::sql(const char *q) {
     check(sqlite3_exec(db, q, nullptr, nullptr, nullptr));
 }
-Database::Database(const std::string &path) {
+Database::Database(const std::string &path, bool read_only) {
     try {
-        check(sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr));
-        sql("PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;"
-            "CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;");
+        int flags = read_only ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
+        check(sqlite3_open_v2(path.c_str(), &db, flags, nullptr));
+        if (read_only)
+            sql("BEGIN");
+        else
+            sql("PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;"
+                "CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;");
         check(sqlite3_prepare_v2(db, "SELECT v FROM kv WHERE k=?", -1, &query, nullptr));
-        check(sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv VALUES(?,?)", -1, &write, nullptr));
+        if (!read_only)
+            check(sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv VALUES(?,?)", -1, &write, nullptr));
     } catch (...) {
         sqlite3_finalize(query);
         sqlite3_finalize(write);
@@ -143,6 +148,8 @@ bytes Database::object(const std::string &k) {
     return std::move(*v);
 }
 void Database::put(const std::string &k, View v) {
+    if (!write)
+        throw Missing("read-only database");
     sqlite3_reset(write);
     check(sqlite3_bind_blob(write, 1, k.data(), int(k.size()), SQLITE_TRANSIENT));
     check(sqlite3_bind_blob(write, 2, v.data(), int(v.size()), SQLITE_TRANSIENT));
@@ -160,6 +167,8 @@ Hash Database::tag(const std::string &name) {
 }
 Header Database::start(const Json &spec, bool orbit_test) {
     chain = Chain::from_config(spec.at("config"), orbit_test);
+    if (orbit_test)
+        sql("PRAGMA cache_size=-262144; PRAGMA mmap_size=536870912;");
     auto text = spec.dump();
     auto fingerprint = keccak256({reinterpret_cast<const uint8_t *>(text.data()), text.size()});
     if (auto old = get("config")) {
@@ -234,6 +243,8 @@ Hash Database::canonical(int64_t n) {
 }
 void Database::save(const Block &b, const Result &result, const Store &s, Hash config) {
     const auto &h = b.h;
+    if (!write)
+        throw Missing("read-only database");
     sql("BEGIN IMMEDIATE");
     try {
         for (auto &[hash, value] : s.writes)
@@ -314,7 +325,7 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
             mark(height(h.number), h.hash);
             auto attached = block(h.hash);
             for (auto &tx : attached.txs)
-                mark(key('t', digest(tx)), h.hash);
+                mark(key('t', transaction_id(tx)), h.hash);
         }
         mark("latest", head.hash);
         mark("safe", a.hash);

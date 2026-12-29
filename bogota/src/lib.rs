@@ -1,0 +1,356 @@
+//! Synchronous adapter for the pinned Hegotá LEVM. No Rust type crosses the ABI.
+//! All reads use the C++ parent trie. No post-state or BAL is supplied to LEVM.
+use ethrex_common::{
+    Address, H256, U256,
+    types::{
+        AccountState, Block, ChainConfig, Code, CodeMetadata, ForkBlobSchedule, bloom_from_logs,
+    },
+};
+use ethrex_crypto::NativeCrypto;
+use ethrex_rlp::{decode::RLPDecode, encode::RLPEncode};
+use ethrex_vm::{Evm, EvmError, VmDatabase};
+use std::{
+    ffi::c_void,
+    panic::{AssertUnwindSafe, catch_unwind},
+    slice,
+    sync::{Arc, Mutex},
+};
+
+type Read = extern "C" fn(*mut c_void, u32, *const u8, usize, *mut u8, usize) -> isize;
+type Emit = extern "C" fn(*mut c_void, u32, *const u8, usize);
+
+#[derive(Clone)]
+struct Parent {
+    context: usize,
+    read: Read,
+    config: ChainConfig,
+    guard: Arc<Mutex<()>>,
+}
+impl Parent {
+    fn get(&self, what: u32, key: &[u8]) -> Result<Vec<u8>, EvmError> {
+        let _lock = self.guard.lock().map_err(|_| EvmError::DB("lock".into()))?;
+        let mut data = vec![0; 128];
+        loop {
+            let n = (self.read)(
+                self.context as *mut c_void,
+                what,
+                key.as_ptr(),
+                key.len(),
+                data.as_mut_ptr(),
+                data.len(),
+            );
+            let len = usize::try_from(n).map_err(|_| EvmError::DB("parent read".into()))?;
+            if len <= data.len() {
+                data.truncate(len);
+                return Ok(data);
+            }
+            data.resize(len, 0)
+        }
+    }
+}
+impl VmDatabase for Parent {
+    fn get_chain_config(&self) -> Result<ChainConfig, EvmError> {
+        Ok(self.config)
+    }
+    fn get_account_state(&self, address: Address) -> Result<Option<AccountState>, EvmError> {
+        let raw = self.get(0, address.as_bytes())?;
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        AccountState::decode(&raw)
+            .map(Some)
+            .map_err(|e| EvmError::DB(e.to_string()))
+    }
+    fn get_storage_slot(&self, address: Address, key: H256) -> Result<Option<U256>, EvmError> {
+        let mut k = [0; 52];
+        k[..20].copy_from_slice(address.as_bytes());
+        k[20..].copy_from_slice(key.as_bytes());
+        let raw = self.get(1, &k)?;
+        Ok(Some(U256::from_big_endian(&raw)))
+    }
+    fn get_account_code(&self, hash: H256) -> Result<Code, EvmError> {
+        Ok(Code::from_bytecode_unchecked(
+            self.get(2, hash.as_bytes())?.into(),
+            hash,
+        ))
+    }
+    fn get_code_metadata(&self, hash: H256) -> Result<CodeMetadata, EvmError> {
+        Ok(CodeMetadata {
+            length: self.get_account_code(hash)?.len() as u64,
+        })
+    }
+    fn get_block_hash(&self, n: u64) -> Result<H256, EvmError> {
+        Ok(H256::from_slice(&self.get(3, &n.to_be_bytes())?))
+    }
+}
+
+#[repr(C)]
+pub struct Call {
+    context: *mut c_void,
+    read: Read,
+    emit: Emit,
+    chain: u64,
+    target: u32,
+    maximum: u32,
+    fraction: u64,
+    deposit: [u8; 20],
+    mode: u8, // 0 block, 1 state case, 2 pool prefix, 3 call, 4 gas estimate
+    rpc: *const u8,
+    rpc_len: usize,
+}
+impl Call {
+    fn send(&self, kind: u32, data: &[u8]) {
+        (self.emit)(self.context, kind, data.as_ptr(), data.len())
+    }
+
+    fn run(&self, raw: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+        let mut config = ChainConfig {
+            chain_id: self.chain,
+            shanghai_time: Some(0),
+            cancun_time: Some(0),
+            prague_time: Some(0),
+            osaka_time: Some(0),
+            amsterdam_time: Some(0),
+            hegota_time: Some(0),
+            deposit_contract_address: Address::from(self.deposit),
+            ..Default::default()
+        };
+        config.blob_schedule.amsterdam = Some(ForkBlobSchedule {
+            target: self.target,
+            max: self.maximum,
+            base_fee_update_fraction: self.fraction,
+        });
+        let parent = Parent {
+            context: self.context as usize,
+            read: self.read,
+            config,
+            guard: Arc::default(),
+        };
+        let mut vm = Evm::new_for_l1(parent, Arc::new(NativeCrypto));
+        let block = Block::decode(raw)?;
+        if self.mode == 3 || self.mode == 4 {
+            use ethrex_vm::{ExecutionResult, backends::ExecutionGasCap};
+            let cap = if self.mode == 3 {
+                ExecutionGasCap::Lifted
+            } else {
+                ExecutionGasCap::Enforced
+            };
+            // The caller keeps the UTF-8 call object live for the duration of this call.
+            let json = unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) };
+            let tx = serde_json::from_slice(json)?;
+            match vm.simulate_tx_from_generic(&tx, &block.header, cap)? {
+                ExecutionResult::Success { output, .. } => self.send(12, &output),
+                ExecutionResult::Revert { output, .. } => self.send(13, &output),
+                ExecutionResult::Halt { reason, .. } => return Err(reason.into()),
+            }
+            return Ok(());
+        }
+        if self.mode == 2 {
+            let [tx @ ethrex_common::types::Transaction::FrameTransaction(frame)] =
+                block.body.transactions.as_slice()
+            else {
+                return Err("need one frame transaction".into());
+            };
+            let prefix = frame.validation_prefix().map_err(|e| format!("{e:?}"))?;
+            let result = vm.simulate_frame_validation_prefix(tx, &block.header, &prefix)?;
+            if !result.passed {
+                return Err(result
+                    .violation
+                    .unwrap_or_else(|| "invalid validation prefix".into())
+                    .into());
+            }
+            return Ok(());
+        }
+        let mut senders = Vec::new();
+        let mut blobs = Vec::new();
+        for tx in &block.body.transactions {
+            use ethrex_common::types::Transaction;
+            if !matches!(
+                tx,
+                Transaction::LegacyTransaction(_)
+                    | Transaction::EIP2930Transaction(_)
+                    | Transaction::EIP1559Transaction(_)
+                    | Transaction::EIP4844Transaction(_)
+                    | Transaction::EIP7702Transaction(_)
+                    | Transaction::FrameTransaction(_)
+            ) {
+                return Err("unsupported L1 transaction type".into());
+            }
+            if tx.chain_id().is_some_and(|chain| chain != self.chain) {
+                return Err("wrong chain id".into());
+            }
+            senders.push(tx.sender(&NativeCrypto)?);
+            for blob in tx.blob_versioned_hashes() {
+                blobs.extend_from_slice(blob.as_bytes())
+            }
+        }
+        if self.mode == 1 {
+            if block.body.transactions.len() != 1 {
+                return Err("state test needs one transaction".into());
+            }
+            let (receipt, _) = vm.execute_tx(
+                &block.body.transactions[0],
+                &block.header,
+                &mut 0,
+                senders[0],
+            )?;
+            self.send(10, &receipt.logs.encode_to_vec());
+        } else {
+            let (result, bal) = vm.execute_block(&block)?;
+            let bal = bal.ok_or("LEVM did not produce a BAL")?;
+            ethrex_common::validate_block_access_list_size(&block.header, &config, &bal)?;
+            self.send(1, &result.block_gas_used.to_be_bytes());
+            self.send(2, &bal.encode_to_vec());
+            self.send(3, &blobs);
+            for request in result.requests {
+                self.send(4, &request.encode().0);
+            }
+            let mut cumulative = 0;
+            let mut value = U256::zero();
+            for ((tx, receipt), sender) in block
+                .body
+                .transactions
+                .iter()
+                .zip(&result.receipts)
+                .zip(senders)
+            {
+                self.send(5, sender.as_bytes());
+                let bloom = bloom_from_logs(&receipt.logs, &NativeCrypto);
+                self.send(6, &receipt.encode_inner_with_precomputed_bloom(bloom));
+                self.send(7, bloom.as_bytes());
+                let spent = receipt
+                    .cumulative_gas_used
+                    .checked_sub(cumulative)
+                    .ok_or("receipt gas")?;
+                cumulative = receipt.cumulative_gas_used;
+                let tip = match tx {
+                    ethrex_common::types::Transaction::FrameTransaction(tx) => {
+                        let base =
+                            U256::from(block.header.base_fee_per_gas.ok_or("missing base fee")?);
+                        let blob = ethrex_common::types::calculate_base_fee_per_blob_gas(
+                            block
+                                .header
+                                .excess_blob_gas
+                                .ok_or("missing excess blob gas")?,
+                            self.fraction,
+                        );
+                        tx.fee_budget(base, blob).ok_or("fee budget")?.gas_price - base
+                    }
+                    _ => tx
+                        .effective_gas_tip(block.header.base_fee_per_gas)
+                        .ok_or("gas tip")?,
+                };
+                value += U256::from(spent) * tip;
+            }
+            self.send(8, &value.to_big_endian());
+        }
+        for a in vm.get_state_transitions()? {
+            // Fixed-width big-endian fields, followed by zero or more slot/value pairs.
+            let mut buf = Vec::with_capacity(94 + 64 * a.added_storage.len());
+            buf.extend_from_slice(a.address.as_bytes());
+            buf.push(
+                u8::from(a.removed)
+                    | (u8::from(a.removed_storage) << 1)
+                    | (u8::from(a.info.is_some()) << 2),
+            );
+            if let Some(info) = a.info {
+                buf.extend_from_slice(&info.nonce.to_be_bytes());
+                buf.extend_from_slice(&info.balance.to_big_endian());
+                buf.extend_from_slice(info.code_hash.as_bytes());
+            }
+            for (key, v) in a.added_storage {
+                buf.extend_from_slice(key.as_bytes());
+                buf.extend_from_slice(&v.to_big_endian());
+            }
+            self.send(9, &buf);
+            if let Some(code) = a.code {
+                self.send(11, code.code())
+            }
+        }
+        Ok(())
+    }
+}
+
+/// # Safety
+/// The caller holds the input, RPC bytes and callback context alive for this call. Callbacks
+/// must copy borrowed data before returning and must never unwind across the ABI.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bogota_execute(call: &Call, input: *const u8, len: usize) -> i32 {
+    let raw = unsafe { slice::from_raw_parts(input, len) };
+    match catch_unwind(AssertUnwindSafe(|| call.run(raw))) {
+        Ok(Ok(())) => 0,
+        Ok(Err(e)) => {
+            call.send(0, e.to_string().as_bytes());
+            if e.downcast_ref::<EvmError>()
+                .is_some_and(EvmError::is_local_failure)
+            {
+                2
+            } else {
+                1
+            }
+        }
+        Err(_) => 2,
+    }
+}
+
+/// Parsed fields for lookup/indexing. Never use the payload hash to index a
+/// type-6 transaction. Its identifier commits to the claim and proof length.
+#[repr(C)]
+pub struct FrameInfo {
+    hash: [u8; 32],
+    sender: [u8; 20],
+    price: [u8; 32],
+    chain: u64,
+    nonce: u64,
+    gas: u64,
+    intrinsic: u64,
+}
+
+/// # Safety
+/// The raw transaction and blob price buffers are valid for this call. The
+/// output points to a distinct, writable FrameInfo supplied by the caller.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bogota_frame(
+    input: *const u8,
+    len: usize,
+    base: u64,
+    blob: &[u8; 32],
+    admission: u8,
+    out: *mut FrameInfo,
+) -> i32 {
+    let raw = unsafe { slice::from_raw_parts(input, len) };
+    match catch_unwind(|| {
+        use ethrex_common::types::Transaction;
+        let Transaction::FrameTransaction(tx) =
+            Transaction::decode_canonical_seeded(raw, &NativeCrypto).ok()?
+        else {
+            return None;
+        };
+        tx.validate_static_constraints().ok()?;
+        if admission != 0 {
+            if !tx.blob_versioned_hashes.is_empty() {
+                return None;
+            }
+            tx.validation_prefix().ok()?;
+        }
+        let price = tx
+            .fee_budget(U256::from(base), U256::from_big_endian(blob))?
+            .gas_price;
+        Some(FrameInfo {
+            hash: tx.compute_tx_hash().ok()?.0,
+            sender: tx.sender.0,
+            price: price.to_big_endian(),
+            chain: tx.chain_id,
+            nonce: tx.nonce,
+            gas: tx.max_gas(),
+            intrinsic: tx.intrinsic_gas(),
+        })
+    }) {
+        Ok(Some(value)) => {
+            unsafe { out.write(value) };
+            0
+        }
+        Ok(None) => 1,
+        Err(_) => 2,
+    }
+}

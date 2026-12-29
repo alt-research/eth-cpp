@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "bogota.hpp"
 #include <atomic>
 #include "interpreter.hpp"
 #include <filesystem>
@@ -39,6 +40,25 @@ void transaction_case(const Json &test, const std::string &fork, const Json &exp
                                  {"baseFeeUpdateFraction", blob.base_fee_update_fraction}};
     auto rev = state_rules(fork, cfg, 0).rev;
     auto raw = data_of(test.at("txbytes"));
+#ifdef ETHCPP_BOGOTA
+    if (fork == "Bogota" && !raw.empty() && raw.front() == 6) {
+        FrameInfo info;
+        try {
+            info = frame_info(raw);
+            require(info.chain == 1, "chain id");
+        } catch (const Invalid &) {
+            if (expected.contains("exception"))
+                return;
+            throw;
+        }
+        require(!expected.contains("exception"), "unexpectedly accepted frame transaction");
+        require(info.hash == field<Hash>(expected.at("hash")) &&
+                    info.sender == field<Address>(expected.at("sender")),
+                "frame transaction hash or sender");
+        require(info.intrinsic == u64(expected.at("intrinsicGas")), "frame intrinsic gas");
+        return;
+    }
+#endif
     Transaction tx;
     int64_t intrinsic = 0;
     try {
@@ -120,6 +140,16 @@ void state_case(const Json &test, const Json &expected, const Rules &rules) {
     auto root = allocate(store, test.at("pre"));
     World world(store, root);
     TestHistory history;
+#ifdef ETHCPP_BOGOTA
+    if (rules.bogota) {
+        Block b;
+        static_cast<BlockInfo &>(b.h) = h;
+        b.h.rev = Revision::AMSTERDAM;
+        b.h.blob_gas_used = 0;
+        b.txs.push_back(data_of(expected.at("txbytes")));
+        return bogota_state_case(store, history, root, b, rules.blob, expected);
+    }
+#endif
     std::optional<Transaction> tx;
     try {
         tx = signed_transaction(data_of(expected.at("txbytes")), rules.rev);

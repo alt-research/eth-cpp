@@ -5,6 +5,7 @@ namespace eth {
 struct Rules {
     Revision rev;
     BlobParams blob;
+    bool bogota = false;
 };
 struct Chain {
     uint64_t id = 1;
@@ -49,6 +50,16 @@ struct History : BlockHashes {
     Hash get_block_hash(int64_t n) const noexcept override;
     void check() const;
 };
+Hash transaction_id(View raw);
+#ifdef ETHCPP_BOGOTA
+struct FrameInfo {
+    Hash hash;
+    Address sender;
+    uint8_t price[32];
+    uint64_t chain, nonce, gas, intrinsic;
+};
+FrameInfo frame_info(View, const Header * = nullptr, bool admission = false);
+#endif
 Transaction signed_transaction(View raw, Revision rev = Revision::PARIS);
 struct Result {
     uint256 value{};

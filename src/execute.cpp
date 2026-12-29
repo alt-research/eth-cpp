@@ -1,4 +1,4 @@
-#include "block.hpp"
+#include "bogota.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
 #include <atomic>
@@ -92,6 +92,10 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     const bool amsterdam = h.rev >= Revision::AMSTERDAM;
     if (h.rev >= Revision::CANCUN)
         h.blob_base_fee = compute_blob_gas_price(bp, *h.excess_blob_gas);
+#ifdef ETHCPP_BOGOTA
+    if (c.at(h.timestamp).bogota)
+        return execute_bogota(store, history, parent, block, c, jobs, build);
+#endif
     // As in Ethrex's early sender recovery, prioritize the canonical prefix.
     // Each worker owns a disjoint slice. The caller alone mutates EVM state.
     // Keep the original barrier for builders and Engine side-input checks.
@@ -177,8 +181,13 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
                 continue;
             throw Invalid("tx " + std::to_string(i) + " " + err->message());
         }
+        std::optional<Vouches> vouches;
+        if (c.orbit_devnet_1)
+            vouches.emplace();
         auto r = transition(world, env, hashes, tx, h.rev, vm, context,
                             std::get<TransactionProperties>(valid));
+        if (vouches)
+            vouches->apply(r.state_diff);
         apply(receipts.size() + 1, r.state_diff);
         if (build) {
             selected.push_back(std::move(block.txs[i]));

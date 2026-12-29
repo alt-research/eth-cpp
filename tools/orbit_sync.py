@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Sync the published orb-devnet-1 chain from RLPx peers, anchored by fork choice."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import ipaddress
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+import orbit
+
+DORA = "https://dora.orb-devnet-1.ethpandaops.io/clients/execution"
+BEACON = "https://beacon.orb-devnet-1.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/"
+BOOTNODES = orbit.GENESIS.rsplit("/", 2)[0] + "/bootnodes.yaml"
+BOOTNODES_SHA256 = "41f37e52d8fee3f99d1e6e1c527e88814aa080c05259c0e751e862fe399cbd6f"
+GETH = Path(__file__).resolve().parents[1] / ".cache/refs/go-ethereum"
+
+
+def peers(data):
+    # Take only the published EL listeners. Dora also displays ephemeral
+    # source ports for incoming connections. Never dial those.
+    valid = set()
+    for match in re.finditer(rb'enode://[0-9a-fA-F]{128}@([0-9.]+):30303\b', data):
+        try:
+            ip = ipaddress.IPv4Address(match[1].decode())
+        except ipaddress.AddressValueError:
+            continue
+        if ip.is_global and not ip.is_multicast:
+            valid.add(match[0].decode())
+    return sorted(valid)
+
+
+def discover(transport):
+    config = orbit.download(BOOTNODES)
+    if hashlib.sha256(config).hexdigest() != BOOTNODES_SHA256:
+        raise ValueError("incorrect orb-devnet-1 bootnodes file")
+    seeds = re.findall(r"^\s*enode: (enode://\S+)", config.decode(), re.MULTILINE)
+    if not seeds:
+        raise ValueError("missing execution bootnodes")
+    result = subprocess.check_output([transport, "--discover", *seeds], text=True, timeout=30)
+    nodes = []
+    for node in result.splitlines():
+        match = re.fullmatch(r"enode://[0-9a-fA-F]{128}@([0-9.]+):[0-9]+(?:\?discport=[0-9]+)?", node)
+        if match:
+            ip = ipaddress.IPv4Address(match[1])
+            if ip.is_global and not ip.is_multicast:
+                nodes.append(node)
+    print(f"discv4 returned {len(nodes)} public EL candidates", file=sys.stderr)
+    return nodes
+
+
+def snapshot():
+    method = "eth_getBlockByNumber"
+    chain, origin, final, safe, head = orbit.batch([("eth_chainId", [])] +
+        [(method, [tag, False]) for tag in ("0x0", "finalized", "safe", "latest")])
+    if int(chain, 16) != 708091751 or origin["hash"] != orbit.ANCHOR:
+        raise ValueError("wrong chain ID or genesis")
+    def summary(block):
+        return {k: block[k] for k in ("number", "hash", "stateRoot", "slotNumber")}
+    if not int(final["number"], 16) <= int(safe["number"], 16) <= int(head["number"], 16):
+        raise ValueError("inconsistent forkchoice heights")
+    return dict(observed=datetime.now(timezone.utc).isoformat(), genesis=orbit.ANCHOR,
+                finalized=summary(final), safe=summary(safe), latest=summary(head))
+
+
+def check_beacon(checkpoint):
+    slot = int(checkpoint["slotNumber"], 16)
+    envelope = json.loads(orbit.download(BEACON + str(slot)))
+    payload = envelope["data"]["message"]["payload"]
+    if (envelope["execution_optimistic"] or not envelope["finalized"] or
+            payload["block_hash"] != checkpoint["hash"] or payload["state_root"] != checkpoint["stateRoot"] or
+            int(payload["block_number"]) != int(checkpoint["number"], 16) or int(payload["slot_number"]) != slot):
+        raise ValueError("finalized beacon envelope disagrees with execution RPC")
+    print(f"Beacon API confirmed finalized execution block {int(payload['block_number'])} at slot {slot}",
+          file=sys.stderr)
+
+
+def prepare(args):
+    args.data.mkdir(parents=True, exist_ok=True)
+    spec = args.data / "genesis.json"
+    raw = spec.read_bytes() if spec.exists() else orbit.download(orbit.GENESIS)
+    if hashlib.sha256(raw).hexdigest() != orbit.SPEC_SHA256:
+        raise ValueError("incorrect orb-devnet-1 genesis file")
+    if not spec.exists():
+        orbit.save(spec, raw)
+    if not args.transport:
+        args.transport = args.client.resolve().with_name("eth-rlpx")
+        source = Path(__file__).resolve().parent / "geth/rlpx/main.go"
+        root = source.parents[3]
+        expected = dict(line.split() for line in (root / "references.lock").read_text().splitlines())
+        if not (GETH / ".git").exists():
+            subprocess.run([sys.executable, root / "tools/references.py", "--only", "ethereum/go-ethereum"],
+                           check=True, stdout=sys.stderr)
+        rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=GETH, text=True).strip()
+        if rev != expected["ethereum/go-ethereum"] or subprocess.check_output(
+                ["git", "status", "--porcelain"], cwd=GETH):
+            raise ValueError("transport build needs the clean, pinned go-ethereum checkout")
+        subprocess.run(["go", "build", "-mod=readonly", "-o", args.transport, source], cwd=GETH, check=True)
+    if not args.peers:
+        args.peers = args.data / "peers.txt"
+        available = discover(args.transport) if args.discv4 else []
+        try:
+            directory = peers(orbit.download(DORA))
+            available.extend(node for node in directory if node not in available)
+        except OSError:
+            if not available:
+                raise
+        if not available:
+            raise ValueError("no public EL listeners, supply --peers FILE")
+        orbit.save(args.peers, ("\n".join(available) + "\n").encode())
+    return spec
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("client", type=Path)
+    p.add_argument("--data", type=Path, default=Path(".cache/orbit-node"))
+    p.add_argument("--cache", type=Path, help="hash-indexed raw blocks, defaults to DATA/blocks")
+    p.add_argument("--jobs", type=int, default=4)
+    sources = p.add_mutually_exclusive_group()
+    sources.add_argument("--discv4", action="store_true",
+                         help="query published UDP bootnodes before trying Dora listeners")
+    sources.add_argument("--peers", type=Path, help="one complete enode or ENR per line, defaults to Dora")
+    p.add_argument("--transport", type=Path, help="already built eth-rlpx executable")
+    p.add_argument("--audit", action="store_true", help="recheck the saved canonical chain and report totals")
+    p.add_argument("--rounds", type=int, default=6, help="bounded catch-up attempts")
+    args = p.parse_args()
+    if not 1 <= args.jobs <= 64 or args.rounds < 1:
+        p.error("expected positive rounds and 1 to 64 jobs")
+    spec = prepare(args)
+    for attempt in range(args.rounds):
+        snap = snapshot()
+        tip = snap["latest"]
+        number = int(tip["number"], 16)
+        print(f"{snap['observed']} targeting {number} {tip['hash']}", file=sys.stderr)
+        cmd = [args.client.resolve(), "sync", "--genesis", spec, "--cache", args.cache or args.data / "blocks",
+               "--db", args.data / "chain.sqlite", "--transport", args.transport, "--peers", args.peers,
+               "--jobs", str(args.jobs), "--height", str(number), "--hash", tip["hash"],
+               "--safe", snap["safe"]["hash"], "--finalized", snap["finalized"]["hash"]]
+        subprocess.run(cmd, check=True)
+        current = orbit.batch([("eth_getBlockByNumber", [tag, False]) for tag in (tip["number"], "latest")])
+        if all(block["hash"] == tip["hash"] for block in current):
+            snap["rechecked"] = datetime.now(timezone.utc).isoformat()
+            check_beacon(snap["finalized"])
+            if args.audit:
+                result = json.loads(subprocess.check_output(
+                    [args.client.resolve(), "audit", args.data / "chain.sqlite", spec]))
+                for name in ("genesis", "finalized", "safe", "latest"):
+                    if snap[name] != result[name]:
+                        raise ValueError("database disagrees with " + name)
+                snap.update(result)
+                print(f"Audited {result['blocksAfterGenesis']} blocks after genesis, "
+                      f"{result['transactions']} transactions, {result['gasUsed']} gas", file=sys.stderr)
+            orbit.save(args.data / "synced.json", (json.dumps(snap, indent=2) + "\n").encode())
+            print(f"{snap['rechecked']} latest execution block {number} matched {tip['hash']}", file=sys.stderr)
+            return
+        if attempt + 1 < args.rounds:
+            time.sleep(0.2)
+    raise ValueError("head moved during every catch-up round, rerun to resume")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        sys.exit(str(exc))

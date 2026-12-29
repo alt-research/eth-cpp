@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "bogota.hpp"
 #include <iostream>
 #include <unordered_set>
 namespace eth {
@@ -23,7 +24,7 @@ unsigned get_version(R rev) {
 Json transactions(const Block &b, bool raw) {
     auto a = Json::array();
     for (auto &tx : b.txs)
-        a.push_back(raw ? hex_data(tx) : hex_data(digest(tx)));
+        a.push_back(raw ? hex_data(tx) : hex_data(transaction_id(tx)));
     return a;
 }
 Json withdrawals(const Header &h) {
@@ -78,8 +79,11 @@ Json payload(const Block &b, const Result &r) {
     return out;
 }
 } // namespace
-Node::Node(const std::string &path, const Json &spec, unsigned workers) : db(path), jobs(workers) {
-    auto first = db.start(spec);
+Node::Node(const std::string &path, const Json &spec, unsigned workers, bool orbit)
+    : db(path), jobs(workers) {
+    auto first = db.start(spec, orbit);
+    if (orbit)
+        require(first.hash == orbit_genesis, "wrong Orbit allocation");
     std::cerr << "chain " << db.chain.id << " genesis " << hex_data(first.hash) << " head "
               << hex_data(db.tag("latest")) << '\n';
 }
@@ -139,9 +143,9 @@ void Node::pool_remove(const Block &b) {
         return;
     std::unordered_set<Hash> included;
     for (auto &tx : b.txs)
-        included.insert(digest(tx));
+        included.insert(transaction_id(tx));
     std::erase_if(pool, [&](auto &tx) {
-        if (!included.contains(digest(tx)))
+        if (!included.contains(transaction_id(tx)))
             return false;
         pool_bytes -= tx.size();
         return true;
@@ -188,7 +192,24 @@ Json Node::build(const Header &p, const Json &a, unsigned version) {
     auto history = db.history(p);
     auto store = db.state();
     b.txs.assign(pool.begin(), pool.end());
-    auto r = execute(store, history, p, b, db.chain, jobs, true);
+    // A pool entry can become invalid between admission and proposal. LEVM
+    // validates an entire candidate at once. Bound retries logarithmically
+    // and rebuild each smaller candidate from the unmodified parent.
+    Result r;
+    const auto initial = h;
+    for (;;) {
+        try {
+            r = execute(store, history, p, b, db.chain, jobs, true);
+            break;
+        } catch (const Invalid &) {
+            if (!rule.bogota || b.txs.empty())
+                throw;
+            b.txs.resize(b.txs.size() / 2);
+            h = initial;
+            store = db.state();
+            history = db.history(p);
+        }
+    }
     const auto id = hex_data({h.hash.bytes, 8});
     pending.emplace_back(id, Json::array({get_version(h.rev), payload(b, r)}));
     if (pending.size() > 8)
@@ -200,8 +221,17 @@ Json Node::choose(const Json &params, unsigned version) {
     auto &a = params.at(1);
     auto head = field<Hash>(f.at("headBlockHash"));
     Json response = {{"payloadStatus", status("SYNCING")}, {"payloadId", nullptr}};
-    if (!db.has(head))
+    if (!db.has(head)) {
+        require(head != Hash{}, "zero head");
+        if (sync_target() != head) {
+            sync_start = sync_current = db.header(db.tag("latest")).number;
+            sync_height.reset();
+        }
+        wanted = f;
+        wanted_version = version;
         return response;
+    }
+    wanted = nullptr;
     auto h = db.header(head);
     // A stale FCU on a finalized ancestor must never initiate a build.
     if (h.number < db.header(db.tag("finalized")).number && db.canonical(h.number) == head) {
@@ -212,7 +242,7 @@ Json Node::choose(const Json &params, unsigned version) {
         auto removed =
             db.choose(h, field<Hash>(f.at("safeBlockHash")), field<Hash>(f.at("finalizedBlockHash")));
         for (auto &tx : removed) {
-            if (tx.front() == 3 || db.transaction_block(digest(tx)) != Hash{})
+            if (tx.front() == 3 || db.transaction_block(transaction_id(tx)) != Hash{})
                 continue;
             try {
                 request("eth_sendRawTransaction", Json::array({hex_data(tx)}));
@@ -317,6 +347,15 @@ Json Node::request(const std::string &method, const Json &params) {
         return qty(db.chain.id);
     if (method == "net_version")
         return std::to_string(db.chain.id);
+    if (method == "eth_syncing") {
+        if (wanted.is_null())
+            return false;
+        // FCU supplies only a hash. Until we have the headers there is no
+        // trusted target height. Never report a peer's advertised range.
+        return Json{{"startingBlock", qty(sync_start)},
+                    {"currentBlock", qty(sync_current)},
+                    {"highestBlock", sync_height ? Json(qty(*sync_height)) : Json(nullptr)}};
+    }
     if (method == "eth_blockNumber")
         return qty(db.header(db.tag("latest")).number);
     if (method == "eth_getTransactionReceipt" || method == "eth_getTransactionByHash")
@@ -334,20 +373,31 @@ Json Node::request(const std::string &method, const Json &params) {
         auto raw = data_of(params.at(0));
         require(raw.size() <= 131072 && pool_bytes + raw.size() < 7000000 && pool.size() < 4096,
                 "pool limit");
-        auto tx = signed_transaction(raw);
-        require(tx.type != Transaction::Type::blob, "blob sidecars unavailable");
-        require(!tx.chain_id_protected() || tx.chain_id == db.chain.id, "wrong chain id");
         auto head = db.header(db.tag("latest"));
         auto store = db.state();
         World state(store, head.state_root);
         if (head.rev >= R::CANCUN)
             head.blob_base_fee =
                 compute_blob_gas_price(db.chain.at(head.timestamp).blob, *head.excess_blob_gas);
-        auto check = validate_transaction(state, head, tx, head.rev, head.gas_limit, head.gas_limit, 0);
-        state.check();
-        if (auto err = std::get_if<std::error_code>(&check))
-            throw RpcError(-32000, err->message());
-        auto hash = hex_data(digest(raw));
+#ifdef ETHCPP_BOGOTA
+        if (!raw.empty() && raw.front() == 6) {
+            auto rules = db.chain.at(head.timestamp);
+            require(rules.bogota, "premature frame transaction");
+            auto history = db.history(head);
+            validate_frame(store, history, head, rules.blob, raw);
+        } else
+#endif
+        {
+            auto tx = signed_transaction(raw, head.rev);
+            require(tx.type != Transaction::Type::blob, "blob sidecars unavailable");
+            require(!tx.chain_id_protected() || tx.chain_id == db.chain.id, "wrong chain id");
+            auto check =
+                validate_transaction(state, head, tx, head.rev, head.gas_limit, head.gas_limit, 0);
+            state.check();
+            if (auto err = std::get_if<std::error_code>(&check))
+                throw RpcError(-32000, err->message());
+        }
+        auto hash = hex_data(transaction_id(raw));
         if (std::find(pool.begin(), pool.end(), raw) == pool.end()) {
             pool_bytes += raw.size();
             pool.push_back(std::move(raw));

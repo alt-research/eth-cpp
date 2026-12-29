@@ -34,6 +34,13 @@ def sync(line):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--directory", type=Path, default=ROOT / ".cache" / "refs")
+    p.add_argument("--only", action="append", help="materialize only this OWNER/REPO")
     args = p.parse_args()
+    lines = (ROOT / "references.lock").read_text().splitlines()
+    if args.only:
+        unknown = set(args.only) - {line.split()[0] for line in lines}
+        if unknown:
+            p.error("unknown references " + ", ".join(sorted(unknown)))
+        lines = [line for line in lines if line.split()[0] in args.only]
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(sync, (ROOT / "references.lock").read_text().splitlines()))
+        list(pool.map(sync, lines))

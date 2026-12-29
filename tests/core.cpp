@@ -1,4 +1,4 @@
-#include "block.hpp"
+#include "node.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
 #include <test/state/host.hpp>
@@ -6,6 +6,36 @@
 #include <map>
 #include <random>
 namespace eth {
+#ifdef ETHCPP_BOGOTA
+void frame_rpc_tests() {
+    Address sender{};
+    sender.bytes[19] = 0x42;
+    auto limits = rlp::encode_tuple(uint64_t{10000}, uint64_t{123});
+    auto frame = list(unhex("0x028080") + limits + unhex("0x80") + rlp::encode(unhex("0xabcdef")));
+    auto fees = rlp::encode_tuple(uint64_t{5000000}, uint64_t{3});
+    auto raw = unhex("0x06") +
+               list(unhex("0x01c080") + rlp::encode(sender) + list(frame + frame) + fees + list({}));
+    Block block;
+    block.h.base_fee = 2;
+    block.txs.push_back(raw);
+    auto tx = tx_json(raw, &block.h);
+    require(tx.at("hash") == hex_data(transaction_id(raw)) && tx.at("frames").size() == 2 &&
+                tx.at("gasPrice") == "0x5" && tx.at("frames").at(0).at("data") == "0xabcdef" &&
+                tx.at("frames").at(1).at("stateGas") == "0x7b",
+            "frame fields");
+    auto event = list(rlp::encode(sender) + list({}) + rlp::encode(unhex("0xab")));
+    auto success = list(unhex("0x01") + limits + list(event));
+    auto failed = list(unhex("0x80c28080c0"));
+    auto receipt = unhex("0x06") +
+                   list(rlp::encode(uint64_t{30000}) + rlp::encode(sender) + list(success + failed));
+    auto row = receipt_list(block, list(rlp::encode(receipt)), {}, 0);
+    auto &parts = row.at("frameReceipts");
+    require(row.at("status") == "0x0" && row.at("payer") == hex_data(sender) &&
+                parts.at(0).at("gasUsed") == qty(10123) && parts.at(0).at("logs") == row.at("logs") &&
+                parts.at(1).at("logs").empty() && row.at("logs").at(0).at("logIndex") == "0x0",
+            "frame logs and gas");
+}
+#endif
 void orbit_precompile_tests() {
     // geth core/vm/testdata/precompiles/ecRecover.json, ValidKey.
     auto input = unhex("18c547e4f7b0f325ad1e56f57e26c745b09a3e503d86e00e5255ff7f715d3d1c"
@@ -280,6 +310,9 @@ void invalid_encodings() {
 }
 } // namespace eth
 int main() try {
+#ifdef ETHCPP_BOGOTA
+    eth::frame_rpc_tests();
+#endif
     eth::orbit_precompile_tests();
     eth::writeback_tests();
     eth::history_tests();

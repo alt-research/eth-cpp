@@ -53,13 +53,13 @@ def extended_genesis():
 
 
 @contextmanager
-def start(directory, client=None, genesis=None):
+def start(directory, client=None, genesis=None, extra=()):
     path = Path(__file__).with_name("genesis.json")
     if genesis is not None:
         path = directory / "test-genesis.json"
         path.write_text(json.dumps(genesis))
     cmd = [client or sys.argv[1], "serve", "--genesis", str(path), "--data", str(directory), "--port", "0"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
+    proc = subprocess.Popen([*cmd, *extra], stdout=subprocess.PIPE, text=True)
     try:
         line = proc.stdout.readline()
         assert line.startswith("listening"), line

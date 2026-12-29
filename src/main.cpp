@@ -10,8 +10,14 @@
 namespace eth {
 int run(int argc, char **argv) {
     if (argc < 2)
-        throw Invalid("use replay, orbit, fixtures or serve");
+        throw Invalid("use replay, sync, audit, orbit, fixtures or serve");
     std::string cmd = argv[1];
+    if (cmd == "audit") {
+        require(argc == 4, "usage: eth-cpp audit DB GENESIS");
+        return audit_orbit(argv[2], argv[3]);
+    }
+    if (cmd == "sync")
+        return sync_chain(argc, argv);
     if (cmd == "serve")
         return serve(argc, argv);
     std::vector<std::string> paths;

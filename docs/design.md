@@ -5,10 +5,14 @@
 1. [block.cpp](../src/block.cpp) decodes header and body RLP or reconstructs the header from an Engine payload. It selects the revision and blob schedule, checks the parent, timestamp, gas, base fee and fork-specific fields.
 2. [execute.cpp](../src/execute.cpp) reconstructs the signing preimage of each transaction and recovers senders with libsecp256k1. It checks ordered transaction and withdrawal commitments, versioned hashes when supplied, and the available gas budgets.
 3. Block-start system calls, transaction transitions, finalization and request handling use the pinned evmone state library. Transactions execute in order. Each successful transition produces an overlay for later transactions. The block pipeline checks gas, receipt root, bloom, state root, requests and the Amsterdam block access list commitment as applicable.
-4. [database.cpp](../src/database.cpp) persists only a validated block's new objects, encoded block, header, receipts, verified transaction senders and available access list in a SQLite WAL transaction. Validation alone leaves the head unchanged. An unknown parent yields `SYNCING`. The caller must supply the missing blocks and retry.
+4. [database.cpp](../src/database.cpp) persists only a validated block's new objects, encoded block, header, receipts, verified transaction senders and available access list in a SQLite WAL transaction. Validation alone leaves the head unchanged. An unknown parent yields `SYNCING`. An Orbit server configured with peers can recover missing ancestry after a fork-choice update. Other configurations require the caller to provide missing blocks.
 5. Fork choice walks back to a canonical ancestor, checks branch membership of the supplied checkpoints and rejects forks that would replace the current finalized checkpoint. It updates canonical heights, transaction locations and latest, safe and finalized labels atomically. A stale head below finality on the existing branch cannot start a build. A valid update on the same branch can move the finalized label back. Detached transactions are considered for reinsertion into the local pool. A transaction index lookup rechecks canonical membership.
 
 The persistent node requires a post-Merge genesis. Its configuration fingerprint prevents reopening the database under an accidentally changed genesis. The database retains historical and side-branch data and grows without pruning. RPC execution is serialized. The in-memory FIFO pool accepts signed, currently executable non-blob transactions and has no gossip, fee market or persistent queue. Proposals are synchronous. Only the most recent eight proposals remain available.
+
+The optional [Bogota backend](../src/bogota.cpp) replaces the evmone transition for the Hegotá devnet 1 fork. Its pinned Rust VM supplies state changes, execution requests, gas, receipts, the access list and senders. The C++ code computes trie roots, validates commitments and controls persistence. A failed parent read or VM infrastructure error is a local failure. It must never mark a valid block invalid.
+
+[Peer retrieval](../src/sync.cpp) starts from an explicit target or an authenticated fork-choice request. Only a complete, validated branch may change the local head. The background worker takes the node lock for individual database operations and block imports. Network waits run outside the lock. A superseding fork choice cancels activation of the earlier request. See [Orbit](orbit.md) for usage and the trust model.
 
 ## State and replay
 
@@ -31,7 +35,7 @@ The server accepts authenticated JSON-RPC POST requests at `/`, with a 32 MiB re
 | Area | Implemented entry points |
 | --- | --- |
 | Engine | `exchangeCapabilities`, `newPayloadV1–V5`, `forkchoiceUpdatedV1–V4`, `getPayloadV1–V6`, `getPayloadBodiesByHashV1–V2`, `getPayloadBodiesByRangeV1–V2` with the `engine_` prefix |
-| Chain | `web3_clientVersion`, `net_version`, `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getBlockByHash` |
+| Chain | `web3_clientVersion`, `net_version`, `eth_chainId`, `eth_blockNumber`, `eth_syncing`, `eth_getBlockByNumber`, `eth_getBlockByHash` |
 | State | `eth_getBalance`, `eth_getCode`, `eth_getStorageAt`, `eth_getTransactionCount`, `eth_getProof`, `eth_call`, `eth_estimateGas` |
 | Transactions | `eth_sendRawTransaction`, `eth_getTransactionByHash`, `eth_getTransactionReceipt`, `eth_getBlockReceipts`, `eth_getLogs` |
 | Export | `debug_getRawBlock`, `debug_getRawHeader`, `debug_getRawReceipts`, `debug_executionWitness` |
@@ -58,4 +62,4 @@ The [performance notes](performance.md) link the implementations that informed t
 
 ## Scope still open
 
-The replay presets use pinned post-Merge mainnet, Sepolia and Hoodi schedules through Amsterdam. Historical fixtures provide earlier fork contexts. The project does not verify Ethash seals, reconstruct mainnet from its original genesis, implement complete Hegotá/Bogota rules or establish consensus finality independently. The [isolated Orbit comparison](orbit.md) handles a subset of development-fork rules and is unavailable through the Engine server. Unsupported forks must be kept out of service. Fixed-width header and transaction fields follow the embedded state library's limits. Further work includes peer networking and sync, durable pruning, blob propagation, complete RPC semantics and independent live consensus-client testing.
+The replay presets use pinned post-Merge mainnet, Sepolia and Hoodi schedules through Amsterdam. Historical fixtures provide earlier fork contexts. The project does not verify Ethash seals, reconstruct mainnet from its original genesis or establish consensus finality independently. The Bogota path targets one devnet specification. Fixed-width header and transaction fields follow the embedded state library's limits. Further work includes general peer sync, durable pruning, blob propagation, complete RPC semantics and independent live consensus-client testing.

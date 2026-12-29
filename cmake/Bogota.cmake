@@ -1,0 +1,21 @@
+# The fork-specific VM is optional. Existing builds keep the C++ evmone path.
+find_program(CARGO cargo REQUIRED)
+source_tree(ethrex lambdaClass/ethrex 4ee3793b10c305a519d10958c0822286b0fba4cd ddcc8b4674c7acd065b2264d571a4ce274a0f176897bac1601553a1766ddc1ce)
+set(adapter "${CMAKE_CURRENT_BINARY_DIR}/bogota")
+configure_file(bogota/Cargo.toml.in "${adapter}/Cargo.toml" @ONLY)
+configure_file(bogota/Cargo.lock "${adapter}/Cargo.lock" COPYONLY)
+configure_file(bogota/src/lib.rs "${adapter}/src/lib.rs" COPYONLY)
+set(library "${adapter}/target/release/libbogota_vm.a")
+add_custom_command(OUTPUT "${library}"
+    COMMAND "${CARGO}" build --locked --release --manifest-path "${adapter}/Cargo.toml"
+        --target-dir "${adapter}/target" --jobs 6
+    DEPENDS "${adapter}/Cargo.toml" "${adapter}/Cargo.lock" "${adapter}/src/lib.rs"
+    VERBATIM)
+add_custom_target(bogota_vm DEPENDS "${library}")
+add_dependencies(execution bogota_vm)
+target_sources(execution PRIVATE src/bogota.cpp)
+target_compile_definitions(execution PUBLIC ETHCPP_BOGOTA=1)
+target_link_libraries(execution PRIVATE "${library}" ${CMAKE_DL_LIBS})
+if(APPLE)
+    target_link_libraries(execution PRIVATE "-framework Security" "-framework CoreFoundation")
+endif()

@@ -4,7 +4,7 @@ See [performance changes](performance.md) for the subsequent replay, Engine and 
 
 Measured 29 December 2026. The benchmark source revision is [fb860ef](https://github.com/jiayaoqijia/eth-cpp/commit/fb860ef37b18a3081ff453c6d83b0c728d54ea9b). The six-suite run used the client sources in [19a7a38](https://github.com/jiayaoqijia/eth-cpp/commit/19a7a38), which add the transaction and sync drivers, execution witness export and historical signature rules.
 
-The [Orbit build](https://github.com/jiayaoqijia/eth-cpp/commit/c9109aaee1b1eae3bd448b4fd806534223fb068f) repeated all six suites on Linux with zero failures or skips. The 767 mainnet and 64 Sepolia successes matched previous height, hash and gas records. The same four incomplete witnesses remained unchecked. The [128-block Orbit replay](orbit.md) is a separate execution check outside the fixture counts.
+The [Orbit build](https://github.com/jiayaoqijia/eth-cpp/commit/c9109aaee1b1eae3bd448b4fd806534223fb068f) repeated all six suites on Linux with zero failures or skips. The 767 mainnet and 64 Sepolia successes matched previous height, hash and gas records. The same four incomplete witnesses remained unchecked. The initial 128-block comparison has since been extended to [genesis-to-head peer sync and Hegotá conformance](orbit.md).
 
 ## Execution fixtures
 
@@ -39,7 +39,7 @@ Native Release builds passed CTest on arm64 macOS and x86-64 Linux. AddressSanit
 | Mainnet 26,687,119–26,687,265 | 147 | 0 | 0 |
 | Sepolia witnesses | 64 | 0 | 3 |
 
-All 620 manifest heights, hashes and gas counts matched `eth-rattle/docs/mainnet-blocks.csv`. The extra historical witness at 21,304,397 lacked a required trie object. The Sepolia witnesses at 12,371,243, 12,371,263 and 12,371,283 also lacked trie data. Replay returned a failure status for incomplete inputs. The remaining rows describe successful execution against the supplied parents. They have no independent consensus-chain anchor in this test. The Hoodi genesis hash computed from a local genesis file matched Geth's `0xbbe312868b376a3001692a646dd2d7d1e4406380dfd86b98aa8a34d1557c971b`. No Hoodi sync or Hegotá validation is claimed.
+All 620 manifest heights, hashes and gas counts matched `eth-rattle/docs/mainnet-blocks.csv`. The extra historical witness at 21,304,397 lacked a required trie object. The Sepolia witnesses at 12,371,243, 12,371,263 and 12,371,283 also lacked trie data. Replay returned a failure status for incomplete inputs. The remaining rows describe successful execution against the supplied parents. They have no independent consensus-chain anchor in this test. The Hoodi genesis hash computed from a local genesis file matched Geth's `0xbbe312868b376a3001692a646dd2d7d1e4406380dfd86b98aa8a34d1557c971b`. These older witness checks cover neither Hoodi sync nor Hegotá. See the [Orbit results](orbit.md) for the later Hegotá run.
 
 ```sh
 python3 tools/check_replay.py build/eth-cpp .cache/refs/eth-rattle/docs/mainnet-blocks.csv blocks/ old/ --jobs 6

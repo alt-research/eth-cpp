@@ -7,6 +7,32 @@ namespace {
 // has no debug_getRawBlock. Check each hash before using any transaction.
 bytes envelope(const Json &tx) {
     auto type = u64(tx.at("type"));
+#ifdef ETHCPP_BOGOTA
+    if (type == 6) {
+        bytes frames, blobs;
+        for (auto &f : tx.at("frames")) {
+            bytes target;
+            if (f.contains("target") && !f.at("target").is_null())
+                target = rlp::encode(field<Address>(f.at("target")));
+            else
+                target.push_back(0x80);
+            frames += list(rlp::encode(u64(f.at("mode"))) + rlp::encode(u64(f.at("flags"))) + target +
+                           rlp::encode_tuple(u64(f.at("executionGas")), u64(f.at("stateGas"))) +
+                           rlp::encode(quantity(f.at("value"))) + rlp::encode(data_of(f.at("data"))));
+        }
+        if (tx.contains("blobVersionedHashes"))
+            for (auto &hash : tx.at("blobVersionedHashes"))
+                blobs += rlp::encode(field<Hash>(hash));
+        auto raw =
+            list(rlp::encode(u64(tx.at("chainId"))) + list({}) + rlp::encode(u64(tx.at("nonce"))) +
+                 rlp::encode(field<Address>(tx.at("from"))) + list(frames) +
+                 rlp::encode_tuple(quantity(tx.at("maxFee")), quantity(tx.at("maxPriorityFeePerGas"))) +
+                 list(blobs));
+        raw.insert(raw.begin(), 6);
+        require(transaction_id(raw) == field<Hash>(tx.at("hash")), "frame transaction hash mismatch");
+        return raw;
+    }
+#endif
     if (type > 4)
         throw Missing("unsupported Orbit transaction type " + qty(type));
     bytes body;
@@ -82,11 +108,10 @@ Block rpc_block(const Json &j, const Chain &chain) {
 } // namespace
 
 int orbit_replay(const std::string &genesis, const std::vector<std::string> &paths, unsigned jobs) {
-    // Test-only commitment comparison. Never start an Engine server with this
-    // partial development fork or persist the result in a node's database.
+    // Keep the public JSON comparison independent of peer sync and its database.
     Database db("");
     auto parent = db.start(Json::parse(read_file(genesis)), true);
-    constexpr auto anchor = 0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6_bytes32;
+    constexpr auto anchor = orbit_genesis;
     require(parent.hash == anchor, "orb-devnet-1 genesis allocation mismatch");
     uint64_t txs = 0, gas = 0;
     for (size_t i = 0; i < paths.size(); ++i) {
@@ -118,7 +143,7 @@ int orbit_replay(const std::string &genesis, const std::vector<std::string> &pat
         }
     }
     std::cerr << "orb-devnet-1: genesis and " << parent.number << " blocks matched, " << txs
-              << " transactions, " << gas << " gas (experimental, partial Bogota rules)\n";
+              << " transactions, " << gas << " gas (experimental Orbit replay)\n";
     return 0;
 }
 } // namespace eth

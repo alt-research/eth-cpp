@@ -46,7 +46,7 @@ def main():
         reject("stateRoot", "0x" + "ff" * 32, "header hash mismatch")
         reject("input", "0xdeadbeef", "signed transaction hash mismatch", True)
         reject("from", "0x" + "00" * 20, "recovered sender mismatch", True)
-        reject("type", "0x6", "unsupported Orbit transaction type", True)
+        reject("type", "0x7f", "unsupported Orbit transaction type", True)
         gap = replay(blocks[:3] + blocks[4:5])
         if gap.returncode != 1 or "wrong parent" not in gap.stderr:
             raise RuntimeError("missing parent accepted")
@@ -58,7 +58,7 @@ def main():
             raise RuntimeError("unrecognized genesis accepted")
         node = run(["serve", "--genesis", spec, "--data", folder, "--port", "0"])
         if node.returncode == 0 or "Bogota not supported" not in node.stderr:
-            raise RuntimeError("test-only fork escaped into serve")
+            raise RuntimeError("Orbit genesis accepted without explicit --orbit")
     print("Orbit serial/parallel comparison and seven rejection checks passed")
 
 

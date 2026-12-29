@@ -1,8 +1,8 @@
 # eth-c++
 
-A C++23 Ethereum execution client for **local post-Merge chains, execution fixtures and stateless replay**. It runs a persistent, authenticated Engine API, executes blocks, builds proposals and tracks competing branches. The EVM, precompiles and transaction transition come from [evmone](https://github.com/ipsilon/evmone). The block pipeline, sparse trie, storage, fork choice, witness handling, RPC server and fixture drivers live here.
+A C++23 Ethereum execution client for post-Merge chains, execution fixtures and stateless replay. It runs an authenticated Engine API, executes blocks, builds proposals, tracks competing branches and syncs [orb-devnet-1 from peers](docs/orbit.md). The C++ core owns block validation, trie updates, storage, fork choice, RPC and the eth/69 downloader. It uses [evmone](https://github.com/ipsilon/evmone) and an optional [Ethrex LEVM](https://github.com/lambdaclass/ethrex) backend for Bogota.
 
-**Experimental and unaudited.** Use an isolated test chain. There is no peer discovery, network sync, production pruning or blob sidecar pool. Do not connect this client to a funded validator. The [design notes](docs/design.md) describe where validation stops.
+**Experimental and unaudited.** Keep funded validators disconnected. Peer sync targets Orbit. The client relies on external fork choice and lacks production pruning, transaction gossip and a blob sidecar pool. See the [design notes](docs/design.md).
 
 [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
@@ -10,7 +10,7 @@ On 115 mainnet witnesses, ordered replay reached **371 Mgas/s** on eight logical
 
 ## Build and test
 
-Use a C++23 compiler, CMake 3.24+, Python 3.9+, OpenSSL, SQLite3 and zlib development files. The first build downloads sources checked against the hashes in [Dependencies.cmake](cmake/Dependencies.cmake). Only the comparison tools use Go or Rust. On macOS with Homebrew, add `-DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"` if needed.
+Use a C++23 compiler, CMake 3.24+, Python 3.9+, OpenSSL, SQLite3 and zlib development files. The first build downloads sources checked against the hashes in [Dependencies.cmake](cmake/Dependencies.cmake). Orbit peer transport requires Go. The Bogota build also uses Rust and Cargo. On macOS with Homebrew, add `-DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"` if needed.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNATIVE=ON
@@ -52,14 +52,15 @@ python3 tools/check_replay.py build/eth-cpp mainnet-blocks.csv blocks/ old/ --jo
 
 The manifest has `number,hash,gas` columns. Files are named by decimal height followed by `.json` or `.json.gz`. A missing input, missing trie node, incorrect commitment or manifest mismatch fails the check.
 
-## Test the Orbit devnet
+## Sync the Orbit devnet
 
 ```sh
-python3 tools/orbit.py build/eth-cpp --to 128 --jobs 6
-python3 tests/orbit.py build/eth-cpp
+cmake -S . -B build -DBOGOTA=ON -DNATIVE=ON
+cmake --build build -j 6
+python3 tools/orbit_sync.py build/eth-cpp --jobs 6 --audit > imports.txt
 ```
 
-The first command fetches a finalized prefix of ethPandaOps orb-devnet-1 from public RPC and executes it from the pinned genesis. Add `--offline` to repeat from the cache. The second command checks serial and parallel execution and rejects altered inputs. [The Orbit runner](docs/orbit.md) implements only part of Bogota. It cannot serve this devnet or perform consensus sync.
+The helper pins the chain and fork choice, downloads blocks over RLPx, executes from genesis, checks the resulting head against the public RPC and verifies the finalized block against the beacon API. Rerun to catch up. The [run report](docs/orbit-run.json) covers **6,555 blocks and 1,982,747 transactions**. See [the Orbit guide](docs/orbit.md) for serving, optional discv4 discovery, cache verification, native replay and fork coverage.
 
 ## Reproduce conformance results
 
@@ -76,4 +77,4 @@ The second command enforces the expected counts of six suites from [execution-sp
 python3 tools/references.py
 ```
 
-The downloader checks out 28 revisions in `.cache/refs` and checks each HEAD and working tree. Access to the private eth-rattle reference requires an authorized Git credential. The build is independent of those checkouts. Chain data, keys, reference sources and binaries stay outside Git.
+The downloader checks out 28 revisions in `.cache/refs` and checks each HEAD and working tree. Access to the private eth-rattle reference requires an authorized Git credential. The C++ build fetches its own pinned dependencies. The optional RLPx helper uses only the pinned Geth checkout. Chain data, keys, reference sources and binaries stay outside Git.

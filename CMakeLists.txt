@@ -22,7 +22,7 @@ find_package(ZLIB REQUIRED)
 include(cmake/Dependencies.cmake)
 add_library(execution
     src/core.cpp src/trie.cpp src/world.cpp src/block.cpp src/execute.cpp src/interpreter.cpp
-    src/replay.cpp src/orbit.cpp src/fixtures.cpp src/reorg.cpp
+    src/replay.cpp src/orbit.cpp src/sync.cpp src/fixtures.cpp src/reorg.cpp
     src/database.cpp src/node.cpp src/receipts.cpp src/query.cpp src/server.cpp)
 target_include_directories(execution PUBLIC include)
 target_include_directories(execution SYSTEM PUBLIC ${json_SOURCE_DIR}/single_include ${httplib_SOURCE_DIR})
@@ -38,3 +38,7 @@ add_test(NAME core COMMAND core-tests)
 find_package(Python3 3.9 COMPONENTS Interpreter REQUIRED)
 add_test(NAME engine COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/engine.py $<TARGET_FILE:eth-cpp>)
 set_tests_properties(engine PROPERTIES TIMEOUT 40)
+option(BOGOTA "Enable Hegota devnet 1 execution via the pinned Ethrex LEVM" OFF)
+if(BOGOTA)
+    include(cmake/Bogota.cmake)
+endif()

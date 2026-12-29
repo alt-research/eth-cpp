@@ -1,5 +1,6 @@
 #pragma once
 
+#include "orbit_vouch.hpp"
 #include <test/state/precompiles.hpp>
 #include <test/state/state.hpp>
 
@@ -44,8 +45,17 @@ inline evmc::Result orbit_recover(evmone::state::State &state, evmone::Revision 
     }
     const auto code = state.get_code(address);
     const bool delegation = code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] == 0;
-    if (!code.empty() && !delegation)
-        res.output_size = 0; // This runner has no VOUCH opcode or vouch storage.
+    if (!code.empty() && !delegation) {
+        uint8_t signature[128]{};
+        std::copy_n(msg.input_data, std::min<size_t>(msg.input_size, sizeof(signature)), signature);
+        auto hash = keccak256(signature);
+        evmc::address owner;
+        evmc::bytes32 key;
+        std::copy_n(address.bytes, 20, owner.bytes);
+        std::copy_n(hash.bytes, 32, key.bytes);
+        if (!Vouches::active || !Vouches::active->has(owner, key))
+            res.output_size = 0;
+    }
     return res;
 }
 } // namespace eth

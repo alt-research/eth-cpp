@@ -33,6 +33,14 @@ file(GLOB vm_sources "${evm}/lib/evmone/*.cpp" "${evm}/lib/evmone_precompiles/*.
 list(FILTER vm_sources EXCLUDE REGEX "/(cpu_check|precompiles_gmp).cpp$")
 # The pinned host has no stateful precompile extension point. Generate one
 # call-site adapter in the build tree. Never edit the dependency checkout.
+function(patch_evmone before after output original)
+    string(FIND "${original}" "${before}" offset)
+    if(offset EQUAL -1)
+        message(FATAL_ERROR "evmone adapter no longer matches ${output} at ${before}")
+    endif()
+    string(REPLACE "${before}" "${after}" result "${original}")
+    set(${output} "${result}" PARENT_SCOPE)
+endfunction()
 set(host_path "${evm}/test/state/host.cpp")
 file(READ "${host_path}" host_source)
 set(dispatch "return call_precompile(m_rev, msg, m_vm_ctx.precompile_output);")
@@ -40,18 +48,102 @@ string(FIND "${host_source}" "${dispatch}" host_offset)
 if(host_offset EQUAL -1)
     message(FATAL_ERROR "evmone precompile dispatch changed, review the Orbit adapter")
 endif()
-string(REPLACE "${dispatch}" [=[{
+patch_evmone("${dispatch}" [=[{
             if (code_address == 0x0000000000000000000000000000000000000001_address &&
                 dynamic_cast<const eth::OrbitHashes*>(&m_block_hashes))
                 return eth::orbit_recover(m_state, m_rev, msg, m_vm_ctx.precompile_output);
             return call_precompile(m_rev, msg, m_vm_ctx.precompile_output);
         }]=] host_source "${host_source}")
+# EIP-4758 extends the EIP-6780 transfer-only branch to freshly created
+# accounts as well. Keep Amsterdam destruction semantics outside Bogota.
+set(destruct "if (m_rev >= Revision::CANCUN && !acc.just_created)")
+string(FIND "${host_source}" "${destruct}" destruct_offset)
+if(destruct_offset EQUAL -1)
+    message(FATAL_ERROR "evmone SELFDESTRUCT changed, review the SENDALL adapter")
+endif()
+patch_evmone("${destruct}" [=[if (m_rev >= Revision::CANCUN &&
+        (!acc.just_created || dynamic_cast<const eth::OrbitHashes*>(&m_block_hashes)))]=]
+    host_source "${host_source}")
+# A delegated precompile is empty even if bytecode is present at that address.
+# Read the account before returning, to retain the EIP-7928 access.
+patch_evmone("if (code.empty())  // Skip trivial execution."
+    "if (code.empty() || ((msg.flags & EVMC_DELEGATED) && is_precompile(m_rev, code_address)))"
+    host_source "${host_source}")
+patch_evmone("const auto state_checkpoint = m_state.checkpoint();"
+    "const auto vouch_checkpoint = eth::Vouches::checkpoint();\n    const auto state_checkpoint = m_state.checkpoint();"
+    host_source "${host_source}")
+patch_evmone("m_state.rollback(state_checkpoint);"
+    "m_state.rollback(state_checkpoint);\n        eth::Vouches::rollback(vouch_checkpoint);"
+    host_source "${host_source}")
+# EIP-7851 deposits a delegation indicator instead of the initcode output.
+patch_evmone("const bytes_view code{result.output_data, result.output_size};"
+    [=[const auto indicator = eth::Vouches::deposit(msg.recipient);
+    if (!indicator.empty() && result.output_size != 0)
+        return evmc::Result{EVMC_CONTRACT_VALIDATION_FAILURE, {.left = msg.state_gas}};
+    const bytes_view code = indicator.empty() ?
+        bytes_view{result.output_data, result.output_size} : bytes_view{indicator};]=]
+    host_source "${host_source}")
+patch_evmone("m_rev >= Revision::LONDON && code.starts_with(0xEF)"
+    "m_rev >= Revision::LONDON && indicator.empty() && code.starts_with(0xEF)"
+    host_source "${host_source}")
+set(delegation_path "${evm}/lib/evmone/delegation.cpp")
+file(READ "${delegation_path}" delegation_source)
+patch_evmone("if (!is_code_delegated(code_prefix))" [=[if (!is_code_delegated(code_prefix) &&
+        !(eth::Vouches::active && size == 23 && code_prefix[0] == 0xef &&
+          code_prefix[1] == 1 && code_prefix[2] == 1))]=] delegation_source "${delegation_source}")
+list(REMOVE_ITEM vm_sources "${delegation_path}")
+set(delegation_path "${CMAKE_CURRENT_BINARY_DIR}/orbit_delegation.cpp")
+list(APPEND vm_sources "${delegation_path}")
+file(GENERATE OUTPUT "${delegation_path}" CONTENT "#include \"${PROJECT_SOURCE_DIR}/include/orbit_vouch.hpp\"\n${delegation_source}")
+set_source_files_properties("${delegation_path}" PROPERTIES INCLUDE_DIRECTORIES "${evm}/lib/evmone")
+# Hook only the undefined opcode slow paths of both baseline dispatchers.
+set(dispatch_path "${evm}/lib/evmone/baseline_execution.cpp")
+file(READ "${dispatch_path}" dispatch_source)
+patch_evmone("default:\n            state.status = EVMC_UNDEFINED_INSTRUCTION;"
+    "default:\n            if (eth::Vouches::step(position, stack_bottom, gas, state)) break;"
+    dispatch_source "${dispatch_source}")
+patch_evmone("TARGET_OP_UNDEFINED:\n    state.status = EVMC_UNDEFINED_INSTRUCTION;"
+    "TARGET_OP_UNDEFINED:\n    if (eth::Vouches::step(position, stack_bottom, gas, state)) goto* cgoto_table[*position.code_it];"
+    dispatch_source "${dispatch_source}")
+list(REMOVE_ITEM vm_sources "${dispatch_path}")
+set(dispatch_path "${CMAKE_CURRENT_BINARY_DIR}/orbit_dispatch.cpp")
+list(APPEND vm_sources "${dispatch_path}")
+file(GENERATE OUTPUT "${dispatch_path}"
+    CONTENT "#include \"${PROJECT_SOURCE_DIR}/include/orbit_vouch.hpp\"\n${dispatch_source}")
+set_source_files_properties("${dispatch_path}" PROPERTIES INCLUDE_DIRECTORIES "${evm}/lib/evmone")
 list(REMOVE_ITEM vm_sources "${host_path}")
 list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp"
     CONTENT "#include \"${PROJECT_SOURCE_DIR}/include/orbit_evm.hpp\"\n${host_source}")
 set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp" PROPERTIES
     INCLUDE_DIRECTORIES "${evm}/test/state")
+# Post-Prague account delegation and system-call behavior from the frozen
+# Hegota vectors. Keep these patches isolated from the fetched sources.
+function(adapt_state unit before after)
+    set(path "${evm}/test/state/${unit}.cpp")
+    file(READ "${path}" original)
+    string(FIND "${original}" "${before}" offset)
+    if(offset EQUAL -1)
+        message(FATAL_ERROR "evmone ${unit} adapter no longer matches")
+    endif()
+    string(REPLACE "${before}" "${after}" adapted "${original}")
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/adapted_${unit}.cpp")
+    file(GENERATE OUTPUT "${output}" CONTENT "#include <evmone/delegation.hpp>\n${adapted}")
+    set_source_files_properties("${output}" PROPERTIES INCLUDE_DIRECTORIES "${evm}/test/state")
+    list(REMOVE_ITEM vm_sources "${path}")
+    list(APPEND vm_sources "${output}")
+    set(vm_sources "${vm_sources}" PARENT_SCOPE)
+endfunction()
+adapt_state(state "!is_code_delegated(state_view.get_account_code(tx.sender))"
+    "(rev < Revision::PRAGUE || !is_code_delegated(state_view.get_account_code(tx.sender)))")
+adapt_state(system_contracts [=[    return evmone::execute(vm, vm_ctx, host, rev, msg, code);]=]
+    [=[    if (rev >= Revision::PRAGUE && is_code_delegated(code))
+        {
+            Address target{};
+            std::copy_n(code.data() + 3, 20, target.bytes);
+            code = state.get_code(target);
+        }
+        return evmone::execute(vm, vm_ctx, host, rev, msg, code);]=])
 add_library(vm STATIC ${vm_sources} ${evm}/test/utils/rlp_encode.cpp)
 target_include_directories(vm SYSTEM PUBLIC ${evm} ${evm}/include ${evm}/lib
     ${evm}/evmc/include ${intx_SOURCE_DIR}/include)
@@ -63,6 +155,6 @@ target_include_directories(simd SYSTEM PUBLIC ${simdjson_SOURCE_DIR}/singleheade
 
 # Use evmone's recommended inlining limits for the baseline dispatch loop.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    set_source_files_properties("${evm}/lib/evmone/baseline_execution.cpp" PROPERTIES
+    set_source_files_properties("${dispatch_path}" PROPERTIES
         COMPILE_OPTIONS "--param=inline-unit-growth=100;--param=large-function-growth=200")
 endif()

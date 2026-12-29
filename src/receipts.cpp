@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include <test/state/bloom_filter.hpp>
 
 namespace eth {
 namespace {
@@ -97,10 +98,71 @@ Transaction stored_transaction(View raw, size_t index, View senders) {
     tx->sender = fixed<Address>(senders.substr(index * 20, 20));
     return std::move(*tx);
 }
+#ifdef ETHCPP_BOGOTA
+Json frame_json(View raw, const Header *h, size_t index) {
+    auto info = frame_info(raw, h);
+    auto body = single_list(raw.substr(1));
+    take(body); // chain ID
+    require(sublist(body).empty(), "nonempty nonce keys");
+    take(body); // nonce
+    take(body); // sender
+    auto frames = sublist(body);
+    Json list = Json::array();
+    while (!frames.empty()) {
+        auto f = sublist(frames);
+        uint64_t mode, flags, execution, state;
+        uint256 value;
+        bytes target, data;
+        require(rlp::decode_multi(f, mode, flags, target), "bad frame");
+        auto limits = sublist(f);
+        require(rlp::decode_multi(limits, execution, state) && limits.empty() &&
+                    rlp::decode_multi(f, value, data) && f.empty(),
+                "bad frame limits or data");
+        Json frame = {{"mode", qty(mode)},      {"flags", qty(flags)}, {"executionGas", qty(execution)},
+                      {"stateGas", qty(state)}, {"value", qty(value)}, {"data", hex_data(data)}};
+        if (!target.empty())
+            frame["target"] = hex_data(fixed<Address>(target));
+        list.push_back(std::move(frame));
+    }
+    auto budget = sublist(body);
+    uint256 fee, tip;
+    std::vector<Bytes32> blobs;
+    require(rlp::decode_multi(budget, fee, tip) && budget.empty() && rlp::decode(body, blobs) &&
+                body.empty(),
+            "bad frame budget or blobs");
+    Json out = {{"type", "0x6"},
+                {"hash", hex_data(info.hash)},
+                {"from", hex_data(info.sender)},
+                {"to", nullptr},
+                {"value", "0x0"},
+                {"input", "0x"},
+                {"chainId", qty(info.chain)},
+                {"nonce", qty(info.nonce)},
+                {"gas", qty(info.gas)},
+                {"frames", std::move(list)},
+                {"gasPrice", qty(h ? intx::be::load<uint256>(info.price) : fee / info.gas)},
+                {"maxFee", qty(fee)},
+                {"maxPriorityFeePerGas", qty(tip)},
+                {"blobVersionedHashes", hashes(blobs)},
+                {"blockHash", nullptr},
+                {"blockNumber", nullptr},
+                {"transactionIndex", nullptr}};
+    if (h) {
+        out["blockHash"] = hex_data(h->hash);
+        out["blockNumber"] = qty(h->number);
+        out["transactionIndex"] = qty(index);
+    }
+    return out;
+}
+#endif
 } // namespace
 Json tx_json(View raw, const Header *header, size_t index, View senders) {
+#ifdef ETHCPP_BOGOTA
+    if (!raw.empty() && raw.front() == 6)
+        return frame_json(raw, header, index);
+#endif
     auto tx = stored_transaction(raw, index, senders);
-    Json out = {{"hash", hex_data(digest(raw))},
+    Json out = {{"hash", hex_data(transaction_id(raw))},
                 {"nonce", qty(tx.nonce)},
                 {"from", hex_data(tx.sender)},
                 {"to", destination(tx)},
@@ -158,11 +220,58 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
     uint64_t previous = 0;
     for (size_t i = 0; i < b.txs.size(); ++i) {
         auto next = take(items);
+        require(!b.txs[i].empty() &&
+                    (next.is_list ? b.txs[i].front() >= 0xc0
+                                  : !next.payload.empty() && next.payload.front() == b.txs[i].front()),
+                "wrong receipt type");
         auto v = next.is_list ? next.payload : single_list(next.payload.substr(1));
         uint64_t ok, gas;
         BloomFilter bloom;
-        require(rlp::decode_multi(v, ok, gas, bloom.bytes), "bad receipt fields");
-        auto events = sublist(v);
+        View events;
+#ifdef ETHCPP_BOGOTA
+        // EIP-8141 stores the logs only in the individual frames, without a
+        // bloom. Retain frame boundaries and use one block-global log index.
+        const bool framed = b.txs[i].front() == 6;
+        Address payer{};
+        Json frames = Json::array();
+        bytes joined;
+        if (framed) {
+            require(rlp::decode_multi(v, gas, payer), "bad frame receipt");
+            auto results = sublist(v);
+            ok = 1;
+            std::vector<Log> all;
+            while (!results.empty()) {
+                auto r = sublist(results);
+                uint64_t status, execution, state;
+                require(rlp::decode(r, status) && status <= 2, "bad frame status");
+                if (status != 1)
+                    ok = 0;
+                auto used = sublist(r);
+                require(rlp::decode_multi(used, execution, state) && used.empty(), "bad frame gas");
+                auto logs = sublist(r);
+                require(r.empty(), "bad frame receipt tail");
+                joined.append(logs);
+                while (!logs.empty()) {
+                    auto event = sublist(logs);
+                    auto &l = all.emplace_back();
+                    require(rlp::decode_multi(event, l.addr, l.topics, l.data) && event.empty(),
+                            "bad frame log");
+                }
+                frames.push_back({{"status", qty(status)},
+                                  {"executionGasUsed", qty(execution)},
+                                  {"stateGasUsed", qty(state)},
+                                  {"gasUsed", qty(execution + state)},
+                                  {"end", all.size()}});
+            }
+            events = joined;
+            bloom = compute_bloom_filter(all);
+        } else
+#endif
+        {
+            require(rlp::decode_multi(v, ok, gas, bloom.bytes), "bad receipt fields");
+            events = sublist(v);
+        }
+        require(gas >= previous, "decreasing cumulative gas");
         require(v.empty(), "bad receipt tail");
         if ((selected && i < *selected) || (filter && !filter->possible(bloom))) {
             // Keep cumulative gas and the block-global log index exact without
@@ -174,7 +283,7 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
             previous = gas;
             continue;
         }
-        Json row = {{"transactionHash", hex_data(digest(b.txs[i]))},
+        Json row = {{"transactionHash", hex_data(transaction_id(b.txs[i]))},
                     {"transactionIndex", qty(i)},
                     {"blockHash", hex_data(b.h.hash)},
                     {"blockNumber", qty(b.h.number)}};
@@ -203,15 +312,39 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
         }
         if (filter)
             continue;
+        row.update({{"status", qty(ok)},
+                    {"gasUsed", qty(gas - previous)},
+                    {"cumulativeGasUsed", qty(gas)},
+                    {"logsBloom", hex_data(bloom)},
+                    {"contractAddress", nullptr}});
+#ifdef ETHCPP_BOGOTA
+        if (framed) {
+            auto tx = frame_json(b.txs[i], &b.h, i);
+            size_t begin = 0;
+            for (auto &frame : frames) {
+                auto end = frame.at("end").get<size_t>();
+                frame.erase("end");
+                frame["logs"] = Json(logs.begin() + begin, logs.begin() + end);
+                begin = end;
+            }
+            require(frames.size() == tx.at("frames").size(), "wrong frame receipt count");
+            row.update({{"from", tx.at("from")},
+                        {"to", nullptr},
+                        {"type", "0x6"},
+                        {"payer", hex_data(payer)},
+                        {"frameReceipts", std::move(frames)},
+                        {"effectiveGasPrice", tx.at("gasPrice")}});
+            auto blobs = tx.at("blobVersionedHashes").size();
+            if (blobs) {
+                row["blobGasUsed"] = qty(blobs * 131072);
+                row["blobGasPrice"] = qty(b.h.blob_base_fee.value());
+            }
+        } else
+#endif
         {
             auto tx = stored_transaction(b.txs[i], i, senders);
             row.update({{"from", hex_data(tx.sender)},
                         {"to", destination(tx)},
-                        {"status", qty(ok)},
-                        {"gasUsed", qty(gas - previous)},
-                        {"cumulativeGasUsed", qty(gas)},
-                        {"logsBloom", hex_data(bloom)},
-                        {"contractAddress", nullptr},
                         {"type", qty(unsigned(tx.type))},
                         {"effectiveGasPrice", qty(effective(tx, b.h))}});
             if (!tx.to) {
@@ -244,7 +377,7 @@ Json Node::transaction(const Hash &id, bool receipt) {
     if (owner != Hash{}) {
         auto b = db.block(owner);
         for (size_t i = 0; i < b.txs.size(); ++i)
-            if (digest(b.txs[i]) == id) {
+            if (transaction_id(b.txs[i]) == id) {
                 if (receipt)
                     return receipt_list(b, db.receipts(owner), db.senders(b), i);
                 return tx_json(b.txs[i], &b.h, i, db.senders(b));
@@ -253,7 +386,7 @@ Json Node::transaction(const Hash &id, bool receipt) {
     }
     if (!receipt)
         for (auto &raw : pool)
-            if (digest(raw) == id)
+            if (transaction_id(raw) == id)
                 return tx_json(raw);
     return nullptr;
 }

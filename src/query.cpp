@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "bogota.hpp"
 #include "interpreter.hpp"
 namespace eth {
 namespace {
@@ -58,18 +59,25 @@ Json Node::simulate(const Json &args, bool estimate) {
     require(!args.empty() && args.size() <= 2 && args.at(0).is_object(),
             "expected call and optional block");
     const auto &call = args.at(0);
+    auto hash = resolve_tag(args.size() == 2 ? args.at(1) : Json("latest"));
+    if (!db.has(hash))
+        throw RpcError(-32001, "Unknown block");
+    auto h = db.header(hash);
+    const auto rules = db.chain.at(h.timestamp);
     for (auto &[k, v] : call.items()) {
+#ifdef ETHCPP_BOGOTA
+        if (rules.bogota &&
+            (k == "frames" || k == "maxFee" || k == "type" || k == "nonceKeys" ||
+             k == "authorizationList" || k == "blobVersionedHashes" || k == "maxFeePerBlobGas"))
+            continue;
+#endif
         require(k == "from" || k == "to" || k == "gas" || k == "value" || k == "input" || k == "data" ||
                     k == "nonce" || k == "chainId" || k == "gasPrice" || k == "maxFeePerGas" ||
                     k == "maxPriorityFeePerGas" || k == "accessList",
                 "unsupported call field");
     }
-    auto hash = resolve_tag(args.size() == 2 ? args.at(1) : Json("latest"));
-    if (!db.has(hash))
-        throw RpcError(-32001, "Unknown block");
-    auto h = db.header(hash);
     if (h.excess_blob_gas)
-        h.blob_base_fee = compute_blob_gas_price(db.chain.at(h.timestamp).blob, *h.excess_blob_gas);
+        h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);
     History history;
     if (h.number) {
         auto parent = db.header(h.parent_hash);
@@ -118,7 +126,7 @@ Json Node::simulate(const Json &args, bool estimate) {
             tx.max_priority_gas_price = quantity(call.at("maxPriorityFeePerGas"));
     }
     // A zero-price simulation does not debit the sender for gas.
-    if (!tx.max_gas_price && !tx.max_priority_gas_price)
+    if (!rules.bogota && !tx.max_gas_price && !tx.max_priority_gas_price)
         h.base_fee = 0;
     uint64_t limit = std::min<uint64_t>(h.gas_limit, 50000000);
     if (h.rev == Revision::OSAKA)
@@ -132,7 +140,18 @@ Json Node::simulate(const Json &args, bool estimate) {
     }
     auto &[vm, context] = interpreter();
     // Every trial starts at the identical root. Never apply the resulting diff.
-    auto trial = [&](int64_t gas, bool mandatory) -> std::optional<TransactionReceipt> {
+    auto trial = [&](int64_t gas, bool mandatory) -> std::optional<bytes> {
+#ifdef ETHCPP_BOGOTA
+        if (rules.bogota) {
+            Json input = call;
+            input["gas"] = qty(gas);
+            if (!input.contains("to"))
+                input["to"] = nullptr;
+            if (input.contains("input"))
+                input.erase("data");
+            return simulate_bogota(store, history, h, rules.blob, input, estimate, mandatory);
+        }
+#endif
         tx.gas_limit = gas;
         auto check = validate_transaction(state, h, tx, h.rev, h.gas_limit, h.gas_limit, 0);
         state.check();
@@ -146,7 +165,7 @@ Json Node::simulate(const Json &args, bool estimate) {
         state.check();
         history.check();
         if (result.status == EVMC_SUCCESS)
-            return result;
+            return bytes{result.output};
         if (!mandatory)
             return {};
         if (result.status == EVMC_REVERT)
@@ -155,8 +174,8 @@ Json Node::simulate(const Json &args, bool estimate) {
     };
     auto result = trial(limit, true);
     if (!estimate)
-        return hex_data(result->output);
-    int64_t lo = 20999, hi = limit;
+        return hex_data(*result);
+    int64_t lo = h.rev >= Revision::AMSTERDAM ? 11999 : 20999, hi = limit;
     while (hi - lo > 1) {
         auto mid = lo + (hi - lo) / 2;
         if (trial(mid, false))

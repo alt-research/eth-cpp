@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <iostream>
 #include <ctime>
+#include <thread>
+#include <csignal>
 #include <condition_variable>
 
 namespace eth {
@@ -153,17 +155,30 @@ Json dispatch(Node &node, const Json &req) {
 }
 } // namespace
 int serve(int argc, char **argv) {
-    std::string data, genesis, secret;
+    std::string data, genesis, secret, transport, peers;
+    bool orbit = false;
     unsigned jobs = 1;
     int port = 8551;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
+        if (arg == "--orbit") {
+#ifdef ETHCPP_BOGOTA
+            orbit = true;
+            continue;
+#else
+            throw Missing("--orbit server requires -DBOGOTA=ON");
+#endif
+        }
         require(i + 1 < argc, "missing option value");
         auto value = argv[++i];
         if (arg == "--data")
             data = value;
         else if (arg == "--genesis")
             genesis = value;
+        else if (arg == "--peers")
+            peers = value;
+        else if (arg == "--transport")
+            transport = value;
         else if (arg == "--jwt")
             secret = value;
         else if (arg == "--port")
@@ -177,7 +192,9 @@ int serve(int argc, char **argv) {
             "usage: eth-cpp serve --data DIR --genesis FILE [--port PORT] [--jwt FILE] [--jobs N]");
     auto spec = Json::parse(read_file(genesis));
     std::filesystem::create_directories(data);
-    Node node(data + "/chain.sqlite", spec, jobs);
+    require((peers.empty() && transport.empty()) || (orbit && !peers.empty() && !transport.empty()),
+            "peer sync requires --orbit, --peers FILE and --transport PATH");
+    Node node(data + "/chain.sqlite", spec, jobs, orbit);
     auto key = secret_file(secret.empty() ? data + "/jwt.hex" : secret, secret.empty());
     httplib::Server server;
     server.new_task_queue = [] { return new RpcQueue; };
@@ -185,6 +202,31 @@ int serve(int argc, char **argv) {
     server.set_read_timeout(10, 0);
     server.set_write_timeout(10, 0);
     std::mutex lock;
+    std::condition_variable_any ready;
+    std::jthread sync;
+    if (!peers.empty()) {
+        require(std::filesystem::is_regular_file(peers) && std::filesystem::is_regular_file(transport),
+                "missing peer list or transport");
+        std::signal(SIGPIPE, SIG_IGN);
+        sync = std::jthread([&](std::stop_token stop) {
+            std::unique_lock guard(lock);
+            while (ready.wait(guard, stop, [&] { return node.sync_target() != Hash{}; })) {
+                guard.unlock();
+                bool retry = false;
+                try {
+                    node.sync_network(data + "/blocks", peers, transport, lock, stop);
+                } catch (const std::exception &e) {
+                    std::cerr << "peer sync: " << e.what() << "\n";
+                    retry = true;
+                }
+                guard.lock();
+                if (retry)
+                    ready.wait_for(guard, stop, std::chrono::seconds(5), [] { return false; });
+                if (stop.stop_requested())
+                    break;
+            }
+        });
+    }
     server.Post("/", [&](const httplib::Request &req, httplib::Response &res) {
         if (!authenticated(key, req.get_header_value("Authorization"))) {
             res.status = 401;
@@ -205,6 +247,7 @@ int serve(int argc, char **argv) {
             } else
                 out = dispatch(node, request);
         }
+        ready.notify_all();
         res.set_content(out.dump(), "application/json");
     });
     if (port == 0)
