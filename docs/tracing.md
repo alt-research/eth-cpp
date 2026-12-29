@@ -4,8 +4,9 @@ The authenticated JSON-RPC endpoint supports `debug_traceCall`, `debug_traceTran
 `debug_traceBlockByHash` and `debug_traceBlockByNumber`. The default trace contains
 opcode steps. Named tracers include `callTracer`, `flatCallTracer`,
 `prestateTracer`, `4byteTracer` and `muxTracer`. Historical queries require the corresponding
-state. From Bogota onward, build with `-DBOGOTA=ON` to use the pinned Ethrex LEVM
-backend for traces and simulations.
+state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
+`ETHCPP_NATIVE_BOGOTA=1` when serving with the experimental
+[C++ backend](frames.md) built with `-DBOGOTA=OFF`.
 
 ## Choosing a transaction boundary
 
@@ -92,11 +93,13 @@ empty objects or `null` to use defaults.
 
 ## Bogota execution
 
-The [trace adapter](../bogota/src/trace.rs) runs system calls and preceding
-transactions on the selected block's parent trie. `debug_traceCall` uses the
-selected state or the requested transaction boundary. It applies overrides
-to an isolated view. The C++ client converts LEVM call frames to flat traces
-or selector counts when requested.
+The [C++ tracer](../src/trace.cpp) and [LEVM adapter](../bogota/src/trace.rs)
+run system calls and preceding transactions on the selected block's parent
+trie. `debug_traceCall` uses the selected state or the requested transaction
+boundary. It applies overrides to an isolated view. Both backends trace
+restricted contract proofs and retain the restrictions during tracing.
+Protocol verifiers have no EVM instructions to display. The C++ client
+converts LEVM call frames to flat traces or selector counts when requested.
 
 EIP-8141 frame transactions use their protocol identifier throughout. The
 pinned LEVM frame path skips the ordinary top-level trace gas finalizer.
@@ -106,10 +109,11 @@ and execution status. This adds work on blocks containing frame transactions.
 `eth_createAccessList` reports the storage touched by a frame call. A frame
 transaction itself has no EIP-2930 field for this list.
 
-The [simulation adapter](../bogota/src/simulate.rs) handles `eth_simulateV1`
-one block at a time. It executes the start-of-block system calls, assigns
-nonces against the evolving state, tracks regular and state gas, processes
-withdrawals, extracts execution requests and records a block access list.
+The [native simulator](../src/simulate.cpp) and
+[LEVM adapter](../bogota/src/simulate.rs) handle `eth_simulateV1` one block
+at a time. They execute the start-of-block system calls, assign nonces
+against the evolving state, track regular and state gas, process
+withdrawals, extract execution requests and record a block access list.
 The C++ caller computes the resulting roots and makes them available to
 subsequent simulated blocks. The canonical database stays unchanged.
 
@@ -175,7 +179,7 @@ ETHCPP_LEGACY_LOGS=1 ETHCPP_RLPX="$PWD/.cache/rpc-spec/eth-rlpx" \
   .cache/refs/reth/crates/rpc/rpc-e2e-tests/testdata/rpc-compat
 ```
 
-For Bogota, configure the build with `-DBOGOTA=ON`. The standard test
+For Bogota, CTest selects the configured backend. The standard test
 imports a two-transaction block across the fork boundary and compares the
 state, receipt, request and block access list commitments with simulation.
 It also checks nested calls to a relocated precompile, address conflicts
@@ -186,7 +190,10 @@ logs and gas, plus frame calls, gas estimation and access lists.
 
 ```sh
 ctest --test-dir build -R '^bogota-tracing$' --output-on-failure
+# LEVM build
 python3 tests/bogota_tracing.py build/eth-cpp --rattle .cache/refs/eth-rattle
+# Native build
+ETHCPP_NATIVE_BOGOTA=1 python3 tests/bogota_tracing.py build-native/eth-cpp --rattle .cache/refs/eth-rattle
 ```
 
 The Besu block-building adapter follows the

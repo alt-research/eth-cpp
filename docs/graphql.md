@@ -12,7 +12,7 @@ From another terminal, query the canonical head and an account at that height.
 
 ```sh
 curl -sS -H 'Content-Type: application/json' http://127.0.0.1:8545/graphql \
-  --data '{"query":"query Head($who:Address!) {block{number hash account(address:$who){balance nonce}}}","variables":{"who":"0x0000000000000000000000000000000000000000"}}'
+  --data '{"query":"query Head($who:Address!) {block{number hash account(address:$who){balance transactionCount}}}","variables":{"who":"0x0000000000000000000000000000000000000000"}}'
 ```
 
 The [resolver](../src/graphql.cpp) uses the node's selected chain, transaction
@@ -29,6 +29,31 @@ Validation and execution errors return HTTP 400 with an errors array. Limits
 include a 512 KiB request, 128 KiB query, 128 blocks per range, 4,096 syntax
 nodes, 1,024 RPC reads and eight simulations. The limits are shared across
 all fields of an operation.
+
+## Block and pending queries
+
+The [pinned Geth schema](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/schema.go#L279-L283)
+adds two nullable Amsterdam fields. `slotNumber` is the consensus slot and
+`blockAccessListHash` is the EIP-7928 commitment. Each returns `null` when
+absent from the header. This query reads both fields at the head and its parent.
+
+```graphql
+{
+  block {
+    number slotNumber blockAccessListHash
+    parent { number slotNumber blockAccessListHash }
+  }
+}
+```
+
+When selecting a block by hash, its transaction receipts and the transactions
+referenced by its logs follow that block even before fork choice selects it.
+The resolver reuses the most recent block's receipts within a query.
+
+`pending.account(address: …).transactionCount` includes executable pool
+transactions. Balance, code, storage and simulations use the latest canonical
+state. A pending transaction has no receipt, so `status` is `null` and
+`rawReceipt` is the empty byte string `"0x"`.
 
 ## Reproduce checks
 

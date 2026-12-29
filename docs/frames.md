@@ -2,7 +2,7 @@
 
 The client has two execution paths for type 6. A build with `-DBOGOTA=ON` uses [Ethrex LEVM](https://github.com/lambdaclass/ethrex/tree/4ee3793b10c305a519d10958c0822286b0fba4cd) through the [Bogota interface](../bogota/src/lib.rs). A build with `-DBOGOTA=OFF` uses the [C++ transition](../src/frame.cpp) and evmone. Both target the [Bogota revision in execution-specs](https://github.com/ethereum/execution-specs/tree/2f3393a821974b33256dd86a33f144fcff74c25c/src/ethereum/forks/bogota). Later drafts can change transaction encoding, gas prices and verifier rules.
 
-The C++ path is experimental. The fixture driver selects its rules from each fixture. Set `ETHCPP_NATIVE_BOGOTA=1` to serve the [Orbit network](orbit.md) or a local post-Merge genesis with a configured `bogotaTime`. The server checks the Orbit genesis allocation and activates Bogota at genesis. On other chains activation follows the configured timestamp. Native frame transactions require the devnet 1 request queues. Bogota debug tracing and `eth_simulateV1` still require the LEVM build.
+The C++ path is experimental. The fixture driver selects its rules from each fixture. Set `ETHCPP_NATIVE_BOGOTA=1` to serve the [Orbit network](orbit.md) or a local post-Merge genesis with a configured `bogotaTime`. The server checks the Orbit genesis allocation and activates Bogota at genesis. On other chains activation follows the configured timestamp. Native frame transactions require the devnet 1 request queues.
 
 ## Execution and pool policy
 
@@ -19,15 +19,22 @@ Frame calls follow [Ethrex's conversion rules](https://github.com/lambdaclass/et
 
 Native access lists can differ from [LEVM's warm slot list](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/vm/levm/src/vm.rs#L6909). The native recorder retains reads from reverted calls. For ordinary transactions it also includes cold accounts read without touching storage, such as the target of a `BALANCE` instruction. Re-execution with these extra entries can change `gasUsed`.
 
+## Tracing and simulation
+
+Both builds support `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByHash`, `debug_traceBlockByNumber` and `eth_simulateV1` for ordinary and frame transactions. See [tracing and simulation](tracing.md#bogota-execution) for options and limits.
+
+The native tracer uses a private interpreter. It runs the same proof checks as block execution, including the opcode restrictions on contract proofs. Protocol verifiers and default account operations run directly in C++ and produce no EVM steps. A failed atomic batch rolls back the logs from its frames. Independent successful frames can still contribute logs to the transaction.
+
 ## Reproduction
 
-Run the offline test on either build. It creates disposable chains, verifies signed transfers, rollback, key rotation and delegation, and rejects altered proofs, invalid approval, malformed encoding, stale nonces and wrong chain IDs. It also exercises contract senders and expiry. The optional final command reads the original signed `KEY_REQUEST` and genesis from an authorized checkout of [eth-rattle](../references.lock) at `ee5e89af87af2d35f2e61c16bd077180de972c59`. It checks the ID, exact EIP-8483 execution request, gas used and final block hash.
+Run the offline test on either build. It creates disposable chains, verifies signed transfers, rollback, key rotation and delegation, and rejects altered proofs, invalid approval, malformed encoding, stale nonces and wrong chain IDs. It also exercises contract senders and expiry. The optional final two commands read the original signed `KEY_REQUEST` and genesis from an authorized checkout of [eth-rattle](../references.lock) at `ee5e89af87af2d35f2e61c16bd077180de972c59`. They check the ID, exact EIP-8483 execution request, gas used, final block hash and reproduction of the block by simulation.
 
 ```sh
 cmake -S . -B build-native -G Ninja -DBOGOTA=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build-native --target eth-cpp -j4
-ctest --test-dir build-native -R '^frames$' --output-on-failure
+ctest --test-dir build-native -R '^(frames|bogota-tracing)$' --output-on-failure
 python3 tests/frame.py build-native/eth-cpp --rattle .cache/refs/eth-rattle
+ETHCPP_NATIVE_BOGOTA=1 python3 tests/bogota_tracing.py build-native/eth-cpp --rattle .cache/refs/eth-rattle
 ```
 
 ### Orbit sync and payload tests
@@ -40,7 +47,7 @@ ETHCPP_NATIVE_BOGOTA=1 build-native/eth-cpp serve --orbit --data .cache/native-o
     --transport build/eth-rlpx --sync full
 ```
 
-[The sync test](../tests/sync.py) uses disposable databases. The first command connects to live peers. The second starts a loopback RLPx peer using an existing cache of hash-named RLP blocks. Both tests retrieve and execute the first 201 blocks on a fresh node, check the safe head and receipts, build and resubmit a payload, and exercise restart and corruption handling. The native option verifies that serving is disabled without opt-in and unsupported Bogota RPCs return errors.
+[The sync test](../tests/sync.py) uses disposable databases. The first command connects to live peers. The second starts a loopback RLPx peer using an existing cache of hash-named RLP blocks. Both tests retrieve and execute the first 201 blocks on a fresh node, check the safe head and receipts, build and resubmit a payload, and exercise restart and corruption handling. The native option checks that serving requires opt-in. It also compares historical transaction and block traces, runs a call against the identity precompile and simulates a child block.
 
 ```sh
 python3 tests/sync.py build-native/eth-cpp --native --genesis .cache/orbit-node/genesis.json \

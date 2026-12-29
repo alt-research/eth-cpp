@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import socket
 import tempfile
-from engine import RAW, SENDER, start
+from engine import LOG_CALLS, RAW, SENDER, TO, ZERO, fc, start
+from inclusion import genesis as fork_genesis
 
 
 def test(root):
@@ -26,7 +27,7 @@ def test(root):
                 return
             reply = json.loads(wire)
             if status == 400:
-                assert "errors" in reply
+                assert "errors" in reply and "json.exception" not in str(reply), reply
             else:
                 return reply["data"]
         finally:
@@ -78,6 +79,7 @@ def test(root):
         for bad in ["{unknown}", "{admin_prune}", "{ block { hash {number} } }",
                     "{block {account{address}}}", "{block(from:3){number}}", "{chainID chainID}",
                     "{chainID} mutation {sendRawTransaction(data:\"0x00\")}",
+                    "{block{slotNumber(index:0)}}", "{block{blockAccessListHash{hash}}}",
                     "{block{" + "parent{" * 32 + "hash" + "}" * 34, "{block(number:1){hash}}"]:
             post(bad, status=400)
         post("{chainID}", headers={"Origin": "https://invalid.example"}, status=403)
@@ -90,6 +92,62 @@ def test(root):
         assert tx == rpc("eth_getTransactionByHash", tx)["hash"]
         assert post("{ pending{transactionCount transactions{hash from{address}}} }")["pending"] == {
             "transactionCount": "0x1", "transactions": [{"hash": tx, "from": {"address": SENDER}}]}
+        pending = post("""query ($a:Address!) {
+          block { account(address:$a) { transactionCount } }
+          pending { account(address:$a) { transactionCount balance }
+                    transactions { raw rawReceipt block { hash } status } }
+        }""", variables={"a": SENDER})
+        assert pending["block"]["account"]["transactionCount"] == "0x0"
+        assert pending["pending"] == {
+            "account": {"transactionCount": "0x1", "balance": rpc("eth_getBalance", SENDER, "latest")},
+            "transactions": [dict(raw=RAW, rawReceipt="0x", block=None, status=None)]}
+
+    directory = root / "amsterdam"
+    directory.mkdir()
+    genesis = fork_genesis()
+    del genesis["config"]["bogotaTime"]
+    genesis["config"]["amsterdamTime"] = 12
+    with start(directory, genesis=genesis, extra=[*flags, "--graphql"]) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        missing = dict(slotNumber=None, blockAccessListHash=None)
+        assert post("{block {slotNumber blockAccessListHash}}") == {"block": missing}
+        signed = {rpc("eth_sendRawTransaction", raw): raw for _, raw in LOG_CALLS}
+        attrs = dict(timestamp="0x24", slotNumber="0x3", prevRandao=ZERO,
+                     suggestedFeeRecipient=TO, parentBeaconBlockRoot=ZERO,
+                     withdrawals=[], targetGasLimit=genesis["gasLimit"])
+        choice = rpc("engine_forkchoiceUpdatedV4", fc(parent), attrs)
+        result = rpc("engine_getPayloadV6", choice["payloadId"])
+        block = result["executionPayload"]
+        assert len(block["transactions"]) == 2
+        assert rpc("engine_newPayloadV5", block, [], ZERO, result["executionRequests"])["status"] == "VALID"
+        head = block["blockHash"]
+        receipts = rpc("eth_getBlockReceipts", head)
+        raw = rpc("debug_getRawReceipts", head)
+        query = """query ($hash: Bytes32!) {
+          block(hash:$hash) {
+            slotNumber blockAccessListHash parent { slotNumber blockAccessListHash }
+            transactions {
+              hash raw rawReceipt status gasUsed
+              logs { index transaction { hash index block { hash slotNumber } } }
+            }
+          }
+        }"""
+        expected = dict(slotNumber="0x3", blockAccessListHash=rpc("web3_sha3", block["blockAccessList"]),
+                        parent=missing, transactions=[])
+        for i, receipt in enumerate(receipts):
+            tx = receipt["transactionHash"]
+            owner = dict(hash=tx, index=hex(i), block=dict(hash=head, slotNumber="0x3"))
+            assert len(receipt["logs"]) == 2
+            expected["transactions"].append(dict(
+                hash=tx, raw=signed[tx], rawReceipt=raw[i], status="0x1", gasUsed=receipt["gasUsed"],
+                logs=[dict(index=log["logIndex"], transaction=owner) for log in receipt["logs"]]))
+        # The block is valid but its transactions are still pending by hash.
+        # Receipt and log lookups must stay on the selected fork.
+        assert rpc("eth_blockNumber") == "0x0"
+        assert rpc("eth_getTransactionReceipt", receipts[0]["transactionHash"]) is None
+        assert post(query, variables={"hash": head}) == {"block": expected}
+        assert rpc("engine_forkchoiceUpdatedV4", fc(head), None)["payloadStatus"]["status"] == "VALID"
+        assert post(query, variables={"hash": head}) == {"block": expected}
 
 
 if __name__ == "__main__":

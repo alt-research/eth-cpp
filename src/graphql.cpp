@@ -14,6 +14,9 @@ struct Def {
 };
 static const Def fields[] = {
 #include "graphql_schema.inc"
+    // Geth's Amsterdam fields postdate the pinned execution API schema.
+    {"Block", "slotNumber", "Long", {}},
+    {"Block", "blockAccessListHash", "Bytes32", {}},
     // Older clients expose the cumulative PoW difficulty too.
     {"Block", "totalDifficulty", "BigInt", {}},
     {"*", "__typename", "String!", {}},
@@ -284,7 +287,9 @@ class Parser {
 class Executor {
     Node &node;
     size_t remaining = 32768, bytes_left = 16u << 20, calls = 1024, simulations = 8;
-    std::map<std::string, Json> receipts;
+    // A transaction can appear on multiple branches. Keep at most one block
+    // of receipts per query, selected by the actual block in the result.
+    Json receipt_block, receipts, raw_receipts;
 
     Json rpc(const std::string &method, Json params = Json::array()) {
         require(calls > 0, "too many lookups");
@@ -339,6 +344,28 @@ class Executor {
                     {"status", trace.contains("error") ? "0x0" : "0x1"},
                     {"gasUsed", trace.at("gasUsed")}};
     }
+    Json receipt(const Json &tx, const Selection &s) {
+        const auto &hash = tx.at("blockHash");
+        const bool raw = s.name == "rawReceipt";
+        if (hash.is_null())
+            return raw ? Json("0x") : Json(nullptr);
+        if (hash != receipt_block) {
+            receipt_block = hash;
+            receipts = raw_receipts = nullptr;
+        }
+        auto &list = raw ? raw_receipts : receipts;
+        if (list.is_null())
+            list = rpc(raw ? "debug_getRawReceipts" : "eth_getBlockReceipts", {hash});
+        auto index = u64(tx.at("transactionIndex"));
+        require(list.is_array() && index < list.size(), "block receipt unavailable");
+        const auto &row = list.at(index);
+        if (raw)
+            return row;
+        require(row.at("transactionHash") == tx.at("hash"), "inconsistent receipt index");
+        if (s.name == "createdContract")
+            return account(member(row, "contractAddress"), s.args.value("block", "latest"));
+        return member(row, s.name);
+    }
     Json transaction(const Json &tx, const Selection &s) {
         const auto &k = s.name;
         if (k == "inputData")
@@ -351,8 +378,12 @@ class Executor {
             return member(tx, "blockHash").is_null()
                        ? Json(nullptr)
                        : rpc("eth_getBlockByHash", {tx.at("blockHash"), true});
-        if (k == "raw")
-            return rpc("debug_getRawTransaction", {tx.at("hash")});
+        if (k == "raw") {
+            if (tx.at("blockHash").is_null())
+                return rpc("debug_getRawTransaction", {tx.at("hash")});
+            return rpc("eth_getRawTransactionByBlockHashAndIndex",
+                       {tx.at("blockHash"), tx.at("transactionIndex")});
+        }
         if (k == "effectiveTip") {
             auto price = quantity(tx.at("gasPrice"));
             if (member(tx, "blockHash").is_null())
@@ -361,23 +392,10 @@ class Executor {
             auto base = quantity(header.value("baseFeePerGas", "0x0"));
             return qty(price > base ? price - base : uint256{});
         }
-        if (k == "rawReceipt") {
-            if (member(tx, "blockHash").is_null())
-                return nullptr;
-            auto raw = rpc("debug_getRawReceipts", {tx.at("blockHash")});
-            return raw.at(u64(tx.at("transactionIndex")));
-        }
-        if (k == "createdContract" || k == "logs" || k == "gasUsed" || k == "cumulativeGasUsed" ||
-            k == "effectiveGasPrice" || k == "status" || k == "blobGasUsed" || k == "blobGasPrice") {
-            auto &id = str(tx.at("hash"));
-            auto it = receipts.find(id);
-            if (it == receipts.end())
-                it = receipts.emplace(id, rpc("eth_getTransactionReceipt", {id})).first;
-            const auto &receipt = it->second;
-            if (k == "createdContract")
-                return account(member(receipt, "contractAddress"), s.args.value("block", "latest"));
-            return member(receipt, k);
-        }
+        if (k == "rawReceipt" || k == "createdContract" || k == "logs" || k == "gasUsed" ||
+            k == "cumulativeGasUsed" || k == "effectiveGasPrice" || k == "status" ||
+            k == "blobGasUsed" || k == "blobGasPrice")
+            return receipt(tx, s);
         return member(tx, k);
     }
     Json get(Text type, const Json &obj, const Selection &s) {
@@ -419,11 +437,15 @@ class Executor {
         }
         if (type == "Account") {
             auto &address = obj.at("address");
-            auto &where = obj.at("at");
+            auto where = obj.at("at");
             if (k == "address")
                 return address;
             if (k == "transactionCount")
                 return rpc("eth_getTransactionCount", {address, where});
+            // The node exposes the executable pool nonce, but has no
+            // pending state snapshot for balance, code or storage.
+            if (where == "pending")
+                where = "latest";
             if (k == "balance")
                 return rpc("eth_getBalance", {address, where});
             if (k == "code")
@@ -432,7 +454,7 @@ class Executor {
         }
         if (type == "Block" || type == "Pending") {
             if (k == "account")
-                return account(args.at("address"), at(obj));
+                return account(args.at("address"), type == "Pending" ? Json("pending") : at(obj));
             if (k == "transactionCount")
                 return qty(obj.at("transactions").size());
             if (k == "transactionAt") {
@@ -482,7 +504,8 @@ class Executor {
             if (k == "account")
                 return account(obj.at("address"), args.value("block", "latest"));
             if (k == "transaction")
-                return rpc("eth_getTransactionByHash", {obj.at("transactionHash")});
+                return rpc("eth_getTransactionByBlockHashAndIndex",
+                           {obj.at("blockHash"), obj.at("transactionIndex")});
         }
         if (type == "Withdrawal" && k == "validator")
             return obj.at("validatorIndex");
@@ -523,12 +546,21 @@ class Executor {
 } // namespace gql
 
 GraphResponse graphql(Node &node, const Json &request) {
+    auto error = [](int status, std::string message) {
+        return GraphResponse{status,
+                             Json{{"errors", Json::array({{{"message", message.substr(0, 512)}}})}}};
+    };
     try {
         auto [root, selection] = gql::Parser(request).parse(request);
         return {200, Json{{"data", gql::Executor(node).project(root, Json::object(), selection)}}};
-    } catch (const std::exception &e) {
-        return {400,
-                Json{{"errors", Json::array({{{"message", std::string(e.what()).substr(0, 512)}}})}}};
+    } catch (const RpcError &e) {
+        return error(400, e.what());
+    } catch (const Invalid &e) {
+        return error(400, e.what());
+    } catch (const Json::exception &) {
+        return error(400, "Invalid GraphQL parameters");
+    } catch (const std::exception &) {
+        return error(500, "Internal error");
     }
 }
 } // namespace eth
