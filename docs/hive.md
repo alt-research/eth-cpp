@@ -116,6 +116,14 @@ one minute at head zero. All 20 eth-cpp pairings, 383 Engine entries
 and 471 RPC entries passed. See `dockerHiveStorageRetest` in the
 [results file](conformance.json).
 
+The [f7f8ceb run](https://github.com/jiayaoqijia/eth-cpp/commit/f7f8cebd083705f838775dc8b3aba9806bf3a02f)
+passed the same 972/978 entries including setup, with a different mix
+of timeouts. Full sync passed 42/42. Snap passed 27/30 after Ethrex
+timed out receiving from Nethermind and Geth and Nethermind timed
+out receiving from Besu. All three were still at head zero after one
+minute. Every eth-cpp pairing passed. The three GraphQL differences
+persisted. See `dockerHiveSparseRetest` in the [results file](conformance.json).
+
 ## Engine reruns
 
 The December 29 Linux rerun at [682bbed](https://github.com/jiayaoqijia/eth-cpp/commit/682bbed49740d8890ca64340ccb26150b6051023)
