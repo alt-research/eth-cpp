@@ -196,8 +196,6 @@ def verify_replay(args, snap, spec):
                 if not retained():
                     return False
                 raise
-            if a.read(1) or b.read(1):
-                raise ValueError("unexpected trailing audit rows")
         if not retained():
             return False
         first.replace(args.data / "verified.rows")

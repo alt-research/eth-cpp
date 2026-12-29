@@ -120,8 +120,21 @@ build/eth-cpp audit .cache/orbit-node/chain.sqlite .cache/orbit-node/genesis.jso
 `--save-finalized` publishes verified RPC captures only after both inputs
 match the snapshot and every requested block. They contain transaction
 hashes and are stored under `checked-headers/`, separately from full
-transaction captures in `blocks/`. The comparison fetches heights above
-the recorded finalized block again on each run.
+transaction captures in `blocks/`. When the snapshot has an ordered
+transaction digest, the verifier also creates hash-only copies of finalized
+full captures. Subsequent audits prefer the smaller files and still
+recheck every hash. A mismatched digest or extra audit row prevents
+publication. Each run fetches heights above the recorded finalized block
+again.
+
+An offline comparison through height 8,736 checked all 2,644,293 transaction
+hashes on macOS arm64. The cache held full transactions through 7,259 and
+hashes through the recorded finalized block at 8,660. The remaining 76
+responses came from later finalized RPC captures, with the usual delay
+between batches. Over three alternating pairs the median comparison
+fell from 12.012 s to 4.195 s after creating the smaller files. The first
+run that built them took 19.182 s. These timings exclude EVM execution,
+database audits and live RPC latency.
 
 ## Fork coverage and limits
 

@@ -19,12 +19,25 @@ def rpc_blocks(snapshot, cache=None, staging=None):
     height = 0
     if cache:
         while height <= finalized:
-            path = cache / "blocks" / f"{height:06d}.json"
-            if not path.is_file():
-                path = cache / "checked-headers" / path.name
-            if not path.is_file():
-                break
-            yield json.loads(path.read_bytes())
+            path = cache / "checked-headers" / f"{height:06d}.json"
+            if path.is_file():
+                yield json.loads(path.read_bytes())
+            else:
+                path = cache / "blocks" / path.name
+                if not path.is_file():
+                    break
+                block = json.loads(path.read_bytes())
+                # Only compact full captures when both local audits supply
+                # the ordered digest. The staged files stay private until
+                # every RPC transaction hash has been checked against it.
+                if (staging and "sha256OfOrderedTransactionHashes" in snapshot and
+                        isinstance(block, dict) and isinstance(block.get("transactions"), list) and
+                        (height or not block["transactions"])):
+                    hashes = [tx.get("hash") if isinstance(tx, dict) else tx
+                              for tx in block["transactions"]]
+                    compact = dict(block, transactions=hashes)
+                    (staging / path.name).write_text(json.dumps(compact, separators=(",", ":")))
+                yield block
             height += 1
     for start in range(height, total + 1, 16):
         end = min(total + 1, start + 16)
@@ -106,6 +119,8 @@ def compare(snapshot, first, second, blocks=None):
         fingerprint.update((" ".join(fields) + "\n").encode("ascii"))
         transactions += int(count)
         gas += int(used)
+    if first.read(1) or second.read(1):
+        raise ValueError("unexpected trailing audit rows")
     if gas != snapshot["gasUsed"] or transactions != snapshot["transactions"]:
         raise ValueError("wrong totals")
     if ids is not None and "0x" + ids.hexdigest() != snapshot["sha256OfOrderedTransactionHashes"]:

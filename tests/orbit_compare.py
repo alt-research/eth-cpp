@@ -71,6 +71,50 @@ class Comparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "RPC mismatch at height 1"):
                 run()
 
+    def test_compact_checked_transactions(self):
+        tx = "0x" + "17" * 32
+        digest = "0x" + hashlib.sha256(bytes.fromhex(tx[2:])).hexdigest()
+        snapshot = dict(self.snapshot, chainId=708091751)
+        with tempfile.TemporaryDirectory() as folder, patch.object(orbit_sync.orbit, "ANCHOR", "genesis"), \
+                patch.object(orbit_sync.orbit, "batch") as batch, redirect_stdout(StringIO()):
+            cache = Path(folder)
+            full = cache / "blocks"
+            full.mkdir()
+            checked = cache / "checked-headers"
+            raw = json.dumps(dict(self.one, transactions=[dict(hash=tx, input="0x1234")]))
+            (full / "000000.json").write_text(json.dumps(dict(self.origin, transactions=[])))
+            (full / "000001.json").write_text(raw)
+            (full / "000002.json").write_text("unfinalized data must never be used")
+            batch.return_value = [self.two]
+
+            def run(left="", right="", save=True):
+                compare_rpc(snapshot, StringIO(self.rows + left), StringIO(self.rows + right), cache, save)
+
+            run()
+            self.assertFalse(list(checked.iterdir()))  # A count-only snapshot cannot certify hashes.
+            snapshot["sha256OfOrderedTransactionHashes"] = "0x" + "00" * 32
+            with self.assertRaisesRegex(ValueError, "ordered RPC"):
+                run()
+            self.assertFalse(list(checked.iterdir()))
+            snapshot["sha256OfOrderedTransactionHashes"] = digest
+            for left, right in (("extra", ""), ("", "extra")):
+                with self.assertRaisesRegex(ValueError, "trailing audit"):
+                    run(left, right)
+                self.assertFalse(list(checked.iterdir()))
+            run(save=False)
+            self.assertFalse(list(checked.iterdir()))
+            run()
+            self.assertEqual((full / "000001.json").read_text(), raw)
+            compact = checked / "000001.json"
+            self.assertEqual(json.loads(compact.read_text()), dict(self.one, transactions=[tx]))
+            self.assertFalse((checked / "000002.json").exists())
+            batch.reset_mock()
+            run()
+            batch.assert_called_once_with([("eth_getBlockByNumber", ["0x2", False])])
+            compact.write_text(json.dumps(dict(self.one, transactions=["0x" + "28" * 32])))
+            with self.assertRaisesRegex(ValueError, "ordered RPC"):
+                run()
+
     def test_replay_uses_separate_storage(self):
         with tempfile.TemporaryDirectory() as work:
             primary, other = Path(work) / "primary", Path(work) / "second"
