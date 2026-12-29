@@ -1,0 +1,134 @@
+{
+  "gethPin": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+  "gethBenchSHA256": "a8ae1c214b2cab95823755bf1936dd15169f00066ecf827d5ac9b080fa1d622a",
+  "clientSHA256": "8c25a6fd1762369f1517b33dc76ab110bad770cba11ee4fc9fff2961d918c6f8",
+  "verifierSHA256": "13ead39130cadc5e1776e3e7bdb872b8f1629f02e23da22fef878889a1c9e88d",
+  "genesisSHA256": "5b5fe7c3dadce103ab839585584c1a54f873b1e26ee51cdeffa6132e7ddb8680",
+  "host": "Darwin arm64",
+  "go": "go version go1.27.4 darwin/arm64",
+  "jobs": 6,
+  "groupLimit": 512,
+  "first": 172032,
+  "last": 180223,
+  "inputSHA256": "23a8e3472fb90f880be975f6e5bd3a899ca96445f9e10d9e69e87ba4aabb7316",
+  "seed": {
+    "alreadyPresent": 0,
+    "hash": "0xde1c2d3546683cc6b25970780b20b447c613cb706df99065db2da7f207cd1da8",
+    "imported": 172031,
+    "number": 172031,
+    "ommers": 13282,
+    "stateRoot": "0xdb80f69cd13ff27f8dd094089fdc32c36594c54d04a72aa49edcdca7b8fcac17",
+    "totalDifficulty": "0x7bbb8e6248cc613",
+    "transactions": 86896,
+    "headersReceiptsSHA256": "0502c1cce4aa2f68f7fdc8f3dfc6b9898f46ba73f513e5dcb482ec90c58336ba"
+  },
+  "result": {
+    "alreadyPresent": 0,
+    "hash": "0xe7f31591c728c77c167cc440127eebcc40ab8f71f26df927ae3a6b3a9323b329",
+    "imported": 8192,
+    "number": 180223,
+    "ommers": 316,
+    "stateRoot": "0xd17130f3aefa799d9f0362babb35be6cc65294f9a9e07e1743d92a167d847c82",
+    "totalDifficulty": "0x8ac054be3c8ab20",
+    "transactions": 12025,
+    "headersReceiptsSHA256": "86b6052afb174a229c96f34bb9eee86c5defc6fc538b24b3c37e2ba8a8653da5"
+  },
+  "runs": [
+    {
+      "client": "eth-cpp",
+      "seconds": 7.268271,
+      "databaseBytes": 1431965696
+    },
+    {
+      "client": "geth+ethash",
+      "seconds": 7.416018,
+      "databaseBytes": 686941999,
+      "sealSeconds": 2.794953958,
+      "insertSeconds": 4.119068751
+    },
+    {
+      "client": "geth+ethash",
+      "seconds": 7.113258,
+      "databaseBytes": 686942054,
+      "sealSeconds": 2.790221208,
+      "insertSeconds": 3.590629624
+    },
+    {
+      "client": "eth-cpp",
+      "seconds": 7.116029,
+      "databaseBytes": 1431965696
+    },
+    {
+      "client": "eth-cpp",
+      "seconds": 7.040669,
+      "databaseBytes": 1431965696
+    },
+    {
+      "client": "geth+ethash",
+      "seconds": 8.338784,
+      "databaseBytes": 686942116,
+      "sealSeconds": 2.741987708,
+      "insertSeconds": 5.159121997
+    },
+    {
+      "client": "geth+ethash",
+      "seconds": 7.583761,
+      "databaseBytes": 686942053,
+      "sealSeconds": 2.753651749,
+      "insertSeconds": 4.132109125
+    },
+    {
+      "client": "eth-cpp",
+      "seconds": 7.635084,
+      "databaseBytes": 1431965696
+    },
+    {
+      "client": "eth-cpp",
+      "seconds": 7.722616,
+      "databaseBytes": 1431965696
+    },
+    {
+      "client": "geth+ethash",
+      "seconds": 8.152514,
+      "databaseBytes": 686941597,
+      "sealSeconds": 3.447432666,
+      "insertSeconds": 4.137844667
+    },
+    {
+      "client": "geth+ethash",
+      "seconds": 10.515681,
+      "databaseBytes": 686942047,
+      "sealSeconds": 4.194632001,
+      "insertSeconds": 5.590971834
+    },
+    {
+      "client": "eth-cpp",
+      "seconds": 6.496076,
+      "databaseBytes": 1431965696
+    },
+    {
+      "client": "eth-cpp",
+      "seconds": 6.4465,
+      "databaseBytes": 1431965696
+    },
+    {
+      "client": "geth+ethash",
+      "seconds": 6.936022,
+      "databaseBytes": 686942069,
+      "sealSeconds": 2.963396584,
+      "insertSeconds": 3.63382221
+    }
+  ],
+  "medianSeconds": {
+    "eth-cpp": 7.116029,
+    "geth+ethash": 7.583761
+  },
+  "medianBlocksPerSecond": {
+    "eth-cpp": 1151.2,
+    "geth+ethash": 1080.2
+  },
+  "storage": {
+    "eth-cpp": "SQLite WAL synchronous=FULL",
+    "geth+ethash": "LevelDB hash archive, unsynchronized WAL writes"
+  }
+}

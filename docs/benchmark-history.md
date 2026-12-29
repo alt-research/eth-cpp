@@ -67,9 +67,24 @@ verified prefix and final commitments matched the earlier run. Host load
 varied between runs, so the [paired checkpoint measurements](#checkpoint-interval)
 are a better measure of the effect of that change.
 
+Two later runs at `c8bd81d` raised the group limit to **512 blocks for
+both clients**. Both programs again produced the same prefix and final
+commitments, including the digest over every header and receipt list.
+
+| Alternating pairs | Median eth-cpp | Median Geth + external seals | Pairs won by eth-cpp |
+| --- | ---: | ---: | ---: |
+| [5 pairs](history-172032-512.json) | 6.888 s | 7.266 s | 3/5 |
+| [7 pairs](history-172032-512-repeat.json) | 7.116 s | 7.584 s | 5/7 |
+
+Both medians favored eth-cpp at this setting. These runs shared the
+machine with other jobs and retained the durability differences described
+below. The earlier 128-block trials favored Geth. For a comparison of the
+two group limits in C++ under the same load, see [the paired measurements](#blocks-per-commit).
+
 To repeat the test, give the harness consecutive mainnet block RLP from
 height 1 through at least 180,223 and use `--start 172032 --blocks 8192
---jobs 6 --runs 5` with the [reproduction steps](#reproduction).
+--jobs 6 --runs 5` with the [reproduction steps](#reproduction). Add
+`--commit-interval 512` for the last two rows and `--runs 7` for the repeat.
 
 ## Archive layout
 
