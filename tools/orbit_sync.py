@@ -67,14 +67,27 @@ def snapshot():
                 finalized=summary(final), safe=summary(safe), latest=summary(head))
 
 
+class BeaconPending(ValueError):
+    """A matching envelope still lacks non-optimistic finalization."""
+
+
 def check_beacon(checkpoint):
     slot = int(checkpoint["slotNumber"], 16)
     envelope = json.loads(orbit.download(BEACON + str(slot)))
     payload = envelope["data"]["message"]["payload"]
-    if (envelope["execution_optimistic"] or not envelope["finalized"] or
-            payload["block_hash"] != checkpoint["hash"] or payload["state_root"] != checkpoint["stateRoot"] or
-            int(payload["block_number"]) != int(checkpoint["number"], 16) or int(payload["slot_number"]) != slot):
-        raise ValueError("finalized beacon envelope disagrees with execution RPC")
+    fields = (("block_hash", "hash"), ("state_root", "stateRoot"),
+              ("block_number", "number"), ("slot_number", "slotNumber"))
+    for beacon_key, rpc_key in fields:
+        expected = checkpoint[rpc_key]
+        actual = payload[beacon_key]
+        if rpc_key in ("number", "slotNumber"):
+            expected, actual = int(expected, 16), int(actual)
+        if actual != expected:
+            raise ValueError(f"beacon {beacon_key} disagrees with execution RPC at slot {slot}")
+    if envelope["execution_optimistic"] is not False:
+        raise BeaconPending(f"beacon execution still optimistic at slot {slot}")
+    if envelope["finalized"] is not True:
+        raise BeaconPending(f"beacon envelope not yet finalized at slot {slot}")
     print(f"Beacon API confirmed finalized execution block {int(payload['block_number'])} at slot {slot}",
           file=sys.stderr)
 
@@ -151,7 +164,16 @@ def main():
         current = orbit.batch([("eth_getBlockByNumber", [tag, False]) for tag in (tip["number"], "latest")])
         if all(block["hash"] == tip["hash"] for block in current):
             snap["rechecked"] = datetime.now(timezone.utc).isoformat()
-            check_beacon(snap["finalized"])
+            try:
+                check_beacon(snap["finalized"])
+            except BeaconPending as exc:
+                if attempt + 1 >= args.rounds:
+                    raise
+                # Re-read both fork choice and the checkpoint after a delay.
+                # Never publish synced.json for an optimistic response.
+                print(f"{exc}, retrying fork choice", file=sys.stderr)
+                time.sleep(min(12, 2 ** min(4, attempt)))
+                continue
             if args.audit:
                 result = json.loads(subprocess.check_output(
                     [args.client.resolve(), "audit", args.data / "chain.sqlite", spec]))

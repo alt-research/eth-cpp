@@ -20,10 +20,14 @@ mv "$out/clients/eth-cpp" "$out/clients/$name"
 cd "$out"
 go build -mod=readonly -o hive .
 if (($# == 0)); then
-    set -- rpc-compat graphql engine-api engine-auth engine-exchange-capabilities engine-withdrawals engine-cancun
+    set -- engine-withdrawals engine-cancun engine-api engine-auth engine-exchange-capabilities sync snapsync rpc-compat graphql
 fi
 printf '%s %s %s\n' "$hive" "$api" "$name" >pins.txt
 sha256sum clients/"$name"/rootfs/{eth-cpp,eth-rlpx,hive-launch} >>pins.txt
+# Docker assigns a single tag per client and simulator. Concurrent builds
+# of the same tag can fail with AlreadyExists. Serialize image setup while
+# the simulators themselves run concurrently.
+exec 9>"$root/images.lock"
 pids=()
 suites=()
 for suite in "$@"; do
@@ -32,15 +36,22 @@ for suite in "$@"; do
     case "$suite" in
         rpc-compat) sim=$suite; args+=(--sim.buildarg "branch=$api") ;;
         graphql) sim=$suite; workers=1 ;;
+        sync|snapsync) sim=sync; args+=(--sim.limit "^$suite$") ;;
         engine-api|engine-auth|engine-exchange-capabilities|engine-withdrawals|engine-cancun)
             sim=engine
             args+=(--sim.limit "^$suite$") ;;
         *) echo "Unknown suite $suite" >&2; exit 2 ;;
     esac
+    flock 9
     ./hive --client "$name" --sim "^ethereum/$sim$" --sim.parallelism "$workers" \
         --results-root "$out/results-$suite" --client.checktimelimit 45s \
-        --sim.timelimit "${HIVE_TIMEOUT:-20m}" "${args[@]}" >"$suite.log" 2>&1 &
-    pids+=("$!")
+        --sim.timelimit "${HIVE_TIMEOUT:-20m}" "${args[@]}" 9>&- >"$suite.log" 2>&1 &
+    pid=$!
+    pids+=("$pid")
+    while kill -0 "$pid" 2>/dev/null && ! grep -q 'running simulation: ' "$suite.log" 2>/dev/null; do
+        sleep 0.2
+    done
+    flock -u 9
     suites+=("$suite")
 done
 status=0

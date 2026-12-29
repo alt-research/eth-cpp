@@ -164,10 +164,21 @@ func main() {
 	if os.Getenv("HIVE_GRAPHQL_ENABLED") == "1" {
 		args = append(args, "--graphql")
 	}
-	if _, err := os.Stat("/chain.rlp"); os.IsNotExist(err) {
-		check(os.WriteFile("/chain.rlp", nil, 0600))
+	// A sync simulator sink receives only genesis and its source's enode.
+	// Start it on disk and fetch the chain over ETH or Snap. Engine fixtures
+	// can supply a historical prefix even when a bootnode is configured.
+	mode := os.Getenv("HIVE_NODETYPE")
+	_, chainErr := os.Stat("/chain.rlp")
+	if os.IsNotExist(chainErr) && (mode == "snap" || mode == "full") && os.Getenv("HIVE_BOOTNODE") != "" {
+		args = append(args, "--sync", mode)
+	} else {
+		if os.IsNotExist(chainErr) {
+			check(os.WriteFile("/chain.rlp", nil, 0600))
+		} else {
+			check(chainErr)
+		}
+		args = append(args, "--fixture-chain", "/chain.rlp")
 	}
-	args = append(args, "--fixture-chain", "/chain.rlp")
 	cmd := exec.Command("/eth-cpp", args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	check(cmd.Start())

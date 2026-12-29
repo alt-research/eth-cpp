@@ -3,11 +3,14 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
+import json
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from compare_orbit import compare
+import orbit_sync
 
 
 class Comparison(unittest.TestCase):
@@ -42,6 +45,28 @@ class Comparison(unittest.TestCase):
                                transactions=["extra"], number="0x3").items():
             with self.subTest(field=key), self.assertRaisesRegex(ValueError, "RPC mismatch at height 2"):
                 self.check(self.origin, self.one, dict(self.two, **{key: value}))
+
+
+class BeaconTest(unittest.TestCase):
+    def test_confirmed_checkpoint(self):
+        checkpoint = dict(number="0x10", slotNumber="0x21", hash="block", stateRoot="state")
+        payload = dict(block_number="16", slot_number="33", block_hash="block", state_root="state")
+
+        def verify(body=payload, optimistic=False, finalized=True):
+            result = dict(execution_optimistic=optimistic, finalized=finalized,
+                          data=dict(message=dict(payload=body)))
+            with patch.object(orbit_sync.orbit, "download", return_value=json.dumps(result)) as fetch:
+                orbit_sync.check_beacon(checkpoint)
+                fetch.assert_called_once_with(orbit_sync.BEACON + "33")
+
+        verify()
+        for args in (dict(optimistic=True), dict(finalized=False), dict(optimistic=None)):
+            with self.assertRaises(orbit_sync.BeaconPending):
+                verify(**args)
+        for field in payload:
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                # Mismatches must fail immediately even if the node is optimistic.
+                verify(dict(payload, **{field: "0"}), optimistic=True)
 
 
 if __name__ == "__main__":
