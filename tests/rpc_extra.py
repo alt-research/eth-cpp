@@ -90,9 +90,56 @@ def fee_retention(directory):
         assert rpc("eth_feeHistory", "0x3", "latest", []) == headers
         assert rpc("eth_feeHistory", "0x3", "latest", [50]) == newest
         rpc("eth_feeHistory", "0x1", "0x1", [50], error=4444)
+        # Missing receipt history takes precedence over a negative bloom,
+        # even when a later block in the requested range is available.
+        rpc("eth_getLogs", dict(blockHash=pivot, topics=[ZERO]), error=4444)
+        rpc("eth_getLogs", dict(fromBlock="0x1", toBlock="latest"), error=4444)
+        rpc("eth_getLogs", dict(fromBlock="0x1", toBlock="0x3"), error=-32602)
+        assert rpc("eth_getLogs", dict(fromBlock="0x2")) == []
         assert rpc("eth_maxPriorityFeePerGas") == "0x0"
         assert rpc("eth_gasPrice") == rpc("eth_baseFee")
     print("Fee history and suggestions respect the Snap receipt boundary")
+
+
+def log_reorg(directory):
+    directory.mkdir()
+    alt = directory / "other"
+    alt.mkdir()
+    genesis = extended_genesis()
+    with start(directory, genesis=genesis) as rpc, start(alt, genesis=genesis) as other:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+
+        def branch(node, txs):
+            parent, events = origin, []
+            for n, raw in enumerate(txs, 1):
+                if raw:
+                    tx = node("eth_sendRawTransaction", raw)
+                block = proposal(node, parent, n)
+                parent = submit(node, block)
+                set_head(node, parent)
+                if node is other:
+                    submit(rpc, block)
+                if raw:
+                    events.extend(node("eth_getTransactionReceipt", tx)["logs"])
+            return parent, events
+
+        first, a = branch(rpc, [raw for _, raw in LOG_CALLS])
+        second, b = branch(other, [None, LOG_CALLS[0][1]])
+        assert len(a) == 4 and len(b) == 2
+        query = dict(fromBlock="earliest", address=LOG_CONTRACT)
+        sub = rpc("eth_newFilter", query)
+        # Warm both heights, replace them at the same numbers, then rewind.
+        for tip, expected in ((first, a), (second, b), (first, a)):
+            set_head(rpc, tip)
+            assert rpc("eth_getLogs", query) == expected
+            assert rpc("eth_getFilterLogs", sub) == expected
+            assert rpc("eth_getLogs", dict(blockHash=first)) == a[-2:]
+            assert rpc("eth_getLogs", dict(blockHash=second)) == b
+        changes = rpc("eth_getFilterChanges", sub)
+        assert changes == ([dict(log, removed=True) for log in a[2:] + a[:2]] + b +
+                           [dict(log, removed=True) for log in b] + a)
+        assert rpc("eth_uninstallFilter", sub)
+    print("Log ranges, detached blocks and removed log order across equal-height reorgs passed")
 
 
 def pool_origins(directory):
@@ -502,6 +549,7 @@ if __name__ == "__main__":
         check(Path(folder))
         fee_forks(Path(folder) / "fees")
         fee_retention(Path(folder) / "fee-retention")
+        log_reorg(Path(folder) / "log-reorg")
         pool_origins(Path(folder) / "origins")
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")

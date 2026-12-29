@@ -46,6 +46,30 @@ By default `eth_accounts` returns an empty array. [Development wallet mode](wall
 
 Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByHash` and `debug_traceBlockByNumber` on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
 
+## Log ranges
+
+`eth_getLogs` supports one explicit `blockHash` or up to 2,048 consecutive canonical blocks via `fromBlock` and `toBlock`. Both bounds default to `latest`. Results are ordered by block, transaction and log index, with a limit of 10,000 logs. An invalid range returns `-32602`. A range starting before the log history shown by `eth_capabilities` returns [error 4444](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/filter.yaml#L151-L169), even for a filter that would match nothing.
+
+For repeated scans the client keeps up to 2,048 verified header hashes, parent links and log blooms in memory. [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/cache.rs#L400-L410) also caches log headers by hash. The C++ scan starts at the requested canonical endpoint, checks each cached hash against the expected parent and decodes matching receipts in ascending order. After a reorg the new branch replaces stale entries. A query by explicit hash can still read the detached block.
+
+The [range benchmark](../tools/log_range_bench.py) builds a disposable chain with two signed calls emitting four logs, then starts the two binaries against identical database copies. It alternates requests and checks each response against the original receipts. The first scan uses a fresh process with a warm OS file cache. Subsequent scans cover hits, misses, a shifted range and a single block.
+
+```sh
+python3 tools/log_range_bench.py build/eth-cpp /path/to/baseline --blocks 2048 --rounds 11 --repeat 16
+```
+
+On macOS arm64 the command above compared the change against [5666d0e](https://github.com/jiayaoqijia/eth-cpp/commit/5666d0e8e71f8496205eaffb8493af73ef160946). Each cell gives the previous and updated median time in milliseconds. The first scan runs once per process. The other samples each average 16 requests before taking the median of 11 rounds. Both builds ran with background work on the host.
+
+| Query | LEVM enabled | Native |
+| --- | ---: | ---: |
+| First 2,048 blocks | 15.54 → 8.74 | 14.99 → 8.03 |
+| Same range, four logs | 14.55 → 0.31 | 13.97 → 0.29 |
+| Same range, no matches | 14.48 → 0.24 | 13.88 → 0.24 |
+| Range shifted one block | 14.40 → 0.26 | 14.13 → 0.26 |
+| Latest block only | 0.19 → 0.18 | 0.18 → 0.17 |
+
+The sparse chain exercises header filtering. A dense filter still pays for receipt decoding and JSON serialization.
+
 ## Transaction pool origins
 
 Two read-only Besu methods take no parameters. Both include pending and queued transactions. Use `txpool_status` for the breakdown by readiness.

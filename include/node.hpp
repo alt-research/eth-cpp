@@ -236,6 +236,7 @@ class Node {
     Json block_access_list(const Json &, bool raw);
     Json fill_transaction(const Json &);
     std::shared_ptr<FilterSet> polling;
+    std::shared_ptr<struct LogWindow> log_window;
     Json changes(RpcFilter &, const EventLog &);
     Json simulate(const Json &, bool, bool access_list = false, const Json *trace = nullptr,
                   const GraphState *candidate = nullptr);

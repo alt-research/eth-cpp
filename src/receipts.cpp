@@ -2,6 +2,7 @@
 #include "filters.hpp"
 #include <test/state/bloom_filter.hpp>
 #include <cstdlib>
+#include <cstring>
 
 namespace eth {
 namespace {
@@ -72,8 +73,8 @@ struct LogFilter {
         }
     }
     bool possible(const BloomFilter &bloom) const {
-        if (std::all_of(std::begin(bloom.bytes), std::end(bloom.bytes),
-                        [](auto byte) { return byte == 0; }))
+        static constexpr BloomFilter empty{};
+        if (std::memcmp(bloom.bytes, empty.bytes, sizeof(bloom.bytes)) == 0)
             return false;
         if (!addresses.possible(bloom))
             return false;
@@ -479,23 +480,53 @@ Json Node::sender_transaction(const Address &sender, uint64_t nonce) {
 void validate_log_filter(const Json &criteria) {
     (void)LogFilter(criteria);
 }
+
+// One maximum-sized log range per node. Only immutable, hash-checked
+// header fields live here. Heights select slots, never the canonical chain.
+struct LogWindow {
+    static constexpr int64_t capacity = 2048;
+    struct Entry {
+        int64_t number = -1;
+        Hash hash, parent;
+        BloomFilter bloom;
+    };
+    std::array<Entry, capacity> slots{};
+
+    const Entry &read(Database &db, const Hash &hash, int64_t number) {
+        auto &entry = slots[uint64_t(number) % capacity];
+        if (entry.number != number || entry.hash != hash) {
+            const auto header = db.header(hash);
+            if (header.number != number)
+                throw Missing("inconsistent log range ancestry");
+            entry = {number, hash, header.parent_hash, header.bloom};
+        }
+        return entry;
+    }
+};
+
 Json Node::logs(const Json &filter) {
     require(filter.is_object(), "bad filter");
     Json out = Json::array();
     LogFilter query(filter);
+    auto retained = [&](int64_t first) {
+        if (first < db.block_floor || first < db.receipt_floor)
+            throw RpcError(4444, "Pruned history unavailable");
+    };
     auto collect = [&](const Hash &h) {
-        if (!query.possible(db.header(h).bloom))
-            return;
         decode_receipts(out, db.block(h), db.receipts(h), {}, {}, &query);
     };
-    if (filter.contains("blockHash")) {
-        require(!filter.contains("fromBlock") && !filter.contains("toBlock"),
-                "incompatible block filters");
-        auto hash = field<Hash>(filter.at("blockHash"));
-        if (!db.has(hash))
+    const bool range = filter.contains("fromBlock") || filter.contains("toBlock");
+    if (!range) {
+        const auto hash = filter.contains("blockHash") ? field<Hash>(filter.at("blockHash"))
+                                                       : db.tag("latest");
+        if (filter.contains("blockHash") && !db.has(hash))
             throw RpcError(-32001, "Unknown block");
-        collect(hash);
+        const auto header = db.header(hash);
+        retained(header.number);
+        if (query.possible(header.bloom))
+            collect(hash);
     } else {
+        require(!filter.contains("blockHash"), "incompatible block filters");
         auto height = [&](const char *k) {
             auto h = resolve_tag(filter.value(k, "latest"));
             if (h == Hash{})
@@ -503,12 +534,34 @@ Json Node::logs(const Json &filter) {
             return db.header(h).number;
         };
         auto from = height("fromBlock"), to = height("toBlock");
-        require(to >= from && to - from < 2048, "invalid log range");
-        for (auto n = from;; ++n) {
-            collect(db.canonical(n));
-            if (n == to)
-                break;
+        require(to >= from && to - from < LogWindow::capacity, "invalid log range");
+        retained(from);
+        auto hash = db.canonical(to);
+        if (hash == Hash{})
+            throw RpcError(-32602, "block range extends beyond current head");
+        if (from == to) {
+            if (query.possible(db.header(hash).bloom))
+                collect(hash);
+            return out;
         }
+        // Walk a single canonical branch from its current end. A reorg
+        // changes the expected hash at every replaced height. Decode hits
+        // in ascending order to preserve log order and the result limit.
+        if (!log_window)
+            log_window = std::make_shared<LogWindow>();
+        std::vector<Hash> hits;
+        for (auto n = to;; --n) {
+            const auto &entry = log_window->read(db, hash, n);
+            if (query.possible(entry.bloom))
+                hits.push_back(hash);
+            if (n == from)
+                break;
+            hash = entry.parent;
+        }
+        if (hash != db.canonical(from))
+            throw Missing("disconnected log range");
+        for (auto it = hits.rbegin(); it != hits.rend(); ++it)
+            collect(*it);
     }
     return out;
 }
