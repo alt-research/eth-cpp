@@ -908,6 +908,22 @@ class Trace final : public Tracer {
         TraceBudget::check();
     }
     Json take_vm_trace() { return parity_vm->take(); }
+#ifndef ETHCPP_BOGOTA
+    FrameTrace frame_observer(Interpreter &exec) {
+        FrameTrace observer{exec, [this](bool rollback) { frame_logs(rollback); }, {}, {}};
+        if (parity_vm) {
+            observer.enter = [this](size_t i, bool precompile) {
+                check();
+                parity_vm->enter_frame(i, precompile);
+            };
+            observer.settle = [this](size_t i, int64_t grant, int64_t used) {
+                check();
+                parity_vm->settle_frame(i, grant, used);
+            };
+        }
+        return observer;
+    }
+#endif
     Json parity_tree(const Transaction &tx, int64_t gas, const TransactionReceipt &receipt) {
         auto tree = result(receipt);
         // Parity reports execution gas before refunds, excluding intrinsic
@@ -1058,7 +1074,7 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     TransactionReceipt r;
 #ifndef ETHCPP_BOGOTA
     if (!execution.frame.empty()) {
-        FrameTrace observer{exec, [&](bool rollback) { trace.frame_logs(rollback); }};
+        auto observer = trace.frame_observer(exec);
         const StateView &view = prestate ? static_cast<const StateView &>(reads) : world;
         try {
             r = execute_frame(view, h, OrbitHashes{history}, execution.frame, h.gas_limit, h.gas_limit,

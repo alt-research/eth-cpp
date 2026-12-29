@@ -14,6 +14,8 @@ struct Interpreter;
 struct FrameTrace {
     Interpreter &engine;
     std::function<void(bool rollback)> logs;
+    std::function<void(size_t index, bool precompile)> enter;
+    std::function<void(size_t index, int64_t grant, int64_t used)> settle;
 };
 TransactionReceipt bogota_transition(const StateView &, const Header &, History &, const Transaction &,
                                      Interpreter &, TransactionProperties, bool lift_cap = false);

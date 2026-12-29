@@ -23,12 +23,22 @@ class ParityVM {
     std::vector<Frame> frames;
     size_t remaining = TraceBudget::response_limit();
     size_t steps = 0;
+    std::optional<size_t> tx_frame;
+    size_t next_sibling = 0;
     Json root = {{"code", "0x"}, {"ops", Json::array()}};
 
     void charge(size_t bytes) {
         if (bytes > remaining)
             throw RpcError(-32000, "trace exceeds response budget");
         remaining -= bytes;
+    }
+
+    void sibling(Json sub) {
+        charge(192);
+        root.at("ops").push_back(
+            {{"pc", *tx_frame},
+             {"sub", std::move(sub)},
+             {"ex", {{"push", Json::array()}, {"mem", nullptr}, {"store", nullptr}}}});
     }
 
     static void fault(Frame &frame, evmc_status_code status) {
@@ -89,6 +99,22 @@ class ParityVM {
 
   public:
     explicit ParityVM(bool bogota) : bogota(bogota) {}
+    // Erigon groups executed EIP-8141 frames under a synthetic code-less
+    // root. Precompiles have a subtrace but no interpreter callbacks.
+    void enter_frame(size_t index, bool precompile) {
+        tx_frame = index;
+        if (precompile)
+            sibling({{"code", "0x"}, {"ops", Json::array()}});
+    }
+    void settle_frame(size_t index, int64_t grant, int64_t used) {
+        // Only final receipts include cross-frame refills and atomic rollback.
+        auto &ops = root.at("ops");
+        if (next_sibling < ops.size() && ops.at(next_sibling).at("pc") == index) {
+            auto &op = ops.at(next_sibling++);
+            op["cost"] = grant;
+            op.at("ex")["used"] = grant - used;
+        }
+    }
     void begin(View code) {
         if (frames.size() >= 128)
             throw RpcError(-32000, "vmTrace exceeds depth budget");
@@ -101,6 +127,11 @@ class ParityVM {
     }
     void storage_write(evmc_storage_status status) {
         auto &frame = frames.back();
+        // Clearing a slot created by an earlier EIP-8141 frame credits the
+        // owner. This opcode still has a negative cost, but the current
+        // frame's reservoir does not reflect it.
+        if (tx_frame && status == EVMC_STORAGE_ADDED_DELETED)
+            frame.pending["stateGasCost"] = -int64_t(STORAGE_SET_STATE_GAS);
         frame.added = status == EVMC_STORAGE_ADDED;
         if (frame.added || status == EVMC_STORAGE_MODIFIED || status == EVMC_STORAGE_DELETED)
             frame.fixed_cost += instr::STORAGE_WRITE;
@@ -137,10 +168,12 @@ class ParityVM {
             complete(frame, r.gas_left, r.state_gas);
         auto result = std::move(frame.tree);
         frames.pop_back();
-        if (frames.empty())
-            root = std::move(result);
-        else
+        if (!frames.empty())
             frames.back().pending["sub"] = std::move(result);
+        else if (!tx_frame)
+            root = std::move(result);
+        else if (result.at("code") != "0x")
+            sibling(std::move(result));
     }
     Json take() { return std::move(root); }
 
@@ -169,20 +202,27 @@ class ParityVM {
         // The consumed and produced stack window includes the entire segment
         // affected by a DUP or SWAP, in bottom-to-top order.
         frame.pushes = traits.stack_height_required + traits.stack_height_change;
+        // EIP-8141 instructions use a host extension outside evmone's tables.
+        if (tx_frame && opcode >= 0xb0 && opcode <= 0xb4) {
+            frame.fixed_cost = opcode == 0xb0 || opcode == 0xb3 ? 2 : 3;
+            frame.pushes = opcode == 0xb2 ? 0 : 1;
+        }
         charge((bogota ? 176 : 128) + frame.pushes * 72);
         frame.pending = {{"pc", pc},
                          {"op", name},
                          {"sub", nullptr},
                          {"ex", {{"push", Json::array()}, {"mem", nullptr}, {"store", nullptr}}}};
-        if (height < traits.stack_height_required ||
-            instr::gas_costs[st.rev][opcode] == instr::undefined)
-            return;
         auto window = [&](uint256 offset, uint256 length) {
             if (offset <= UINT32_MAX && length <= UINT32_MAX) {
                 frame.offset = size_t(offset);
                 frame.length = size_t(length);
             }
         };
+        if (tx_frame && opcode == 0xb2 && height >= 4)
+            window(stack[0], stack[-2]); // FRAMEDATACOPY
+        if (height < traits.stack_height_required ||
+            instr::gas_costs[st.rev][opcode] == instr::undefined)
+            return;
         switch (opcode) {
         case OP_MLOAD:
         case OP_MSTORE:

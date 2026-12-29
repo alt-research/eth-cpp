@@ -215,12 +215,9 @@ Json run_trace([[maybe_unused]] Store &store, World &world, History &history, co
     TraceExecution execution{.bogota = rules.bogota, .parity = &opts};
     CallValidation validation(world, tx.sender);
     if (rules.bogota) {
-        if (!raw.empty() && raw.front() == 6) {
-            // A frame transaction has multiple independently metered roots.
-            if (opts.vm_trace)
-                throw RpcError(-32000, "vmTrace unavailable for EIP-8141 frames");
+        if (!raw.empty() && raw.front() == 6)
             execution.frame = raw;
-        } else if (call)
+        else if (call)
             execution.call_validation = &validation;
     }
     try {

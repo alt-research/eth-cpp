@@ -628,6 +628,8 @@ class Execution final : public FrameContext {
         msg.input_data = f.data.data();
         msg.input_size = f.data.size();
         const auto before = snapshot();
+        if (trace && trace->enter)
+            trace->enter(receipts.size(), false);
         pure = true;
         auto result = host.call(msg);
         pure = false;
@@ -667,8 +669,10 @@ class Execution final : public FrameContext {
         }
         const bool keyed = code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] == 1 &&
                            code.substr(3) == View{default_account.bytes, 20};
-        const bool reserved =
-            verifier(f.target) || is_precompile(rev, precompile_target(hashes, f.target));
+        const bool native_verifier = verifier(f.target);
+        const bool precompile =
+            !native_verifier && is_precompile(rev, precompile_target(hashes, f.target));
+        const bool reserved = native_verifier || precompile;
         const bool defaults = (code.empty() || keyed) && !reserved;
         if (f.value && state.get(context.sender).balance < f.value)
             return {.gas = access};
@@ -713,6 +717,8 @@ class Execution final : public FrameContext {
             if (msg.gas < 0)
                 return r;
         }
+        if (trace && trace->enter)
+            trace->enter(receipts.size(), precompile);
         validating = pool && f.mode == verify && f.flags == approve_both;
         auto result = host.call(msg);
         validating = false;
@@ -799,7 +805,10 @@ class Execution final : public FrameContext {
         int64_t gas = tx.info.intrinsic;
         bytes encoded;
         r.status = EVMC_SUCCESS;
-        for (const auto &f : receipts) {
+        for (size_t i = 0; i < receipts.size(); ++i) {
+            const auto &f = receipts[i];
+            if (trace && trace->settle)
+                trace->settle(i, int64_t(tx.frames[i].gas + tx.frames[i].state), f.gas + f.state);
             gas += f.gas;
             r.state_gas_used += f.state;
             if (f.status != 1)

@@ -761,20 +761,135 @@ def test_parity(binary, backend):
                 assert rpc("eth_blockNumber") == "0x2"
 
 
-def check_parity_frame(rpc, tx_id, call, raw, receipt, parent):
+def test_frame_vm(binary):
+    # Erigon frame_tracing_test.go's two-frame setup and stack/memory cases.
+    sender, target = ("0x" + "00" * 18 + suffix for suffix in ("1000", "2000"))
+    verify = dict(mode="0x1", flags="0x3", executionGas=hex(1000), stateGas=hex(1000),
+                  value="0x0", data="0x")
+    action = dict(verify, mode="0x2", flags="0x0", target=target, executionGas=hex(100000),
+                  stateGas=hex(97920), data="0xaabbcc")
+    storage, revert, nested, spin = ("0x" + byte * 20 for byte in ("22", "33", "44", "55"))
+    identity = "0x" + "00" * 19 + "04"
+    g = genesis()
+    g["alloc"].update({
+        sender: {"balance": hex(10_000_000), "code": "0x60035f5faa"},
+        target: {"balance": "0x0", "code": "0x6009b05f6001b35f5f5fb460016001b16001600460016020b200"},
+        storage: {"balance": "0x0", "code": "0x5f355f5500"},
+        revert: {"balance": "0x0", "code": "0x5f5ffd"},
+        nested: {"balance": "0x0", "code": "0x5f5f5f5f60045afa00"},
+        spin: {"balance": "0x0", "code": "0x5b5f56"},
+    })
+    with tempfile.TemporaryDirectory() as root:
+        with start(Path(root), binary, g, keep_alive=True) as rpc:
+            install(rpc, rpc("eth_getBlockByNumber", "latest", False)["hash"], attrs(1, []))
+
+            def trace(*actions):
+                tx = {"type": "0x6", "from": sender, "frames": [verify, *actions]}
+                flags = ["trace", "stateDiff"]
+                plain = rpc("trace_call", tx, flags)
+                result = rpc("trace_call", tx, flags + ["vmTrace"])
+                assert dict(result, vmTrace=None) == plain
+                tree = result["vmTrace"]
+                assert tree["code"] == "0x"
+                for item in tree["ops"]:
+                    frame = tx["frames"][item["pc"]]
+                    assert item["cost"] == int(frame["executionGas"], 16) + int(frame["stateGas"], 16)
+                    assert "op" not in item and item["sub"] is not None
+                return tree["ops"]
+
+            first, second = trace(action)
+            assert [first["pc"], second["pc"]] == [0, 1]
+            assert first["ex"] == dict(push=[], mem=None, store=None, used=2000 - 100 - 7)
+            assert first["sub"]["code"] == g["alloc"][sender]["code"]
+            approve = first["sub"]["ops"][-1]
+            assert approve["op"] == "APPROVE" and approve["sub"] is None
+            assert approve["ex"]["used"] == 893 and approve["ex"]["stateUsed"] == 1000
+            assert second["sub"]["code"] == g["alloc"][target]["code"]
+            effects = {step["op"]: step["ex"] for step in second["sub"]["ops"]}
+            assert effects["TXPARAM"]["push"] == ["0x2"]
+            assert effects["FRAMEPARAM"]["push"] == ["0x2000"]
+            assert effects["HASCLAIM"]["push"] == ["0x0"]
+            assert effects["FRAMEDATALOAD"]["push"] == ["0xbbcc" + "00" * 30]
+            assert effects["FRAMEDATACOPY"]["mem"] == dict(off=32, data="0xbbcc0000")
+
+            # The earlier frame gets its state gas back at settlement. The
+            # SSTORE itself still shows the original charge in both traces.
+            write = dict(action, target=storage)
+            _, charged = trace(write)
+            _, refilled, cleared = trace(write, dict(write, data="0x"))
+            assert charged["sub"] == refilled["sub"]
+            assert refilled["ex"]["used"] == charged["ex"]["used"] + 97920
+            assert charged["sub"]["ops"][-2]["stateGasCost"] == 97920
+            clear = cleared["sub"]["ops"][-2]
+            assert clear["stateGasCost"] == -97920 and clear["ex"]["stateUsed"] == 97920
+
+            # Atomic rollback restores the charge and skips the next frame.
+            # An empty account has no opcode tree. The identity precompile
+            # has an empty one, both as a sibling and inside STATICCALL.
+            ops = trace(dict(write, flags="0x4"), dict(action, target=revert, flags="0x4"),
+                        action, dict(action, target=TO), dict(action, target=identity),
+                        dict(action, target=nested))
+            assert [step["pc"] for step in ops] == [0, 1, 2, 5, 6]
+            assert ops[1] == refilled
+            assert ops[2]["sub"]["ops"][-1]["op"] == "REVERT"
+            assert ops[3]["sub"] == dict(code="0x", ops=[])
+            call = ops[4]["sub"]["ops"][-2]
+            assert call["op"] == "STATICCALL" and call["sub"] == ops[3]["sub"]
+
+            # A contract proof runs bytecode but pays its full grant.
+            proof = dict(action, mode="0x3", stateGas="0x0", target=nested,
+                         data="0x2020" + "11" * 64)
+            tx = {"type": "0x6", "from": sender, "frames": [proof, verify]}
+            proved, approved = rpc("trace_call", tx, ["vmTrace"])["vmTrace"]["ops"]
+            assert proved["pc"] == 0 and proved["ex"]["used"] == 0
+            assert proved["sub"]["ops"][-1]["ex"]["used"] > 0
+            assert approved == dict(first, pc=1)
+
+            # Neither run exceeds 100k instructions on its own.
+            loop = dict(action, executionGas=hex(220000), target=spin)
+            tx = {"type": "0x6", "from": sender, "frames": [verify, loop, loop]}
+            err = rpc("trace_call", tx, ["vmTrace"], error=-32000)
+            assert "step budget" in err["message"]
+            assert trace(action) == [first, second]
+
+
+def check_parity_frame(rpc, tx_id, call, raw, receipt, parent, backend, raw_vm):
     flags = ["trace", "stateDiff"]
     prior = rpc("eth_getBlockByNumber", "0x3", False)
     current = rpc("eth_getBlockByHash", parent, False)
-    for method, params in (("trace_call", [call, ["vmTrace"], "0x3"]),
-                           ("trace_callMany", [[[call, ["vmTrace"]]], "0x3"]),
-                           ("trace_replayTransaction", [tx_id, ["vmTrace"]]),
-                           ("trace_replayBlockTransactions", ["latest", ["vmTrace"]])):
-        assert "vmTrace unavailable" in rpc(method, *params, error=-32000)["message"]
+    if backend == "levm":
+        for method, params in (("trace_call", [call, ["vmTrace"], "0x3"]),
+                               ("trace_callMany", [[[call, ["vmTrace"]]], "0x3"]),
+                               ("trace_replayTransaction", [tx_id, ["vmTrace"]]),
+                               ("trace_replayBlockTransactions", ["latest", ["vmTrace"]])):
+            assert "vmTrace unavailable" in rpc(method, *params, error=-32000)["message"]
     assert rpc("trace_call", call, flags, "0x3") == raw
     assert rpc("trace_callMany", [[call, flags]], "0x3") == [raw]
     replay = rpc("trace_replayTransaction", tx_id, flags)
     assert rpc("trace_replayBlockTransactions", "latest", flags) == [replay]
     assert replay["trace"] == raw["trace"] and replay["output"] == raw["output"]
+    if backend == "native":
+        types = flags + ["vmTrace"]
+        assert dict(raw_vm, vmTrace=None) == raw
+        assert rpc("trace_call", call, types, "0x3") == raw_vm
+        assert rpc("trace_callMany", [[call, types]], "0x3") == [raw_vm]
+        historical = dict(replay, vmTrace=raw_vm["vmTrace"])
+        assert rpc("trace_replayTransaction", tx_id, types) == historical
+        assert rpc("trace_replayBlockTransactions", "latest", types) == [historical]
+        # A native proof and default approval execute no bytecode. The only
+        # synthetic operation has the original index of the queue frame.
+        assert raw_vm["vmTrace"]["code"] == "0x"
+        frame, = raw_vm["vmTrace"]["ops"]
+        assert frame["pc"] == 2 and "op" not in frame
+        grant, paid = call["frames"][2], receipt["frameReceipts"][2]
+        assert frame["cost"] == int(grant["executionGas"], 16) + int(grant["stateGas"], 16)
+        assert frame["ex"]["used"] == frame["cost"] - int(paid["gasUsed"], 16)
+        assert frame["sub"]["code"] == rpc("eth_getCode", grant["target"], "0x3")
+        steps = frame["sub"]["ops"]
+        assert steps[-1]["op"] == "STOP" and len(steps) == 87
+        assert sum(s["cost"] for s in steps) + 3000 == int(paid["executionGasUsed"], 16)
+        assert sum(s.get("stateGasCost", 0) for s in steps) == int(paid["stateGasUsed"], 16)
+        assert sum(s["op"] == "SSTORE" for s in steps) == 6
     rows = rpc("trace_transaction", tx_id)
     assert rows == rpc("debug_traceTransaction", tx_id, {"tracer": "flatCallTracer"})
     assert rows == rpc("trace_block", "latest") == rpc("trace_filter", {"blockHash": parent})
@@ -797,7 +912,7 @@ def check_parity_frame(rpc, tx_id, call, raw, receipt, parent):
     assert rpc("eth_getTransactionCount", call["from"], "latest") == "0x1"
 
 
-def test_frame(root, binary, source):
+def test_frame(root, binary, source, backend):
     # Read the original signed EIP-8141 frame and devnet-1 genesis directly.
     fixtures = source / "bin/client/tests"
     rust = (fixtures / "engine.rs").read_text()
@@ -822,8 +937,14 @@ def test_frame(root, binary, source):
                 parent = block["executionPayload"]["blockHash"]
             else:
                 if slot == 4:
-                    err = rpc("trace_rawTransaction", constant("KEY_REQUEST"), ["vmTrace"], error=-32000)
-                    assert "vmTrace unavailable" in err["message"]
+                    raw_vm = None
+                    if backend == "levm":
+                        err = rpc("trace_rawTransaction", constant("KEY_REQUEST"), ["vmTrace"],
+                                  error=-32000)
+                        assert "vmTrace unavailable" in err["message"]
+                    elif backend == "native":
+                        raw_vm = rpc("trace_rawTransaction", constant("KEY_REQUEST"),
+                                     ["trace", "stateDiff", "vmTrace"])
                     raw_trace = rpc("trace_rawTransaction", constant("KEY_REQUEST"),
                                     ["trace", "stateDiff"])
                     tx_id = rpc("eth_sendRawTransaction", constant("KEY_REQUEST"))
@@ -848,7 +969,7 @@ def test_frame(root, binary, source):
         tx = rpc("eth_getTransactionByHash", tx_id)
         call = {key: tx[key] for key in
                 ["type", "nonce", "from", "gas", "frames", "maxFee", "maxPriorityFeePerGas"]}
-        check_parity_frame(rpc, tx_id, call, raw_trace, receipt, parent)
+        check_parity_frame(rpc, tx_id, call, raw_trace, receipt, parent, backend, raw_vm)
         rpc("trace_rawTransaction", constant("KEY_REQUEST"), ["trace"], error=-32000)
         rpc("trace_call", dict(call, gas="0x5208"), ["trace"], "0x3", error=-32602)
         for opts in [dict(tracer="callTracer", tracerConfig={"withLog": True}), {},
@@ -930,10 +1051,12 @@ if __name__ == "__main__":
         test_step_limits(args.binary)
         print("Bogota trace timeouts, step limits, response sizes and recovery passed")
     if args.backend == "native":
+        test_frame_vm(args.binary)
+        print("Bogota Parity frame opcodes, siblings, rollback, refills and step limit passed")
         test_vm_gas(args.binary)
         print("Bogota Parity opcode costs, child calls and state gas spill and refill passed")
     test_parity(args.binary, args.backend)
     print("Bogota Parity system calls, gas, storage, sibling reorg and limits passed")
     if args.rattle:
         with tempfile.TemporaryDirectory() as root:
-            test_frame(Path(root), args.binary, args.rattle)
+            test_frame(Path(root), args.binary, args.rattle, args.backend)
