@@ -388,6 +388,12 @@ func main() {
 	} else if len(os.Args) != 2 {
 		log.Fatal("usage: eth-rlpx ENODE [--mux|--mux-one] | --discover BOOTNODE...")
 	}
+	if os.Args[1] == "--discovery-tree" {
+		if err := discoveryTree(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if os.Args[1] == "--local-discovery" {
 		if err := localDiscovery(); err != nil {
 			log.Fatal(err)

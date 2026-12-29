@@ -1,5 +1,7 @@
 #include "node.hpp"
 #include "bogota.hpp"
+#include "frame.hpp"
+#include "orbit_evm.hpp"
 #include <atomic>
 #include "interpreter.hpp"
 #include <filesystem>
@@ -43,7 +45,6 @@ void transaction_case(const Json &test, const std::string &fork, const Json &exp
     }
     auto rev = state_rules(network, cfg, 0).rev;
     auto raw = data_of(test.at("txbytes"));
-#ifdef ETHCPP_BOGOTA
     if (fork == "Bogota" && !raw.empty() && raw.front() == 6) {
         FrameInfo info;
         try {
@@ -61,7 +62,6 @@ void transaction_case(const Json &test, const std::string &fork, const Json &exp
         require(info.intrinsic == u64(expected.at("intrinsicGas")), "frame intrinsic gas");
         return;
     }
-#endif
     Address sender;
     int64_t intrinsic;
     try {
@@ -151,21 +151,39 @@ void state_case(const Json &test, const Json &expected, const Rules &rules, cons
     }
 #endif
     std::optional<Transaction> tx;
+    bool accepted = false;
+    Hash logs = EmptyListHash;
+    OrbitHashes orbit{history};
     try {
-        tx = signed_transaction(data_of(expected.at("txbytes")), rules.rev);
+        const auto raw = data_of(expected.at("txbytes"));
+#ifndef ETHCPP_BOGOTA
+        if (rules.bogota && !raw.empty() && raw.front() == 6) {
+            auto frame = execute_frame(world, h, orbit, raw, h.gas_limit, h.gas_limit,
+                                       max_blob_gas_per_block(rules.blob), 0);
+            world.check();
+            world.apply(frame.receipt.state_diff);
+            logs = digest(rlp::encode(frame.receipt.logs));
+            accepted = true;
+        } else
+#endif
+            tx = signed_transaction(raw, rules.rev);
     } catch (const Invalid &) {
         if (!expected.contains("expectException"))
             throw;
     }
-    bool accepted = false;
-    Hash logs = EmptyListHash;
     if (tx) {
         auto valid = validate_transaction(world, h, *tx, rules.rev, h.gas_limit, h.gas_limit,
                                           max_blob_gas_per_block(rules.blob));
         world.check();
         if (auto props = std::get_if<TransactionProperties>(&valid)) {
             accepted = true;
-            auto r = transition(world, h, history, *tx, rules.rev, vm, ctx, *props);
+            std::optional<Vouches> vouches;
+            if (rules.bogota)
+                vouches.emplace();
+            auto &hashes = rules.bogota ? static_cast<const BlockHashes &>(orbit) : history;
+            auto r = transition(world, h, hashes, *tx, rules.rev, vm, ctx, *props);
+            if (vouches)
+                vouches->apply(r.state_diff);
             world.apply(r.state_diff);
             logs = digest(rlp::encode(r.logs));
         } else if (!expected.contains("expectException"))

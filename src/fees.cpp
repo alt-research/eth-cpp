@@ -12,12 +12,10 @@ uint256 child_blob_fee(const Header &h, const BlobParams &bp) {
 }
 
 uint256 tip(View raw, const Header &h) {
-#ifdef ETHCPP_BOGOTA
     if (raw.front() == 6) {
         auto info = frame_info(raw, &h);
         return intx::be::load<uint256>(info.price) - h.base_fee;
     }
-#endif
     auto tx = decode_transaction(raw);
     if (!tx || tx->max_gas_price < h.base_fee)
         throw Missing("invalid fee in stored transaction");

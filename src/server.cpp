@@ -1,5 +1,7 @@
 #include "peer.hpp"
 #include "filters.hpp"
+#include "wallet.hpp"
+#include "graphql.hpp"
 #include <atomic>
 #include <httplib.h>
 #include <openssl/hmac.h>
@@ -178,7 +180,7 @@ struct ReceiptWait {
 };
 Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
               const ReceiptWait *wait = nullptr, FilterSet *subscriptions = nullptr,
-              bool loopback_admin = false) {
+              bool loopback_admin = false, const Wallet *wallet = nullptr) {
     Json response = {{"jsonrpc", "2.0"}, {"id", nullptr}};
     auto error = [&](int code, const char *msg) {
         response["error"] = {{"code", code}, {"message", msg}};
@@ -190,8 +192,8 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
         if (req.contains("id"))
             response["id"] = req.at("id");
         auto &method = str(req.at("method"));
-        if (!authenticated_api && !(loopback_admin && (method == "admin_addPeer" ||
-                                                      method == "admin_peers")) &&
+        if (!authenticated_api &&
+            !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&
             method != "admin_nodeInfo" && method != "debug_getRawHeader" &&
             method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&
             method != "debug_getRawTransaction" && method != "debug_getRawBlockAccessList" &&
@@ -201,7 +203,10 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
             !method.starts_with("txpool_") && method != "testing_buildBlockV1" &&
             method != "testing_commitBlockV1")
             throw RpcError(-32601, "Method not found");
-        if (subscriptions && (method == "eth_subscribe" || method == "eth_unsubscribe"))
+        if (authenticated_api && wallet && Wallet::handles(method))
+            response["result"] = wallet->request(
+                node, method, req.contains("params") ? req.at("params") : Json::array());
+        else if (subscriptions && (method == "eth_subscribe" || method == "eth_unsubscribe"))
             response["result"] = node.filter_request(method, req.at("params"), subscriptions);
         else if (wait && method == "eth_sendRawTransactionSync")
             response["result"] = wait->submit(node, req.at("params"));
@@ -225,13 +230,27 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
 } // namespace
 // Isolated conformance input. The fixture supplies the historical PoW chain
 // and merge boundary. Execute every transition and check every commitment.
-// This entry point never opens a network listener or a persistent database.
+// Keep the fixture chain in memory, including for isolated Hive tests.
 Node::Node(const Json &spec, View chain_rlp, unsigned workers)
     : db(":memory:"), jobs(workers), fixture_mode(true) {
     auto parent = db.start(spec, false, true);
     uint256 total = uint64_t(parent.difficulty);
+    fixture_difficulties.emplace(parent.hash, total);
+    const auto &config = spec.at("config");
+    const auto threshold = config.contains("terminalTotalDifficulty")
+                               ? std::optional{quantity(config.at("terminalTotalDifficulty"))}
+                               : std::nullopt;
     while (!chain_rlp.empty()) {
         try {
+            // Historical chains can activate Paris by total difficulty alone.
+            // Record the activation before choosing the next header layout.
+            if (parent.rev < Revision::PARIS && threshold && total >= *threshold &&
+                !config.contains("mergeNetsplitBlock") && !db.chain.schedule.empty() &&
+                db.chain.schedule.back().second < Revision::PARIS) {
+                const auto height = uint64_t(parent.number) + 1;
+                require(db.chain.schedule.back().first <= height, "fork after terminal difficulty");
+                db.chain.schedule.emplace_back(height, Revision::PARIS);
+            }
             auto b = Block::decode(take(chain_rlp).raw, db.chain);
             if (parent.number == 0 && b.h.number == 0) {
                 require(b.h.hash == parent.hash && b.txs.empty() && b.uncles.empty(),
@@ -239,12 +258,11 @@ Node::Node(const Json &spec, View chain_rlp, unsigned workers)
                 continue;
             }
             require(b.h.parent_hash == parent.hash, "disconnected test chain");
-            if (parent.rev < Revision::PARIS && spec.at("config").contains("terminalTotalDifficulty")) {
-                auto threshold = quantity(spec.at("config").at("terminalTotalDifficulty"));
-                require((total >= threshold) == (b.h.rev >= Revision::PARIS), "merge threshold");
-            }
+            if (parent.rev < Revision::PARIS && threshold)
+                require((total >= *threshold) == (b.h.rev >= Revision::PARIS), "merge threshold");
             import_peer_block(b);
             total += uint64_t(b.h.difficulty);
+            fixture_difficulties.emplace(b.h.hash, total);
             parent = b.h;
         } catch (const std::exception &e) {
             throw Invalid("fixture block " + std::to_string(parent.number + 1) + ": " + e.what());
@@ -262,23 +280,32 @@ int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::
     std::string line;
     while (std::getline(std::cin, line)) {
         std::lock_guard guard(lock);
-        std::cout << dispatch(node, Json::parse(line)).dump() << std::endl;
+        auto request = Json::parse(line);
+        if (request.contains("query") && !request.contains("jsonrpc")) {
+            auto result = graphql(node, request);
+            std::cout << Json{{"status", result.status}, {"body", result.body}}.dump() << std::endl;
+        } else
+            std::cout << dispatch(node, request).dump() << std::endl;
     }
     return 0;
 }
 int serve(int argc, char **argv) {
     std::string data, genesis, secret, transport, peers, host_names, prefix = "eth_cpp_";
     bool orbit = false, gossip = false, legacy_engine = false, testing = false;
-    bool loopback_admin = false;
+    bool loopback_admin = false, graph = false;
     bool local_discovery = false;
-    std::string advertise;
-    std::vector<std::string> seeds;
+    std::string advertise, wallet_file, fixture;
+    std::vector<std::string> seeds, trees;
     unsigned jobs = 1, connections = 3;
     int port = 8551, public_port = -1, peer_port = -1;
     bool snap = false;
-    uint64_t history = UINT64_MAX, retain = 0;
+    uint64_t history = UINT64_MAX, retain = 0, prune_interval = 0;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
+        if (arg == "--graphql") {
+            graph = true;
+            continue;
+        }
         if (arg == "--local-discovery") {
             local_discovery = true;
             continue;
@@ -313,8 +340,12 @@ int serve(int argc, char **argv) {
             data = value;
         else if (arg == "--genesis")
             genesis = value;
+        else if (arg == "--fixture-chain")
+            fixture = value;
         else if (arg == "--peers")
             peers = value;
+        else if (arg == "--discovery-tree")
+            trees.emplace_back(value);
         else if (arg == "--local-seed")
             seeds.emplace_back(value);
         else if (arg == "--advertise")
@@ -323,6 +354,16 @@ int serve(int argc, char **argv) {
             require(std::string_view(value) == "snap" || std::string_view(value) == "full",
                     "sync must be full or snap");
             snap = std::string_view(value) == "snap";
+        } else if (arg == "--wallet-key") {
+            require(wallet_file.empty() && *value, "expected one wallet key file");
+            wallet_file = value;
+        } else if (arg == "--prune-interval") {
+            auto text = std::string_view(value);
+            require(prune_interval == 0 && !text.empty() &&
+                        text.find_first_not_of("0123456789") == text.npos,
+                    "expected one positive pruning interval");
+            prune_interval = std::stoull(value);
+            require(prune_interval > 0, "expected positive pruning interval");
         } else if (arg == "--retain-states") {
             size_t end = 0;
             retain = std::stoull(value, &end);
@@ -333,8 +374,7 @@ int serve(int argc, char **argv) {
             history = std::stoull(value, &end);
             require(end == std::string_view(value).size() && value[0] != '-' && history >= 256,
                     "snapshot history must retain at least 256 blocks");
-        }
-        else if (arg == "--transport")
+        } else if (arg == "--transport")
             transport = value;
         else if (arg == "--jwt")
             secret = value;
@@ -343,10 +383,11 @@ int serve(int argc, char **argv) {
         else if (arg == "--metrics-prefix") {
             prefix = value;
             require(!prefix.empty() && prefix.size() <= 64 && !std::isdigit(uint8_t(prefix[0])) &&
-                        prefix.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_") == std::string::npos,
+                        prefix.find_first_not_of(
+                            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_") ==
+                            std::string::npos,
                     "invalid metric prefix");
-        }
-        else if (arg == "--p2p-port") {
+        } else if (arg == "--p2p-port") {
             peer_port = std::stoi(value);
             require(peer_port >= 0 && peer_port <= 65535, "invalid P2P port");
         } else if (arg == "--rpc-port") {
@@ -369,24 +410,42 @@ int serve(int argc, char **argv) {
     require(local_discovery ? peer_port >= 0 && peers.empty() && seeds.size() <= 8
                             : seeds.empty() && advertise.empty(),
             "local discovery requires --p2p-port, --transport and up to 8 --local-seed entries");
+    require(trees.empty() || (trees.size() <= 4 && peer_port < 0 && peers.empty() && !local_discovery &&
+                              !transport.empty() && std::filesystem::is_regular_file(transport)),
+            "use up to four --discovery-tree entries with --transport and no local or static peers");
+    require(!graph || public_port != -1, "--graphql requires --rpc-port");
+    require(!prune_interval || retain, "--prune-interval requires --retain-states");
     std::filesystem::create_directories(data);
-    require((peer_port >= 0 && !transport.empty() && peers.empty() && !gossip) ||
+    require(!trees.empty() || (peer_port >= 0 && !transport.empty() && peers.empty() && !gossip) ||
                 (peer_port < 0 && !gossip && peers.empty() && transport.empty()) ||
                 ((orbit || gossip || snap) && !peers.empty() && !transport.empty()),
             "peer mode requires --orbit or --gossip, --peers FILE and --transport PATH");
-    Node node(data + "/chain.sqlite", spec, jobs, orbit);
+    std::unique_ptr<Node> instance;
+    if (!fixture.empty()) {
+        require(testing && !orbit && transport.empty() && !snap && !retain && wallet_file.empty(),
+                "--fixture-chain requires --testing and isolated in-memory execution");
+        auto raw = read_file(fixture);
+        auto blocks = View{reinterpret_cast<const uint8_t *>(raw.data()), raw.size()};
+        instance = std::make_unique<Node>(spec, blocks, jobs);
+    } else {
+        instance = std::make_unique<Node>(data + "/chain.sqlite", spec, jobs, orbit);
+    }
+    auto &node = *instance;
     require(snap || history == UINT64_MAX, "--history requires --sync snap");
     if (snap)
         node.enable_snap(history);
     if (retain)
-        node.enable_pruning(retain);
-    if (!snap && !peers.empty())
+        node.enable_pruning(retain, prune_interval);
+    if (!snap && (!peers.empty() || !trees.empty()))
         node.recover_snapshot_prefix(data + "/blocks");
     if (legacy_engine)
         node.allow_legacy_engine();
     if (testing)
         node.enable_testing();
     auto key = secret_file(secret.empty() ? data + "/jwt.hex" : secret, secret.empty());
+    std::unique_ptr<Wallet> wallet;
+    if (!wallet_file.empty())
+        wallet = std::make_unique<Wallet>(wallet_file);
     httplib::Server server;
     server.new_task_queue = [] { return new RpcQueue; };
     server.set_payload_max_length(32 * 1024 * 1024);
@@ -394,9 +453,14 @@ int serve(int argc, char **argv) {
     server.set_write_timeout(10, 0);
     std::mutex lock;
     std::condition_variable_any ready;
-    auto inbound = peer_port < 0 ? nullptr : node.listen_peers(
-        transport, peer_port, connections, lock, secret_file(data + "/nodekey.hex", true));
+    auto inbound = peer_port < 0 ? nullptr
+                                 : node.listen_peers(transport, peer_port, connections, lock,
+                                                     secret_file(data + "/nodekey.hex", true));
     std::jthread discovery, sync, sessions;
+    if (!trees.empty()) {
+        std::signal(SIGPIPE, SIG_IGN);
+        discovery = node.dns_discovery(transport, trees, connections, lock);
+    }
     if (local_discovery)
         discovery = node.local_discovery(transport, data, advertise, seeds, lock);
     if (!peers.empty()) {
@@ -415,7 +479,7 @@ int serve(int argc, char **argv) {
                 node.run_peers(transport, urls, connections, lock, stop);
             });
     }
-    if (!peers.empty() || inbound) {
+    if (!peers.empty() || inbound || !trees.empty()) {
         sync = std::jthread([&](std::stop_token stop) {
             std::unique_lock guard(lock);
             while (ready.wait(guard, stop, [&] { return node.sync_target() != Hash{}; })) {
@@ -450,9 +514,11 @@ int serve(int argc, char **argv) {
             if (request.is_array() && !request.empty() && request.size() <= 32) {
                 out = Json::array();
                 for (auto &item : request)
-                    out.push_back(dispatch(node, item, engine, &wait, subscriptions, loopback_admin));
+                    out.push_back(dispatch(node, item, engine, &wait, subscriptions, loopback_admin,
+                                           engine ? wallet.get() : nullptr));
             } else
-                out = dispatch(node, request, engine, &wait, subscriptions, loopback_admin);
+                out = dispatch(node, request, engine, &wait, subscriptions, loopback_admin,
+                               engine ? wallet.get() : nullptr);
         }
         ready.notify_all();
         return out.dump();
@@ -521,6 +587,29 @@ int serve(int argc, char **argv) {
             }
             return httplib::Server::HandlerResponse::Unhandled;
         });
+        if (graph) {
+            rpc.Post("/graphql", [&](const httplib::Request &req, httplib::Response &res) {
+                if (!req.get_header_value("Content-Type").starts_with("application/json")) {
+                    res.status = 415;
+                    return;
+                }
+                if (req.body.size() > 512 * 1024) {
+                    res.status = 413;
+                    return;
+                }
+                auto input = Json::parse(req.body, nullptr, false);
+                if (!input.is_object()) {
+                    res.status = 400;
+                    res.set_content(R"({"errors":[{"message":"expected JSON object"}]})",
+                                    "application/json");
+                    return;
+                }
+                std::lock_guard guard(lock);
+                auto result = graphql(node, input);
+                res.status = result.status;
+                res.set_content(result.body.dump(), "application/json");
+            });
+        }
         rpc.Get("/metrics", [&](const httplib::Request &, httplib::Response &res) {
             std::lock_guard guard(lock);
             res.set_content(node.metrics(prefix), "text/plain; version=0.0.4; charset=utf-8");
@@ -575,6 +664,9 @@ int serve(int argc, char **argv) {
             throw Missing("RPC port unavailable");
         listener = std::jthread([&] { rpc.listen_after_bind(); });
     }
+    std::jthread pruner;
+    if (prune_interval)
+        pruner = std::jthread([&](std::stop_token stop) { node.run_pruner(lock, ready, stop); });
     std::cout << "listening 127.0.0.1:" << port << std::endl;
     auto ok = server.listen_after_bind();
     if (listener.joinable())

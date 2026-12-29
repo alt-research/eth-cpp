@@ -313,9 +313,11 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     Download dl{db, db.header(db.canonical(0)), cache, binary, {}, 0, {}, &lock, stop};
     db.configuration(&dl.forks);
     const bool bootstrap = use_snap && !db.state_floor && !initialized();
-    if (bootstrap)
+    if (bootstrap) {
         dl.max_snapshot = 1;
-    else {
+        if (peers.empty())
+            dl.peers = dns_bootstrap;
+    } else {
         dl.sessions = &active_sessions;
         if (peers.empty()) {
             // Prefer sessions advertising newer data. Ranges are only

@@ -531,6 +531,14 @@ std::string Node::metrics(const std::string &prefix) {
     out << prefix << "build_info{version=\"" ETHCPP_VERSION "\"} 1\n";
     type("head_block", "gauge");
     out << prefix << "head_block " << db.header(db.tag("latest")).number << '\n';
+    type("state_floor", "gauge");
+    out << prefix << "state_floor " << db.state_floor << '\n';
+    type("pruning", "gauge");
+    out << prefix << "pruning " << int(pruning) << '\n';
+    type("prune_runs_total", "counter");
+    out << prefix << "prune_runs_total " << prune_runs << '\n';
+    type("prune_failures_total", "counter");
+    out << prefix << "prune_failures_total " << prune_failures << '\n';
     type("peers", "gauge");
     out << prefix << "peers " << connected << '\n';
     type("pending_transactions", "gauge");
@@ -687,9 +695,13 @@ Json Node::request(const std::string &method, const Json &params) {
     }
     if (method == "eth_accounts" || method == "eth_coinbase") {
         require(params.empty(), "no parameters expected");
-        // The client has no wallet or fixed mining beneficiary. Engine
-        // payload attributes supply a separate fee recipient for each build.
+        // The authenticated listener handles explicitly configured accounts.
+        // Payload attributes supply a separate fee recipient for each build.
         return method == "eth_accounts" ? Json::array() : Json(hex_data(Address{}));
+    }
+    if (method == "admin_pruneStatus") {
+        require(params.empty(), "unexpected arguments");
+        return prune_status();
     }
     if (method == "admin_prune") {
         require(params.empty(), "unexpected arguments");
@@ -697,6 +709,8 @@ Json Node::request(const std::string &method, const Json &params) {
             return "Disabled";
         if (sync_target() != Hash{})
             throw RpcError(-32000, "cannot prune while syncing");
+        if (pruning)
+            throw RpcError(-32000, "state pruning in progress");
         return db.prune(retain_states);
     }
     if (method == "eth_capabilities") {

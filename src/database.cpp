@@ -25,12 +25,13 @@ Chain Chain::from_config(const Json &cfg, bool orbit_test) {
                 "expected orb-devnet-1 configuration");
         c.orbit_devnet_1 = true;
     } else if (cfg.contains("bogotaTime")) {
-#ifdef ETHCPP_BOGOTA
+#ifndef ETHCPP_BOGOTA
+        const auto native = std::getenv("ETHCPP_NATIVE_BOGOTA");
+        if (!native || std::string_view{native} != "1")
+            throw Missing("Bogota requires -DBOGOTA=ON or experimental ETHCPP_NATIVE_BOGOTA=1");
+#endif
         c.bogota = u64(cfg.at("bogotaTime"));
         require(c.id != 708091751, "use --orbit to verify the Orbit allocation");
-#else
-        throw Missing("Bogota requires -DBOGOTA=ON");
-#endif
     }
     c.shanghai = number(cfg, "shanghaiTime", UINT64_MAX);
     c.cancun = number(cfg, "cancunTime", UINT64_MAX);
@@ -428,6 +429,11 @@ void Database::import_group(const std::function<void()> &write_blocks) {
 }
 void Database::save(const Block &b, const Result &result, const Store &s, Hash config) {
     const auto &h = b.h;
+    // Automatic pruning yields the node lock while marking. Record even
+    // side-branch additions before a write, so the sweep cannot miss a root.
+    // An aborted import group leaves no header and is ignored on catch-up.
+    if (prune_arrivals)
+        prune_arrivals->push_back(h.hash);
     auto persist = [&] {
         for (auto &[hash, value] : s.writes)
             put(key('s', hash), value);

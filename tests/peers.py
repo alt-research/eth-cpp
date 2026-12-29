@@ -6,8 +6,9 @@ import sys
 import tempfile
 import time
 
-from engine import LOG_CALLS, ZERO, TO, extended_genesis, fc, start
+from engine import LOG_CALLS, SENDER, ZERO, TO, extended_genesis, fc, start
 from blobs import data, encode, group
+from wallet import DEV_FILE, LEGACY
 
 
 def integer(n):
@@ -52,7 +53,7 @@ def await_value(getter, expected):
 
 
 @contextmanager
-def node(root, client, version):
+def node(root, client, version, wallet=False, genesis=None):
     root.mkdir()
     transport = root / "transport"
     transport.write_text(f"""#!{sys.executable}
@@ -80,13 +81,88 @@ while True:
         server.listen()
         server.settimeout(8)
         extra = ["--gossip", "--peers", peers, "--transport", transport, "--connections", "1"]
-        with start(root, client, extended_genesis(), extra) as rpc, server.accept()[0] as peer:
+        if wallet:
+            keyfile = root / "dev.wallet"
+            keyfile.write_text(DEV_FILE)
+            keyfile.chmod(0o600)
+            extra += ["--wallet-key", keyfile]
+        with start(root, client, genesis or extended_genesis(), extra) as rpc, server.accept()[0] as peer:
             peer.settimeout(8)
             yield rpc, peer
 
 
+def nonce_gap(rpc, peer):
+    # Nonce zero is already pending. Announcing an unrelated sender gives
+    # us a deterministic barrier without relying on a sleep or a timeout.
+    one = rpc("eth_signTransaction", dict(LEGACY, nonce="0x1"))
+    two = rpc("eth_signTransaction", dict(LEGACY, nonce="0x2"))
+    high = rpc("eth_sendRawTransaction", two["raw"])
+    assert rpc("txpool_status") == {"pending": "0x1", "queued": "0x1"}
+    other = LOG_CALLS[1][1]
+    marker = rpc("eth_sendRawTransaction", other)
+    assert receive(peer, 8) == group(b"\x00", group(integer(len(data(other)))),
+                                     group(encode(data(marker))))
+    low = rpc("eth_sendRawTransaction", one["raw"])
+    assert rpc("txpool_status") == {"pending": "0x4", "queued": "0x0"}
+    sizes = group(integer(len(data(one["raw"]))), integer(len(data(two["raw"]))))
+    hashes = group(encode(data(low)), encode(data(high)))
+    assert receive(peer, 8) == group(encode(bytes(2)), sizes, hashes)
+    send(peer, 9, group(integer(23), hashes))
+    assert receive(peer, 10) == group(integer(23), group(data(one["raw"]), data(two["raw"])))
+
+
+def fork_gas(root, client):
+    chain = extended_genesis()
+    chain["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0, amsterdamTime=12)
+    for address in ("0x00000961ef480eb55e80d19ad83579a64c007002",
+                    "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+                    "0x0000bff46984e3725691fa540a8c7589300d8282",
+                    "0x000064d678505ad48f8ccb093bc65613800e8282"):
+        chain["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    with node(root / "gas", client, 71, wallet=True, genesis=chain) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        transfer = dict(LEGACY, gas=hex(12000), to=SENDER, value="0x0")
+        signed = rpc("eth_signTransaction", transfer)
+
+        def broadcast(entry, request, accepted):
+            raw, digest = data(entry["raw"]), data(entry["tx"]["hash"])
+            send(peer, 2, group(raw))
+            send(peer, 9, group(integer(request), group(encode(digest))))
+            assert receive(peer, 10) == group(integer(request), group(raw) if accepted else group())
+
+        # This exact self-transfer is valid only after EIP-2780 activates.
+        broadcast(signed, 24, False)
+        head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        expected = []
+        for slot in (1, 2):
+            attrs = dict(timestamp=hex(slot * 12), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                         parentBeaconBlockRoot=ZERO, withdrawals=[], targetGasLimit=chain["gasLimit"],
+                         slotNumber=hex(slot))
+            choice = rpc("engine_forkchoiceUpdatedV4", fc(head), attrs)
+            built = rpc("engine_getPayloadV6", choice["payloadId"])
+            block = built["executionPayload"]
+            assert block["transactions"] == expected
+            result = rpc("engine_newPayloadV5", block, [], ZERO, built["executionRequests"])
+            assert result["status"] == "VALID", result
+            head = block["blockHash"]
+            rpc("engine_forkchoiceUpdatedV4", fc(head), None)
+            if slot == 1:
+                broadcast(signed, 25, True)
+                # The next block's base fee falls again. A distinct nonce
+                # fits the projected fee, though not the current block's.
+                next_price = rpc("eth_baseFee")
+                assert int(next_price, 16) < int(block["baseFeePerGas"], 16)
+                followup = rpc("eth_signTransaction", dict(transfer, nonce="0x1", gasPrice=next_price))
+                broadcast(followup, 26, True)
+                expected = [signed["raw"], followup["raw"]]
+        receipt = rpc("eth_getTransactionReceipt", signed["tx"]["hash"])
+        assert receipt["status"] == "0x1" and receipt["gasUsed"] == hex(12000)
+        print("ETH/71 EIP-2780 self-transfer at activation passed")
+
+
 def check(root, client, version):
-    with node(root / "a", client, version) as (a, first), node(root / "b", client, version) as (b, second):
+    with node(root / "a", client, version, wallet=True) as (a, first), node(root / "b", client, version) as (b, second):
         status = receive(first, 0)
         assert status == receive(second, 0)
         for sock in (first, second):
@@ -104,6 +180,7 @@ def check(root, client, version):
         assert reply == group(integer(1), group(raw))
         send(second, 10, reply)
         await_value(lambda: b("eth_getRawTransactionByHash", tid), LOG_CALLS[0][1])
+        nonce_gap(a, first)
         send(second, 2, group(data(LOG_CALLS[1][1])))
         await_value(lambda: b("txpool_status")["pending"], "0x2")
         genesis = b("eth_getBlockByNumber", "earliest", False)["hash"]
@@ -157,3 +234,5 @@ if __name__ == "__main__":
     for version in (69, 70, 71):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             check(Path(d), sys.argv[1], version)
+    with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        fork_gas(Path(d), sys.argv[1])

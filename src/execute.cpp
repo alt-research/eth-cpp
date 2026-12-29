@@ -1,9 +1,11 @@
 #include "bogota.hpp"
+#include "frame.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
 #include <atomic>
 #include <future>
 #include <evmone/constants.hpp>
+#include <evmone/delegation.hpp>
 #include <test/state/host.hpp>
 #include <test/state/precompiles_libsecp256k1.hpp>
 #include <test/state/system_contracts.hpp>
@@ -41,36 +43,48 @@ Address sender(const Transaction &tx, View raw, Revision rev) {
     auto key_hash = keccak256(pub);
     return fixed<Address>({key_hash.bytes + 12, 20});
 }
-// EIP-8483 on orb-devnet-1. Execute the actual deployed queue bytecode so
-// storage reads and writes are included in the same final BAL index.
-StateDiff orbit_requests(World &world, const Header &h, History &history, std::vector<Requests> &out,
-                         bool legacy) {
-    const auto queues = legacy ? std::array{0x0000a087e18201adfab5f03b33cb571f7e158344_address,
-                                            0x00001d225e8c1148b8f9c412a514727f9808ee20_address}
-                               : std::array{0x8874c93c00294137fc7f76089058d1cdf40a8483_address,
-                                            0xb02e5e352e1abbd14ebb6968110cac90270b8483_address};
+// EIP-7851 and EIP-8565 give each system call an independent transaction
+// lifetime. Store its writes immediately, including deferred delegations, but
+// keep the phase's common BAL index. No warmth or vouches cross the boundary.
+StateDiff bogota_system(World &world, const Header &h, const OrbitHashes &hashes, Address addr,
+                        View input, std::vector<Requests> *out) {
     auto &[vm, ctx] = interpreter();
     State state{world};
+    Vouches vouches;
     Transaction tx{};
-    for (size_t i = 0; i < queues.size(); ++i) {
-        auto addr = queues[i];
-        auto code = state.get_code(addr);
-        world.check();
-        require(!code.empty(), "missing Orbit registration queue");
-        evmc_message msg{};
-        msg.kind = EVMC_CALL;
-        msg.gas = 30'000'000;
-        msg.state_gas = 16 * STORAGE_SET_STATE_GAS;
-        msg.recipient = to_evmc_address(addr);
-        msg.sender = to_evmc_address(SYSTEM_ADDRESS);
-        Host host{h.rev, vm, ctx, state, h, history, tx};
-        auto r = evmone::execute(vm, ctx, host, h.rev, msg, code);
-        world.check();
-        history.check();
-        require(r.status_code == EVMC_SUCCESS, "Orbit registration call failed");
-        out.emplace_back(static_cast<Requests::Type>(5 + i), View{r.output_data, r.output_size});
+    tx.sender = SYSTEM_ADDRESS;
+    tx.max_gas_price = h.base_fee;
+    Host host{h.rev, vm, ctx, state, h, hashes, tx};
+    const auto code = state.get_code(addr);
+    world.check();
+    if (out)
+        require(!code.empty(), "missing Bogota request contract");
+    evmc_message msg{};
+    msg.kind = EVMC_CALL;
+    msg.gas = 30'000'000;
+    msg.state_gas = 16 * STORAGE_SET_STATE_GAS;
+    msg.recipient = msg.code_address = to_evmc_address(addr);
+    msg.sender = to_evmc_address(SYSTEM_ADDRESS);
+    msg.input_data = input.data();
+    msg.input_size = input.size();
+    host.access_account(msg.sender);
+    host.access_account(msg.recipient);
+    host.access_account(to_evmc_address(h.coinbase));
+    if (auto delegate = get_delegate_address(host, msg.recipient)) {
+        msg.flags = EVMC_DELEGATED;
+        msg.code_address = *delegate;
+        msg.gas -= host.access_account(*delegate) == EVMC_ACCESS_WARM ? 100 : 3000;
     }
-    return state.build_diff(h.rev);
+    auto result = host.call(msg);
+    world.check();
+    if (out) {
+        require(result.status_code == EVMC_SUCCESS, "Bogota request contract failed");
+        out->emplace_back(static_cast<Requests::Type>(out->size()),
+                          View{result.output_data, result.output_size});
+    }
+    auto diff = state.build_diff(h.rev);
+    vouches.apply(diff);
+    return diff;
 }
 void verify_hash(const Hash &actual, const Hash &expected, const char *name) {
     if (actual != expected)
@@ -159,7 +173,21 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     // Each worker owns a disjoint slice. The caller alone mutates EVM state.
     // Keep the original barrier for builders and Engine side-input checks.
     std::vector<Transaction> txs(block.txs.size());
-    auto recover = [&](size_t i) { txs[i] = signed_transaction(block.txs[i], h.rev); };
+    auto recover = [&](size_t i) {
+        const auto &raw = block.txs[i];
+#ifndef ETHCPP_BOGOTA
+        if (!raw.empty() && raw.front() == 6 && c.at(h.timestamp).bogota && !c.legacy_queues) {
+            // The sender is in the envelope and authorizes execution in a frame.
+            txs[i].sender = frame_info(raw).sender;
+            auto fields = single_list(View{raw}.substr(1));
+            for (unsigned j = 0; j < 6; ++j)
+                take(fields);
+            require(rlp::decode(fields, txs[i].blob_hashes) && fields.empty(), "frame blob hashes");
+            return;
+        }
+#endif
+        txs[i] = signed_transaction(raw, h.rev);
+    };
     constexpr size_t stride = 8;
     const bool overlap = !build && !block.expected_blobs && jobs >= 3 && txs.size() >= 48;
     const auto groups = overlap ? (txs.size() + stride - 1) / stride : 0;
@@ -222,7 +250,12 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         historical->prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
     }
     const BlockInfo &env = historical ? *historical : static_cast<const BlockInfo &>(h);
-    apply(0, system_call_block_start(world, h, history, h.rev, vm, context));
+    if (bogota) {
+        apply(0, bogota_system(world, h, orbit, BEACON_ROOTS_ADDRESS, View{h.parent_beacon_block_root.bytes, 32},
+                               nullptr));
+        apply(0, bogota_system(world, h, orbit, HISTORY_STORAGE_ADDRESS, View{parent.hash.bytes, 32}, nullptr));
+    } else
+        apply(0, system_call_block_start(world, h, history, h.rev, vm, context));
     int64_t regular = h.gas_limit, state_left = h.gas_limit, cumulative = 0;
     int64_t blobs = max_blob_gas_per_block(bp);
     std::vector<TransactionReceipt> receipts;
@@ -234,6 +267,34 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         if (overlap && i % stride == 0)
             ready[i / stride].get_future().get();
         auto &tx = txs[i];
+#ifndef ETHCPP_BOGOTA
+        if (block.txs[i].front() == 6) {
+            FrameTransition frame;
+            try {
+                frame = execute_frame(world, env, orbit, block.txs[i], regular, state_left, blobs, cumulative);
+            } catch (const Invalid &) {
+                world.check();
+                history.check();
+                if (build)
+                    continue;
+                throw;
+            }
+            auto &r = frame.receipt;
+            apply(receipts.size() + 1, r.state_diff);
+            if (build) {
+                selected.push_back(std::move(block.txs[i]));
+                out.value += frame.tip;
+            }
+            regular -= r.block_gas_used - r.state_gas_used;
+            state_left -= r.state_gas_used;
+            blobs -= static_cast<int64_t>(tx.blob_gas_used());
+            cumulative = r.cumulative_gas_used;
+            r.state_diff = {};
+            out.receipts.push_back(std::move(frame.encoded));
+            receipts.push_back(std::move(r));
+            continue;
+        }
+#endif
         auto valid = validate_transaction(world, h, tx, h.rev, regular, state_left, blobs);
         world.check();
         if (auto err = std::get_if<std::error_code>(&valid)) {
@@ -305,17 +366,26 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         auto deposits = collect_deposit_requests(receipts);
         require(deposits.has_value(), "malformed deposit");
         out.requests.push_back(std::move(*deposits));
-        auto result = system_call_block_end(world, h, history, h.rev, vm, context);
-        world.check();
-        history.check();
-        if (auto ec = std::get_if<std::error_code>(&result))
-            throw Invalid(ec->message());
-        auto &requests = std::get<RequestsResult>(result);
-        apply(end, requests.state_diff);
-        for (auto &req : requests.requests)
-            out.requests.push_back(std::move(req));
-        if (bogota)
-            apply(end, orbit_requests(world, h, history, out.requests, c.legacy_queues));
+        if (bogota) {
+            const auto validator = c.legacy_queues ? 0x0000a087e18201adfab5f03b33cb571f7e158344_address
+                                                   : 0x8874c93c00294137fc7f76089058d1cdf40a8483_address;
+            const auto builder = c.legacy_queues ? 0x00001d225e8c1148b8f9c412a514727f9808ee20_address
+                                                 : 0xb02e5e352e1abbd14ebb6968110cac90270b8483_address;
+            for (const auto &address : {WITHDRAWAL_REQUEST_ADDRESS, CONSOLIDATION_REQUEST_ADDRESS,
+                                        BUILDER_DEPOSIT_CONTRACT_ADDRESS, BUILDER_EXIT_CONTRACT_ADDRESS,
+                                        validator, builder})
+                apply(end, bogota_system(world, h, orbit, address, {}, &out.requests));
+        } else {
+            auto result = system_call_block_end(world, h, history, h.rev, vm, context);
+            world.check();
+            history.check();
+            if (auto ec = std::get_if<std::error_code>(&result))
+                throw Invalid(ec->message());
+            auto &requests = std::get<RequestsResult>(result);
+            apply(end, requests.state_diff);
+            for (auto &req : requests.requests)
+                out.requests.push_back(std::move(req));
+        }
     }
     if (amsterdam) {
         auto bal = builder.build();

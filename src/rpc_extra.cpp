@@ -123,7 +123,7 @@ std::string inspect_transaction(const Json &tx) {
            decimal("gasPrice") + " wei";
 }
 
-Json Node::fill_transaction(const Json &params) {
+Transaction Node::prepare_transaction(const Json &params) {
     require(params.size() == 1 && params[0].is_object(), "expected one transaction");
     auto call = params[0];
     for (auto &[name, value] : call.items())
@@ -188,6 +188,11 @@ Json Node::fill_transaction(const Json &params) {
     auto gas = call.contains("gas") ? u64(call.at("gas")) : u64(simulate(Json::array({call}), true));
     require(gas <= INT64_MAX, "gas overflow");
     tx.gas_limit = int64_t(gas);
+    return tx;
+}
+
+Json Node::fill_transaction(const Json &params) {
+    auto tx = prepare_transaction(params);
     // Render directly from the transaction. The signed decoder correctly
     // rejects a legacy envelope whose v, r and s are all zero.
     auto raw = rlp_encode(tx);

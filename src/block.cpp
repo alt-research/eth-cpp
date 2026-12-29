@@ -3,10 +3,8 @@
 namespace eth {
 using R = Revision;
 Hash transaction_id(View raw) {
-#ifdef ETHCPP_BOGOTA
     if (!raw.empty() && raw.front() == 6)
         return frame_info(raw).hash;
-#endif
     return digest(raw);
 }
 void Chain::test_schedule(const Json &cfg) {
@@ -105,16 +103,12 @@ Chain Chain::fixture(const Json &test) {
     c.id = u64(cfg.at("chainid"));
     auto parse = [&](std::string name) {
         bool bogota = false;
-#ifdef ETHCPP_BOGOTA
         if (name == "Bogota" || name == "BogotaBPOIncrease" || name == "BogotaBPODecrease") {
             bogota = true;
         } else if (name == "BPOIncrease" || name == "BPODecrease") {
             bogota = str(test.at("network")).starts_with("Bogota");
             name = (bogota ? "Bogota" : "Amsterdam") + name;
         }
-#endif
-        if (name == "BPOIncrease" || name == "BPODecrease")
-            name = "Amsterdam" + name;
         static const std::map<std::string, R> early{{"Frontier", R::FRONTIER},
                                                     {"Homestead", R::HOMESTEAD},
                                                     {"TangerineWhistle", R::TANGERINE_WHISTLE},

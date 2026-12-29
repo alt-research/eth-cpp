@@ -61,7 +61,6 @@ struct History : BlockHashes {
     void check() const;
 };
 Hash transaction_id(View raw);
-#ifdef ETHCPP_BOGOTA
 struct FrameInfo {
     Hash hash;
     Address sender;
@@ -69,7 +68,6 @@ struct FrameInfo {
     uint64_t chain, nonce, gas, intrinsic;
 };
 FrameInfo frame_info(View, const Header * = nullptr, bool admission = false);
-#endif
 Transaction signed_transaction(View raw, Revision rev = Revision::PARIS);
 // Checks the wire format and intrinsic cost, without a block gas budget.
 int64_t inspect_envelope(View raw, Revision rev, const BlobParams &, Address &sender);

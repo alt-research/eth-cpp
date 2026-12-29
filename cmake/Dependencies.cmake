@@ -51,6 +51,23 @@ endif()
 patch_evmone("if ((msg.flags & EVMC_DELEGATED) == 0 && is_precompile(m_rev, code_address))"
     "const auto target = eth::precompile_target(m_block_hashes,code_address);\n    if ((msg.flags & EVMC_DELEGATED) == 0 && is_precompile(m_rev, target))"
     host_source "${host_source}")
+# EIP-8141 protocol verifiers are claim-only. A direct call halts even
+# if the address has code. Delegating to one executes an empty call.
+patch_evmone("const auto target = eth::precompile_target(m_block_hashes,code_address);"
+    [=[if ((code_address == 0x81a1_address || code_address == 0x81a3_address) &&
+        dynamic_cast<const eth::OrbitHashes*>(&m_block_hashes)) {
+        if (msg.flags & EVMC_DELEGATED) {
+            m_state.get(code_address);
+            return evmc::Result{EVMC_SUCCESS, msg.gas, 0, {.left = msg.state_gas}};
+        }
+        return evmc::Result{EVMC_FAILURE, {.left = msg.state_gas}};
+    }
+    const auto target = eth::precompile_target(m_block_hashes,code_address);]=]
+    host_source "${host_source}")
+patch_evmone("m_state.journal_transient_storage_change(slot);"
+    [=[if (auto frames = eth::Vouches::context())
+        frames->transient.push_back(slot.bytes);
+    m_state.journal_transient_storage_change(slot);]=] host_source "${host_source}")
 # In simulation the fork's original precompile addresses still start warm.
 # A free call observes the overridden BASEFEE without charging the sender.
 patch_evmone(".block_base_fee = uint256be{m_block.base_fee}"
@@ -101,6 +118,10 @@ patch_evmone("m_rev >= Revision::LONDON && code.starts_with(0xEF)"
     host_source "${host_source}")
 set(delegation_path "${evm}/lib/evmone/delegation.cpp")
 file(READ "${delegation_path}" delegation_source)
+patch_evmone("if (!is_code_delegated(code_prefix))"
+    [=[if (eth::Vouches::active && (addr == evmc::address{0x81a1} || addr == evmc::address{0x81a3}))
+        return {};
+    if (!is_code_delegated(code_prefix))]=] delegation_source "${delegation_source}")
 patch_evmone("if (!is_code_delegated(code_prefix))" [=[if (!is_code_delegated(code_prefix) &&
         !(eth::Vouches::active && size == 23 && code_prefix[0] == 0xef &&
           code_prefix[1] == 1 && code_prefix[2] == 1))]=] delegation_source "${delegation_source}")
@@ -109,6 +130,33 @@ set(delegation_path "${CMAKE_CURRENT_BINARY_DIR}/orbit_delegation.cpp")
 list(APPEND vm_sources "${delegation_path}")
 file(GENERATE OUTPUT "${delegation_path}" CONTENT "#include \"${PROJECT_SOURCE_DIR}/include/orbit_vouch.hpp\"\n${delegation_source}")
 set_source_files_properties("${delegation_path}" PROPERTIES INCLUDE_DIRECTORIES "${evm}/lib/evmone")
+# A frame has an explicit state budget. SSTORE refills are returned to the
+# frame owning the original charge, even if it has already finished.
+foreach(unit instructions_storage instructions_calls)
+    set(unit_path "${evm}/lib/evmone/${unit}.cpp")
+    file(READ "${unit_path}" unit_source)
+    if(unit STREQUAL "instructions_storage")
+        patch_evmone("if (status == EVMC_STORAGE_ADDED_DELETED)"
+            [=[if (auto frames = eth::Vouches::context()) {
+            if ((status == EVMC_STORAGE_ADDED || status == EVMC_STORAGE_ADDED_DELETED) &&
+                !frames->storage(state.msg->recipient, key, status == EVMC_STORAGE_ADDED,
+                                 state.state_gas.left))
+                return {EVMC_OUT_OF_GAS, gas_left};
+        }
+        else if (status == EVMC_STORAGE_ADDED_DELETED)]=] unit_source "${unit_source}")
+    else()
+        patch_evmone("if (!state.state_gas.charge(gas_left, NEW_ACCOUNT_STATE_GAS))"
+            [=[if ((eth::Vouches::context() && state.state_gas.left < NEW_ACCOUNT_STATE_GAS) ||
+                    !state.state_gas.charge(gas_left, NEW_ACCOUNT_STATE_GAS))]=]
+            unit_source "${unit_source}")
+    endif()
+    list(REMOVE_ITEM vm_sources "${unit_path}")
+    set(unit_path "${CMAKE_CURRENT_BINARY_DIR}/orbit_${unit}.cpp")
+    list(APPEND vm_sources "${unit_path}")
+    file(GENERATE OUTPUT "${unit_path}"
+        CONTENT "#include \"${PROJECT_SOURCE_DIR}/include/orbit_vouch.hpp\"\n${unit_source}")
+    set_source_files_properties("${unit_path}" PROPERTIES INCLUDE_DIRECTORIES "${evm}/lib/evmone")
+endforeach()
 # Hook only the undefined opcode slow paths of both baseline dispatchers.
 set(dispatch_path "${evm}/lib/evmone/baseline_execution.cpp")
 file(READ "${dispatch_path}" dispatch_source)
@@ -118,6 +166,27 @@ patch_evmone("default:\n            state.status = EVMC_UNDEFINED_INSTRUCTION;"
 patch_evmone("TARGET_OP_UNDEFINED:\n    state.status = EVMC_UNDEFINED_INSTRUCTION;"
     "TARGET_OP_UNDEFINED:\n    if (eth::Vouches::step(position, stack_bottom, gas, state)) goto* cgoto_table[*position.code_it];"
     dispatch_source "${dispatch_source}")
+# Only proof contracts use the restricted switch loop. All ordinary
+# executions retain the original branch-free per-opcode dispatcher.
+patch_evmone("template <bool TracingEnabled>\nint64_t dispatch("
+    "template <bool TracingEnabled, bool Pure = false>\nint64_t dispatch("
+    dispatch_source "${dispatch_source}")
+patch_evmone("const auto op = *position.code_it;"
+    [=[const auto op = *position.code_it;
+        if constexpr (Pure) {
+            if (!eth::Vouches::context()->admitted(op, position.stack_end, stack_bottom)) {
+                state.status = EVMC_UNDEFINED_INSTRUCTION;
+                return gas;
+            }
+        }]=] dispatch_source "${dispatch_source}")
+patch_evmone("if (INTX_UNLIKELY(tracer != nullptr))\n    {"
+    [=[if (const auto frames = eth::Vouches::context(); frames && frames->pure)
+    {
+        tracer = nullptr;
+        gas = dispatch<false, true>(cost_table, state, gas, code_begin);
+    }
+    else if (INTX_UNLIKELY(tracer != nullptr))
+    {]=] dispatch_source "${dispatch_source}")
 # Our RPC tracer also reports the implicit STOP reached after running
 # off the end of bytecode. Do not send it to evmone's own built-in tracers.
 patch_evmone("if (offset < state.code.size())  // Skip STOP from code padding."

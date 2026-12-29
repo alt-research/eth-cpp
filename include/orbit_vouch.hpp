@@ -5,7 +5,34 @@
 #include <stdexcept>
 #include <map>
 #include <vector>
+namespace evmone {
+class ExecutionState;
+}
 namespace eth {
+// Scoped to a type-6 execution. The baseline interpreter enters this path
+// only for frame opcodes and proof-mode verification.
+struct FrameContext {
+    bool pure = false;
+    // State keeps stable slot nodes for its journal entries, so zeroing a
+    // transient value between frames preserves the ability to roll back a batch.
+    std::vector<uint8_t *> transient;
+    virtual bool storage(const evmc::address &, const evmc::bytes32 &, bool,
+                         int64_t &) noexcept = 0;
+    virtual size_t checkpoint() const noexcept = 0;
+    virtual void rollback(size_t) noexcept = 0;
+    virtual bool step(uint8_t, intx::uint256 *&, int64_t &, evmone::ExecutionState &) noexcept = 0;
+    virtual bool pure_call(const intx::uint256 &) const noexcept = 0;
+    bool admitted(uint8_t op, const intx::uint256 *end, const intx::uint256 *base) const noexcept {
+        // State-writing instructions are rejected in static mode as well.
+        if (op == 0xfa)
+            return end - base >= 6 && pure_call(end[-2]);
+        return op <= 0x0b || (op >= 0x10 && op <= 0x1e) || op == 0x20 ||
+               (op >= 0x34 && op <= 0x39) || op == 0x3d || op == 0x3e ||
+               (op >= 0x50 && op <= 0x53) || (op >= 0x56 && op <= 0x5b) ||
+               (op >= 0x5e && op <= 0x9f) || (op >= 0xe6 && op <= 0xe8) ||
+               op == 0xf3 || op == 0xfd;
+    }
+};
 // EIP-8565 has its own transaction-wide journal, independent of TSTORE.
 // Only the zero/non-zero predicate is observable through ECRECOVER.
 class Vouches {
@@ -55,12 +82,20 @@ class Vouches {
 
   public:
     static inline thread_local Vouches *active = nullptr;
+    FrameContext *frames = nullptr;
+    static FrameContext *context() noexcept { return active ? active->frames : nullptr; }
     Vouches() : previous(active) { active = this; }
     ~Vouches() { active = previous; }
     Vouches(const Vouches &) = delete;
     bool has(const evmc::address &owner, const evmc::bytes32 &digest) const {
         auto it = enabled.find({owner, digest});
         return it != enabled.end() && it->second;
+    }
+    void put(const evmc::address &owner, const evmc::bytes32 &key, bool value) {
+        Key k{owner, key};
+        auto &previous = enabled[k];
+        undo.emplace_back(k, previous);
+        previous = value;
     }
     static evmc::bytes deposit(const evmc::address &owner) {
         if (!active)
@@ -72,6 +107,17 @@ class Vouches {
         active->changes.emplace_back(owner, it->second);
         it->second = {};
         return result;
+    }
+    // EIP-7851 makes a successful frame's delegations observable to later
+    // frames. Keep the pending map journaled for an enclosing atomic batch.
+    template <class Writer> void commit_frame(Writer write) {
+        for (auto &[owner, target] : pending) {
+            if (target != evmc::address{}) {
+                write(owner, indicator(target));
+                changes.emplace_back(owner, target);
+                target = {};
+            }
+        }
     }
     template <class Diff> void apply(Diff &diff) const {
         for (auto &[address, target] : pending) {
@@ -87,15 +133,17 @@ class Vouches {
         }
     }
     struct Checkpoint {
-        size_t n, m;
+        size_t n, m, frame;
     };
     static Checkpoint checkpoint() noexcept {
-        return active ? Checkpoint{active->undo.size(), active->changes.size()} : Checkpoint{};
+        return active ? Checkpoint{active->undo.size(), active->changes.size(), active->frames ? active->frames->checkpoint() : 0} : Checkpoint{};
     }
     static void rollback(Checkpoint check) noexcept {
         if (!active)
             return;
-        auto [n, m] = check;
+        auto [n, m, frame] = check;
+        if (active->frames)
+            active->frames->rollback(frame);
         while (active->changes.size() > m) {
             auto &[owner, target] = active->changes.back();
             active->pending[owner] = target;
@@ -109,6 +157,13 @@ class Vouches {
     }
     template <class Pos, class State>
     static bool step(Pos &pos, const intx::uint256 *base, int64_t &gas, State &state) noexcept {
+        const auto op = *pos.code_it;
+        if ((op == 0xaa || (op >= 0xb0 && op <= 0xb4)) && context()) {
+            if (!context()->step(op, pos.stack_end, gas, state))
+                return false;
+            ++pos.code_it;
+            return true;
+        }
         if (active && *pos.code_it == 0xa7) {
             set_delegate(pos, base, gas, state);
             return false;
@@ -123,10 +178,8 @@ class Vouches {
             state.status = EVMC_STATIC_MODE_VIOLATION;
         else {
             gas -= 100;
-            Key key{state.msg->recipient, intx::be::store<evmc::bytes32>(pos.stack_end[-1])};
-            bool &value = active->enabled[key];
-            active->undo.emplace_back(key, value);
-            value = bool(pos.stack_end[-2]);
+            active->put(state.msg->recipient, intx::be::store<evmc::bytes32>(pos.stack_end[-1]),
+                        bool(pos.stack_end[-2]));
             pos.stack_end -= 2;
             ++pos.code_it;
             return true;

@@ -176,6 +176,12 @@ impl Call {
                 return Err("need one frame transaction".into());
             };
             let prefix = frame.validation_prefix().map_err(|e| format!("{e:?}"))?;
+            // Ethrex's mempool prefix simulator deliberately skips protocol
+            // proofs. Authenticate the complete prefix before reading state,
+            // as the L1 blockchain admission path does.
+            if !ethrex_vm::validate_protocol_verifier_claims(frame, &NativeCrypto)? {
+                return Err("invalid frame proof".into());
+            }
             let result = vm.simulate_frame_validation_prefix(tx, &block.header, &prefix)?;
             if !result.passed {
                 return Err(result

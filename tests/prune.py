@@ -1,40 +1,205 @@
-"""Explicit state retention, finality, old receipts and restart."""
+"""State retention, branch safety, interruption and durable recovery."""
+import json
 from pathlib import Path
+import sqlite3
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
+import time
+
 from engine import ZERO, TO, fc, start
 
 
-def check(root):
-    contract = '0x' + '09' * 20
-    with start(root) as rpc:
-        assert rpc('admin_prune') == 'Disabled'
-    with start(root, extra=['--retain-states', '2']) as rpc:
-        ids = [rpc('eth_getBlockByNumber', 'latest', False)['hash']]
-        for n in range(1, 9):
-            attrs = dict(timestamp=hex(12 * n), prevRandao=ZERO, suggestedFeeRecipient=TO,
-                         parentBeaconBlockRoot=ZERO,
-                         withdrawals=[dict(index=hex(n), validatorIndex='0x1', address=TO, amount='0x1')])
-            choice = rpc('engine_forkchoiceUpdatedV3', fc(ids[-1]), attrs)
-            block = rpc('engine_getPayloadV3', choice['payloadId'])['executionPayload']
-            assert rpc('engine_newPayloadV3', block, [], ZERO)['status'] == 'VALID'
-            ids.append(block['blockHash'])
-        rpc('engine_forkchoiceUpdatedV3', fc(ids[-1], ids[5]), None)
-        result = rpc('admin_prune')
-        assert result['oldestBlock'] == '0x5' and int(result['removed'], 16) > 0, result
-        assert rpc('admin_prune')['removed'] == '0x0'
-        rpc('engine_forkchoiceUpdatedV3', fc(ids[-1], ids[-1]), None)
-        assert rpc('admin_prune')['oldestBlock'] == '0x7'
-    with start(root) as rpc:
-        assert rpc('eth_getBlockByNumber', '0x1', False)['hash'] == ids[1]
-        assert rpc('eth_getBlockReceipts', '0x1') == []
-        assert rpc('eth_capabilities')['state']['oldestBlock'] == '0x7'
-        rpc('eth_getBalance', TO, '0x6', error=-32000)
-        assert rpc('eth_getBalance', TO, '0x7') == hex(7 * 10**9)
-        assert rpc('eth_getBalance', TO, 'latest') == hex(8 * 10**9)
-        assert int(rpc('eth_getStorageAt', contract, '0x0', '0x7'), 16) == 42
-        assert rpc('eth_getCode', contract, 'latest') == '0x60005460005260206000f3'
+AUTO = ["--retain-states", "3", "--prune-interval", "3"]
 
 
-if __name__ == '__main__':
+def head(rpc, block, finalized=ZERO):
+    result = rpc("engine_forkchoiceUpdatedV3", fc(block, finalized), None)
+    assert result["payloadStatus"]["status"] == "VALID", result
+
+
+def proposal(rpc, parent, n, amount=1):
+    withdrawals = [dict(index=hex(n), validatorIndex="0x1", address=TO, amount=hex(amount))]
+    attrs = dict(timestamp=hex(12 * n), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                 parentBeaconBlockRoot=ZERO, withdrawals=withdrawals if amount else [])
+    choice = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)
+    return rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+
+
+def submit(rpc, block):
+    result = rpc("engine_newPayloadV3", block, [], ZERO)
+    assert result["status"] == "VALID", result
+    return block["blockHash"]
+
+
+def grow(rpc, ids, height):
+    while len(ids) <= height:
+        ids.append(submit(rpc, proposal(rpc, ids[-1], len(ids))))
+
+
+def wait(rpc, **expected):
+    deadline = time.monotonic() + 5
+    while True:
+        status = rpc("admin_pruneStatus")
+        if all(status[k] == v for k, v in expected.items()):
+            return status
+        assert time.monotonic() < deadline, (expected, status)
+        time.sleep(0.002)
+
+
+def check_manual(root):
+    contract = "0x" + "09" * 20
+    with start(root) as rpc:
+        assert rpc("admin_prune") == "Disabled"
+        assert rpc("admin_pruneStatus")["mode"] == "archive"
+    with start(root, extra=["--retain-states", "2"]) as rpc:
+        ids = [rpc("eth_getBlockByNumber", "latest", False)["hash"]]
+        grow(rpc, ids, 8)
+        head(rpc, ids[-1], ids[5])
+        assert rpc("admin_pruneStatus")["mode"] == "manual"
+        result = rpc("admin_prune")
+        assert result["oldestBlock"] == "0x5" and int(result["removed"], 16) > 0, result
+        assert rpc("admin_prune")["removed"] == "0x0"
+        head(rpc, ids[-1], ids[-1])
+        assert rpc("admin_prune")["oldestBlock"] == "0x7"
+    with start(root) as rpc:
+        assert rpc("eth_getBlockByNumber", "0x1", False)["hash"] == ids[1]
+        assert rpc("eth_getBlockReceipts", "0x1") == []
+        assert rpc("eth_capabilities")["state"]["oldestBlock"] == "0x7"
+        rpc("eth_getBalance", TO, "0x6", error=-32000)
+        assert rpc("eth_getBalance", TO, "0x7") == hex(7 * 10**9)
+        assert rpc("eth_getBalance", TO, "latest") == hex(8 * 10**9)
+        assert int(rpc("eth_getStorageAt", contract, "0x0", "0x7"), 16) == 42
+        assert rpc("eth_getCode", contract, "latest") == "0x60005460005260206000f3"
+
+
+def check_automatic(root):
+    with start(root, extra=AUTO) as rpc:
+        ids = [rpc("eth_getBlockByNumber", "latest", False)["hash"]]
+        grow(rpc, ids, 8)
+        side6 = submit(rpc, proposal(rpc, ids[5], 6, amount=3))
+        side7 = submit(rpc, proposal(rpc, side6, 7))
+        head(rpc, ids[8], ids[2])
+        status = rpc("admin_pruneStatus")
+        assert status["mode"] == "automatic" and status["interval"] == status["retainStates"] == "0x3"
+        assert status["oldestBlock"] == "0x0" and status["targetBlock"] == "0x2"
+        head(rpc, ids[8], ids[3])
+        status = wait(rpc, oldestBlock="0x3", runs="0x1")
+        assert int(status["removed"], 16) > 0 and status["lastError"] is None
+        # Reorg while the ancestor is still retained, then return to the original branch.
+        head(rpc, side7, ids[5])
+        assert rpc("eth_getBalance", TO, "latest") == hex(9 * 10**9)
+        assert rpc("admin_pruneStatus")["oldestBlock"] == "0x3"
+        head(rpc, ids[8], ids[8])
+        wait(rpc, oldestBlock="0x6", runs="0x2")
+        rpc("eth_getBalance", TO, "0x5", error=-32000)
+        assert rpc("eth_getBalance", TO, {"blockHash": side7}) == hex(9 * 10**9)
+        assert rpc("eth_getBalance", TO, "0x6") == hex(6 * 10**9)
+        assert rpc("eth_getBlockReceipts", "0x1") == []
+        grow(rpc, ids, 9)
+        head(rpc, ids[9], ids[9])
+        # Manual maintenance can still prune before the next automatic interval.
+        assert rpc("admin_prune")["oldestBlock"] == "0x7"
+    with start(root) as rpc:
+        grow(rpc, ids, 14)
+        head(rpc, ids[14], ids[14])
+        assert rpc("admin_pruneStatus")["mode"] == "archive"
+        assert rpc("eth_getBalance", TO, "0x7") == hex(7 * 10**9)
+    # No forkchoice request on restart. The durable boundary is the checkpoint.
+    with start(root, extra=AUTO) as rpc:
+        wait(rpc, oldestBlock="0xc", runs="0x1")
+        rpc("eth_getBalance", TO, "0xb", error=-32000)
+        assert rpc("eth_getBalance", TO, "0xc") == hex(12 * 10**9)
+
+
+def check_rollback(root):
+    with start(root) as rpc:
+        ids = [rpc("eth_getBlockByNumber", "latest", False)["hash"]]
+        grow(rpc, ids, 6)
+        head(rpc, ids[6], ids[6])
+        assert rpc("eth_getBalance", TO, "0x1") == hex(10**9)
+    # This disposable database refuses the boundary write *after* deletions.
+    # The objects and old floor must survive together.
+    with sqlite3.connect(root / "chain.sqlite") as db:
+        db.execute("""CREATE TRIGGER simulate_failure BEFORE INSERT ON kv
+                      WHEN NEW.k=CAST('pruned' AS BLOB)
+                      BEGIN SELECT RAISE(ABORT, 'simulated boundary failure'); END""")
+        before = db.execute("SELECT count(*) FROM kv").fetchone()
+    db.close()
+    with start(root, extra=AUTO) as rpc:
+        status = wait(rpc, failures="0x1", running=False)
+        assert "simulated boundary failure" in status["lastError"], status
+        assert status["oldestBlock"] == status["runs"] == "0x0"
+        assert rpc("eth_getBalance", TO, "0x1") == hex(10**9)
+        assert rpc("eth_getBalance", TO, "latest") == hex(6 * 10**9)
+    with sqlite3.connect(root / "chain.sqlite") as db:
+        assert db.execute("SELECT count(*) FROM kv").fetchone() == before
+        db.execute("DROP TRIGGER simulate_failure")
+    db.close()
+    with start(root, extra=AUTO) as rpc:
+        wait(rpc, oldestBlock="0x4", runs="0x1", failures="0x0")
+        rpc("eth_getBalance", TO, "0x1", error=-32000)
+
+
+def check_handoff(root):
+    # Enough trie nodes to span multiple marking batches. A side-branch tip will
+    # reuse the account trie from block 1, which would otherwise be discarded.
+    genesis = json.loads(Path(__file__).with_name("genesis.json").read_text())
+    genesis["alloc"].update({f"0x{i:040x}": {"balance": hex(i)} for i in range(10000, 20000)})
+    flags = ["--retain-states", "2", "--prune-interval", "3"]
+    with start(root, genesis=genesis, extra=flags) as rpc:
+        ids = [rpc("eth_getBlockByNumber", "latest", False)["hash"]]
+        grow(rpc, ids, 4)
+        side = ids[0]
+        for n in range(1, 4):
+            side = submit(rpc, proposal(rpc, side, n, amount=0))
+        pending = proposal(rpc, side, 4)
+        first_root = rpc("eth_getBlockByHash", ids[1], False)["stateRoot"]
+        assert pending["stateRoot"] == first_root
+        head(rpc, ids[4], ids[3])
+        wait(rpc, running=True)
+        rpc("admin_prune", error=-32000)
+        # An unknown forkchoice target pauses maintenance and leaves every old
+        # state intact. Clearing the target triggers another eligible attempt.
+        result = rpc("engine_forkchoiceUpdatedV3", fc("0x" + "ff" * 32), None)
+        assert result["payloadStatus"]["status"] == "SYNCING"
+        wait(rpc, syncing=True, running=False, oldestBlock="0x0")
+        assert rpc("eth_getBalance", TO, "0x1") == hex(10**9)
+        rpc("admin_prune", error=-32000)
+        head(rpc, ids[4], ids[3])
+        wait(rpc, running=True)
+        side_tip = submit(rpc, pending)
+        wait(rpc, oldestBlock="0x3", runs="0x1", failures="0x0")
+        rpc("eth_getBalance", TO, "0x1", error=-32000)
+        assert rpc("eth_getBalance", TO, {"blockHash": side_tip}) == hex(10**9)
+        assert rpc("eth_getBalance", TO, "latest") == hex(4 * 10**9)
+        grow(rpc, ids, 7)
+        head(rpc, ids[7], ids[6])
+        wait(rpc, running=True, oldestBlock="0x3")
+        # Leave the process while its next mark is in progress.
+    with start(root, genesis=genesis) as rpc:
+        assert rpc("admin_pruneStatus")["oldestBlock"] == "0x3"
+        assert rpc("eth_getBalance", TO, "0x3") == hex(3 * 10**9)
+    with start(root, genesis=genesis, extra=flags) as rpc:
+        wait(rpc, oldestBlock="0x6", runs="0x1", failures="0x0")
+        assert rpc("eth_getBalance", TO, "0x6") == hex(6 * 10**9)
+        assert rpc("eth_getBalance", TO, "latest") == hex(7 * 10**9)
+
+
+def check_cli(root):
+    cmd = [sys.argv[1], "serve", "--data", root, "--genesis", Path(__file__).with_name("genesis.json"),
+           "--port", "0"]
+    for flags in (["--prune-interval", "1"], AUTO[:-1] + ["0"], AUTO[:-1] + ["-1"],
+                  AUTO[:-1] + ["12x"], AUTO + ["--prune-interval", "1"]):
+        result = subprocess.run(cmd + flags, capture_output=True, timeout=5)
+        assert result.returncode != 0 and not (root / "chain.sqlite").exists(), flags
+
+
+if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
-        check(Path(tmp))
+        parent = Path(tmp)
+        for case in (check_cli, check_manual, check_automatic, check_rollback, check_handoff):
+            data = parent / case.__name__
+            data.mkdir()
+            case(data)
+            print(f"{case.__name__} passed")

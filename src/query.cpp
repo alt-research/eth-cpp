@@ -6,6 +6,27 @@
 #include <set>
 namespace eth {
 namespace {
+// eth_call and eth_estimateGas allow a simulated origin that is a contract.
+// Only admission sees the account without code. During execution EXTCODE*
+// and calls back to the sender must still see the original code and storage.
+struct CallValidation final : StateView {
+    const StateView &state;
+    Address origin;
+    CallValidation(const StateView &state, Address sender) : state(state), origin(sender) {}
+    std::optional<Account> get_account(const Address &addr) const noexcept override {
+        auto result = state.get_account(addr);
+        if (result && addr == origin)
+            result->code_hash = evmone::state::Account::EMPTY_CODE_HASH;
+        return result;
+    }
+    bytes get_account_code(const Address &addr) const noexcept override {
+        return state.get_account_code(addr);
+    }
+    Bytes32 get_storage(const Address &addr, const Bytes32 &slot) const noexcept override {
+        return state.get_storage(addr, slot);
+    }
+};
+
 Json nodes(const std::vector<bytes> &path) {
     auto out = Json::array();
     for (auto &raw : path)
@@ -298,10 +319,10 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             override_block(h, overrides);
             const auto target = db.chain.at(h.timestamp);
             if (target.bogota != rules.bogota ||
-                (!trace && (db.chain.revision(h.timestamp, h.number) != h.rev ||
-                            target.blob.target != rules.blob.target ||
-                            target.blob.max != rules.blob.max ||
-                            target.blob.base_fee_update_fraction != rules.blob.base_fee_update_fraction)))
+                (!trace &&
+                 (db.chain.revision(h.timestamp, h.number) != h.rev ||
+                  target.blob.target != rules.blob.target || target.blob.max != rules.blob.max ||
+                  target.blob.base_fee_update_fraction != rules.blob.base_fee_update_fraction)))
                 throw RpcError(-32000, "block override crosses fork activation");
         }
 #ifdef ETHCPP_BOGOTA
@@ -322,6 +343,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     auto tx = frame ? Transaction{} : parse_call(call, h, state, access_list);
     auto account = state.get_account(tx.sender);
     state.check();
+    const CallValidation validation(state, tx.sender);
 #ifdef ETHCPP_BOGOTA
     if (rules.bogota && access_list)
         return access_bogota(store, history, h, rules.blob, bogota_input(limit));
@@ -351,7 +373,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             trace.touched[address].insert(keys.begin(), keys.end());
         tx.gas_limit = limit;
         for (size_t i = 0; i < 16; ++i) {
-            auto valid = validate_transaction(state, h, tx, h.rev, h.gas_limit, h.gas_limit,
+            auto valid = validate_transaction(validation, h, tx, h.rev, h.gas_limit, h.gas_limit,
                                               max_blob_gas_per_block(rules.blob));
             state.check();
             if (auto e = std::get_if<std::error_code>(&valid))
@@ -391,6 +413,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         throw RpcError(-32000, "access list did not stabilize");
     }
     // Every trial starts at the identical root. Never apply the resulting diff.
+    bool needs_deployment = false;
     auto trial = [&](int64_t gas, bool mandatory) -> std::optional<bytes> {
 #ifdef ETHCPP_BOGOTA
         if (rules.bogota)
@@ -398,7 +421,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                                    mandatory);
 #endif
         tx.gas_limit = gas;
-        auto check = validate_transaction(state, h, tx, h.rev, h.gas_limit, h.gas_limit,
+        auto check = validate_transaction(validation, h, tx, h.rev, h.gas_limit, h.gas_limit,
                                           max_blob_gas_per_block(rules.blob));
         state.check();
         if (auto e = std::get_if<std::error_code>(&check)) {
@@ -411,11 +434,22 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         state.check();
         history.check();
         if (result.status == EVMC_SUCCESS) {
-            if (!tx.to && !estimate) {
+            if (!tx.to && (!estimate || h.rev == Revision::FRONTIER)) {
+                // Frontier can report success after unaffordable code deposit
+                // and leave the new account empty. Do not quote that lower
+                // limit when the initial run actually installed code.
                 auto addr = created(tx);
                 for (auto &entry : result.state_diff.modified_accounts)
-                    if (entry.addr == addr && entry.code)
-                        return std::move(*entry.code);
+                    if (entry.addr == addr && entry.code) {
+                        if (!estimate)
+                            return std::move(*entry.code);
+                        if (mandatory)
+                            needs_deployment = !entry.code->empty();
+                        if (!entry.code->empty())
+                            return bytes{};
+                    }
+                if (needs_deployment)
+                    return {};
             }
             return bytes{result.output};
         }

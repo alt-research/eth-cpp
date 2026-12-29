@@ -100,7 +100,6 @@ Transaction stored_transaction(View raw, size_t index, View senders) {
     tx->sender = fixed<Address>(senders.substr(index * 20, 20));
     return std::move(*tx);
 }
-#ifdef ETHCPP_BOGOTA
 Json frame_json(View raw, const Header *h, size_t index) {
     auto info = frame_info(raw, h);
     auto body = single_list(raw.substr(1));
@@ -157,13 +156,10 @@ Json frame_json(View raw, const Header *h, size_t index) {
     }
     return out;
 }
-#endif
 } // namespace
 Json tx_json(View raw, const Header *header, size_t index, View senders) {
-#ifdef ETHCPP_BOGOTA
     if (!raw.empty() && raw.front() == 6)
         return frame_json(raw, header, index);
-#endif
     return transaction_json(raw, stored_transaction(raw, index, senders), header, index);
 }
 Json transaction_json(View raw, const Transaction &tx, const Header *header, size_t index) {
@@ -235,7 +231,6 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
         uint64_t ok = 0, gas;
         BloomFilter bloom;
         View events;
-#ifdef ETHCPP_BOGOTA
         // EIP-8141 stores the logs only in the individual frames, without a
         // bloom. Retain frame boundaries and use one block-global log index.
         const bool framed = b.txs[i].front() == 6;
@@ -273,7 +268,6 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
             events = joined;
             bloom = compute_bloom_filter(all);
         } else
-#endif
         {
             if (b.h.rev < Revision::BYZANTIUM)
                 require(rlp::decode(v, post_state.emplace()), "bad receipt root");
@@ -338,7 +332,6 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
                     {"cumulativeGasUsed", qty(gas)},
                     {"logsBloom", hex_data(bloom)},
                     {"contractAddress", nullptr}});
-#ifdef ETHCPP_BOGOTA
         if (framed) {
             auto tx = frame_json(b.txs[i], &b.h, i);
             size_t begin = 0;
@@ -361,7 +354,6 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
                 row["blobGasPrice"] = qty(b.h.blob_base_fee.value());
             }
         } else
-#endif
         {
             auto tx = stored_transaction(b.txs[i], i, senders);
             row.update({{"from", hex_data(tx.sender)},

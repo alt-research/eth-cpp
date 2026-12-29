@@ -275,6 +275,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                         accepted < 0 ? url : "inbound:" + std::to_string(accepted), peer, accepted >= 0);
     auto &stream = peer.transport;
     std::unordered_set<Hash> known;
+    std::optional<uint64_t> announced_generation;
     auto &requested = active.requested;
     std::deque<Announcement> offers;
     std::optional<wire::Queries::Call> sync;
@@ -337,16 +338,22 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     }
                     range = now + 2min;
                 }
-                if (sync_target() == Hash{})
-                    for (auto &tx : pool) {
-                        if (!known.insert(tx.id).second)
+                // Withhold nonce gaps. A pool mutation or new head can make
+                // a whole prefix executable. Idle peers need no state reads.
+                if (announced_generation != pool_generation && sync_target() == Hash{}) {
+                    announced_generation = pool_generation;
+                    for (auto *tx : executable(db.header(db.tag("latest")))) {
+                        if (!known.insert(tx->id).second)
                             continue;
-                        types.push_back(type(tx.raw));
-                        sizes += rlp::encode(uint64_t(tx.network().size()));
-                        ids += rlp::encode(tx.id);
-                        if (types.size() >= 256)
+                        types.push_back(type(tx->raw));
+                        sizes += rlp::encode(uint64_t(tx->network().size()));
+                        ids += rlp::encode(tx->id);
+                        if (types.size() >= 256) {
+                            announced_generation.reset();
                             break;
+                        }
                     }
+                }
             }
             if (!update.empty())
                 stream.send(17, std::move(update));
@@ -446,11 +453,12 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 known.insert(hash);
                 std::lock_guard write(lock);
                 if (sync_target() == Hash{} && !tx_invalid.contains(hash)) {
-                    // A transaction below the base intrinsic gas cost can
-                    // never enter the pool. Nonce and fee errors can change.
+                    // Only cache gas limits below every fork's minimum.
+                    // EIP-2780 permits a 12,000-gas self-transfer, even if
+                    // this hash was first received before Amsterdam.
                     if (kind <= 4 && kind != 3) {
                         auto tx = decode_transaction(raw);
-                        if (tx && tx->gas_limit < 21000) {
+                        if (tx && tx->gas_limit < 12000) {
                             if (tx_invalid.size() >= 8192)
                                 tx_invalid.clear();
                             tx_invalid.insert(hash);

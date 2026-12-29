@@ -1,6 +1,7 @@
 #pragma once
 #include "block.hpp"
 #include <sqlite3.h>
+#include <condition_variable>
 #include <deque>
 #include <mutex>
 #include <stop_token>
@@ -22,6 +23,7 @@ class Database {
     std::unique_ptr<Header> &header_slot(const Hash &id);
     Json config;
     sqlite3 *db = nullptr;
+    std::vector<Hash> *prune_arrivals = nullptr;
     sqlite3_stmt *query = nullptr, *write = nullptr;
     void sql(const char *);
     void check(int code);
@@ -41,7 +43,8 @@ class Database {
     Header start(const Json &spec, bool orbit_test = false, bool historical = false);
     Store state();
     int64_t state_floor = 0, block_floor = 0, receipt_floor = 0;
-    Json prune(uint64_t retain);
+    uint64_t prune_target(uint64_t retain);
+    Json prune(uint64_t retain, const std::function<void()> &yield = {});
     bool body_available(const Hash &id);
     bool receipts_available(const Hash &id);
     void save_snapshot_objects(const Store &);
@@ -96,10 +99,15 @@ using Sessions = std::unordered_map<std::string, std::weak_ptr<Queries>>;
 struct PeerListener;
 class Node {
     Database db;
+    std::unordered_map<Hash, uint256> fixture_difficulties;
     unsigned jobs;
     bool fixture_mode = false, legacy_engine = false;
     bool use_snap = false;
     uint64_t snap_history = UINT64_MAX, retain_states = 0;
+    uint64_t prune_interval = 0, prune_runs = 0, prune_failures = 0, prune_removed = 0;
+    bool pruning = false;
+    std::string prune_error;
+    Json prune_status();
     std::deque<std::pair<Hash, bool>> inclusion_status;
     Json satisfaction(const Hash &) const;
     Json inclusion_list();
@@ -108,8 +116,8 @@ class Node {
     unsigned wanted_version = 0;
     uint64_t valid_blocks = 0, reorgs = 0;
     double block_seconds = 0;
-    static constexpr std::array<double, 11> buckets{
-        0.005, 0.010, 0.025, 0.050, 0.100, 0.250, 0.500, 1.000, 2.000, 4.000, 8.000};
+    static constexpr std::array<double, 11> buckets{0.005, 0.010, 0.025, 0.050, 0.100, 0.250,
+                                                    0.500, 1.000, 2.000, 4.000, 8.000};
     std::array<uint64_t, buckets.size()> bucket_count{};
     int64_t sync_start = 0, sync_current = 0;
     std::optional<int64_t> sync_height;
@@ -129,10 +137,21 @@ class Node {
     void resume_payloads();
     std::deque<std::pair<std::string, Json>> pending;
     std::deque<PoolTx> pool, recent_blobs;
+    struct DisplacedTx {
+        Address sender;
+        uint64_t nonce;
+        int64_t height;
+        bytes wire;
+    };
+    std::deque<DisplacedTx> displaced;
+    size_t displaced_bytes = 0;
+    uint64_t pool_generation = 0;
+    Hash pool_head{};
     size_t pool_bytes = 0, recent_count = 0;
     Hash admit(bytes, bool restore = false, const Hash *expected = nullptr, bool immediate = false);
     void recover_pool();
     unsigned connected = 0, inbound_count = 0;
+    std::vector<std::string> dns_bootstrap;
     std::unordered_set<Hash> named_peers;
     std::weak_ptr<PeerListener> listener;
     bool add_peer(const std::string &url, bool discovered = false);
@@ -172,7 +191,11 @@ class Node {
     Hash resolve_tag(const Json &);
 
   public:
-    void enable_pruning(uint64_t retain) { retain_states = retain; }
+    void enable_pruning(uint64_t retain, uint64_t interval = 0) {
+        retain_states = retain;
+        prune_interval = interval;
+    }
+    void run_pruner(std::mutex &, std::condition_variable_any &, std::stop_token);
     void recover_snapshot_prefix(const std::string &cache);
     void enable_snap(uint64_t history) {
         use_snap = true;
@@ -192,12 +215,19 @@ class Node {
                                                View identity = {});
     void run_peers(const std::string &binary, const std::vector<std::string> &, unsigned, std::mutex &,
                    std::stop_token, View key = {});
+    std::jthread dns_discovery(const std::string &, const std::vector<std::string> &, unsigned,
+                               std::mutex &);
     std::jthread local_discovery(const std::string &binary, const std::string &data,
                                  const std::string &advertise, const std::vector<std::string> &seeds,
                                  std::mutex &lock);
     void sync_from(const std::function<Block(const Hash &, const Chain &)> &);
     void sync_network(const std::string &cache, const std::string &peers, const std::string &transport,
                       std::mutex &, std::stop_token, unsigned connections);
+    uint256 graph_difficulty(const Hash &hash) const {
+        auto pos = fixture_difficulties.find(hash);
+        return pos == fixture_difficulties.end() ? uint256{} : pos->second;
+    }
+    Transaction prepare_transaction(const Json &params);
     Json request(const std::string &method, const Json &params);
     Json filter_request(const std::string &, const Json &, FilterSet *connection = nullptr);
     std::vector<std::string> notifications(FilterSet &connection);

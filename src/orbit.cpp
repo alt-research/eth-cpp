@@ -7,7 +7,6 @@ namespace {
 // has no debug_getRawBlock. Check each hash before using any transaction.
 bytes envelope(const Json &tx) {
     auto type = u64(tx.at("type"));
-#ifdef ETHCPP_BOGOTA
     if (type == 6) {
         bytes frames, blobs;
         for (auto &f : tx.at("frames")) {
@@ -32,7 +31,6 @@ bytes envelope(const Json &tx) {
         require(transaction_id(raw) == field<Hash>(tx.at("hash")), "frame transaction hash mismatch");
         return raw;
     }
-#endif
     if (type > 4)
         throw Missing("unsupported Orbit transaction type " + qty(type));
     bytes body;

@@ -132,7 +132,6 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
     if (head.rev >= Revision::CANCUN)
         head.blob_base_fee = compute_blob_gas_price(rules.blob, *head.excess_blob_gas);
     std::vector<Hash> hashes;
-#ifdef ETHCPP_BOGOTA
     if (tx.raw.front() == 6) {
         require(rules.bogota, "premature frame transaction");
         auto history = db.history(head);
@@ -142,7 +141,6 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
             take(fields);
         require(rlp::decode(fields, hashes) && fields.empty(), "invalid frame blob hashes");
     } else
-#endif
     {
         auto signed_tx = signed_transaction(tx.raw, head.rev);
         require(!signed_tx.chain_id_protected() || signed_tx.chain_id == db.chain.id, "wrong chain id");
@@ -171,6 +169,11 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
         // Check the remaining admission rules even for a future nonce. The
         // original envelope is untouched and will be validated at execution.
         signed_tx.nonce = nonce;
+        // A transaction paying the next block's projected fee is eligible
+        // even when the head was more expensive. Keep the current admission
+        // floor when fees are rising. Proposals check the actual child fee.
+        if (tx.fee_cap < head.base_fee && head.gas_used < head.gas_limit / 2)
+            head.base_fee = calc_base_fee(head.gas_limit, head.gas_used, head.base_fee);
         auto checked = validate_transaction(state, head, signed_tx, head.rev, head.gas_limit,
                                             head.gas_limit, max_blob_gas_per_block(rules.blob));
         state.check();
@@ -210,6 +213,7 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
         db.save_pending(tx.id, tx.network());
     pool_bytes += tx.network().size();
     pool.push_back(std::move(tx));
+    ++pool_generation;
     if (auto journal = db.events.lock(); journal && !restore)
         journal->add({ChainEvent::Pending, pool.back().id, pool.back().raw});
     return pool.back().id;
@@ -294,22 +298,93 @@ Json Node::pool_info(const std::string &method, const Json &params) {
     return out;
 }
 void Node::pool_remove() {
-    for (auto it = pool.begin(); it != pool.end();) {
-        if (db.transaction_block(it->id) == Hash{}) {
-            ++it;
-            continue;
-        }
-        db.save_pending(it->id, {});
-        pool_bytes -= it->network().size();
-        if (!it->blobs.empty()) {
-            recent_count += it->blobs.size();
-            recent_blobs.push_back(std::move(*it));
-            while (recent_count > 64) {
-                recent_count -= recent_blobs.front().blobs.size();
-                recent_blobs.pop_front();
+    if (pool.empty() && displaced.empty()) {
+        pool_head = {};
+        return;
+    }
+    const auto id = db.tag("latest");
+    if (id == pool_head && displaced.empty())
+        return;
+    const auto head = db.header(id);
+    const auto finalized = db.header(db.tag("finalized")).number;
+    auto store = db.state();
+    std::unordered_map<Address, uint64_t> nonces;
+    auto nonce = [&](const Address &sender) {
+        auto [it, added] = nonces.try_emplace(sender);
+        if (added)
+            it->second = read_account(store, head.state_root, sender).value_or(Record{}).info.nonce;
+        return it->second;
+    };
+
+    // A competing block can consume a nonce with a different transaction
+    // (or through an authorization). Keep alternatives out of the pool until
+    // a reorg frees the nonce. Finality can advance even at the same head.
+    const bool reorg = !displaced.empty() && id != pool_head && head.parent_hash != pool_head &&
+                       db.canonical(db.header(pool_head).number) != pool_head;
+    // An alternative may remain blocked by a different transaction *later*
+    // on this branch. Its old height is no longer a safe expiry checkpoint.
+    if (reorg)
+        for (auto &tx : displaced)
+            tx.height = head.number;
+    std::vector<bytes> retry;
+    std::erase_if(displaced, [&](const DisplacedTx &tx) {
+        if (reorg && nonce(tx.sender) <= tx.nonce)
+            retry.push_back(tx.wire);
+        else if (tx.height > finalized)
+            return false;
+        displaced_bytes -= tx.wire.size();
+        return true;
+    });
+    if (id == pool_head)
+        return;
+
+    std::unordered_map<Hash, bool> removed;
+    for (const auto &tx : pool) {
+        const bool mined = db.transaction_block(tx.id) != Hash{};
+        if (mined || (tx.sender && tx.nonce < nonce(*tx.sender)))
+            removed.emplace(tx.id, mined);
+    }
+    if (!removed.empty()) {
+        db.import_group([&] {
+            for (const auto &[hash, _] : removed)
+                db.save_pending(hash, {});
+        });
+        std::deque<PoolTx> kept;
+        for (auto &tx : pool) {
+            auto it = removed.find(tx.id);
+            if (it == removed.end()) {
+                kept.push_back(std::move(tx));
+                continue;
+            }
+            pool_bytes -= tx.network().size();
+            if (!it->second && head.number > finalized) {
+                displaced_bytes += tx.network().size();
+                displaced.push_back({*tx.sender, tx.nonce, head.number,
+                                     std::move(tx.wrapper.empty() ? tx.raw : tx.wrapper)});
+                while (displaced_bytes > pool_cap || displaced.size() > 4096) {
+                    displaced_bytes -= displaced.front().wire.size();
+                    displaced.pop_front();
+                }
+            } else if (it->second && !tx.blobs.empty()) {
+                recent_count += tx.blobs.size();
+                recent_blobs.push_back(std::move(tx));
+                while (recent_count > 64) {
+                    recent_count -= recent_blobs.front().blobs.size();
+                    recent_blobs.pop_front();
+                }
             }
         }
-        it = pool.erase(it);
+        pool.swap(kept);
+    }
+    pool_head = id;
+    ++pool_generation; // A mined nonce can promote queued transactions, too.
+    for (auto &wire : retry) {
+        try {
+            admit(std::move(wire));
+        } catch (const Invalid &) {
+            // Sidecars, fees and account state must still pass normal admission.
+        } catch (const RpcError &) {
+        }
     }
 }
 Json Node::blob_bundle(const Block &block) const {
