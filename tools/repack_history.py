@@ -97,6 +97,8 @@ def repack(args):
     output = args.output.parent.resolve(strict=True) / args.output.name
     if src.parent in output.parents:
         raise ValueError('output must be outside the source archive')
+    if output.exists() or output.is_symlink():
+        raise ValueError('output already exists')
     original = snapshot(src)
     limit = original[2] * 3 // 2 + (32 << 20)
     if shutil.disk_usage(output.parent).free < limit:
@@ -128,6 +130,7 @@ if __name__ == '__main__':
     if options.timeout < 1:
         parser.error('--timeout must be positive')
     try:
+        options.client = options.client.resolve(strict=True)
         print(json.dumps(repack(options), indent=2))
     except (ValueError, OSError, sqlite3.Error, subprocess.TimeoutExpired) as error:
         raise SystemExit(f'history conversion failed: {error}') from None

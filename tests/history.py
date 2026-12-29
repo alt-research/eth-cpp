@@ -19,9 +19,9 @@ def repack(client, work, genesis):
     target = work / 'repacked'
     database = source / 'chain.sqlite'
 
-    def convert(folder=source, spec=genesis, error=None):
+    def convert(spec=genesis, error=None):
         proc = subprocess.run(['python3', 'tools/repack_history.py', client, '--genesis', spec,
-                               '--source', folder, '--output', target],
+                               '--source', source, '--output', target],
                               text=True, capture_output=True, timeout=30)
         if error:
             assert proc.returncode and error in proc.stderr, proc.stderr
@@ -49,7 +49,7 @@ def repack(client, work, genesis):
     assert info['head']['number'] == 129 and info['kvRows'] == len(rows) and info['pendingRows'] == 0
     copied = target / 'chain.sqlite'
     checksum = hashlib.sha256(copied.read_bytes()).digest()
-    convert(error='File exists')
+    convert(error='output already exists')
     assert hashlib.sha256(database.read_bytes()).digest() == original
     assert hashlib.sha256(copied.read_bytes()).digest() == checksum
     with closing(sqlite3.connect(copied)) as db:
