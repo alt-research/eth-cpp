@@ -80,3 +80,30 @@ and answers on the private Docker bridge on port 30303, with discovery
 traffic restricted to that subnet. The C++ responder supports Geth's
 512-header reverse requests and bounds replies at 1,024 headers or a
 soft 2 MiB. The normal node's discovery configuration stays unchanged.
+
+Clients can register for full sync only. For example, the pinned Reth
+adapter omits the `eth1_snap` role. To use different lists, set
+`HIVE_SNAP_CLIENTS` explicitly. An empty override selects only eth-cpp
+for Snap. The default uses the full-sync list.
+
+```sh
+HIVE_SYNC_CLIENTS=go-ethereum,ethrex,reth,nethermind,besu \
+HIVE_SNAP_CLIENTS=go-ethereum,ethrex,nethermind,besu \
+bash tools/hive/run.sh .cache/refs/hive build/eth-cpp build/eth-rlpx sync snapsync
+```
+
+The first six-client run passed 41/42 full-sync cases, including every
+eth-cpp pairing. Ethrex timed out with Nethermind as the source. Among
+the five clients registering for Snap, 27/30 cases passed. The three
+timeouts involved C++, Geth and Nethermind receiving from Besu. Hive
+reports the reached head, so inspect the receiver log to distinguish
+snapshot verification from full execution.
+
+In a follow-up with Besu `v26.12-develop-7c0b305`, the C++ downloader
+answered Besu's header probe. Besu reported that the requested pivot state
+was absent from its world-state cache. For a chain of at most 8,192 peer
+headers, eth-cpp can keep that connection while trying other Snap sources.
+If none can supply the pivot, it can fetch bodies from the provider that
+explicitly reported unavailability and execute from genesis. The retry
+from Besu passed via this full execution path. An invalid proof alone
+never selects this path. Besu also successfully synced from eth-cpp.

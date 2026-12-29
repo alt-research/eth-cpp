@@ -28,23 +28,33 @@ sha256sum clients/"$name"/rootfs/{eth-cpp,eth-rlpx,hive-launch} >>pins.txt
 # of the same tag can fail with AlreadyExists. Serialize image setup while
 # the simulators themselves run concurrently.
 exec 9>"$root/images.lock"
-sync_clients=$name
-if [[ -n ${HIVE_SYNC_CLIENTS:-} ]]; then
-    if [[ ! $HIVE_SYNC_CLIENTS =~ ^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$ ]]; then
-        echo 'HIVE_SYNC_CLIENTS expects comma-separated Hive client names' >&2
-        exit 2
-    fi
-    IFS=, read -ra requested <<<"$HIVE_SYNC_CLIENTS"
-    for extra in "${requested[@]}"; do
-        if [[ ! -e clients/$extra/Dockerfile || ,$sync_clients, == *",$extra,"* ]]; then
-            echo "Unknown or duplicate Hive client $extra" >&2
-            exit 2
+peer_clients() {
+    local selected=$name extra value=${!1-}
+    local -a requested=()
+    if [[ -n $value ]]; then
+        if [[ ! $value =~ ^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$ ]]; then
+            echo "$1 expects comma-separated Hive client names" >&2
+            return 2
         fi
-        sync_clients+=",$extra"
-    done
+        IFS=, read -ra requested <<<"$value"
+        for extra in "${requested[@]}"; do
+            if [[ ! -e clients/$extra/Dockerfile || ,$selected, == *",$extra,"* ]]; then
+                echo "Unknown or duplicate Hive client $extra" >&2
+                return 2
+            fi
+            selected+=",$extra"
+        done
+    fi
+    printf '%s' "$selected"
+}
+sync_clients=$(peer_clients HIVE_SYNC_CLIENTS)
+snap_clients=$sync_clients
+if [[ ${HIVE_SNAP_CLIENTS+x} ]]; then
+    snap_clients=$(peer_clients HIVE_SNAP_CLIENTS)
 fi
 pids=()
 suites=()
+suite_clients=()
 for suite in "$@"; do
     selected=$name
     workers=${HIVE_WORKERS:-4}
@@ -52,7 +62,11 @@ for suite in "$@"; do
     case "$suite" in
         rpc-compat) sim=$suite; args+=(--sim.buildarg "branch=$api") ;;
         graphql) sim=$suite; workers=1 ;;
-        sync|snapsync) sim=sync; selected=$sync_clients; args+=(--sim.limit "^$suite$") ;;
+        sync|snapsync)
+            sim=sync
+            selected=$sync_clients
+            if [[ $suite == snapsync ]]; then selected=$snap_clients; fi
+            args+=(--sim.limit "^$suite$") ;;
         engine-api|engine-auth|engine-exchange-capabilities|engine-withdrawals|engine-cancun)
             sim=engine
             args+=(--sim.limit "^$suite$") ;;
@@ -69,6 +83,7 @@ for suite in "$@"; do
     done
     flock -u 9
     suites+=("$suite")
+    suite_clients+=("$selected")
 done
 status=0
 for ((i=0; i<${#pids[@]}; ++i)); do
@@ -77,7 +92,7 @@ for ((i=0; i<${#pids[@]}; ++i)); do
     echo "$suite"
     tail -n 2 "$suite.log"
     if [[ $suite == sync || $suite == snapsync ]]; then
-        python3 "$repo/tools/hive/check_sync.py" "$out/results-$suite" "$suite" "$sync_clients" || status=1
+        python3 "$repo/tools/hive/check_sync.py" "$out/results-$suite" "$suite" "${suite_clients[i]}" || status=1
     fi
 done
 exit "$status"

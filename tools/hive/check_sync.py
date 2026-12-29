@@ -17,13 +17,16 @@ def check(report, suite, clients):
     tests = list(report["testCases"].values())
     names = collections.Counter(case["name"] for case in tests)
     missing = [name for name in expected if names[name] != 1]
+    errors = []
     if missing:
-        raise ValueError(f"missing or duplicate {suite} cases: {missing}")
+        errors.append(f"missing or duplicate {suite} cases: {missing}")
     failures = [case["name"] for case in tests if case["summaryResult"]["pass"] is not True]
     if failures:
-        raise ValueError(f"failed {suite} cases: {failures}")
-    if len(expected) != len(tests):
-        raise ValueError("unexpected client or test in Hive results")
+        errors.append(f"failed {suite} cases: {failures}")
+    if unexpected := sorted(set(names) - set(expected)):
+        errors.append(f"unexpected {suite} cases: {unexpected}")
+    if errors:
+        raise ValueError(" / ".join(errors))
     return len(tests)
 
 
