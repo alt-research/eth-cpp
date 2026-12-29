@@ -109,7 +109,7 @@ patch_evmone("m_state.journal_transient_storage_change(slot);"
 # In simulation the fork's original precompile addresses still start warm.
 # A free call observes the overridden BASEFEE without charging the sender.
 patch_evmone(".block_base_fee = uint256be{m_block.base_fee}"
-    ".block_base_fee = uint256be{eth::simulation_map == &m_block_hashes ? eth::simulation_map->base_fee : m_block.base_fee}"
+    ".block_base_fee = uint256be{eth::simulation_map && eth::simulation_map->fee_context == &m_block_hashes ? eth::simulation_map->base_fee : m_block.base_fee}"
     host_source "${host_source}")
 patch_evmone("${dispatch}" [=[{
             if (target == 0x0000000000000000000000000000000000000001_address &&

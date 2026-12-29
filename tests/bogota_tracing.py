@@ -1,9 +1,11 @@
 """Trace and simulate Engine-imported Bogota blocks on either execution backend."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import tempfile
+from unittest.mock import patch
 
 from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
@@ -273,6 +275,63 @@ def test_access_list(rpc):
     err = rpc("eth_createAccessList", dict(call, gas="0x100000"), "latest", moving, error=-32000)
     assert "did not stabilize" in err["message"]
     assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x0", "latest") == original
+
+
+def test_simulated_prices(rpc):
+    # BASEFEE and GASPRICE are different even when the transaction is free.
+    state = {LOG_CONTRACT: {"code": "0x485f523a60205260405ff3"}}
+    env = dict(baseFeePerGas="0x7")
+    free = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x20000"}
+    paid = dict(free, maxFeePerGas="0x11", maxPriorityFeePerGas="0x2")
+
+    def run(calls, strict=False, **opts):
+        row = dict(blockOverrides=env, stateOverrides=state, calls=calls)
+        return rpc("eth_simulateV1", dict(blockStateCalls=[row], validation=strict), **opts)
+
+    block, = run([free, paid, dict(free, gasPrice="0x0")])
+    assert block["baseFeePerGas"] == "0x7"
+    assert [c["returnData"] for c in block["calls"]] == [
+        "0x" + f"{7:064x}{price:064x}" for price in (0, 9, 0)]
+    run([free], strict=True, error=-38012)
+    for strict in (False, True):
+        for args in [dict(gasPrice="0x1"), dict(maxFeePerGas="0x1")]:
+            run([dict(free, **args)], strict, error=-38012)
+    # The free direct call still uses eth_call's own zero-fee context.
+    assert rpc("eth_call", free, "latest", state, env) == "0x" + "00" * 64
+
+
+def test_simulation_refund(client):
+    # Clearing a nonzero slot costs 27,104 gas before refund, 21,684 after.
+    # Only the latter leaves enough of the RPC cap for the second call.
+    cap = 40960
+    clear = {"from": SENDER, "to": LOG_CONTRACT, "gas": hex(40000)}
+    transfer = {"from": SENDER, "to": TO}
+    state = {LOG_CONTRACT: dict(code="0x5f5f5500", stateDiff={ZERO: "0x" + f"{1:064x}"})}
+    env = dict(baseFeePerGas="0x0")
+    with patch.dict(os.environ, ETHCPP_RPC_GAS_CAP=str(cap)), tempfile.TemporaryDirectory() as tmp:
+        with start(Path(tmp), client, genesis(), keep_alive=True) as rpc:
+            head = rpc("eth_getBlockByNumber", "latest", False)
+            install(rpc, head["hash"], attrs(1, []))
+            for strict in (False, True):
+                for across in (False, True):
+                    rows = [dict(stateOverrides=state, blockOverrides=env, calls=[clear])]
+                    if across:
+                        rows.append(dict(blockOverrides=env, calls=[transfer]))
+                    else:
+                        rows[0]["calls"].append(transfer)
+                    plan = dict(blockStateCalls=rows, validation=strict, returnFullTransactions=True)
+                    blocks = rpc("eth_simulateV1", plan)
+                    first, second = [c for block in blocks for c in block["calls"]]
+                    assert first["status"] == second["status"] == "0x1"
+                    assert int(first["gasUsed"], 16) == 21684 and int(first["maxUsedGas"], 16) == 27104
+                    assert int(second["gasUsed"], 16) == 15000
+                    assert int(blocks[-1]["transactions"][-1]["gas"], 16) == cap - 21684
+                    assert sum(int(b["gasUsed"], 16) for b in blocks) == 27104 + 15000
+
+                # Refunds cannot squeeze the same two calls into a 40,000 gas block.
+                row = dict(stateOverrides=state, blockOverrides=dict(env, gasLimit=hex(40000)),
+                           calls=[clear, dict(transfer, gas=hex(15000))])
+                rpc("eth_simulateV1", dict(blockStateCalls=[row], validation=strict), error=-38015)
 
 
 def test_typed_gas_price(rpc):
@@ -563,6 +622,7 @@ if __name__ == "__main__":
             print("Bogota fork boundary, access lists and multi-block simulations passed")
             test_access_list(rpc)
             print("Bogota access-list convergence, reverted reads, refunds and bounds passed")
+            test_simulated_prices(rpc)
             test_typed_gas_price(rpc)
             print("Bogota blob and delegation prices, tips and commitments passed")
             test_blob_overrides(rpc)
@@ -570,6 +630,8 @@ if __name__ == "__main__":
             test_precompile_dispatch(rpc)
             print("Bogota precompile relocation, nested calls and override isolation passed")
         check_response_budget(Path(root), args.binary, genesis())
+        test_simulation_refund(args.binary)
+        print("Bogota simulation base fees, refunds and request gas cap passed")
         test_step_limits(args.binary)
         print("Bogota trace timeouts, step limits, response sizes and recovery passed")
     if args.rattle:

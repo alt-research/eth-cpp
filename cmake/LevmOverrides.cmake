@@ -64,6 +64,20 @@ function(prepare_levm root output)
                 # Only the private staged crate exposes these two functions.
                 levm_patch("pub(crate) fn call_from_generic(" "pub fn call_from_generic(")
                 levm_patch("\nfn vm_from_generic<'a>(" "\npub fn vm_from_generic<'a>(")
+                # eth_simulateV1 preserves BASEFEE even in free calls. In
+                # relaxed mode only zero-priced calls skip the base fee check.
+                # Keep eth_call and frame budget pricing separate.
+                levm_patch([=[if !validate {
+            match tx {
+                Transaction::FrameTransaction(tx) => adjust_disabled_frame_fees(&mut env, tx),
+                _ => adjust_disabled_base_fee(&mut env),
+            }
+        }]=] [=[if !validate && let Transaction::FrameTransaction(tx) = tx {
+            adjust_disabled_frame_fees(&mut env, tx);
+        }]=])
+                levm_patch("vm.validate_base_fee = validate;"
+                    [=[vm.validate_base_fee = validate
+            || (!matches!(tx, Transaction::FrameTransaction(_)) && !vm.env.gas_price.is_zero());]=])
                 # Price frame budgets and simulated blocks before validation.
                 levm_patch("get_base_fee_per_blob_gas(block_header.excess_blob_gas, &config)?;"
                     [=[match db.rpc_blob_base_fee {

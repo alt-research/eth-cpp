@@ -250,7 +250,8 @@ impl Call {
                 }
                 Err(SimulationTxError::Evm(err)) => return Err(err.into()),
             };
-            budget = budget.saturating_sub(report.gas_used);
+            // Refunds restore RPC allowance, never either block gas pool.
+            budget = budget.saturating_sub(report.gas_spent);
             regular += report.gas_used.saturating_sub(report.state_gas_used);
             state += report.state_gas_used;
             let mut receipt = Receipt::new(

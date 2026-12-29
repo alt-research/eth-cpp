@@ -161,6 +161,20 @@ empty objects or `null` to use defaults.
   `-38011` respectively. An exhausted account nonce gives `-32603`.
   Oversized creation code gives `-38025`. See the
   [execution API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L194-L244).
+* In relaxed simulations the block base fee defaults to zero. An explicit
+  `baseFeePerGas` override stays visible to `BASEFEE`, even for a free call
+  with `GASPRICE` zero. A nonzero gas price or fee cap below the base fee
+  gives `-38012` in either mode. Strict mode also rejects a zero cap below
+  the base fee. This follows Geth's
+  [simulated block context](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/simulate.go#L354-L375)
+  and [fee checks](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state_transition.go#L611-L625).
+  Free direct `eth_call` requests still observe a zero base fee.
+* The shared RPC gas allowance decreases by each call's `gasUsed` after
+  refunds, as in
+  [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/simulate.go#L472-L481).
+  From Amsterdam, regular and state gas still count toward the simulated
+  block limit before refunds. A block's `gasUsed` can exceed the sum of its
+  calls' `gasUsed`.
 * For blob and set-code calls, `gasPrice` sets both `maxFeePerGas` and
   `maxPriorityFeePerGas`, as in
   [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L141-L157).

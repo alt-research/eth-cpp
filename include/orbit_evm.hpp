@@ -18,6 +18,9 @@ struct SimulationHashes final : evmone::state::BlockHashes {
     // Only entries in the current simulated transaction can supply a sender
     // in place of a signature. Never infer it from the serialized tuple.
     std::map<const evmone::state::Authorization *, evmone::Address> authorities;
+    // A Bogota transaction passes its fork marker to the EVM host.
+    // Only ordinary eth_simulateV1 calls substitute that context here.
+    const BlockHashes *fee_context = this;
     explicit SimulationHashes(const BlockHashes &history) : source(history), previous(simulation_map) {
         simulation_map = this;
     }

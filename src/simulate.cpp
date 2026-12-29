@@ -495,8 +495,8 @@ Json Node::simulate_blocks(const Json &args) {
                           const std::optional<Transfers> &transfers, std::optional<Address> created,
                           bytes frame = {}) {
             apply(block.txs.size(), receipt.state_diff);
-            const auto spent = rules.bogota ? receipt.block_gas_used : receipt.gas_used;
-            budget -= std::min(budget, uint64_t(spent));
+            // Refunds restore RPC allowance, never either block gas pool.
+            budget -= std::min(budget, uint64_t(receipt.gas_used));
             regular -= receipt.block_gas_used - receipt.state_gas_used;
             state_left -= receipt.state_gas_used;
             if (h.blob_gas_used)
@@ -643,7 +643,9 @@ Json Node::simulate_blocks(const Json &args) {
             if (rules.bogota)
                 vouches.emplace();
             const BlockHashes &source = rules.bogota ? static_cast<const BlockHashes &>(orbit) : hashes;
+            hashes.fee_context = &source;
             auto receipt = transition(execution, env, source, tx, h.rev, vm, context, props);
+            hashes.fee_context = &hashes;
             if (vouches)
                 vouches->apply(receipt.state_diff);
             hashes.authorities.clear();
