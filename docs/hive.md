@@ -109,6 +109,13 @@ in the [results file](conformance.json).
 
 A further [22ccbf9 run](https://github.com/jiayaoqijia/eth-cpp/commit/22ccbf96dde088aa02d651e896d8238d09c0622b) repeated all nine counts, all 20 successful eth-cpp peer pairings and the same five failures. This run used the default GraphQL and transaction pool settings.
 
+The [0f0cb98 run](https://github.com/jiayaoqijia/eth-cpp/commit/0f0cb98898509b771b4e94d4fe921a69e37f9005)
+passed 972/978 entries, or 954/960 excluding setup. It repeated those
+five failures. Full sync from Nethermind to Ethrex also timed out after
+one minute at head zero. All 20 eth-cpp pairings, 383 Engine entries
+and 471 RPC entries passed. See `dockerHiveStorageRetest` in the
+[results file](conformance.json).
+
 ## Engine reruns
 
 The December 29 Linux rerun at [682bbed](https://github.com/jiayaoqijia/eth-cpp/commit/682bbed49740d8890ca64340ccb26150b6051023)
