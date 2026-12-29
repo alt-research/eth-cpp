@@ -20,6 +20,9 @@ using Json = nlohmann::json;
 using View = bytes_view;
 using Data = std::unordered_map<Hash, bytes>;
 
+struct InUse : std::runtime_error {
+    using runtime_error::runtime_error;
+};
 struct Invalid : std::runtime_error {
     using runtime_error::runtime_error;
 };

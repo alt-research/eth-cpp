@@ -5,7 +5,7 @@
 namespace eth {
 // EIP-2124 feeds each distinct post-genesis fork in order. All block forks
 // precede timestamp forks, including bomb delays with no EVM revision change.
-Json Database::configuration() {
+Json Database::configuration(PeerForks *forks) {
     auto genesis = header(canonical(0));
     auto head = header(tag("latest"));
     auto first = uint64_t(genesis.timestamp), now = uint64_t(head.timestamp);
@@ -26,6 +26,24 @@ Json Database::configuration() {
     };
     for (auto n : blocks)
         feed(n);
+    // Handshake compatibility is limited to exact local schedule pairs.
+    // A downloader may be behind the remote peer at a scheduled fork.
+    if (forks) {
+        auto sum = crc;
+        auto record = [&](uint64_t next) {
+            bytes checksum(4, 0);
+            intx::be::unsafe::store(checksum.data(), uint32_t(crc));
+            forks->compatible.push_back(rlp::encode_tuple(checksum, next));
+            if (forks->current.empty() && (next == 0 || next > now))
+                forks->current = forks->compatible.back();
+        };
+        for (auto at : times) {
+            record(at);
+            feed(at);
+        }
+        record(0);
+        crc = sum;
+    }
     auto describe = [&](uint64_t t) {
         auto rule = chain.at(t);
         auto rev = rule.rev;

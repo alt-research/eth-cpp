@@ -143,11 +143,12 @@ struct Peer {
     Transport transport;
     uint64_t request = 0;
     Peer(const std::string &binary, const std::string &url, const Header &genesis, uint64_t network,
-         const Header *tip = nullptr, int accepted = -1, View key = {}, bytes fork = {})
+         const Header *tip = nullptr, int accepted = -1, View key = {}, const PeerForks &forks = {})
         : transport(binary, url, accepted) {
         if (accepted >= 0)
             transport.send(255, bytes{key});
         // Offline Orbit fetches have a genesis-active fork schedule.
+        auto fork = forks.current;
         if (fork.empty()) {
             bytes sum(4, 0);
             intx::be::unsafe::store(sum.data(), uint32_t(crc32(0, genesis.hash.bytes, 32)));
@@ -162,8 +163,12 @@ struct Peer {
         uint64_t version, id, first, last;
         Hash chain{}, head{};
         require(rlp::decode_multi(body, version, id, chain) && version == 69 && id == network &&
-                    chain == genesis.hash && take(body).raw == View(fork),
+                    chain == genesis.hash,
                 "incompatible peer chain or fork");
+        auto remote = take(body).raw;
+        require(remote == View(fork) || std::any_of(forks.compatible.begin(), forks.compatible.end(),
+                                                    [&](const auto &f) { return remote == View(f); }),
+                "incompatible peer fork ID");
         require(rlp::decode_multi(body, first, last, head) && body.empty() && first <= last &&
                     head != Hash{},
                 "invalid peer range");

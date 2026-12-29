@@ -3,6 +3,7 @@
 #include <test/state/precompiles.hpp>
 #include "interpreter.hpp"
 #include <evmone/execution_state.hpp>
+#include <evmone/create_address.hpp>
 #include <evmone/instructions_traits.hpp>
 
 namespace eth {
@@ -146,12 +147,62 @@ class Trace final : public Tracer {
                 frames.back().addr = addr;
         });
     }
+    // A failed endowment check returns to the caller before Host::call.
+    // Reconstruct only this branch, without touching storage or warming the
+    // prospective recipient. Gas is forwarded after memory and initcode cost.
+    void create_attempt(const Op &op, uint8_t byte, const uint256 *s, int height, int64_t gas,
+                        const ExecutionState &st) {
+        auto create2 = byte == 0xf5;
+        auto cost = instr::gas_costs[st.rev][byte];
+        if (cost < 0 || st.in_static_mode() || height < (create2 ? 4 : 3) || !*s || gas < cost ||
+            (st.rev < Revision::OSAKA && st.msg->depth >= 1024))
+            return;
+        if (intx::be::load<uint256>(st.host.get_balance(st.msg->recipient)) >= *s)
+            return;
+        if (s[-2] > (32u << 20) || (s[-2] && s[-1] > (32u << 20)))
+            return;
+        auto size = size_t(s[-2]), offset = size ? size_t(s[-1]) : 0;
+        if (st.rev >= Revision::SHANGHAI &&
+            size > (st.rev >= Revision::AMSTERDAM ? MAX_INITCODE_SIZE_AMSTERDAM : MAX_INITCODE_SIZE))
+            return;
+        auto mem_cost = [](size_t size) -> int64_t {
+            auto words = (size + 31) / 32;
+            return 3 * words + words * words / 512;
+        };
+        gas -= cost + std::max<int64_t>(0, mem_cost(offset + size) - mem_cost(st.memory.size()));
+        gas -= int64_t((size + 31) / 32) * (6 * create2 + 2 * (st.rev >= Revision::SHANGHAI));
+        if (gas < 0)
+            return;
+        if (st.rev >= Revision::TANGERINE_WHISTLE)
+            gas -= gas / 64;
+        charge(360 + 2 * size);
+        bytes data(size, 0);
+        if (offset < st.memory.size())
+            std::copy_n(st.memory.end() - st.memory.size() + offset,
+                        std::min(size, st.memory.size() - offset), data.begin());
+        if (reads) {
+            auto target =
+                create2 ? compute_create2_address(op.address, intx::be::store<Bytes32>(s[-3]), data)
+                        : compute_create_address(op.address, st.host.get_nonce(st.msg->recipient));
+            reads->note(target);
+        } else {
+            frames.back().value["calls"].push_back({{"type", create2 ? "CREATE2" : "CREATE"},
+                                                    {"from", hex_data(op.address)},
+                                                    {"input", hex_data(data)},
+                                                    {"value", qty(*s)},
+                                                    {"gas", qty(gas)},
+                                                    {"gasUsed", "0x0"},
+                                                    {"error", "insufficient balance for transfer"}});
+        }
+    }
     void on_instruction_start(uint32_t pc, const uint256 *s, int height, int64_t gas,
                               const ExecutionState &st) noexcept override {
         guard([&] {
             auto &op = ops.back();
             uint8_t byte = pc < op.code.size() ? op.code[pc] : 0;
             if (calls) {
+                if ((!top || reads) && (byte == 0xf0 || byte == 0xf5))
+                    create_attempt(op, byte, s, height, gas, st);
                 op.height = height;
                 op.opcode = byte;
                 return;
@@ -323,6 +374,8 @@ class Trace final : public Tracer {
                      {"value", qty(intx::be::unsafe::load<uint256>(balance.bytes))},
                      {"type", "SELFDESTRUCT"}});
             });
+        if (t.reads)
+            t.guard([&] { t.reads->destructed.insert(fixed<Address>({addr->bytes, 20})); });
         return t.original.selfdestruct(ctx, addr, beneficiary);
     }
     static void emit(evmc_host_context *ctx, const evmc_address *addr, const uint8_t *data, size_t size,
@@ -357,6 +410,7 @@ class Trace final : public Tracer {
     }
 
   public:
+    AccessRecorder *reads = nullptr;
     Trace(const Transaction &tx, const Json &opts, Revision rev) : revision(rev) {
         require(opts.is_object(), "expected trace options");
         auto tracer = opts.value("tracer", std::string{});
@@ -394,6 +448,10 @@ class Trace final : public Tracer {
         vm.execute = run;
         vm.add_tracer(std::move(p));
         return *active;
+    }
+    void check() const {
+        if (failure)
+            std::rethrow_exception(failure);
     }
     void set_log_index(size_t base) { log_index = base; }
     ~Trace() override {
@@ -436,12 +494,17 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     if (auto err = std::get_if<std::error_code>(&valid))
         throw RpcError(-32000, err->message());
     if (opts.value("tracer", "") == "prestateTracer") {
-        auto &[vm, context] = interpreter();
+        Interpreter exec;
+        auto &[vm, context] = exec;
         AccessRecorder reads(world);
+        auto &watch = Trace::install(
+            vm, tx, Json{{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", true}}}}, h.rev);
+        watch.reads = &reads;
         auto result = transition(reads, h, history, tx, h.rev, vm, context,
                                  std::get<TransactionProperties>(valid));
         history.check();
         world.check();
+        watch.check();
         if (reads.failure)
             std::rethrow_exception(reads.failure);
         if (base)

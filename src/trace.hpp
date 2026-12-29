@@ -7,6 +7,7 @@ namespace eth {
 struct AccessRecorder final : StateView {
     World &base;
     mutable std::map<Address, std::set<Bytes32>> touched;
+    std::set<Address> destructed;
     mutable std::exception_ptr failure;
     explicit AccessRecorder(World &state) : base(state) {}
     void note(const Address &a, const Bytes32 *slot = nullptr) const noexcept {

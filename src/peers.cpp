@@ -148,12 +148,10 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     std::unique_lock guard(lock);
     auto genesis = db.header(db.canonical(0));
     auto tip = db.header(db.tag("latest"));
-    auto config = db.configuration();
-    auto sum = data_of(config.at("current").at("forkId"));
-    auto activation = config.at("next").is_null() ? uint64_t{0} : u64(config.at("next").at("activationTime"));
+    PeerForks forks;
+    db.configuration(&forks);
     guard.unlock();
-    wire::Peer peer(binary, url, genesis, db.chain.id, &tip, accepted, key,
-                    rlp::encode_tuple(sum, activation));
+    wire::Peer peer(binary, url, genesis, db.chain.id, &tip, accepted, key, forks);
     SessionCount active(connected, lock);
     auto &stream = peer.transport;
     std::unordered_set<Hash> known;
@@ -392,9 +390,8 @@ std::shared_ptr<PeerListener> Node::listen_peers(const std::string &binary, int 
             }
         });
     }
-    listening = true;
-    std::cerr << "RLPx listening enode://" << hex_data(pub).substr(2)
-              << "@127.0.0.1:" << ntohs(addr.sin_port) << "\n";
+    enode = "enode://" + hex_data(pub).substr(2) + "@127.0.0.1:" + std::to_string(ntohs(addr.sin_port));
+    std::cerr << "RLPx listening " << enode << "\n";
     return listener;
 }
 } // namespace eth

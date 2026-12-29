@@ -6,7 +6,9 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
     const bool diff = cfg.value("diffMode", false), empty = cfg.value("includeEmpty", false),
                code = !cfg.value("disableCode", false), storage = !cfg.value("disableStorage", false);
     auto pre = Json::object(), post = Json::object();
+    std::set<Address> written;
     for (auto &m : changes.modified_accounts) {
+        written.insert(m.addr);
         auto &keys = reads.touched[m.addr];
         for (auto &[k, v] : m.modified_storage)
             keys.insert(k);
@@ -23,7 +25,7 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
                     value["code"] = hex_data(world.get_account_code(addr));
             }
         }
-        if (storage && acc)
+        if (storage && (acc || written.contains(addr)))
             for (auto &k : keys) {
                 auto word = world.get_storage(addr, k);
                 if (!diff || word != Bytes32{})
@@ -45,7 +47,12 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
     for (auto &[addr, keys] : reads.touched) {
         auto id = hex_data(addr);
         if (!world.get_account(addr)) {
-            if (!pre.contains(id))
+            // An account created and destroyed in this transaction has
+            // no post-state entry, even when empty reads are requested.
+            bool removed = reads.destructed.contains(addr) &&
+                           std::find(changes.deleted_accounts.begin(), changes.deleted_accounts.end(),
+                                     addr) != changes.deleted_accounts.end();
+            if (!pre.contains(id) && !removed)
                 post[id] = {{"codeHash", hex_data(Hash{})}};
             continue;
         }
@@ -118,6 +125,11 @@ Json flat_trace(const Header &h, const Hash &id, size_t index, const Json &root,
                     {"transactionHash", hex_data(id)},
                     {"blockHash", hex_data(h.hash)},
                     {"blockNumber", h.number}};
+        if (id == Hash{}) {
+            row["transactionHash"] = nullptr;
+            row["blockHash"] = nullptr;
+            row["blockNumber"] = 0;
+        }
         if (f.contains("error")) {
             auto error = str(f.at("error"));
             if (cfg.value("convertParityErrors", false)) {
@@ -125,6 +137,8 @@ Json flat_trace(const Header &h, const Hash &id, size_t index, const Json &root,
                     error = "Reverted";
                 else if (error == "out of gas")
                     error = "Out of gas";
+                else if (error == "invalid jump destination")
+                    error = "Bad jump destination";
                 else if (error.starts_with("invalid opcode"))
                     error = "Bad instruction";
                 else if (error.starts_with("stack underflow"))

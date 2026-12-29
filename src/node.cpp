@@ -523,7 +523,13 @@ Json Node::request(const std::string &method, const Json &params) {
     if (method == "net_peerCount")
         return qty(connected);
     if (method == "net_listening")
-        return listening;
+        return !enode.empty();
+    if (method == "admin_nodeInfo" && !enode.empty())
+        return Json{{"enode", enode},
+                    {"id", hex_data(digest(unhex(enode.substr(8, 128)))).substr(2)},
+                    {"name", "eth-cpp"},
+                    {"ip", "127.0.0.1"},
+                    {"listenAddr", enode.substr(enode.find('@') + 1)}};
     if (method == "net_version")
         return std::to_string(db.chain.id);
     if (method == "eth_syncing") {

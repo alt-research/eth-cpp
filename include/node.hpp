@@ -7,6 +7,10 @@
 #include <memory>
 
 namespace eth {
+struct PeerForks {
+    bytes current;
+    std::vector<bytes> compatible;
+};
 class Database {
     // Cache only decoded, hash-verified objects. Canonical mappings and
     // forkchoice labels must always be read from the current DB transaction.
@@ -28,7 +32,7 @@ class Database {
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;
     Chain chain;
-    Json configuration();
+    Json configuration(PeerForks *forks = nullptr);
     Header start(const Json &spec, bool orbit_test = false, bool historical = false);
     Store state();
     bool has(const Hash &id);
@@ -95,7 +99,7 @@ class Node {
     Hash admit(bytes, bool restore = false, const Hash *expected = nullptr);
     void recover_pool();
     unsigned connected = 0;
-    bool listening = false;
+    std::string enode;
     bytes serve_query(uint8_t code, View args);
     void peer_session(const std::string &binary, const std::string &url, std::mutex &, std::stop_token,
                       int accepted = -1, View key = {});

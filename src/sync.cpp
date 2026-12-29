@@ -20,6 +20,7 @@ struct Download {
 
     std::mutex *db_lock = nullptr;
     std::stop_token stop{};
+    PeerForks forks{};
     std::unique_lock<std::mutex> guard() const {
         if (stop.stop_requested())
             throw Missing("sync stopped");
@@ -39,7 +40,8 @@ struct Download {
                 throw Missing("sync stopped");
             try {
                 if (!current)
-                    current = std::make_unique<Peer>(binary, peers[next++], genesis, db.chain.id);
+                    current = std::make_unique<Peer>(binary, peers[next++], genesis, db.chain.id,
+                                                     nullptr, -1, View{}, forks);
                 action(*current);
                 return;
             } catch (const Invalid &err) {
@@ -158,8 +160,7 @@ struct Download {
     void bodies(std::span<const Header> path, size_t connections) {
         constexpr size_t chunk = 64;
         auto first = current ? next - 1 : next;
-        auto workers = std::min({connections, peers.size() - first,
-                                 (path.size() + chunk - 1) / chunk});
+        auto workers = std::min({connections, peers.size() - first, (path.size() + chunk - 1) / chunk});
         if (workers < 2) {
             fetch(path);
             current.reset();
@@ -168,7 +169,7 @@ struct Download {
         std::atomic_size_t cursor{};
         std::atomic_bool incomplete{};
         parallel_for(workers, unsigned(workers), [&](size_t t) {
-            Download worker{db, genesis, cache, binary, {}, 0, {}, db_lock, stop};
+            Download worker{db, genesis, cache, binary, {}, 0, {}, db_lock, stop, forks};
             for (auto i = first + t; i < peers.size(); i += workers)
                 worker.peers.push_back(peers[i]);
             if (!t && current) {
@@ -248,6 +249,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     if (target == Hash{})
         return;
     Download dl{db, db.header(db.canonical(0)), cache, binary, {}, 0, {}, &lock, stop};
+    db.configuration(&dl.forks);
     guard.unlock();
     fs::create_directories(cache);
     dl.peers = wire::peer_list(peers);

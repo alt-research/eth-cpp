@@ -2,6 +2,8 @@
 """Translate eth-rattle's CLIENT test arguments without rewriting any RPC."""
 import argparse
 import os
+from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def loopback(value):
@@ -16,7 +18,23 @@ p.add_argument("--engine", required=True, type=loopback)
 p.add_argument("--rpc", required=True, type=loopback)
 p.add_argument("--genesis", required=True)
 p.add_argument("--data", required=True)
+p.add_argument("--listen")
+p.add_argument("--peers")
 args = p.parse_args()
 program = os.environ["ETH_CPP"]
-os.execv(program, [program, "serve", "--genesis", args.genesis, "--data", args.data,
-                   "--port", args.engine, "--rpc-port", args.rpc])
+cmd = [program, "serve", "--genesis", args.genesis, "--data", args.data,
+       "--port", args.engine, "--rpc-port", args.rpc]
+if args.listen or args.peers:
+    cmd.extend(["--transport", os.environ["ETHCPP_RLPX"]])
+if args.listen:
+    cmd.extend(["--p2p-port", "0" if args.listen == "127.0.0.1:0" else loopback(args.listen)])
+if args.peers:
+    nodes = args.peers.split(",")
+    if any(urlsplit(x).scheme != "enode" or urlsplit(x).hostname != "127.0.0.1" for x in nodes):
+        p.error("peer tests require loopback enodes")
+    directory = Path(args.data)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "test-peers.txt"
+    path.write_text("\n".join(nodes)+"\n")
+    cmd.extend(["--gossip", "--peers", str(path)])
+os.execv(program, cmd)

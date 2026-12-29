@@ -124,9 +124,12 @@ Database::Database(const std::string &path, bool read_only) {
         if (!read_only)
             check(sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv VALUES(?,?)", -1, &write, nullptr));
     } catch (...) {
+        const bool busy = db && sqlite3_errcode(db) == SQLITE_BUSY;
         sqlite3_finalize(query);
         sqlite3_finalize(write);
         sqlite3_close(db);
+        if (busy)
+            throw InUse("another client uses this folder");
         throw;
     }
 }
@@ -211,7 +214,7 @@ Hash Database::tag(const std::string &name) {
     return v ? fixed<Hash>(*v) : Hash{};
 }
 Header Database::start(const Json &spec, bool orbit_test, bool historical) {
-    config=spec.at("config");
+    config = spec.at("config");
     if (historical) {
         auto cfg = spec.at("config");
         cfg.erase("terminalTotalDifficulty");

@@ -138,10 +138,11 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true) {
         if (req.contains("id"))
             response["id"] = req.at("id");
         auto &method = str(req.at("method"));
-        if (!authenticated_api && method != "debug_getRawHeader" && method != "debug_getRawBlock" &&
-            method != "debug_getRawReceipts" && method != "debug_getRawTransaction" &&
-            !method.starts_with("eth_") && !method.starts_with("net_") &&
-            !method.starts_with("web3_") && !method.starts_with("txpool_"))
+        if (!authenticated_api && method != "admin_nodeInfo" && method != "debug_getRawHeader" &&
+            method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&
+            method != "debug_getRawTransaction" && !method.starts_with("eth_") &&
+            !method.starts_with("net_") && !method.starts_with("web3_") &&
+            !method.starts_with("txpool_"))
             throw RpcError(-32601, "Method not found");
         response["result"] =
             node.request(method, req.contains("params") ? req.at("params") : Json::array());
@@ -259,13 +260,6 @@ int serve(int argc, char **argv) {
                 (peer_port < 0 && !gossip && peers.empty() && transport.empty()) ||
                 ((orbit || gossip) && !peers.empty() && !transport.empty()),
             "peer mode requires --orbit or --gossip, --peers FILE and --transport PATH");
-    if (orbit && !peers.empty()) {
-        // Peer::status advertises a fixed fork ID. Do not advertise that
-        // identifier on a chain with scheduled fork transitions.
-        for (auto &[name, value] : spec.at("config").items())
-            if ((name.ends_with("Time") || name.ends_with("Block")) && !value.is_null())
-                require(u64(value) == 0, "peer mode requires genesis-active forks");
-    }
     Node node(data + "/chain.sqlite", spec, jobs, orbit);
     auto key = secret_file(secret.empty() ? data + "/jwt.hex" : secret, secret.empty());
     httplib::Server server;
@@ -275,8 +269,7 @@ int serve(int argc, char **argv) {
     server.set_write_timeout(10, 0);
     std::mutex lock;
     std::condition_variable_any ready;
-    auto inbound =
-        peer_port < 0 ? nullptr : node.listen_peers(transport, peer_port, connections, lock);
+    auto inbound = peer_port < 0 ? nullptr : node.listen_peers(transport, peer_port, connections, lock);
     std::jthread sync, sessions;
     if (!peers.empty()) {
         require(std::filesystem::is_regular_file(peers) && std::filesystem::is_regular_file(transport),
@@ -287,7 +280,7 @@ int serve(int argc, char **argv) {
                 node.run_peers(transport, urls, connections, lock, stop);
             });
     }
-    if (orbit && !peers.empty()) {
+    if (!peers.empty()) {
         sync = std::jthread([&](std::stop_token stop) {
             std::unique_lock guard(lock);
             while (ready.wait(guard, stop, [&] { return node.sync_target() != Hash{}; })) {

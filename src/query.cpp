@@ -231,7 +231,10 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         if (rules.bogota)
             throw RpcError(-32000, "Bogota tracing unavailable");
         tx.gas_limit = limit;
-        return trace_tx(state, h, history, tx, rules.blob, *trace, false);
+        auto result = trace_tx(state, h, history, tx, rules.blob, *trace, false);
+        if (trace->value("tracer", "") == "flatCallTracer")
+            return flat_trace(h, {}, 0, result, trace->value("tracerConfig", Json::object()));
+        return result;
     }
     if (access_list) {
         AccessRecorder trace(state);

@@ -57,8 +57,9 @@ def main():
         if wrong.returncode == 0 or "allocation mismatch" not in wrong.stderr:
             raise RuntimeError("unrecognized genesis accepted")
         node = run(["serve", "--genesis", spec, "--data", folder, "--port", "0"])
-        if node.returncode == 0 or "Bogota not supported" not in node.stderr:
-            raise RuntimeError("Orbit genesis accepted without explicit --orbit")
+        errors = {"use --orbit to verify the Orbit allocation", "Bogota requires -DBOGOTA=ON"}
+        if node.returncode != 2 or node.stderr.strip() not in errors:
+            raise RuntimeError(("expected Orbit guard", node.returncode, node.stderr))
     print("Orbit serial/parallel comparison and seven rejection checks passed")
 
 
