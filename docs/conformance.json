@@ -1,0 +1,988 @@
+{
+  "dateUTC": "2026-12-29",
+  "clientSource": "e230d9a",
+  "referencesLockSHA256": "25d642a7c602a70cd79029751c8d48943c3ab32b85a87e1d464ae460adc3c105",
+  "linuxBinarySHA256": "b664333fbb232b871aee5cdc08b54bf73fbe047d861da36dbd57c41e84391f0f",
+  "executionSpecs": {
+    "tests@v21.0.3": {
+      "suites": {
+        "transaction_tests": {
+          "passed": 750,
+          "files": 201
+        },
+        "blockchain_tests_sync": {
+          "passed": 18,
+          "files": 8
+        },
+        "blockchain_tests_engine_reorg": {
+          "passed": 416,
+          "files": 207
+        },
+        "state_tests": {
+          "passed": 83559,
+          "files": 10693
+        },
+        "blockchain_tests_engine": {
+          "passed": 83694,
+          "files": 10690
+        },
+        "blockchain_tests_engine_x": {
+          "passed": 83694,
+          "files": 10690
+        },
+        "blockchain_tests": {
+          "passed": 104901,
+          "files": 11824
+        }
+      },
+      "passed": 357032,
+      "failed": 0,
+      "skipped": 0
+    },
+    "tests-hegota-devnet@v1.0.0": {
+      "suites": {
+        "transaction_tests": {
+          "passed": 960,
+          "files": 236
+        },
+        "blockchain_tests_sync": {
+          "passed": 27,
+          "files": 12
+        },
+        "blockchain_tests_engine_reorg": {
+          "passed": 512,
+          "files": 253
+        },
+        "state_tests": {
+          "passed": 135241,
+          "files": 14635
+        },
+        "blockchain_tests_engine": {
+          "passed": 132679,
+          "files": 14368
+        },
+        "blockchain_tests_engine_x": {
+          "passed": 132679,
+          "files": 14368
+        },
+        "blockchain_tests": {
+          "passed": 166861,
+          "files": 16373
+        }
+      },
+      "passed": 568959,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "executionApis": {
+    "files": 470,
+    "passed": 470,
+    "failed": 0,
+    "by_directory": {
+      "debug_getRawBlock": 3,
+      "debug_getRawHeader": 3,
+      "debug_getRawReceipts": 4,
+      "debug_getRawTransaction": 2,
+      "debug_traceBlockByHash": 4,
+      "debug_traceBlockByNumber": 10,
+      "debug_traceCall": 120,
+      "debug_traceTransaction": 14,
+      "eth_baseFee": 1,
+      "eth_blobBaseFee": 1,
+      "eth_blockNumber": 1,
+      "eth_call": 27,
+      "eth_capabilities": 1,
+      "eth_chainId": 1,
+      "eth_config": 1,
+      "eth_createAccessList": 14,
+      "eth_estimateGas": 19,
+      "eth_feeHistory": 1,
+      "eth_gasPrice": 1,
+      "eth_getBalance": 7,
+      "eth_getBlockByHash": 3,
+      "eth_getBlockByNumber": 10,
+      "eth_getBlockReceipts": 8,
+      "eth_getBlockTransactionCountByHash": 2,
+      "eth_getBlockTransactionCountByNumber": 2,
+      "eth_getCode": 4,
+      "eth_getHeaderByHash": 3,
+      "eth_getHeaderByNumber": 10,
+      "eth_getLogs": 12,
+      "eth_getProof": 16,
+      "eth_getStorageAt": 5,
+      "eth_getStorageValues": 7,
+      "eth_getTransactionByBlockHashAndIndex": 1,
+      "eth_getTransactionByBlockNumberAndIndex": 1,
+      "eth_getTransactionByHash": 9,
+      "eth_getTransactionCount": 4,
+      "eth_getTransactionReceipt": 9,
+      "eth_maxPriorityFeePerGas": 1,
+      "eth_sendRawTransaction": 5,
+      "eth_simulateV1": 107,
+      "eth_syncing": 1,
+      "net_listening": 1,
+      "net_peerCount": 1,
+      "net_version": 1,
+      "testing_buildBlockV1": 4,
+      "testing_commitBlockV1": 5,
+      "txpool_content": 1,
+      "txpool_contentFrom": 1,
+      "txpool_status": 1
+    },
+    "errors": {}
+  },
+  "besuDebugGeth": {
+    "4byte-tracer": {
+      "passed": 40
+    },
+    "call-tracer": {
+      "passed": 90
+    },
+    "flatcall-tracer": {
+      "passed": 47
+    },
+    "prestate-tracer": {
+      "passed": 200
+    }
+  },
+  "rethRpcCompat": {
+    "files": 24,
+    "passed": 20,
+    "failed": 4,
+    "by_directory": {
+      "eth_call": 9,
+      "eth_createAccessList": 5,
+      "eth_estimateGas": 5,
+      "eth_getLogs": 4,
+      "eth_syncing": 1
+    },
+    "errors": {
+      "eth_getLogs/contract-addr": "response .result[0].blockTimestamp extra",
+      "eth_getLogs/no-topics": "response .result[0].blockTimestamp extra",
+      "eth_getLogs/topic-exact-match": "response .result[0].blockTimestamp extra",
+      "eth_getLogs/topic-wildcard": "response .result[0].blockTimestamp extra"
+    }
+  },
+  "clientVectors": {
+    "go-ethereum": {
+      "files": 50,
+      "passed": 3584,
+      "failed": 0
+    },
+    "erigon": {
+      "files": 67,
+      "passed": 2812,
+      "failed": 68
+    },
+    "nethermind": {
+      "files": 18,
+      "passed": 151,
+      "failed": 0
+    },
+    "ethereumjs-monorepo": {
+      "files": 18,
+      "passed": 160,
+      "failed": 0
+    },
+    "nimbus-eth1": {
+      "files": 41,
+      "passed": 2190,
+      "failed": 0
+    },
+    "eth2030": {
+      "files": 50,
+      "passed": 3584,
+      "failed": 0
+    },
+    "aleth": {
+      "files": 1,
+      "passed": 8,
+      "failed": 0
+    },
+    "silkworm": {
+      "files": 1,
+      "passed": 4,
+      "failed": 0
+    },
+    "py-evm": {
+      "files": 2,
+      "passed": 76,
+      "failed": 0
+    },
+    "openethereum": {
+      "files": 11,
+      "passed": 11,
+      "failed": 0
+    },
+    "trinity": {
+      "files": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "ethereumj": {
+      "files": 1,
+      "passed": 1,
+      "failed": 0
+    },
+    "ethrex": {
+      "files": 1,
+      "passed": 1,
+      "failed": 0
+    },
+    "tests": {
+      "files": 6,
+      "passed": 68,
+      "failed": 0
+    }
+  },
+  "erigonGasDifferences": {
+    "columns": [
+      "index",
+      "actualGas",
+      "expectedGas"
+    ],
+    "files": {
+      "blsG1Add-eip.json": [
+        [
+          0,
+          375,
+          500
+        ],
+        [
+          1,
+          375,
+          500
+        ],
+        [
+          2,
+          375,
+          500
+        ],
+        [
+          3,
+          375,
+          500
+        ],
+        [
+          4,
+          375,
+          500
+        ],
+        [
+          5,
+          375,
+          500
+        ],
+        [
+          6,
+          375,
+          500
+        ],
+        [
+          7,
+          375,
+          500
+        ],
+        [
+          8,
+          375,
+          500
+        ]
+      ],
+      "blsG1MultiExp-eip.json": [
+        [
+          0,
+          12000,
+          14400
+        ],
+        [
+          1,
+          12000,
+          14400
+        ],
+        [
+          2,
+          12000,
+          14400
+        ],
+        [
+          3,
+          12000,
+          14400
+        ],
+        [
+          4,
+          12000,
+          14400
+        ],
+        [
+          5,
+          12000,
+          14400
+        ],
+        [
+          6,
+          12000,
+          14400
+        ],
+        [
+          7,
+          22776,
+          21312
+        ],
+        [
+          8,
+          22776,
+          21312
+        ],
+        [
+          9,
+          22776,
+          21312
+        ],
+        [
+          10,
+          61992,
+          42000
+        ]
+      ],
+      "blsG2Add-eip.json": [
+        [
+          0,
+          600,
+          800
+        ],
+        [
+          1,
+          600,
+          800
+        ],
+        [
+          2,
+          600,
+          800
+        ],
+        [
+          3,
+          600,
+          800
+        ],
+        [
+          4,
+          600,
+          800
+        ],
+        [
+          5,
+          600,
+          800
+        ],
+        [
+          6,
+          600,
+          800
+        ],
+        [
+          7,
+          600,
+          800
+        ],
+        [
+          8,
+          600,
+          800
+        ]
+      ],
+      "blsG2Mul-eip.json": [
+        [
+          0,
+          22500,
+          45000
+        ],
+        [
+          1,
+          22500,
+          45000
+        ],
+        [
+          2,
+          22500,
+          45000
+        ],
+        [
+          3,
+          22500,
+          45000
+        ],
+        [
+          4,
+          22500,
+          45000
+        ],
+        [
+          5,
+          22500,
+          45000
+        ],
+        [
+          6,
+          22500,
+          45000
+        ],
+        [
+          7,
+          22500,
+          45000
+        ],
+        [
+          8,
+          22500,
+          45000
+        ],
+        [
+          9,
+          22500,
+          45000
+        ],
+        [
+          10,
+          22500,
+          45000
+        ]
+      ],
+      "blsG2MultiExp-eip.json": [
+        [
+          0,
+          22500,
+          54000
+        ],
+        [
+          1,
+          22500,
+          54000
+        ],
+        [
+          2,
+          22500,
+          54000
+        ],
+        [
+          3,
+          22500,
+          54000
+        ],
+        [
+          4,
+          22500,
+          54000
+        ],
+        [
+          5,
+          22500,
+          54000
+        ],
+        [
+          6,
+          22500,
+          54000
+        ],
+        [
+          7,
+          45000,
+          79920
+        ],
+        [
+          8,
+          45000,
+          79920
+        ],
+        [
+          9,
+          45000,
+          79920
+        ],
+        [
+          10,
+          45000,
+          79920
+        ],
+        [
+          11,
+          112320,
+          147690
+        ]
+      ],
+      "blsMapG2-eip.json": [
+        [
+          0,
+          23800,
+          75000
+        ],
+        [
+          1,
+          23800,
+          75000
+        ],
+        [
+          2,
+          23800,
+          75000
+        ],
+        [
+          3,
+          23800,
+          75000
+        ],
+        [
+          4,
+          23800,
+          75000
+        ]
+      ],
+      "blsPairing-eip.json": [
+        [
+          0,
+          102900,
+          151000
+        ],
+        [
+          1,
+          70300,
+          108000
+        ],
+        [
+          2,
+          135500,
+          194000
+        ],
+        [
+          3,
+          102900,
+          151000
+        ],
+        [
+          4,
+          102900,
+          151000
+        ],
+        [
+          5,
+          102900,
+          151000
+        ]
+      ],
+      "p256Verify.json": [
+        [
+          0,
+          6900,
+          3450
+        ],
+        [
+          1,
+          6900,
+          3450
+        ],
+        [
+          2,
+          6900,
+          3450
+        ],
+        [
+          3,
+          6900,
+          3450
+        ],
+        [
+          4,
+          6900,
+          3450
+        ]
+      ]
+    }
+  },
+  "ethrexRunnerFixtures": {
+    "passed": 11,
+    "failed": 0,
+    "skipped": 0,
+    "files": 5
+  },
+  "ethRattleEngine": {
+    "counts": {
+      "passed": 17,
+      "failed": 17,
+      "unsupported arguments": 8
+    },
+    "tests": [
+      {
+        "test": "answers_users",
+        "status": "passed"
+      },
+      {
+        "test": "finds_other_nodes",
+        "status": "failed"
+      },
+      {
+        "test": "gets_blobs_from_others",
+        "status": "passed"
+      },
+      {
+        "test": "gets_blocks_and_transactions_from_others",
+        "status": "passed"
+      },
+      {
+        "test": "gives_numbers_to_programs_that_watch_it",
+        "status": "unsupported arguments"
+      },
+      {
+        "test": "makes_any_block_only_for_tests",
+        "status": "unsupported arguments"
+      },
+      {
+        "test": "makes_blocks_and_takes_them",
+        "status": "passed"
+      },
+      {
+        "test": "makes_blocks_with_the_rules_of_devnet_1",
+        "status": "passed"
+      },
+      {
+        "test": "only_with_the_secret",
+        "status": "passed"
+      },
+      {
+        "test": "refuses_what_comes_after_an_invalid_block",
+        "status": "passed"
+      },
+      {
+        "test": "refuses_what_is_wrong",
+        "status": "passed"
+      },
+      {
+        "test": "shows_lists_and_bad_blocks",
+        "status": "failed"
+      },
+      {
+        "test": "snap::gets_a_state_from_others",
+        "status": "unsupported arguments"
+      },
+      {
+        "test": "snap::gets_rid_of_old_states",
+        "status": "failed"
+      },
+      {
+        "test": "snap::gives_access_lists",
+        "status": "failed"
+      },
+      {
+        "test": "snap::gives_parts_of_its_states",
+        "status": "failed"
+      },
+      {
+        "test": "snap::goes_on_with_a_newer_state",
+        "status": "unsupported arguments"
+      },
+      {
+        "test": "snap::hostile::a_liar_does_not_stop_the_sync",
+        "status": "failed"
+      },
+      {
+        "test": "snap::hostile::asks_again_for_an_early_transaction",
+        "status": "failed"
+      },
+      {
+        "test": "snap::hostile::asks_for_a_transaction_once",
+        "status": "failed"
+      },
+      {
+        "test": "snap::hostile::asks_others_than_the_useless_one",
+        "status": "passed"
+      },
+      {
+        "test": "snap::hostile::callers_leave_places_for_others",
+        "status": "failed"
+      },
+      {
+        "test": "snap::hostile::junk_holds_up_nobody",
+        "status": "failed"
+      },
+      {
+        "test": "snap::hostile::keeps_headers_for_the_next_try",
+        "status": "failed"
+      },
+      {
+        "test": "snap::hostile::nobody_says_hello_for_ever",
+        "status": "passed"
+      },
+      {
+        "test": "snap::hostile::slow_readers_hold_up_nobody",
+        "status": "failed"
+      },
+      {
+        "test": "snap::leaves_out_old_blocks",
+        "status": "unsupported arguments"
+      },
+      {
+        "test": "snap::runs_a_short_chain",
+        "status": "unsupported arguments"
+      },
+      {
+        "test": "snap::starts_again_after_a_crash",
+        "status": "unsupported arguments"
+      },
+      {
+        "test": "snap::takes_nothing_wrong",
+        "status": "unsupported arguments"
+      },
+      {
+        "test": "speaks_the_newer_discovery",
+        "status": "failed"
+      },
+      {
+        "test": "switches_between_forks",
+        "status": "passed"
+      },
+      {
+        "test": "takes_lists_of_transactions",
+        "status": "failed"
+      },
+      {
+        "test": "tells_users_the_news",
+        "status": "failed"
+      },
+      {
+        "test": "trouble::follows_another_chain_after_a_restart",
+        "status": "passed"
+      },
+      {
+        "test": "trouble::keeps_others_from_its_folder",
+        "status": "passed"
+      },
+      {
+        "test": "trouble::makes_blocks_in_time",
+        "status": "passed"
+      },
+      {
+        "test": "trouble::starts_after_a_power_cut",
+        "status": "failed"
+      },
+      {
+        "test": "trouble::starts_at_the_last_block",
+        "status": "passed"
+      },
+      {
+        "test": "trouble::starts_with_empty_keys",
+        "status": "failed"
+      },
+      {
+        "test": "users_cannot_shut_out_the_consensus_client",
+        "status": "passed"
+      },
+      {
+        "test": "waits_for_missing_blocks",
+        "status": "passed"
+      }
+    ]
+  },
+  "ethereumTests": {
+    "transaction": {
+      "passed": 2966,
+      "failed": 0,
+      "skipped": 0,
+      "files": 212
+    },
+    "generalState": {
+      "passed": 37724,
+      "failed": 0,
+      "skipped": 0,
+      "files": 2642
+    },
+    "blockchain": {
+      "passed": 38906,
+      "failed": 4,
+      "skipped": 6,
+      "files": 3006
+    },
+    "failures": [
+      "BlockchainTests/InvalidBlocks/bcExpectSection/filling_unexpectedException.json::filling_unexpectedException_Cancun accepted a block expected to fail",
+      "BlockchainTests/InvalidBlocks/bcExpectSection/filling_unexpectedException.json::filling_unexpectedException_Prague accepted a block expected to fail",
+      "lastblockhashException_Istanbul last block hash mismatch",
+      "wrongRLPGenesis_Istanbul genesis RLP"
+    ]
+  },
+  "evmoneCliInputs": {
+    "blockchaintest": {
+      "passed": 0,
+      "failed": 8,
+      "skipped": 0,
+      "files": 6
+    },
+    "statetest": {
+      "passed": 0,
+      "failed": 1,
+      "skipped": 7,
+      "files": 6
+    }
+  },
+  "linuxPeerSync": {
+    "observed": "2026-12-29T14:17:29.105955+00:00",
+    "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+    "finalized": {
+      "hash": "0xd3a74c25cba858e07c7225afc99c124519973721518cf473539f1f1134a55dcf",
+      "number": "0x1a90",
+      "slotNumber": "0x1c1f",
+      "stateRoot": "0x89b640b922a9807f044521857d4a9ee010e6646fe8d74d73959d7db3d86f42aa"
+    },
+    "safe": {
+      "hash": "0x78efda39dfdd0b299245eb6a446df13c01ebebd942eff764b13d9c7c66f49e6a",
+      "number": "0x1aaf",
+      "slotNumber": "0x1c3f",
+      "stateRoot": "0x3df1d75c662926bf835f6f04c585753920f9d7ae6c4463dd1116956700a8e699"
+    },
+    "latest": {
+      "hash": "0xc2129a530c519567eda8ac72a94159161e555676ea3e18c8787fad329784f007",
+      "number": "0x1ae0",
+      "slotNumber": "0x1c72",
+      "stateRoot": "0x6927628e4c6c9543d745f5d85000a1b57c0755e2fd8b7a71482eeaab8d45e6db"
+    },
+    "rechecked": "2026-12-29T14:17:34.646826+00:00",
+    "blocksAfterGenesis": 6880,
+    "chainId": 708091751,
+    "gasUsed": 126812422277,
+    "keccak256OfOrderedBlockHashes": "0x82683bfe7c03d74863b8047f8c9bf9e6a9e8e2d9cdb0b808cfbdce5441ad0acb",
+    "transactions": 2080651,
+    "matchingImportRowsSha256": "e2e877f0b27511da7d1706929d0d17ec2258e0b02966f5958d46db370f3a332a"
+  },
+  "nativeTracerFixtures": {
+    "summary": {
+      "go-ethereum": {
+        "call_tracer": {
+          "passed": 13,
+          "failed": 2
+        },
+        "call_tracer_withLog": {
+          "passed": 8,
+          "failed": 2
+        },
+        "call_tracer_flat": {
+          "passed": 15,
+          "failed": 17,
+          "matchedAfterZeroDefaults": 11
+        },
+        "prestate_tracer": {
+          "passed": 10,
+          "failed": 1
+        },
+        "prestate_tracer_with_diff_mode": {
+          "passed": 7,
+          "failed": 6
+        }
+      },
+      "erigon": {
+        "call_tracer": {
+          "passed": 13,
+          "failed": 3
+        },
+        "call_tracer_withLog": {
+          "passed": 9
+        },
+        "call_tracer_flat": {
+          "passed": 15,
+          "failed": 17,
+          "matchedAfterZeroDefaults": 11
+        },
+        "prestate_tracer": {
+          "passed": 8
+        },
+        "prestate_tracer_with_diff_mode": {
+          "passed": 7,
+          "failed": 5
+        }
+      }
+    },
+    "firstDifferences": [
+      "go-ethereum/call_tracer/inner_create_oog_outer_throw.json .calls[0].error got failure expected contract creation code storage out of gas",
+      "go-ethereum/call_tracer/inner_instafail.json .calls missing",
+      "go-ethereum/call_tracer_withLog/frontier_create_outofstorage.json .calls[5].logs[0].index extra",
+      "go-ethereum/call_tracer_withLog/tx_partial_failed.json .logs[0].index extra",
+      "go-ethereum/call_tracer_flat/callcode_precompiled_fail_hide.json [0].subtraces got 0 expected 1",
+      "go-ethereum/call_tracer_flat/callcode_precompiled_throw.json [0].error got out of gas expected out of gas: not enough gas for reentrancy sentry",
+      "go-ethereum/call_tracer_flat/include_precompiled.json [0].action.address missing",
+      "go-ethereum/call_tracer_flat/inner_create_oog_outer_throw.json [0].result missing",
+      "go-ethereum/call_tracer_flat/inner_instafail.json [0].subtraces got 0 expected 1",
+      "go-ethereum/call_tracer_flat/inner_precompiled_wrong_gas.json [0].action.address missing",
+      "go-ethereum/call_tracer_flat/inner_throw_outer_revert.json [0].result.output extra",
+      "go-ethereum/call_tracer_flat/nested_create_action_gas.json [0].error got out of gas expected out of gas: not enough gas for reentrancy sentry",
+      "go-ethereum/call_tracer_flat/nested_create_inerror.json [1].result missing",
+      "go-ethereum/call_tracer_flat/oog.json [0].result missing",
+      "go-ethereum/call_tracer_flat/option_convert_parity_errors.json [0].result missing",
+      "go-ethereum/call_tracer_flat/revert.json [0].result.output extra",
+      "go-ethereum/call_tracer_flat/selfdestruct.json [1].result missing",
+      "go-ethereum/call_tracer_flat/simple_onlytop.json [0].subtraces got 0 expected 1",
+      "go-ethereum/call_tracer_flat/skip_no_balance_error.json [1].result missing",
+      "go-ethereum/call_tracer_flat/staticcall_precompiled.json [0].action.address missing",
+      "go-ethereum/call_tracer_flat/throw.json [0].result missing",
+      "go-ethereum/prestate_tracer/setcode_tx.json .0x000000000000000000000000000000000000aaaa extra",
+      "go-ethereum/prestate_tracer_with_diff_mode/create_failed.json .post.0x0000000000000000000000000000000000000003 extra",
+      "go-ethereum/prestate_tracer_with_diff_mode/create_suicide.json .pre.0x332b656504f4eabb44c8617a42af37461a34e9dc.storage missing",
+      "go-ethereum/prestate_tracer_with_diff_mode/eip7702_deauth.json .post.0xe85a1c0e9d5b1c9b417c6c1b34c22cd77f623f50.code missing",
+      "go-ethereum/prestate_tracer_with_diff_mode/inner_create.json .pre.0x651913977e8140c323997fce5e03c19e0015eebf extra",
+      "go-ethereum/prestate_tracer_with_diff_mode/inner_create_disable_code_and_storage.json .pre.0x651913977e8140c323997fce5e03c19e0015eebf extra",
+      "go-ethereum/prestate_tracer_with_diff_mode/suicide_cancun.json .pre.0x1111111111111111111111111111111111111111 extra",
+      "erigon/call_tracer/call_tracer_config_disable_includePrecompiles_0x536434786ace02697118c44abf2835f188bf79902807c61a523ca3a6200bc350.json .calls[0].calls[0].calls missing",
+      "erigon/call_tracer/inner_create_oog_outer_throw.json .calls[0].error got failure expected contract creation code storage out of gas",
+      "erigon/call_tracer/inner_instafail.json .calls missing",
+      "erigon/call_tracer_flat/callcode_precompiled_fail_hide.json [0].subtraces got 0 expected 1",
+      "erigon/call_tracer_flat/callcode_precompiled_throw.json [0].error got out of gas expected out of gas: not enough gas for reentrancy sentry",
+      "erigon/call_tracer_flat/include_precompiled.json [0].action.address missing",
+      "erigon/call_tracer_flat/inner_create_oog_outer_throw.json [0].result missing",
+      "erigon/call_tracer_flat/inner_instafail.json [0].subtraces got 0 expected 1",
+      "erigon/call_tracer_flat/inner_precompiled_wrong_gas.json [0].action.address missing",
+      "erigon/call_tracer_flat/inner_throw_outer_revert.json [0].result.output extra",
+      "erigon/call_tracer_flat/nested_create_action_gas.json [0].error got out of gas expected out of gas: not enough gas for reentrancy sentry",
+      "erigon/call_tracer_flat/nested_create_inerror.json [1].result missing",
+      "erigon/call_tracer_flat/oog.json [0].result missing",
+      "erigon/call_tracer_flat/option_convert_parity_errors.json [0].result missing",
+      "erigon/call_tracer_flat/revert.json [0].result.output extra",
+      "erigon/call_tracer_flat/selfdestruct.json [1].result missing",
+      "erigon/call_tracer_flat/simple_onlytop.json [0].subtraces got 0 expected 1",
+      "erigon/call_tracer_flat/skip_no_balance_error.json [1].result missing",
+      "erigon/call_tracer_flat/staticcall_precompiled.json [0].action.address missing",
+      "erigon/call_tracer_flat/throw.json [0].result missing",
+      "erigon/prestate_tracer_with_diff_mode/create_failed.json .post.0x0000000000000000000000000000000000000003 extra",
+      "erigon/prestate_tracer_with_diff_mode/create_suicide.json .pre.0x332b656504f4eabb44c8617a42af37461a34e9dc.storage missing",
+      "erigon/prestate_tracer_with_diff_mode/eip7702_deauth.json .post.0xe85a1c0e9d5b1c9b417c6c1b34c22cd77f623f50.code missing",
+      "erigon/prestate_tracer_with_diff_mode/inner_create.json .pre.0x651913977e8140c323997fce5e03c19e0015eebf extra",
+      "erigon/prestate_tracer_with_diff_mode/inner_create_disable_code_and_storage.json .pre.0x651913977e8140c323997fce5e03c19e0015eebf extra"
+    ]
+  },
+  "besuSimulation": {
+    "summary": {
+      "eth/simulateV1": {
+        "passed": 2,
+        "failed": 15
+      }
+    },
+    "firstDifferences": [
+      "eth_simulateV1-block-limit-exceeded.json .error.message got too many blocks expected Block number 302 exceeds the limit of 301 (header: 45 + MAX_BLOCK_CALL_SIZE:",
+      "eth_simulateV1-blockhash-of-base-block.json .result[0].hash got 0x1aa1e5aa8d5eb2189a32fb082837a66f6ce753fb7bfab35d6be13d835d8c66b6 expected 0x5664e0a8b0163ac006d3dd601010f190371f61040b912e10db0f7bcb883bfb99",
+      "eth_simulateV1-code-delegation-with-authority.json .error extra",
+      "eth_simulateV1-code-delegation.json .error extra",
+      "eth_simulateV1-difficulty-override-after-merge.json .error.message got unsupported block override expected block 46: difficulty override is not allowed after the merge",
+      "eth_simulateV1-difficulty-override-hex.json .error extra",
+      "eth_simulateV1-empty-block-state-calls.json .error.message got empty block state calls expected empty input",
+      "eth_simulateV1-more-calls-than-fit.json .error.message got block numbers must increase expected Block number is invalid. Trying to add a call at block number 146, while cur",
+      "eth_simulateV1-move-precompile-onto-precompile.json .result[0].hash got 0xa5052a1f3de079e52b97fddf94a9eace880fc5f9a9c855252c4df02cfa8bfc07 expected 0x548011d67d1f134e1d5b108859ade3d220b13c1880ddd8c709ef81caa125d8df",
+      "eth_simulateV1-simple.json .result[0].hash got 0x3b98d93af34e85ff33346cb9b330f44915d20a8728e735bb9dc6d4471601d9e1 expected 0x6e71e3172e3547c45bec026423067a121f2ebeaa4cccf2ba8783c3f23fd1f09a",
+      "eth_simulateV1-traceTransfers-log-order.json .result[0].calls[0].logs[0].address got 0x4444444444444444444444444444444444444444 expected 0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "eth_simulateV1-trie-log.json .result[0].hash got 0x3b98d93af34e85ff33346cb9b330f44915d20a8728e735bb9dc6d4471601d9e1 expected 0x6e71e3172e3547c45bec026423067a121f2ebeaa4cccf2ba8783c3f23fd1f09a",
+      "eth_simulateV1-withdrawals.json .result[1].hash got 0xe486197598a611e881640ba22b3ee0da569fd9ab5a499ed4dff751a9ebe68613 expected 0xed4a4a3666db4f2848070e91641bfe29fd2133e850efdedd414fee8a06c7d86e",
+      "eth_simulateV1-wrong-chain-id.json .error.message got TransactionException.INVALID_CHAINID expected transaction was meant for chain id 1 and not this chain id 3503995874084926",
+      "eth_simulateV1_blobs.json .result[0].hash got 0xf26d672ecfa5400824fe68296dc8f105574c5eca29fa4b71764feee92ce9cd44 expected 0xf5d839d119b78429fba4ae7fa70305dc8447ab316a94dee19a236481f2fe0c1c"
+    ]
+  },
+  "besuTestingBuildBlockV1": {
+    "blocked": 11,
+    "reason": "fixture block 1: Amsterdam header"
+  }
+}

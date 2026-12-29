@@ -61,3 +61,7 @@ add_test(NAME peers COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tes
 set_tests_properties(peers PROPERTIES TIMEOUT 45)
 add_executable(el-vectors EXCLUDE_FROM_ALL tests/vectors.cpp)
 target_link_libraries(el-vectors PRIVATE execution)
+
+add_executable(trace-vectors EXCLUDE_FROM_ALL tests/trace_vectors.cpp)
+target_include_directories(trace-vectors PRIVATE src)
+target_link_libraries(trace-vectors PRIVATE execution)
