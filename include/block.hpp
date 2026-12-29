@@ -126,5 +126,5 @@ struct ReplayInput {
 };
 ReplayInput read_witness(const std::string &, const Chain &, unsigned jobs);
 int orbit_replay(const std::string &genesis, const std::vector<std::string> &blocks, unsigned jobs);
-int fixtures(const std::string &, unsigned jobs);
+int fixtures(const std::string &, unsigned jobs, bool engine_rpc);
 } // namespace eth

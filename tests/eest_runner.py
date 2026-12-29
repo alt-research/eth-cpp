@@ -34,8 +34,8 @@ class Runner(unittest.TestCase):
             eest.main(args)
         return self.output.getvalue()
 
-    def check_commands(self, suites, jobs=4):
-        expected = [[str(Path("client").resolve()), "fixtures", "--jobs", str(jobs),
+    def check_commands(self, suites, jobs=4, options=()):
+        expected = [[str(Path("client").resolve()), "fixtures", "--jobs", str(jobs), *options,
                      str(Path("fixtures") / suite)] for suite in suites]
         self.assertEqual([call.args[0] for call in self.run_client.call_args_list], expected)
 
@@ -71,6 +71,18 @@ class Runner(unittest.TestCase):
         self.check_commands(["blockchain_tests_engine_x"])
         self.assertIn("132679 of 568959 cases", text)
 
+    def test_engine_rpc_checks_both_formats_and_full_counts(self):
+        for flags, counts, _ in RELEASES:
+            with self.subTest(flags=flags):
+                self.run_client.reset_mock()
+                self.run_client.side_effect = [result(n) for n in counts[4:6]]
+                text = self.invoke(["client", "fixtures", "--engine-rpc", *flags])
+                self.check_commands(SUITES[4:6], options=["--engine-rpc"])
+                self.assertIn(f"All {sum(counts[4:6])} selected cases passed", text)
+                self.run_client.side_effect = [result(counts[4]), result(counts[5], skipped=1)]
+                with self.assertRaisesRegex(SystemExit, "blockchain_tests_engine_x"):
+                    self.invoke(["client", "fixtures", "--engine-rpc", *flags])
+
     def test_partial_run_still_requires_exact_coverage(self):
         for bad in (result(18), result(26), result(28), result(27, skipped=1),
                     result(27, files=0), result(27, code=1)):
@@ -81,6 +93,7 @@ class Runner(unittest.TestCase):
 
     def test_bad_cli_never_starts_a_run(self):
         for args in ([], ["client"], ["client", "fixtures", "--suite", "unknown"],
+                     ["client", "fixtures", "--engine-rpc", "--suite", "state_tests"],
                      ["--suite", "state_tests", "--list-suites"]):
             with self.subTest(args=args), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as e:
                 self.invoke(args)

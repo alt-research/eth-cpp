@@ -876,11 +876,40 @@ def check_engine_x(directory):
                      postStateDiff={SENDER: {"nonce": "0x0"}})
     (root / "second.json").write_text(json.dumps({"unchanged": unchanged}))
 
-    def run(code, message):
-        (root / "first.json").write_text(json.dumps({"transfer": case}))
-        proc = subprocess.run([sys.argv[1], "fixtures", "--jobs", "2", root],
+    # An API-level parameter error and an INVALID payload both reject the
+    # block. The RPC path must distinguish them and check the exact code.
+    def check_rpc(data, code, message):
+        single = directory / "basic.json"
+        single.write_text(json.dumps({"engine": data}))
+        proc = subprocess.run([sys.argv[1], "fixtures", "--engine-rpc", single],
                               capture_output=True, text=True, timeout=10)
         assert proc.returncode == code and message in proc.stdout + proc.stderr, proc
+
+    malformed = dict(newPayloadVersion="3", params=[dict(block, gasUsed="0x00"), [], ZERO],
+                     validationError="BlockException.INCORRECT_BLOCK_FORMAT", errorCode="-32602")
+    invalid = dict(newPayloadVersion="3", params=[dict(block, blockHash=ZERO), [], ZERO],
+                   validationError="BlockException.INVALID_BLOCK_HASH")
+    sample = dict(network="Cancun", config=config, pre=pre, genesisBlockHeader=header,
+                  engineNewPayloads=[malformed, invalid, *case["engineNewPayloads"]],
+                  lastblockhash=block["blockHash"], postStateHash=block["stateRoot"])
+    check_rpc(sample, 0, "1 passed, 0 failed, 0 skipped")
+    malformed["errorCode"] = "-38005"
+    check_rpc(sample, 1, "expected -38005")
+    del malformed["errorCode"]
+    check_rpc(sample, 1, "expected INVALID")
+    malformed["errorCode"] = "-32602"
+    invalid["errorCode"] = "-32602"
+    check_rpc(sample, 1, "expected -32602")
+    del invalid["errorCode"]
+    check_rpc(dict(sample, postStateHash=ZERO), 1, "post-state root")
+    check_rpc(dict(sample, lastblockhash=ZERO), 1, "last accepted payload hash")
+
+    def run(code, message):
+        (root / "first.json").write_text(json.dumps({"transfer": case}))
+        for args in ([], ["--engine-rpc"]):
+            proc = subprocess.run([sys.argv[1], "fixtures", "--jobs", "2", *args, root],
+                                  capture_output=True, text=True, timeout=10)
+            assert proc.returncode == code and message in proc.stdout + proc.stderr, proc
 
     run(0, "2 passed, 0 failed, 0 skipped")
     case["postStateDiff"][SENDER]["nonce"] = "0x2"

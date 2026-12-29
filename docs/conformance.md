@@ -24,6 +24,33 @@ Both Linux builds at [0f0cb98](https://github.com/jiayaoqijia/eth-cpp/commit/0f0
 
 Reorg tests use RPC dispatch and check permitted results. The dedicated sync fixtures provide ancestry locally. Peer retrieval was tested separately. The first build uses embedded Ethrex LEVM for Bogota. The second uses the [opt-in C++ frame and verifier implementation](frames.md) with ETHCPP_NATIVE_BOGOTA=1. Both ran the same seven suites from each release.
 
+### Checking Engine responses
+
+Use `--engine-rpc` for a separate pass over the same
+[Engine and Engine X inputs](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1130-L1194).
+Each graph starts with its own in-memory database. The runner sends
+`engine_newPayload` requests through the authenticated JSON-RPC dispatcher
+in process, without opening a socket. The Hegotá fixtures use their
+historical V5 dialect on Bogota.
+
+```sh
+python3 tools/eest.py build/eth-cpp "$V21_FIXTURES" --engine-rpc
+python3 tools/eest.py build/eth-cpp "$HEGOTA_FIXTURES" --engine-rpc --hegota
+```
+
+For a case with `errorCode`, an `INVALID` status fails the test. The
+JSON-RPC error code must match exactly. With just `validationError`,
+the client must return `INVALID`. Accepted payloads must return `VALID`,
+the submitted hash and a null validation error. The runner also checks
+the last accepted block, any supplied post-state hash and Engine X state
+differences. It does not compare diagnostic wording or infer the
+`latestValidHash` of rejected blocks.
+
+For one input, run `build/eth-cpp fixtures --engine-rpc FILE`. For Engine X,
+pass the suite directory so the runner can find its `pre_alloc` groups.
+The standard seven-suite run continues to exercise the direct execution
+path. Counts from the extra pass overlap those tests.
+
 ## Docker Hive
 
 The [Linux Docker runner](hive.md) exercises HTTP, authenticated Engine calls

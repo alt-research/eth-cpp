@@ -295,6 +295,9 @@ void read_builder_limit(std::string_view value, uint64_t &limit) {
             "--builder-gas-limit requires a decimal integer from 5000 to 9223372036854775807");
 }
 } // namespace
+Json fixture_rpc(Node &node, const Json &request) {
+    return dispatch(node, request);
+}
 // Isolated conformance input. The fixture supplies the historical PoW chain
 // and merge boundary. Execute every transition and check every commitment.
 // Keep the fixture chain in memory, including for isolated Hive tests.

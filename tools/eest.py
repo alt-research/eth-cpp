@@ -37,6 +37,8 @@ def main(argv=None):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--suite", metavar="NAME", action="append", choices=tuple(CASES),
                        help="run only this suite, repeat for more (see --list-suites)")
+    group.add_argument("--engine-rpc", action="store_true",
+                       help="run Engine and Engine X through JSON-RPC, including exact error codes")
     group.add_argument("--list-suites", action="store_true",
                        help="list suite names and expected case counts without running the client")
     args = parser.parse_intermixed_args(argv)
@@ -48,6 +50,8 @@ def main(argv=None):
     if args.client is None or args.fixtures is None:
         parser.error("client and fixtures are required to run tests")
 
+    if args.engine_rpc:
+        args.suite = ("blockchain_tests_engine", "blockchain_tests_engine_x")
     selected = {name: cases[name] for name in args.suite} if args.suite else cases
     partial = len(selected) < len(cases)
     if partial:
@@ -56,8 +60,10 @@ def main(argv=None):
     failed = []
     for suite, count in selected.items():
         print(suite, flush=True)
-        run = subprocess.run([str(args.client.resolve()), "fixtures", "--jobs", str(args.jobs),
-                              str(args.fixtures / suite)], stdout=subprocess.PIPE, text=True)
+        command = [str(args.client.resolve()), "fixtures", "--jobs", str(args.jobs)]
+        if args.engine_rpc:
+            command.append("--engine-rpc")
+        run = subprocess.run([*command, str(args.fixtures / suite)], stdout=subprocess.PIPE, text=True)
         print(run.stdout.strip(), flush=True)
         if run.returncode != 0 or not re.fullmatch(
                 rf"{count} passed, 0 failed, 0 skipped in [1-9]\d* files", run.stdout.strip()):

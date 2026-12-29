@@ -30,7 +30,7 @@ int run(int argc, char **argv) {
     unsigned jobs = 1;
     Chain c;
     std::string genesis;
-    bool batch = false;
+    bool batch = false, engine_rpc = false;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--network" && i + 1 < argc) {
@@ -47,7 +47,9 @@ int run(int argc, char **argv) {
             auto n = std::stoul(argv[++i]);
             require(n >= 1 && n <= 64, "jobs must be 1..64");
             jobs = unsigned(n);
-        } else if (arg == "--batch")
+        } else if (cmd == "fixtures" && arg == "--engine-rpc")
+            engine_rpc = true;
+        else if (arg == "--batch")
             batch = true;
         else
             paths.push_back(arg);
@@ -58,7 +60,7 @@ int run(int argc, char **argv) {
         return orbit_replay(genesis, paths, jobs);
     }
     if (cmd == "fixtures" && paths.size() == 1)
-        return fixtures(paths[0], jobs);
+        return fixtures(paths[0], jobs, engine_rpc);
     if (cmd != "replay" || paths.empty())
         throw Invalid("usage: eth-cpp replay [--batch] [--jobs N] [--network mainnet|hoodi|sepolia | "
                       "--genesis FILE] FILE...");

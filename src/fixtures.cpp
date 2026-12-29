@@ -275,7 +275,8 @@ void check_diff(Store &db, Hash root, const Json &diff) {
             }
     }
 }
-void check_case(const Json &test, const Chain &c, bool engine, const Allocation *group) {
+void check_case(const Json &test, const Chain &c, bool engine, const Allocation *group,
+                bool engine_rpc) {
     Store db;
     auto genesis = Header::from_json(group ? group->header : test.at("genesisBlockHeader"), c);
     if (group) {
@@ -288,6 +289,11 @@ void check_case(const Json &test, const Chain &c, bool engine, const Allocation 
         auto buf = data_of(test.at("genesisRLP"));
         auto body = single_list(buf);
         require(take(body).raw == genesis.encode(), "genesis RLP");
+    }
+    if (engine_rpc) {
+        Node node(c, genesis, group ? group->store : db);
+        node.check_engine_fixture(test);
+        return;
     }
     auto last = genesis.hash;
     std::unordered_map<Hash, Header> heads{{last, genesis}};
@@ -369,7 +375,64 @@ void fixture_files(const std::vector<std::filesystem::path> &paths, unsigned job
     });
 }
 } // namespace
-int fixtures(const std::string &dir, unsigned jobs) {
+// Basic Engine and Engine X share the same isolated RPC dispatcher. Save
+// a fresh genesis for each graph, even for cases sharing an allocation.
+// The Hegotá fixture release still uses the V5 dialect on Bogota.
+Node::Node(const Chain &rules, const Header &genesis, const Store &pre)
+    : db(":memory:"), jobs(1), legacy_engine(true) {
+    db.chain = rules;
+    Block block;
+    block.h = genesis;
+    db.save(block, {}, pre);
+}
+
+// Exercise exactly the same JSON-RPC error mapping as authenticated requests.
+// EEST errorCode is a decimal string. It takes precedence over validationError,
+// which describes the reason for rejecting the block.
+void Node::check_engine_fixture(const Json &test) {
+    auto last = db.tag("latest");
+    size_t index = 0;
+    for (const auto &entry : test.at("engineNewPayloads")) {
+        auto method = "engine_newPayloadV" + str(entry.at("newPayloadVersion"));
+        auto &params = entry.at("params");
+        auto out = fixture_rpc(
+            *this, {{"jsonrpc", "2.0"}, {"method", method}, {"id", ++index}, {"params", params}});
+        auto mismatch = [&](const std::string &expected) {
+            throw Invalid(method + " #" + std::to_string(index) + " expected " + expected + ", got " +
+                          out.dump().substr(0, 320));
+        };
+        require(out.at("id") == index && out.at("jsonrpc") == "2.0", "Engine response id");
+        if (entry.contains("errorCode")) {
+            const auto &code = str(entry.at("errorCode"));
+            if (!out.contains("error") || out.contains("result") ||
+                out.at("error").at("code").dump() != code)
+                mismatch(code);
+            continue;
+        }
+        const bool invalid = entry.contains("validationError") || entry.contains("expectException");
+        const char *expected = invalid ? "INVALID" : "VALID";
+        if (out.contains("error") || !out.contains("result") ||
+            out.at("result").at("status") != expected)
+            mismatch(expected);
+        const auto &status = out.at("result");
+        if (!invalid) {
+            last = field<Hash>(params.at(0).at("blockHash"));
+            if (status.at("latestValidHash") != hex_data(last) ||
+                !status.at("validationError").is_null())
+                mismatch("VALID with the submitted hash");
+        }
+    }
+    require(last == field<Hash>(test.at("lastblockhash")), "last accepted payload hash");
+    const auto root = db.header(last).state_root;
+    if (test.contains("postStateHash") && !test.at("postStateHash").is_null())
+        require(root == field<Hash>(test.at("postStateHash")), "post-state root");
+    if (test.contains("postStateDiff")) {
+        auto store = db.state();
+        check_diff(store, root, test.at("postStateDiff"));
+    }
+}
+
+int fixtures(const std::string &dir, unsigned jobs, bool engine_rpc) {
     namespace fs = std::filesystem;
     std::vector<fs::path> paths;
     if (fs::is_regular_file(dir))
@@ -409,6 +472,11 @@ int fixtures(const std::string &dir, unsigned jobs) {
         try {
             auto file = Json::parse(read_file(paths[i].string()));
             for (auto &[name, test] : file.items()) {
+                if (engine_rpc &&
+                    (!test.contains("engineNewPayloads") || test.contains("syncPayload"))) {
+                    fail(name, Invalid("--engine-rpc requires Engine or Engine X fixtures"));
+                    continue;
+                }
                 if (test.contains("txbytes") && test.contains("result")) {
                     for (auto &[fork, result] : test.at("result").items()) {
                         try {
@@ -505,7 +573,7 @@ int fixtures(const std::string &dir, unsigned jobs) {
                                 "run Engine X with its pre_alloc directory");
                         group = found->second;
                     }
-                    check_case(test, c, engine, group);
+                    check_case(test, c, engine, group, engine_rpc);
                     if (test.contains("syncPayload"))
                         sync_case(test);
                     ++passed;

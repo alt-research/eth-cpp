@@ -309,6 +309,8 @@ class Node {
     }
     void enable_testing() { fixture_mode = true; }
     explicit Node(const Json &fixture);
+    Node(const Chain &rules, const Header &genesis, const Store &pre);
+    void check_engine_fixture(const Json &test);
     Node(const Json &spec, View chain_rlp, unsigned jobs);
     Node(const Json &spec, const std::string &archive_db, unsigned workers);
     Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);
@@ -350,6 +352,7 @@ Json transaction_json(View raw, const Transaction &, const Header *header = null
 std::string inspect_transaction(const Json &tx);
 Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index = {});
 void reorg_case(const Json &test);
+Json fixture_rpc(Node &, const Json &request);
 inline constexpr auto orbit_genesis =
     0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6_bytes32;
 int sync_chain(int argc, char **argv);
