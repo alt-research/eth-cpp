@@ -345,6 +345,7 @@ int serve(int argc, char **argv) {
     unsigned jobs = 1, connections = 3;
     int port = 8551, public_port = -1, peer_port = -1;
     bool snap = false;
+    unsigned snap_version = 0;
     uint64_t history = UINT64_MAX, retain = 0, prune_interval = 0;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
@@ -414,6 +415,11 @@ int serve(int argc, char **argv) {
             require(std::string_view(value) == "snap" || std::string_view(value) == "full",
                     "sync must be full or snap");
             snap = std::string_view(value) == "snap";
+        } else if (arg == "--snap-version") {
+            auto text = std::string_view(value);
+            require(!snap_version && (text == "1" || text == "2"),
+                    "expected a single --snap-version 1 or 2");
+            snap_version = text == "1" ? 1 : 2;
         } else if (arg == "--wallet-key") {
             require(wallet_file.empty() && *value, "expected one wallet key file");
             wallet_file = value;
@@ -479,6 +485,7 @@ int serve(int argc, char **argv) {
     require(!rpc_trace || public_port != -1, "--rpc-trace requires --rpc-port");
     require(!graph || public_port != -1, "--graphql requires --rpc-port");
     require(!prune_interval || retain, "--prune-interval requires --retain-states");
+    require(!snap_version || snap, "--snap-version requires --sync snap");
     if (archive) {
         require(public_port > 0 && !testing && !orbit && !snap && !graph && !rpc_trace &&
                     !loopback_admin && !legacy_engine && !retain && secret.empty() &&
@@ -508,7 +515,7 @@ int serve(int argc, char **argv) {
     auto &node = *instance;
     require(snap || history == UINT64_MAX, "--history requires --sync snap");
     if (snap)
-        node.enable_snap(history);
+        node.enable_snap(history, snap_version ? snap_version : 2);
     if (retain)
         node.enable_pruning(retain, prune_interval);
     if (fixture.empty() && !snap && (!peers.empty() || !trees.empty()))

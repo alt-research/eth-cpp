@@ -31,7 +31,7 @@ HISTORY = 256
 CONTRACT = "0x" + "d4" * 20
 CREATED = "0xf2e246bb76df876cef8b38ae84130f4f55de395b"
 FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof", "code", "storage")
-MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state", "no-state")
+MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state", "snap-one", "no-state")
 
 
 def packet(sock):
@@ -102,9 +102,10 @@ def proxy(directory, helper):
     # Each enode uses the same loopback endpoint with a distinct discovery
     # port. Discovery is disabled. The port identifies the fault to inject.
     url, flags = sys.argv[1:]
-    assert flags == "--mux" and urlsplit(url).hostname == "127.0.0.1"
+    assert urlsplit(url).hostname == "127.0.0.1"
     index = int(parse_qs(urlsplit(url).query)["discport"][0]) - 30000
     mode = MODES[index]
+    assert flags == ("--mux-one" if mode == "snap-one" else "--mux")
     if mode == "legacy":
         flags = "--mux-one"
     if mode == "bad-state":
@@ -152,13 +153,13 @@ def proxy(directory, helper):
                                 node.recv(1)
                                 return
                         if code == 0x28:
-                            assert mode not in ("legacy", "before")
+                            assert mode not in ("legacy", "snap-one", "before")
                         if code in (0x20, 0x22, 0x24, 0x28):
                             pending[code + 1] = raw
                         send(parent, code, raw)
                         continue
                     if code == 254:
-                        assert raw[1] == (1 if mode == "legacy" else 2)
+                        assert raw[1] == (1 if mode in ("legacy", "snap-one") else 2)
                     if code in pending:
                         request = pending.pop(code)
                         kind = code - 0x21
@@ -252,6 +253,57 @@ def bad_intermediate_root(source, root, client, genesis, options):
         assert target("eth_getBlockByHash", altered[1][1], False) is None
         assert target("eth_getCode", CREATED, "latest") == "0x"
     print("Rejected mismatched intermediate state root with valid BAL hashes and final root")
+
+
+def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper):
+    # The remote offers both versions. Only the downloader pins Snap/1.
+    staged, full = root / "snap-one-staged", root / "snap-one-full"
+    options = ["--sync", "snap", "--snap-version", "1", "--peers", peers, "--transport", wrapper]
+    full_options = ["--gossip", "--peers", peers, "--transport", helper]
+    staged.mkdir()
+    waiting, ranges = root / "waiting", root / "ranges"
+    interrupted = root / "interrupt"
+    interrupted.touch()
+    prior = ranges.stat().st_size
+    for expected in (64, 128):
+        waiting.unlink(missing_ok=True)
+        with start(staged, client, genesis, options) as target:
+            target("engine_forkchoiceUpdatedV4", fc(head), None)
+            deadline = time.monotonic() + 30
+            while not waiting.exists():
+                assert time.monotonic() < deadline, "waiting for interrupted Snap/1 download"
+                time.sleep(0.05)
+            assert target("eth_blockNumber") == "0x0"
+            assert len(list((staged / "blocks").glob("*.rlp"))) == expected
+        if expected == 64:
+            assert ranges.stat().st_size > prior
+            prior = ranges.stat().st_size
+        else:
+            assert ranges.stat().st_size == prior
+    interrupted.unlink()
+
+    # A truncated block and a valid RLP envelope with the wrong withdrawal.
+    originals = {}
+    for number in (17, 99):
+        block = source("eth_getBlockByNumber", hex(number), False)
+        path = staged / "blocks" / (block["hash"] + ".rlp")
+        raw = originals[path.name] = path.read_bytes()
+        path.write_bytes(raw[:20] if number == 17 else raw[:-1] + bytes([raw[-1] ^ 1]))
+    shutil.copytree(staged, full)
+    for directory, flags, prefix in ((full, full_options, 16), (staged, options, 0)):
+        with start(directory, client, genesis, flags) as target:
+            assert target("eth_blockNumber") == hex(prefix)
+            target("engine_forkchoiceUpdatedV4", fc(head), None)
+            deadline = time.monotonic() + 30
+            while target("eth_blockNumber") != hex(HEIGHT):
+                assert time.monotonic() < deadline, "corrupt staged body blocked recovery"
+                time.sleep(0.05)
+            assert target("eth_getBlockByNumber", "latest", False) == source("eth_getBlockByNumber", "latest", False)
+            assert target("eth_getBalance", TO, "latest") == source("eth_getBalance", TO, "latest")
+            for name, raw in originals.items():
+                assert (directory / "blocks" / name).read_bytes() == raw
+    assert ranges.stat().st_size == prior
+    print("Two Snap/1 interruptions, cached range reuse and damaged body recovery in both modes passed")
 
 
 def check(client, helper, oracle, root):
@@ -356,6 +408,8 @@ proxy(Path({str(root)!r}), {str(helper)!r})
             assert target("eth_getBlockByNumber", "latest", False)["hash"] == head
             assert before == (root / "ranges").stat().st_size
         print(f"Resumed Snap without downloading ranges again and full-sync replayed {n} cached blocks")
+        peers.write_text(f"{enode}?discport={30000 + MODES.index('snap-one')}\n")
+        recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper)
         for mode, height in (("legacy", HEIGHT), ("missing", HEIGHT), ("old-root", HEIGHT),
                              ("before", ACTIVATION - 1 + 64), ("cross", ACTIVATION + 7 + 64)):
             case = root / f"case-{mode}"
@@ -415,6 +469,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        for switches in (["--snap-version", "1"], ["--sync", "snap", "--snap-version", "3"],
+                         ["--sync", "snap", "--snap-version", "1", "--snap-version", "2"]):
+            proc = subprocess.run([args.client, "serve", "--data", root, "--genesis",
+                                   Path(__file__).with_name("genesis.json"), *switches],
+                                  text=True, capture_output=True, timeout=5)
+            assert proc.returncode and "--snap-version" in proc.stderr, proc
         oracle = root / "snap-check"
         source = Path(__file__).resolve().parents[1] / "tools/geth/snap/main.go"
         subprocess.run(["go", "build", "-mod=readonly", "-o", oracle, source], cwd=args.geth, check=True)

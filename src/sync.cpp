@@ -28,6 +28,7 @@ struct Download {
     PeerForks forks{};
     const wire::Sessions *sessions = nullptr;
     std::shared_ptr<wire::Queries> active{};
+    std::optional<unsigned> snap_bootstrap{};
     std::unique_lock<std::mutex> guard() const {
         if (stop.stop_requested())
             throw Missing("sync stopped");
@@ -58,7 +59,7 @@ struct Download {
                         continue;
                     if (!active)
                         current = std::make_unique<Peer>(binary, url, genesis, db.chain.id, nullptr, -1,
-                                                         View{}, forks);
+                                                         View{}, forks, snap_bootstrap.value_or(2));
                 }
                 if constexpr (reuse) {
                     if (active) {
@@ -83,9 +84,31 @@ struct Download {
         require(size <= 8388608, "oversized cached block");
         std::ifstream in(path, std::ios::binary);
         bytes data(size, 0);
-        require(bool(in.read(reinterpret_cast<char *>(data.data()), data.size())),
-                "short cached block");
+        if (!in.read(reinterpret_cast<char *>(data.data()), data.size()))
+            throw Missing("short cached block");
         return data;
+    }
+    Block checked_block(const Hash &id, View raw) const {
+        auto b = Block::decode(raw, db.chain);
+        require(b.h.hash == id && ordered_root(b.txs) == b.h.tx_root &&
+                    (b.h.rev < Revision::SHANGHAI ||
+                     withdrawal_root(b.h.withdrawals) == b.h.withdrawal_root),
+                "body does not match header");
+        return b;
+    }
+    // Only the node's disposable download cache is repairable. Keep an
+    // operator-provided sync --cache strict, and propagate filesystem errors.
+    void discard(const Hash &id, const Invalid &err) const {
+        std::cerr << "discarding damaged cached block " << hex_data(id) << " (" << err.what() << ")\n";
+        fs::remove(file(id));
+    }
+    std::optional<Block> recover(const Hash &id) const {
+        try {
+            return checked_block(id, read_block(id));
+        } catch (const Invalid &err) {
+            discard(id, err);
+            return {};
+        }
     }
     void save(const Hash &id, View data) const {
         auto path = file(id);
@@ -106,12 +129,21 @@ struct Download {
         while (!(found = known(id))) {
             require(height != 0, "chain does not connect to local genesis");
             if (fs::exists(file(id))) {
-                auto data = read_block(id);
-                auto fields = single_list(data);
-                auto h = Header::decode(take(fields).raw, db.chain);
+                Header h;
+                try {
+                    auto data = read_block(id);
+                    auto fields = single_list(data);
+                    h = Header::decode(take(fields).raw, db.chain);
+                    require(h.hash == id, "wrong cached header");
+                } catch (const Invalid &err) {
+                    if (!db_lock)
+                        throw;
+                    discard(id, err);
+                    continue;
+                }
                 if (height < 0)
                     height = h.number;
-                require(h.hash == id && h.number > 0 && (defer_validation || h.number == height),
+                require(h.number > 0 && (defer_validation || h.number == height),
                         "wrong cached header");
                 path.push_back(h);
                 id = h.parent_hash;
@@ -163,7 +195,9 @@ struct Download {
     void fetch(std::span<const Header> path) {
         size_t i = 0;
         while (i < path.size()) {
-            if (fs::exists(file(path[i].hash))) {
+            // A Snap pivot skips execution of earlier bodies. Verify staged
+            // files now so the same session can replace any damaged entries.
+            if (fs::exists(file(path[i].hash)) && (!snap_bootstrap || recover(path[i].hash))) {
                 ++i;
                 continue;
             }
@@ -182,11 +216,7 @@ struct Download {
                     auto encoded = h.encode();
                     encoded.append(body);
                     auto raw = list(encoded);
-                    auto b = Block::decode(raw, db.chain);
-                    require(ordered_root(b.txs) == h.tx_root &&
-                                (h.rev < Revision::SHANGHAI ||
-                                 withdrawal_root(b.h.withdrawals) == h.withdrawal_root),
-                            "body does not match header");
+                    checked_block(h.hash, raw);
                     save(h.hash, raw);
                     ++i;
                 }
@@ -300,10 +330,12 @@ void Node::recover_snapshot_prefix(const std::string &cache) {
         path.remove_prefix(32);
         if (!fs::exists(dl.file(id)))
             break;
-        auto b = Block::decode(dl.read_block(id), db.chain);
-        require(b.h.hash == id && b.h.parent_hash == parent.hash, "bad snapshot cache branch");
-        import_peer_block(b);
-        parent = b.h;
+        auto b = dl.recover(id);
+        if (!b)
+            break;
+        require(b->h.parent_hash == parent.hash, "bad snapshot cache branch");
+        import_peer_block(*b);
+        parent = b->h;
     }
     if (parent.number) {
         db.choose(parent, db.tag("safe"), db.tag("finalized"));
@@ -321,6 +353,9 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     db.configuration(&dl.forks);
     const bool bootstrap = use_snap && !db.state_floor && !initialized();
     if (bootstrap) {
+        // Limit only sessions opened for initial state download. Serving and
+        // ordinary catch-up continue to negotiate the full protocol set.
+        dl.snap_bootstrap = snap_version;
         if (peers.empty())
             dl.peers = dns_bootstrap;
     } else {
@@ -477,8 +512,14 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         const auto &h = path[pos];
         if (stop.stop_requested())
             return;
-        auto b = Block::decode(dl.read_block(h.hash), db.chain);
-        require(b.h.hash == h.hash, "cached block hash");
+        Block b;
+        try {
+            b = Block::decode(dl.read_block(h.hash), db.chain);
+            require(b.h.hash == h.hash, "cached block hash");
+        } catch (const Invalid &err) {
+            dl.discard(h.hash, err);
+            throw;
+        }
         std::lock_guard write(lock);
         if (sync_target() == Hash{})
             return;
@@ -488,8 +529,11 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             // A corrupted cache entry must never poison a legitimate hash.
             // Verify the body independently of the execution failure.
             if (ordered_root(b.txs) != h.tx_root ||
-                (h.rev >= Revision::SHANGHAI && withdrawal_root(b.h.withdrawals) != h.withdrawal_root))
+                (h.rev >= Revision::SHANGHAI &&
+                 withdrawal_root(b.h.withdrawals) != h.withdrawal_root)) {
+                dl.discard(h.hash, err);
                 throw;
+            }
             db.record_bad(b, err.what());
             reject_path(pos, h.parent_hash);
             return;

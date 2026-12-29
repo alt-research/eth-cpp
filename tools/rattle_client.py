@@ -32,6 +32,9 @@ cmd = [program, "serve", "--genesis", args.genesis, "--data", args.data,
 cmd.extend(["--metrics-prefix", "eth_rattle_"])
 if args.sync:
     cmd.extend(["--sync", args.sync])
+    if args.sync == "snap":
+        # eth-rattle's fresh downloader offers snap::VERSIONS_TO_SYNC = [1].
+        cmd.extend(["--snap-version", "1"])
 if args.history is not None:
     cmd.extend(["--history", str(args.history)])
 if args.hosts:

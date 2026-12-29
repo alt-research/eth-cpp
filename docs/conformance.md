@@ -78,7 +78,7 @@ The eth-rattle Engine target at client checkpoint `99888f3` drives real HTTP cli
 
 * `finds_other_nodes` expects every connected client name to start with `eth-rattle/`. The C++ peer advertises its own name.
 * `snap::gets_rid_of_old_states` expects unauthenticated pruning and checks eth-rattle's files. The C++ node requires explicit retention settings and an authenticated call. [Pruning tests](../tests/prune.py) inspect SQLite retention independently.
-* `snap::starts_again_after_a_crash` timed out waiting for a fixed pattern of requests before stopping the node. The [Snap test](../tests/snap.py) interrupts a bootstrap, reuses verified ranges and replays 64 cached blocks in full-sync mode.
+* `snap::starts_again_after_a_crash` expects at least 14 interrupted downloads. A follow-up run used the pinned client's initial Snap/1-only offer via `--sync snap --snap-version 1`. The downloader cached blocks through 64, 192 and 199, then installed pivot 135 on the eighth start. The relay rejected the subsequent ordinary session's Snap/2 offer and timed out waiting for more download requests. The [native regression](../tests/snap.py) interrupts Snap/1 twice, verifies range reuse and repairs damaged blocks in Snap and full modes.
 * `trouble::starts_after_a_power_cut` tries to truncate eth-rattle's flat files. The C++ client uses SQLite. Its [live sync test](../tests/sync.py) covers interrupted imports, restarts and corrupted cached blocks.
 
 ## Client and legacy vectors

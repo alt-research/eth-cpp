@@ -111,6 +111,7 @@ class Node {
     unsigned jobs;
     bool fixture_mode = false, legacy_engine = false;
     bool use_snap = false;
+    unsigned snap_version = 2;
     uint64_t snap_history = UINT64_MAX, retain_states = 0;
     uint64_t prune_interval = 0, prune_runs = 0, prune_failures = 0, prune_removed = 0;
     bool pruning = false;
@@ -218,8 +219,9 @@ class Node {
     void run_pruner(std::mutex &, std::condition_variable_any &, std::stop_token);
     void run_builder(std::mutex &, std::stop_token);
     void recover_snapshot_prefix(const std::string &cache);
-    void enable_snap(uint64_t history) {
+    void enable_snap(uint64_t history, unsigned version) {
         use_snap = true;
+        snap_version = version;
         snap_history = history;
     }
     void allow_legacy_engine() { legacy_engine = true; }
