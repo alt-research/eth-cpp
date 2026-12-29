@@ -172,8 +172,9 @@ def check_handoff(root):
     # reuse the account trie from block 1, which would otherwise be discarded.
     genesis = json.loads(Path(__file__).with_name("genesis.json").read_text())
     genesis["alloc"].update({f"0x{i:040x}": {"balance": hex(i)} for i in range(10000, 20000)})
+    # Reuse the serial connection throughout the 2 ms status polls.
     flags = ["--retain-states", "2", "--prune-interval", "3"]
-    with start(root, genesis=genesis, extra=flags) as rpc:
+    with start(root, genesis=genesis, extra=flags, keep_alive=True) as rpc:
         ids = [rpc("eth_getBlockByNumber", "latest", False)["hash"]]
         grow(rpc, ids, 4)
         side = ids[0]
@@ -206,7 +207,7 @@ def check_handoff(root):
     with start(root, genesis=genesis) as rpc:
         assert rpc("admin_pruneStatus")["oldestBlock"] == "0x3"
         assert rpc("eth_getBalance", TO, "0x3") == hex(3 * 10**9)
-    with start(root, genesis=genesis, extra=flags) as rpc:
+    with start(root, genesis=genesis, extra=flags, keep_alive=True) as rpc:
         wait(rpc, oldestBlock="0x6", runs="0x1", failures="0x0")
         assert rpc("eth_getBalance", TO, "0x6") == hex(6 * 10**9)
         assert rpc("eth_getBalance", TO, "latest") == hex(7 * 10**9)

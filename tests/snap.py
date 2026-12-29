@@ -796,7 +796,9 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
             gate.touch()
         then = time.monotonic()
         flags = [*options, "--connections", str(connections)]
-        with start(directory, client, genesis, flags, keep_alive=True) as target:
+        # A deliberate pause waits for a file instead of polling RPC. The
+        # HTTP server can close an idle connection before that file appears.
+        with start(directory, client, genesis, flags, keep_alive=not pause) as target:
             target("engine_forkchoiceUpdatedV4", fc(blocks[height]["hash"]), None)
             while not (waiting.exists() if pause else target("eth_blockNumber") == hex(height)):
                 assert time.monotonic() < then + 30, "moving Snap/2 pivot stalled"
