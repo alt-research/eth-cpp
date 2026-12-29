@@ -6,7 +6,7 @@ A C++23 Ethereum execution client for post-Merge chains, [mainnet archive import
 
 [Feature coverage and gaps](docs/coverage.md) · [Peer sync and retention](docs/peers.md) · [RPC and events](docs/rpc.md) · [Tracing](docs/tracing.md) · [Specification and cross-client tests](docs/conformance.md) · [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
-On 115 mainnet witnesses, this client processed **355–358 Mgas/s** in ordered replay and **1,491–1,554 Mgas/s** in independent batches on eight logical CPUs. The [paired runs against Ethrex, eth-rattle and Geth](docs/performance.md#cross-client-replay) measure offline verification. A separate [600-block Orbit import](docs/performance.md#persistent-orbit-import) took 13.10 seconds, down from 28.33 seconds.
+On 115 mainnet witnesses, this client processed **367–377 Mgas/s** in ordered replay and **1,396–1,469 Mgas/s** in independent batches on eight logical CPUs. The [paired runs against Ethrex, eth-rattle and Geth](docs/performance.md#cross-client-replay) measure offline verification. A separate [600-block Orbit import](docs/performance.md#persistent-orbit-import) took 13.10 seconds, down from 28.33 seconds.
 
 ## Build and test
 

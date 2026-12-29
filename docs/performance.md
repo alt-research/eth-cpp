@@ -2,18 +2,18 @@
 
 ## Cross-client replay
 
-The [Linux conformance build](conformance.json) at [5886ce0](https://github.com/jiayaoqijia/eth-cpp/commit/5886ce02d9eeab7ee5f8b8989c0f6f5c0cca0990) processed 115 mainnet witnesses, blocks 26,687,151 through 26,687,265, with 3,345,712,583 gas. [All timed rounds](replay-vs-clients.json) contain the input and binary digests. Rates are millions of gas per second, calculated from median wall time. Each row is a separate paired measurement.
+The [Linux conformance build](conformance.json) at [1c6b3ba](https://github.com/jiayaoqijia/eth-cpp/commit/1c6b3ba432b48a3335110ea907d96b802bea9043) processed 115 mainnet witnesses, blocks 26,687,151 through 26,687,265, with 3,345,712,583 gas. [All timed rounds](replay-vs-clients.json) contain the input and binary digests. Rates are millions of gas per second, calculated from median wall time. Each row is a separate paired measurement.
 
 | Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
 | --- | --- | ---: | ---: | ---: |
-| Ordered | Ethrex | 355.73 | 156.71 | 2.27× |
-| Ordered | eth-rattle | 355.38 | 221.35 | 1.61× |
-| Ordered | Geth | 358.05 | 86.68 | 4.13× |
-| Batch | Ethrex | 1,491.21 | 1,130.08 | 1.32× |
-| Batch | eth-rattle | 1,553.93 | 1,055.48 | 1.47× |
-| Batch | Geth | 1,515.50 | 379.20 | 4.00× |
+| Ordered | Ethrex | 376.77 | 154.33 | 2.44× |
+| Ordered | eth-rattle | 377.46 | 220.57 | 1.71× |
+| Ordered | Geth | 366.53 | 87.19 | 4.20× |
+| Batch | Ethrex | 1,469.05 | 1,107.95 | 1.33× |
+| Batch | eth-rattle | 1,395.93 | 989.31 | 1.41× |
+| Batch | Geth | 1,441.54 | 358.43 | 4.02× |
 
-The shared x86-64 Linux dev VM restricted both programs to logical CPUs 4–11. [The harness](../tools/compare.py) used one warmup per binary and three timed rounds in alternating order. It includes process startup, input parsing and verification, and compares every height, hash and gas count. Ordered replay uses an eight-job C++ pipeline and a single reference CLI process with its own concurrency. In batch mode the harness distributes independent inputs to eight reference processes by file size. Each process gets one CPU. The C++ client uses one process with eight workers.
+The shared x86-64 Linux dev VM restricted both programs to logical CPUs 4–11. A separate historical mainnet import ran in the background. These results cover offline witness replay on this host. [The harness](../tools/compare.py) used one warmup per binary and three timed rounds in alternating order. It includes process startup, input parsing and verification, and compares every height, hash and gas count. Ordered replay uses an eight-job C++ pipeline and a single reference CLI process with its own concurrency. In batch mode the harness distributes independent inputs to eight reference processes by file size. Each process gets one CPU. The C++ client uses one process with eight workers.
 
 The C++ mainnet execution path uses evmone. The [Ethrex adapter](../tools/ethrex/main.rs) calls the pinned Ethrex guest program's stateless validation with LEVM. The Geth and eth-rattle references use their respective stateless workflows. These comparisons describe one offline workload on a shared host. They do not establish a live sync speed ranking, a per-core execution advantage, or performance against every client.
 
