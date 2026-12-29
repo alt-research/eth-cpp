@@ -4,6 +4,7 @@
 #include "interpreter.hpp"
 #include <evmone/execution_state.hpp>
 #include <evmone/create_address.hpp>
+#include <evmone/delegation.hpp>
 #include <evmone/instructions_traits.hpp>
 
 namespace eth {
@@ -12,14 +13,19 @@ void override_block(Header &h, const Json &opts) {
     require(opts.is_object(), "expected block overrides");
     for (auto &[k, v] : opts.items()) {
         if (k == "number" || k == "gasLimit" || k == "time" || k == "timestamp" ||
-            k == "baseFeePerGas") {
+            k == "baseFeePerGas" || k == "difficulty") {
             auto n = u64(v);
             require(n <= INT64_MAX, "block override out of range");
             if (k == "number")
                 h.number = n;
             else if (k == "gasLimit")
                 h.gas_limit = n;
-            else if (k == "baseFeePerGas")
+            else if (k == "difficulty") {
+                if (h.rev >= Revision::PARIS)
+                    throw RpcError(-32602, "block " + std::to_string(h.number) +
+                                               ": difficulty override is not allowed after the merge");
+                h.difficulty = n;
+            } else if (k == "baseFeePerGas")
                 h.base_fee = n;
             else
                 h.timestamp = n;
@@ -90,6 +96,13 @@ class Trace final : public Tracer {
         size_t start;
         bytes deployed{};
     };
+    struct PendingCall {
+        Address to;
+        uint256 value;
+        int64_t gas, state_gas;
+        size_t offset, size;
+    };
+    std::optional<PendingCall> pending;
     std::vector<Op> ops;
     std::vector<Call> frames;
     Json steps = Json::array();
@@ -107,7 +120,7 @@ class Trace final : public Tracer {
             charge(80);
         selectors[key] = selectors.value(key, 0) + 1;
     }
-    bool calls, top, logs, stack, storage, memory, returndata;
+    bool calls, top, logs, stack, storage, memory, returndata, include_precompiles;
     size_t log_index = 0, budget = 32u << 20;
     evmc_host_interface original{};
     static inline thread_local Trace *active = nullptr;
@@ -195,14 +208,76 @@ class Trace final : public Tracer {
                                                     {"error", "insufficient balance for transfer"}});
         }
     }
+    // CALL and CALLCODE check the endowment inside the VM, after charging
+    // access and memory costs. A normal call consumes pending in enter().
+    // If execution continues without entering the host, the VM has returned
+    // all forwarded gas (including the stipend) to its caller.
+    void short_call(const Op &op, int64_t gas, const ExecutionState &st) {
+        auto p = *pending;
+        pending.reset();
+        if ((!include_precompiles && is_precompile(revision, p.to)) || p.offset > st.memory.size() ||
+            p.size > st.memory.size() - p.offset)
+            return;
+        auto available = gas - CALL_STIPEND;
+        if (revision >= Revision::AMSTERDAM && op.opcode == 0xf1 &&
+            !st.host.account_exists(to_evmc_address(p.to)))
+            available -= std::max<int64_t>(0, NEW_ACCOUNT_STATE_GAS - p.state_gas);
+        if (revision >= Revision::TANGERINE_WHISTLE)
+            available -= available / 64;
+        auto forwarded = std::min(p.gas, available) + CALL_STIPEND;
+        charge(360 + 2 * p.size);
+        View input;
+        if (p.size)
+            input = {st.memory.end() - st.memory.size() + p.offset, p.size};
+        frames.back().value["calls"].push_back({{"type", op.opcode == 0xf1 ? "CALL" : "CALLCODE"},
+                                                {"from", hex_data(op.address)},
+                                                {"to", hex_data(p.to)},
+                                                {"input", hex_data(input)},
+                                                {"value", qty(p.value)},
+                                                {"gas", qty(forwarded)},
+                                                {"gasUsed", "0x0"},
+                                                {"error", "insufficient balance for transfer"}});
+    }
+    void note_access(uint8_t byte, const uint256 *s, int height, const ExecutionState &st) {
+        if (height < instr::traits[byte].stack_height_required ||
+            instr::gas_costs[st.rev][byte] == instr::undefined)
+            return;
+        if (byte == 0x54 || byte == 0x55) {
+            auto slot = intx::be::store<Bytes32>(*s);
+            reads->note(ops.back().address, &slot);
+        } else if (byte == 0x31 || byte == 0x3b || byte == 0x3c || byte == 0x3f) {
+            reads->note(intx::be::trunc<Address>(*s));
+        } else if (byte == 0xf1 || byte == 0xf2 || byte == 0xf4 || byte == 0xfa) {
+            auto addr = intx::be::trunc<evmc::address>(s[-1]);
+            reads->note(to_address(addr));
+            if (st.rev >= Revision::PRAGUE)
+                if (auto target = get_delegate_address(st.host, addr))
+                    reads->note(to_address(*target));
+        }
+    }
     void on_instruction_start(uint32_t pc, const uint256 *s, int height, int64_t gas,
                               const ExecutionState &st) noexcept override {
         guard([&] {
             auto &op = ops.back();
             uint8_t byte = pc < op.code.size() ? op.code[pc] : 0;
             if (calls) {
+                if (reads && gas >= instr::gas_costs[st.rev][byte] &&
+                    !(byte == 0x55 && st.rev >= Revision::ISTANBUL && gas <= CALL_STIPEND))
+                    note_access(byte, s, height, st);
+                if (pending)
+                    short_call(op, gas, st);
+                if (!top && (byte == 0xf1 || byte == 0xf2) && height >= 7 && s[-2] &&
+                    (st.rev >= Revision::OSAKA || st.msg->depth < MAX_CALL_DEPTH)) {
+                    pending = PendingCall{intx::be::trunc<Address>(s[-1]),
+                                          s[-2],
+                                          int64_t(std::min(*s, uint256{INT64_MAX})),
+                                          st.state_gas.left,
+                                          s[-4] ? size_t(s[-3]) : 0,
+                                          size_t(s[-4])};
+                }
                 if ((!top || reads) && (byte == 0xf0 || byte == 0xf5))
                     create_attempt(op, byte, s, height, gas, st);
+                op.gas = gas;
                 op.height = height;
                 op.opcode = byte;
                 return;
@@ -254,6 +329,7 @@ class Trace final : public Tracer {
     }
     void on_execution_end(const evmc_result &r) noexcept override {
         guard([&] {
+            pending.reset();
             auto &last = ops.back();
             if (!calls) {
                 settle(last, r.gas_left);
@@ -268,7 +344,7 @@ class Trace final : public Tracer {
                                                                      : step.at("op").get<std::string>())
                                         : describe(r.status_code);
                 }
-            } else if (r.status_code == EVMC_SUCCESS && r.output_size &&
+            } else if ((!top || ops.size() == 1) && r.status_code == EVMC_SUCCESS && r.output_size &&
                        frames.back().value.at("type").get_ref<const std::string &>().starts_with(
                            "CREATE")) {
                 charge(r.output_size * 2);
@@ -282,6 +358,9 @@ class Trace final : public Tracer {
                         std::string("invalid opcode: ") +
                         (name ? std::string(name) : "opcode " + qty(last.opcode) + " not defined");
                 }
+                if (r.status_code == EVMC_OUT_OF_GAS && revision >= Revision::ISTANBUL &&
+                    last.opcode == 0x55 && last.gas <= CALL_STIPEND)
+                    f["error"] = "out of gas: not enough gas for reentrancy sentry";
                 if (r.status_code == EVMC_STACK_UNDERFLOW)
                     f["error"] = "stack underflow (" + std::to_string(last.height) + " <=> " +
                                  std::to_string(instr::traits[last.opcode].stack_height_required) + ")";
@@ -290,6 +369,7 @@ class Trace final : public Tracer {
         });
     }
     void enter(const evmc_message &m) {
+        pending.reset();
         charge(320 + 2 * m.input_size);
         auto &parent = frames.back();
         auto kind = m.kind;
@@ -310,6 +390,16 @@ class Trace final : public Tracer {
             f["to"] = hex_data({kind == EVMC_CALL ? m.recipient.bytes : m.code_address.bytes, 20});
         frames.push_back({std::move(f), fixed<Address>({m.recipient.bytes, 20}), log_index});
     }
+    void creation_error(Call &frame, evmc_status_code status) const {
+        // Initcode can succeed while the subsequent code deposit fails.
+        if (status == EVMC_FAILURE && !frame.deployed.empty()) {
+            auto limit = revision >= Revision::AMSTERDAM ? MAX_CODE_SIZE_AMSTERDAM : MAX_CODE_SIZE;
+            frame.value["error"] =
+                revision >= Revision::SPURIOUS_DRAGON && frame.deployed.size() > size_t(limit)
+                    ? "max code size exceeded"
+                    : "contract creation code storage out of gas";
+        }
+    }
     void leave(const evmc_message &m, const evmc_result &r) {
         auto child = std::move(frames.back());
         frames.pop_back();
@@ -323,6 +413,16 @@ class Trace final : public Tracer {
         auto output = View{r.output_data, r.output_size};
         if (r.status_code == EVMC_SUCCESS && !child.deployed.empty())
             output = child.deployed;
+        creation_error(child, r.status_code);
+        if (!(m.flags & EVMC_DELEGATED) && is_precompile(revision, to_address(m.code_address)) &&
+            (m.kind == EVMC_CALL || m.kind == EVMC_CALLCODE || m.kind == EVMC_DELEGATECALL)) {
+            if (!include_precompiles)
+                return;
+            // EIP-152: evmone rejects malformed length during gas calculation.
+            if (revision >= Revision::ISTANBUL && to_address(m.code_address) == 0x09_address &&
+                m.input_size != 213 && r.status_code != EVMC_SUCCESS)
+                child.value["error"] = "invalid input length";
+        }
         // EIP-2537 requires exactly one field element (or a pair for G2).
         if (r.status_code == EVMC_PRECOMPILE_FAILURE && revision >= Revision::PRAGUE &&
             !(m.flags & EVMC_DELEGATED)) {
@@ -336,6 +436,8 @@ class Trace final : public Tracer {
     }
     static evmc_result call(evmc_host_context *ctx, const evmc_message *m) noexcept {
         auto &t = *active;
+        if (t.reads && (m->kind == EVMC_CREATE || m->kind == EVMC_CREATE2))
+            t.reads->note(to_address(m->recipient));
         if (t.calls && !t.top)
             t.guard([&] { t.enter(*m); });
         if (t.four && m->kind != EVMC_CREATE && m->kind != EVMC_CREATE2)
@@ -375,7 +477,10 @@ class Trace final : public Tracer {
                      {"type", "SELFDESTRUCT"}});
             });
         if (t.reads)
-            t.guard([&] { t.reads->destructed.insert(fixed<Address>({addr->bytes, 20})); });
+            t.guard([&] {
+                t.reads->note(to_address(*beneficiary));
+                t.reads->destructed.insert(to_address(*addr));
+            });
         return t.original.selfdestruct(ctx, addr, beneficiary);
     }
     static void emit(evmc_host_context *ctx, const evmc_address *addr, const uint8_t *data, size_t size,
@@ -421,8 +526,10 @@ class Trace final : public Tracer {
                 "unsupported tracer");
         calls = !tracer.empty();
         auto cfg = opts.value("tracerConfig", Json::object());
-        top = four || cfg.value("onlyTopCall", false);
-        logs = calls && cfg.value("withLog", false);
+        // flatCallTracer has its own filters, applied by flat_trace().
+        top = four || (tracer == "callTracer" && cfg.value("onlyTopCall", false));
+        include_precompiles = tracer != "callTracer" || cfg.value("includePrecompiles", true);
+        logs = tracer == "callTracer" && cfg.value("withLog", false);
         stack = !opts.value("disableStack", false);
         storage = !opts.value("disableStorage", false);
         memory = opts.value("enableMemory", false);
@@ -476,6 +583,7 @@ class Trace final : public Tracer {
                 output = root.deployed;
             if (r.status != EVMC_SUCCESS)
                 clear_logs(root.value);
+            creation_error(root, r.status);
             finish(root.value, r.gas_used, r.status, output);
             return std::move(root.value);
         }
@@ -500,7 +608,21 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         auto &watch = Trace::install(
             vm, tx, Json{{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", true}}}}, h.rev);
         watch.reads = &reads;
-        auto result = transition(reads, h, history, tx, h.rev, vm, context,
+        // Geth samples top-level delegation before installing authorizations.
+        // Record actual opcode accesses separately from the VM's bookkeeping
+        // reads (including its legacy RIPEMD-160 rollback check).
+        reads.note(tx.sender);
+        reads.note(h.coinbase);
+        reads.note(tx.to ? *tx.to : compute_create_address(tx.sender, tx.nonce));
+        if (tx.to && h.rev >= Revision::PRAGUE) {
+            auto code = world.get_account_code(*tx.to);
+            if (is_code_delegated(code))
+                reads.note(fixed<Address>({code.data() + DELEGATION_MAGIC.size(), 20}));
+        }
+        for (auto &auth : tx.authorization_list)
+            if (auto authority = recover_authority(auth))
+                reads.note(*authority);
+        auto result = transition(world, h, history, tx, h.rev, vm, context,
                                  std::get<TransactionProperties>(valid));
         history.check();
         world.check();
@@ -524,6 +646,30 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     if (base)
         *base += r.logs.size();
     return trace.result(r);
+}
+
+// Reconstruct the pre-state of a transaction without tracing earlier calls.
+// Shared by debug_traceTransaction and debug_traceCall's txIndex option.
+size_t replay_prefix(World &world, const Header &h, History &history, const BlobParams &blobs,
+                     std::span<const bytes> prefix) {
+    auto &[vm, context] = interpreter();
+    world.apply(system_call_block_start(world, h, history, h.rev, vm, context));
+    history.check();
+    size_t logs = 0;
+    for (auto &raw : prefix) {
+        auto tx = signed_transaction(raw, h.rev);
+        auto valid = validate_transaction(world, h, tx, h.rev, h.gas_limit, h.gas_limit,
+                                          max_blob_gas_per_block(blobs));
+        world.check();
+        if (auto err = std::get_if<std::error_code>(&valid))
+            throw RpcError(-32000, err->message());
+        auto result = transition(world, h, history, tx, h.rev, vm, context,
+                                 std::get<TransactionProperties>(valid));
+        history.check();
+        logs += result.logs.size();
+        world.apply(result.state_diff);
+    }
+    return logs;
 }
 
 Json Node::trace_past(std::string_view method, const Json &params) {
@@ -556,31 +702,20 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     auto store = db.state();
     World world(store, parent.state_root);
     auto history = db.history(parent);
-    auto &[vm, context] = interpreter();
-    world.apply(system_call_block_start(world, h, history, h.rev, vm, context));
-    size_t prior_logs = 0;
+    size_t start = 0;
+    if (one)
+        while (start < block.txs.size() && transaction_id(block.txs[start]) != wanted_tx)
+            ++start;
+    auto prior_logs = replay_prefix(world, h, history, rules.blob, std::span{block.txs}.first(start));
     auto results = Json::array();
     size_t budget = 32u << 20;
-    for (auto &raw : block.txs) {
+    for (size_t i = start; i < block.txs.size(); ++i) {
+        auto &raw = block.txs[i];
         auto hash = transaction_id(raw);
         auto tx = signed_transaction(raw, h.rev);
-        if (one && hash != wanted_tx) {
-            auto valid = validate_transaction(world, h, tx, h.rev, h.gas_limit, h.gas_limit,
-                                              max_blob_gas_per_block(rules.blob));
-            world.check();
-            if (auto err = std::get_if<std::error_code>(&valid))
-                throw RpcError(-32000, err->message());
-            auto result = transition(world, h, history, tx, h.rev, vm, context,
-                                     std::get<TransactionProperties>(valid));
-            history.check();
-            prior_logs += result.logs.size();
-            world.apply(result.state_diff);
-            continue;
-        }
         auto item = trace_tx(world, h, history, tx, rules.blob, opts, !one, &prior_logs);
         if (opts.value("tracer", "") == "flatCallTracer")
-            item = flat_trace(h, hash, &raw - block.txs.data(), item,
-                              opts.value("tracerConfig", Json::object()));
+            item = flat_trace(h, hash, i, item, opts.value("tracerConfig", Json::object()));
         if (one)
             return item;
         auto size = item.dump().size();

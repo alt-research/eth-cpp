@@ -46,7 +46,7 @@ Hash allocate(Store &s, const Json &alloc) {
         if (a.contains("nonce"))
             rec.info.nonce = u64(a.at("nonce"));
         if (a.contains("code"))
-            rec.info.code_hash = s.save(data_of(a.at("code")));
+            rec.info.code_hash = s.save_code(data_of(a.at("code")));
         if (a.contains("storage")) {
             std::vector<Edit> slots;
             for (auto &[slot, val] : a.at("storage").items()) {
@@ -114,7 +114,7 @@ void World::overrides(const Json &items) {
             else if (key == "nonce")
                 r.info.nonce = u64(value);
             else if (key == "code")
-                r.info.code_hash = store.save(data_of(value));
+                r.info.code_hash = store.save_code(data_of(value));
             else if (key == "state" || key == "stateDiff") {
                 require(value.is_object(), "invalid storage override");
                 if (key == "state") {
@@ -155,7 +155,7 @@ void World::apply(const StateDiff &d) {
         info.nonce = m.nonce;
         info.balance = m.balance;
         if (m.code)
-            info.code_hash = store.save(*m.code);
+            info.code_hash = store.save_code(*m.code);
         for (auto &[k, v] : m.modified_storage) {
             c.dirty[k] = v;
             if (v != Bytes32{})

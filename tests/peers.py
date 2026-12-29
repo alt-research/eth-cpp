@@ -1,4 +1,4 @@
-"""Run two fixed-fork nodes and relay eth/69 packets on isolated Unix sockets."""
+"""Run two fixed-fork nodes and relay ETH/69-71 packets on isolated Unix sockets."""
 from contextlib import contextmanager
 from pathlib import Path
 import socket
@@ -52,13 +52,14 @@ def await_value(getter, expected):
 
 
 @contextmanager
-def node(root, client):
+def node(root, client, version):
     root.mkdir()
     transport = root / "transport"
     transport.write_text(f"""#!{sys.executable}
 import os, select, socket, sys
 sock = socket.socket(socket.AF_UNIX)
 sock.connect(sys.argv[1].split("://")[1])
+os.write(1, bytes([254, 0, 0, 0, 2, {version}, 0]))
 while True:
     for fd in select.select([0, sock.fileno()], [], [])[0]:
         chunk = os.read(fd, 65536)
@@ -84,8 +85,8 @@ while True:
             yield rpc, peer
 
 
-def check(root, client):
-    with node(root / "a", client) as (a, first), node(root / "b", client) as (b, second):
+def check(root, client, version):
+    with node(root / "a", client, version) as (a, first), node(root / "b", client, version) as (b, second):
         status = receive(first, 0)
         assert status == receive(second, 0)
         for sock in (first, second):
@@ -123,7 +124,6 @@ def check(root, client):
         _, block, _ = take(data(b("debug_getRawBlock", head)))
         _, _, body = take(block)
         assert receive(second, 6) == group(integer(15), group(group(body)))
-        send(second, 15, group(integer(19), group(key)))
         rows = []
         for receipt in b("debug_getRawReceipts", head):
             _, fields, _ = take(data(receipt))
@@ -132,15 +132,28 @@ def check(root, client):
             _, bloom, logs = take(fields)
             assert len(bloom) == 256
             rows.append(group(integer(0), status, gas, logs))
-        assert receive(second, 16) == group(integer(19), group(group(*rows)))
+        # An unknown block ends the response. Only ETH/70+ includes a
+        # receipt offset and continuation flag. The offset applies once.
+        unknown = encode(bytes(32))
+        for offset in ([0, 1, 2] if version >= 70 else [0]):
+            fields = integer(offset) if version >= 70 else b""
+            flag = integer(0) if version >= 70 else b""
+            send(second, 15, group(integer(19), fields, group(key, key, unknown, key)))
+            assert receive(second, 16) == group(integer(19), flag,
+                                                group(group(*rows[offset:]), group(*rows)))
+        if version >= 71:
+            # Pre-Amsterdam and unknown blocks both need positional holes.
+            send(second, 18, group(integer(20), group(key, unknown, key)))
+            assert receive(second, 19) == group(integer(20), group(encode(b"") * 3))
         # Neither the gossip message nor the announced transaction was echoed.
         # A second, unsolicited response must not resurrect either transaction.
         send(second, 10, reply)
         await_value(lambda: b("net_peerCount"), "0x0")
         assert b("txpool_status")["pending"] == "0x0"
-        print("two-node announcements, pool retrieval, headers, bodies and receipts passed")
+        print(f"ETH/{version} announcements, pool retrieval, headers, bodies and receipts passed")
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(dir="/tmp") as d:
-        check(Path(d), sys.argv[1])
+    for version in (69, 70, 71):
+        with tempfile.TemporaryDirectory(dir="/tmp") as d:
+            check(Path(d), sys.argv[1], version)

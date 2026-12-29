@@ -99,7 +99,8 @@ def prepare(args):
         if rev != expected["ethereum/go-ethereum"] or subprocess.check_output(
                 ["git", "status", "--porcelain"], cwd=GETH):
             raise ValueError("transport build needs the clean, pinned go-ethereum checkout")
-        subprocess.run(["go", "build", "-mod=readonly", "-o", args.transport, source], cwd=GETH, check=True)
+        subprocess.run(["go", "build", "-mod=readonly", "-o", args.transport, *sorted(source.parent.glob("*.go"))],
+                       cwd=GETH, check=True)
     if not args.peers:
         args.peers = args.data / "peers.txt"
         available = discover(args.transport) if args.discv4 else []

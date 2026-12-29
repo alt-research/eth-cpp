@@ -1,0 +1,67 @@
+# Local RPC, witnesses and peer discovery
+
+Start a disposable Cancun chain from a normal [build](../README.md#build-and-test).
+
+```sh
+build/eth-cpp serve --genesis tests/genesis.json --data data/rpc \
+  --port 8551 --rpc-port 8545
+```
+
+The Engine listener requires JWT. The optional application listener accepts HTTP POST and WebSocket upgrades at `127.0.0.1:8545/`. It rejects requests with an Origin header. Host defaults to `localhost` or `127.0.0.1`. The `--hosts` option adds a comma-separated list. Local applications can submit transactions.
+
+## Wallets and events
+
+```sh
+curl -s http://127.0.0.1:8545/ -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"eth_newBlockFilter","params":[]}'
+```
+
+Pass the resulting ID to `eth_getFilterChanges`, then `eth_uninstallFilter`. Log filters use `eth_newFilter` and can also query history with `eth_getFilterLogs`. Pass `true` to `eth_newPendingTransactionFilter` to receive full transactions. Polling filters expire after five idle minutes. After a journal overrun, recreate the filter and backfill from the last known block.
+
+For subscriptions, send a JSON text frame on the application WebSocket.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"eth_subscribe","params":["logs",{}]}
+```
+
+Additional streams include `newHeads`, `newPendingTransactions`, `transactionReceipts` and `syncing`. Reorgs emit removed logs before replacement logs. Use `eth_unsubscribe` on the same connection. There are four socket slots and 128 subscriptions per socket. Slow readers can be disconnected.
+
+`eth_fillTransaction` returns an unsigned envelope and transaction object for types 0 through 4. Sign in your wallet before submission. `txpool_inspect` groups descriptions by pending or queued status, sender and nonce.
+
+The client owns no wallet accounts. `eth_accounts` returns an empty array, and `eth_coinbase` returns the zero address because the consensus client supplies the fee recipient per proposal. Read the block's `miner` field for the actual recipient. The client does not implement `eth_sign`, `eth_signTransaction` or `eth_sendTransaction`. Use `eth_sendRawTransaction` for externally signed transactions.
+
+## Block diagnostics
+
+* `web3_sha3` computes Ethereum Keccak-256 on `0x`-prefixed bytes, including the empty string `0x`.
+* `eth_getUncleCountByBlockNumber` and `eth_getUncleCountByBlockHash` return zero for known post-Merge blocks and null for unknown blocks. Historical bodies support `eth_getUncleByBlockNumberAndIndex` and `eth_getUncleByBlockHashAndIndex`.
+
+* Amsterdam and later support `eth_getBlockAccessList` and `debug_getRawBlockAccessList`. The Cancun example returns error `-32001`.
+* `debug_executionWitness` by number or tag and `debug_executionWitnessByBlockHash` return RLP headers. The original `debug_executionWitness(hash)` extension keeps decoded headers for replay. Authenticated `engine_newPayloadWithWitnessV1` through `V6` follow their matching fork rules and attach a witness on successful validation.
+* `debug_getBadBlocks` returns recent decodable invalid Engine blocks. The database retains ten entries. Reason files live under `bad/` in the data directory.
+
+## Loopback discovery and reproduction
+
+Build the optional RLPx helper from both Go files against the pinned Geth checkout. No extra CMake flags are required for local discovery or RPC.
+
+```sh
+python3 tools/references.py --only ethereum/go-ethereum
+root="$PWD"
+(cd .cache/refs/go-ethereum && go build -mod=readonly \
+  -o "$root/build/eth-rlpx" "$root"/tools/geth/rlpx/*.go)
+python3 tests/rpc_extra.py build/eth-cpp
+python3 tests/discovery.py build/eth-cpp build/eth-rlpx
+```
+
+To include the pre-Merge ommer regression, fetch the pinned chain with `python3 tools/references.py --only ethereum/execution-apis` and run `python3 tests/rpc_extra.py build/eth-cpp .cache/refs/execution-apis/tests`.
+
+Add `--transport build/eth-rlpx --p2p-port 30303 --local-discovery` to the server command to enable local discv5. Supply up to eight `--local-seed` values as loopback enodes or signed ENRs with matching TCP and UDP ports. The node saves explicit peers in `nodes`. The optional `--advertise IP[:PORT]` changes its advertised address only. The `--allow-loopback-admin` flag enables `admin_addPeer` and `admin_peers` on the application listener. Omit this flag to keep peer management behind JWT.
+
+For the Hegota integration tests, use a build with `-DBOGOTA=ON` and install Go and Rust.
+
+```sh
+python3 tools/references.py --only jiayaoqijia/eth-rattle
+ETHCPP_RLPX="$PWD/build/eth-rlpx" bash tools/rattle_tests.sh build/eth-cpp --all \
+  shows_lists_and_bad_blocks tells_users_the_news speaks_the_newer_discovery
+```
+
+The pinned upstream `finds_other_nodes` test checks for the exact peer name prefix `eth-rattle/`. This client advertises `eth-cpp/`. The local discovery test verifies that identity, a three-peer mesh, ENR handling, advertised addresses and restart persistence.

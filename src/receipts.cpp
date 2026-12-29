@@ -1,5 +1,7 @@
 #include "node.hpp"
+#include "filters.hpp"
 #include <test/state/bloom_filter.hpp>
+#include <cstdlib>
 
 namespace eth {
 namespace {
@@ -162,7 +164,9 @@ Json tx_json(View raw, const Header *header, size_t index, View senders) {
     if (!raw.empty() && raw.front() == 6)
         return frame_json(raw, header, index);
 #endif
-    auto tx = stored_transaction(raw, index, senders);
+    return transaction_json(raw, stored_transaction(raw, index, senders), header, index);
+}
+Json transaction_json(View raw, const Transaction &tx, const Header *header, size_t index) {
     Json out = {{"hash", hex_data(transaction_id(raw))},
                 {"nonce", qty(tx.nonce)},
                 {"from", hex_data(tx.sender)},
@@ -305,8 +309,14 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
             if (filter && !filter->matches(a, topics))
                 continue;
             Json log = row;
-            log.update({{"blockTimestamp", qty(uint64_t(b.h.timestamp))},
-                        {"logIndex", qty(position)},
+            // Older JSON-RPC consumers use the pre-blockTimestamp log schema.
+            static const bool legacy_logs = [] {
+                auto value = std::getenv("ETHCPP_LEGACY_LOGS");
+                return value && std::string_view(value) == "1";
+            }();
+            if (!legacy_logs)
+                log["blockTimestamp"] = qty(uint64_t(b.h.timestamp));
+            log.update({{"logIndex", qty(position)},
                         {"address", hex_data(a)},
                         {"topics", hashes(topics)},
                         {"data", hex_data(data)},
@@ -406,6 +416,9 @@ Json Node::transaction(const Hash &id, Lookup kind) {
             if (tx.id == id)
                 return kind == Lookup::Raw ? Json(hex_data(tx.raw)) : tx_json(tx.raw);
     return nullptr;
+}
+void validate_log_filter(const Json &criteria) {
+    (void)LogFilter(criteria);
 }
 Json Node::logs(const Json &filter) {
     require(filter.is_object(), "bad filter");

@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "filters.hpp"
 
 namespace eth {
 namespace {
@@ -252,6 +253,22 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical) {
     auto fingerprint = keccak256({reinterpret_cast<const uint8_t *>(text.data()), text.size()});
     if (auto old = get("config")) {
         require(fixed<Hash>(*old) == fingerprint, "genesis or configuration mismatch");
+        if (auto meta = get("snapshot")) {
+            auto fields = single_list(*meta);
+            uint64_t pivot, oldest;
+            require(rlp::decode_multi(fields, pivot, oldest) && fields.empty() && pivot < INT64_MAX &&
+                        oldest <= pivot, "damaged snapshot metadata");
+            state_floor = int64_t(pivot);
+            block_floor = int64_t(oldest);
+            receipt_floor = state_floor + 1;
+        }
+        if (auto meta = get("pruned")) {
+            uint64_t oldest;
+            View bytes{*meta};
+            require(rlp::decode(bytes, oldest) && bytes.empty() && oldest < INT64_MAX &&
+                        oldest >= uint64_t(state_floor), "bad state retention boundary");
+            state_floor = int64_t(oldest);
+        }
         return header(canonical(0));
     }
     Store s;
@@ -260,10 +277,77 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical) {
     save(b, {}, s, fingerprint);
     return b.h;
 }
+bool Database::body_available(const Hash &id) {
+    if (!has(id))
+        return false;
+    if (!block_floor)
+        return true;
+    auto n = header(id).number;
+    return !n || n >= block_floor;
+}
+bool Database::receipts_available(const Hash &id) {
+    return has(id) && (!receipt_floor || header(id).number >= receipt_floor);
+}
+void Database::stage_snapshot(const std::vector<Header> &path) {
+    // A full-sync restart can execute the contiguous prefix already on
+    // disk. Keep the authenticated header order separate from cache files.
+    bytes hashes;
+    hashes.reserve(path.size() * 32);
+    for (auto &h : path)
+        hashes.append(h.hash.bytes, 32);
+    put("snap-path", hashes);
+}
+void Database::save_snapshot_objects(const Store &objects) {
+    // These objects have no chain pointers until the pivot is installed.
+    import_group([&] {
+        for (auto &[hash, value] : objects.writes)
+            put(key('s', hash), value);
+        for (auto &hash : objects.code_writes)
+            put(key('c', hash), bytes{1});
+    });
+}
+void Database::install_snapshot(const std::vector<Header> &path, size_t count, int64_t oldest,
+                                const std::function<bytes(const Hash &)> &read) {
+    auto &pivot = path.at(count - 1);
+    require(path.front().number == 1 && !state_floor && header(tag("latest")).number == 0,
+            "snapshot is only for initial sync");
+    if (pivot.state_root != EMPTY_MPT_HASH)
+        state().get(pivot.state_root);
+    import_group([&] {
+        for (size_t i = 0; i < count; ++i) {
+            auto &h = path[i];
+            put(key('h', h.hash), h.encode());
+            if (h.number < oldest)
+                continue;
+            // Cached bodies can have survived a crash or a previous run.
+            auto raw = read(h.hash);
+            auto b = Block::decode(raw, chain);
+            require(b.h.hash == h.hash && ordered_root(b.txs) == h.tx_root &&
+                        withdrawal_root(b.h.withdrawals) == h.withdrawal_root,
+                    "cached snapshot body mismatch");
+            put(key('b', h.hash), raw);
+        }
+        put("snapshot", rlp::encode_tuple(uint64_t(pivot.number), uint64_t(oldest)));
+        sql("DELETE FROM kv WHERE k=CAST('snap-path' AS BLOB)");
+    });
+    state_floor = pivot.number;
+    receipt_floor = state_floor + 1;
+    block_floor = oldest;
+}
 Store Database::state() {
     Store s;
     s.load = [this](const Hash &h) { return object(key('s', h)); };
     return s;
+}
+std::optional<bytes> Database::bytecode(const Hash &hash) {
+    if (hash == evmone::state::Account::EMPTY_CODE_HASH)
+        return bytes{};
+    auto value = get(key('s', hash));
+    if (!value || value->empty() || (value->front() >= 0xc0 && !get(key('c', hash))))
+        return {};
+    if (digest(*value) != hash)
+        throw Missing("damaged code");
+    return value;
 }
 std::unique_ptr<Header> &Database::header_slot(const Hash &id) {
     return headers[std::hash<Hash>{}(id) % headers.size()];
@@ -289,7 +373,12 @@ Block Database::block(const Hash &id) {
     return b;
 }
 std::optional<bytes> Database::access_list(const Hash &id) {
-    return get(key('a', id));
+    auto encoded = get(key('a', id));
+    // An Amsterdam genesis commits to the empty list. Its allocation is
+    // installed directly, without an execution result to persist a BAL.
+    if (!encoded && id == canonical(0) && header(id).bal == EmptyListHash)
+        return bytes{0xc0};
+    return encoded;
 }
 bytes Database::senders(const Block &b) {
     if (b.txs.empty())
@@ -342,6 +431,8 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
     auto persist = [&] {
         for (auto &[hash, value] : s.writes)
             put(key('s', hash), value);
+        for (auto &hash : s.code_writes)
+            put(key('c', hash), bytes{1});
         put(key('h', h.hash), h.encode());
         put(key('b', h.hash), b.encode());
         bytes data;
@@ -408,11 +499,24 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
     };
     auto f = finalized == Hash{} ? old_final : ancestor(finalized);
     auto a = safe == Hash{} ? f : ancestor(safe);
+    if (state_floor && (head.number < state_floor ||
+                        (previous.number >= state_floor && common.number < state_floor)))
+        throw RpcError(-38002, "forkchoice predates snapshot state");
     // Inconsistent supplied checkpoints are invalid even on a deep fork.
     if (common.number < old_final.number)
         throw RpcError(-38006, "Reorg crosses finalized checkpoint");
     // The CL may revise its labels on the same branch. Do not rewrite finalized history.
     require(a.number >= f.number, "inconsistent finality");
+    // Save old branch identities before replacing the canonical index.
+    // Listeners only see these changes after the forkchoice commit.
+    auto journal = events.lock();
+    std::vector<Hash> removed;
+    if (journal) {
+        auto keep = EventLog::capacity - std::min(path.size(), EventLog::capacity);
+        auto retained = std::min<int64_t>(previous.number - common.number, int64_t(keep));
+        for (auto n = common.number + retained; n > common.number; --n)
+            removed.push_back(tag(height(n)));
+    }
     std::vector<bytes> detached;
     // Bound the amount reinserted into the local pool after a reorg.
     size_t detached_bytes = 0;
@@ -428,6 +532,8 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
     try {
         for (auto &h : path) {
             mark(height(h.number), h.hash);
+            if (h.number < block_floor)
+                continue;
             auto attached = block(h.hash);
             uint8_t location[36];
             std::copy_n(h.hash.bytes, 32, location);
@@ -436,6 +542,8 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
                 put(key('t', transaction_id(attached.txs[i])), {location, sizeof(location)});
             }
         }
+        if (!previous.number && head.number)
+            sql("DELETE FROM kv WHERE k=CAST('snap-path' AS BLOB)");
         mark("latest", head.hash);
         mark("safe", a.hash);
         mark("finalized", f.hash);
@@ -443,6 +551,22 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
     } catch (...) {
         sql("ROLLBACK");
         throw;
+    }
+    if (journal) {
+        // A large initial sync or reorg can exceed the entire journal.
+        // Advance dropped cursors too, so observers detect the gap.
+        auto added = std::min(path.size(), EventLog::capacity);
+        auto dropped = uint64_t(previous.number - common.number) - removed.size() +
+                       (path.size() - added);
+        if (dropped) {
+            journal->rows.clear();
+            journal->bytes_kept = 0;
+            journal->next += dropped;
+        }
+        for (const auto &id : removed)
+            journal->add({ChainEvent::Removed, id, {}});
+        while (added)
+            journal->add({ChainEvent::Added, path[--added].hash, {}});
     }
     return detached;
 }

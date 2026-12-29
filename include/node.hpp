@@ -4,6 +4,7 @@
 #include <deque>
 #include <mutex>
 #include <stop_token>
+#include <thread>
 #include <memory>
 
 namespace eth {
@@ -11,6 +12,9 @@ struct PeerForks {
     bytes current;
     std::vector<bytes> compatible;
 };
+struct EventLog;
+struct RpcFilter;
+struct FilterSet;
 class Database {
     // Cache only decoded, hash-verified objects. Canonical mappings and
     // forkchoice labels must always be read from the current DB transaction.
@@ -32,15 +36,29 @@ class Database {
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;
     Chain chain;
+    std::weak_ptr<EventLog> events;
     Json configuration(PeerForks *forks = nullptr);
     Header start(const Json &spec, bool orbit_test = false, bool historical = false);
     Store state();
+    int64_t state_floor = 0, block_floor = 0, receipt_floor = 0;
+    Json prune(uint64_t retain);
+    bool body_available(const Hash &id);
+    bool receipts_available(const Hash &id);
+    void save_snapshot_objects(const Store &);
+    void stage_snapshot(const std::vector<Header> &);
+    std::optional<bytes> staged_snapshot() { return get("snap-path"); }
+    void install_snapshot(const std::vector<Header> &, size_t count, int64_t oldest,
+                          const std::function<bytes(const Hash &)> &read);
+    std::optional<bytes> bytecode(const Hash &);
     bool has(const Hash &id);
     Header header(const Hash &id);
     Block block(const Hash &id);
     bytes receipts(const Hash &id);
     bytes senders(const Block &b);
     std::optional<bytes> access_list(const Hash &id);
+    void record_bad(const Block &, const char *reason) noexcept;
+    Json bad_blocks();
+    Json block_json(const Block &, size_t encoded_size, bool full);
     History history(const Header &parent);
     // One durable boundary per verified group during bulk sync.
     void import_group(const std::function<void()> &);
@@ -71,36 +89,60 @@ struct PoolTx {
     std::vector<BlobData> blobs;
     View network() const { return wrapper.empty() ? View(raw) : View(wrapper); }
 };
+namespace wire {
+struct Queries;
+using Sessions = std::unordered_map<std::string, std::weak_ptr<Queries>>;
+} // namespace wire
 struct PeerListener;
 class Node {
     Database db;
     unsigned jobs;
-    bool fixture_mode = false;
+    bool fixture_mode = false, legacy_engine = false;
+    bool use_snap = false;
+    uint64_t snap_history = UINT64_MAX, retain_states = 0;
+    std::deque<std::pair<Hash, bool>> inclusion_status;
+    Json satisfaction(const Hash &) const;
+    Json inclusion_list();
     // A missing head comes only from a consensus forkchoice request.
     Json wanted;
     unsigned wanted_version = 0;
+    uint64_t valid_blocks = 0, reorgs = 0;
+    double block_seconds = 0;
+    static constexpr std::array<double, 11> buckets{
+        0.005, 0.010, 0.025, 0.050, 0.100, 0.250, 0.500, 1.000, 2.000, 4.000, 8.000};
+    std::array<uint64_t, buckets.size()> bucket_count{};
     int64_t sync_start = 0, sync_current = 0;
     std::optional<int64_t> sync_height;
     void import_peer_block(Block &);
     void finish_sync(const Hash &);
     struct Waiting {
         Block block;
+        std::optional<std::vector<bytes>> listed;
         size_t size;
     };
     std::deque<Waiting> waiting;
     size_t waiting_bytes = 0;
     std::deque<std::pair<Hash, Hash>> rejected;
     std::optional<Hash> invalid_ancestor(const Hash &) const;
-    Json process_payload(Block &);
+    Json process_payload(Block &, const std::optional<std::vector<bytes>> &,
+                         std::string *raw_witness = nullptr);
     void resume_payloads();
     std::deque<std::pair<std::string, Json>> pending;
     std::deque<PoolTx> pool, recent_blobs;
     size_t pool_bytes = 0, recent_count = 0;
     Hash admit(bytes, bool restore = false, const Hash *expected = nullptr, bool immediate = false);
     void recover_pool();
-    unsigned connected = 0;
-    std::string enode;
-    bytes serve_query(uint8_t code, View args);
+    unsigned connected = 0, inbound_count = 0;
+    std::unordered_set<Hash> named_peers;
+    std::weak_ptr<PeerListener> listener;
+    bool add_peer(const std::string &url, bool discovered = false);
+    Json peer_info() const;
+    wire::Sessions active_sessions;
+    std::unordered_set<Hash> tx_fetching, tx_invalid;
+    std::string enode, enr;
+    bytes serve_query(uint8_t code, View args, unsigned version);
+    bytes serve_snap(uint8_t code, View args, unsigned version);
+    bytes serve_access_lists(View hashes, uint64_t limit);
     void peer_session(const std::string &binary, const std::string &url, std::mutex &, std::stop_token,
                       int accepted = -1, View key = {});
     Json fetch_blobs(const Json &, unsigned);
@@ -109,13 +151,18 @@ class Node {
     Json transaction(const Hash &, Lookup);
     Json fees(const std::string &, const Json &);
     Json proof(const Json &);
-    Json witness(const Hash &);
+    Json witness(const Hash &, bool wire_headers);
+    std::string encode_witness(const Store &, const History &, const std::unordered_set<Hash> &);
+    Json block_access_list(const Json &, bool raw);
+    Json fill_transaction(const Json &);
+    std::shared_ptr<FilterSet> polling;
+    Json changes(RpcFilter &, const EventLog &);
     Json simulate(const Json &, bool, bool access_list = false, const Json *trace = nullptr);
     Json simulate_blocks(const Json &);
     Json trace_past(std::string_view, const Json &);
     Json bodies(const Json &, bool, unsigned);
     Json logs(const Json &);
-    Json submit(const Json &, unsigned);
+    Json submit(const Json &, unsigned, std::string *raw_witness = nullptr);
     Json choose(const Json &, unsigned);
     Json build(const Header &, const Json &, unsigned, const Json *transactions = nullptr,
                bytes extra = {}, bool commit = false);
@@ -125,21 +172,39 @@ class Node {
     Hash resolve_tag(const Json &);
 
   public:
+    void enable_pruning(uint64_t retain) { retain_states = retain; }
+    void recover_snapshot_prefix(const std::string &cache);
+    void enable_snap(uint64_t history) {
+        use_snap = true;
+        snap_history = history;
+    }
+    void allow_legacy_engine() { legacy_engine = true; }
+    void enable_testing() { fixture_mode = true; }
     explicit Node(const Json &fixture);
     Node(const Json &spec, View chain_rlp, unsigned jobs);
     Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);
     Hash submit_immediate(bytes wire) { return admit(std::move(wire), false, nullptr, true); }
     Json receipt(const Hash &hash) { return transaction(hash, Lookup::Receipt); }
     Hash sync_target() const;
-    std::shared_ptr<PeerListener> listen_peers(const std::string &, int, unsigned, std::mutex &);
+    bool initialized() { return db.header(db.tag("latest")).number > 0; }
+    std::string metrics(const std::string &prefix);
+    std::shared_ptr<PeerListener> listen_peers(const std::string &, int, unsigned, std::mutex &,
+                                               View identity = {});
     void run_peers(const std::string &binary, const std::vector<std::string> &, unsigned, std::mutex &,
-                   std::stop_token);
+                   std::stop_token, View key = {});
+    std::jthread local_discovery(const std::string &binary, const std::string &data,
+                                 const std::string &advertise, const std::vector<std::string> &seeds,
+                                 std::mutex &lock);
     void sync_from(const std::function<Block(const Hash &, const Chain &)> &);
     void sync_network(const std::string &cache, const std::string &peers, const std::string &transport,
                       std::mutex &, std::stop_token, unsigned connections);
     Json request(const std::string &method, const Json &params);
+    Json filter_request(const std::string &, const Json &, FilterSet *connection = nullptr);
+    std::vector<std::string> notifications(FilterSet &connection);
 };
 Json tx_json(View raw, const Header *header = nullptr, size_t index = 0, View senders = {});
+Json transaction_json(View raw, const Transaction &, const Header *header = nullptr, size_t index = 0);
+std::string inspect_transaction(const Json &tx);
 Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index = {});
 void reorg_case(const Json &test);
 inline constexpr auto orbit_genesis =

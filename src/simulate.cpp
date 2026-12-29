@@ -4,15 +4,109 @@
 #include <test/state/system_contracts.hpp>
 #include <test/state/bal.hpp>
 #include <test/state/precompiles.hpp>
+#include <evmone/create_address.hpp>
+#include <cstdlib>
 
 namespace eth {
+uint64_t rpc_gas_budget() {
+    static const auto limit = []() -> uint64_t {
+        auto value = std::getenv("ETHCPP_RPC_GAS_CAP");
+        if (!value)
+            return 50000000;
+        auto cap = u64(std::string{value});
+        require(cap > 0 && cap <= INT64_MAX, "invalid ETHCPP_RPC_GAS_CAP");
+        return cap;
+    }();
+    return limit;
+}
 namespace {
 using R = Revision;
 constexpr uint64_t max_blocks = 256;
-constexpr uint64_t rpc_gas_budget = 50000000;
-Json log_entries(const TransactionReceipt &receipt, const Header &h, Hash tx, size_t offset) {
+// Before EIP-7708, eth_simulateV1 can expose value movements as synthetic
+// events. Record their positions relative to ordinary logs without changing
+// the receipts, bloom, gas or state that determine the simulated block hash.
+class Transfers {
+    struct Event {
+        size_t before;
+        Address from, to;
+        uint256 value;
+    };
+    std::vector<Event> events;
+    size_t ordinary = 0;
+    std::exception_ptr error;
+    VM &vm;
+    decltype(VM::execute) previous;
+    evmc_host_interface original{};
+    static inline thread_local Transfers *active = nullptr;
+
+    void add(Address from, Address to, uint256 value) noexcept {
+        if (value == 0 || error)
+            return;
+        try {
+            events.push_back({ordinary, from, to, value});
+        } catch (...) {
+            error = std::current_exception();
+        }
+    }
+    static evmc_result call(evmc_host_context *ctx, const evmc_message *m) noexcept {
+        auto &t = *active;
+        const auto start = t.events.size(), logs = t.ordinary;
+        if (m->kind != EVMC_CALLCODE && m->kind != EVMC_DELEGATECALL)
+            t.add(to_address(m->sender), to_address(m->recipient),
+                  intx::be::unsafe::load<uint256>(m->value.bytes));
+        auto r = t.original.call(ctx, m);
+        if (r.status_code != EVMC_SUCCESS) {
+            t.events.resize(start);
+            t.ordinary = logs;
+        }
+        return r;
+    }
+    static void emit(evmc_host_context *ctx, const evmc_address *addr, const uint8_t *data, size_t size,
+                     const evmc_bytes32 topics[], size_t count) noexcept {
+        ++active->ordinary;
+        active->original.emit_log(ctx, addr, data, size, topics, count);
+    }
+    static bool destruct(evmc_host_context *ctx, const evmc_address *addr,
+                         const evmc_address *beneficiary) noexcept {
+        auto &t = *active;
+        auto balance = t.original.get_balance(ctx, addr);
+        t.add(to_address(*addr), to_address(*beneficiary),
+              intx::be::unsafe::load<uint256>(balance.bytes));
+        return t.original.selfdestruct(ctx, addr, beneficiary);
+    }
+    static evmc_result run(evmc_vm *vm, VMContext &context, const evmc_host_interface *host,
+                           evmc_host_context *ctx, Revision rev, const evmc_message *m,
+                           const uint8_t *code, size_t size) noexcept {
+        auto proxy = *host;
+        active->original = *host;
+        proxy.call = call;
+        proxy.emit_log = emit;
+        proxy.selfdestruct = destruct;
+        return active->previous(vm, context, &proxy, ctx, rev, m, code, size);
+    }
+
+  public:
+    Transfers(VM &machine, const Transaction &tx) : vm(machine), previous(vm.execute) {
+        if (tx.value)
+            add(tx.sender, tx.to ? *tx.to : compute_create_address(tx.sender, tx.nonce), tx.value);
+        active = this;
+        vm.execute = run;
+    }
+    Transfers(const Transfers &) = delete;
+    ~Transfers() {
+        vm.execute = previous;
+        active = nullptr;
+    }
+    const auto &logs() const {
+        if (error)
+            std::rethrow_exception(error);
+        return events;
+    }
+};
+Json log_entries(const TransactionReceipt &receipt, const Header &h, Hash tx, size_t offset,
+                 const std::optional<Transfers> &transfers) {
     auto logs = Json::array();
-    for (auto &l : receipt.logs) {
+    auto append = [&](const Log &l) {
         auto topics = Json::array();
         for (auto &t : l.topics)
             topics.push_back(hex_data(t));
@@ -25,8 +119,73 @@ Json log_entries(const TransactionReceipt &receipt, const Header &h, Hash tx, si
                         {"transactionIndex", qty(offset)},
                         {"logIndex", qty(logs.size())},
                         {"removed", false}});
+    };
+    size_t pos = 0;
+    if (transfers && receipt.status == EVMC_SUCCESS) {
+        constexpr auto topic =
+            0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef_bytes32;
+        for (auto &event : transfers->logs()) {
+            while (pos < event.before)
+                append(receipt.logs.at(pos++));
+            append(Log{0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee_address,
+                       bytes{intx::be::store<evmc::uint256be>(event.value)},
+                       {topic, pad_to_bytes32(event.from), pad_to_bytes32(event.to)}});
+        }
     }
+    while (pos < receipt.logs.size())
+        append(receipt.logs[pos++]);
     return logs;
+}
+// Besu's BonsaiTrieLogFactory encodes one list per address, ordered by
+// address, and one tuple per accessed slot, ordered by hashed storage key.
+// Values come from the block's boundary roots, including state overrides.
+bytes bonsai_log(Store &store, const Header &parent, const Header &h, AccessRecorder &reads) {
+    if (reads.failure)
+        std::rethrow_exception(reads.failure);
+    const bytes nil{0x80};
+    auto account = [&](const std::optional<Record> &r) {
+        return r ? rlp::encode_tuple(r->info.nonce, r->info.balance, r->storage, r->info.code_hash)
+                 : nil;
+    };
+    auto code_hash = [](const std::optional<Record> &r) {
+        return r ? r->info.code_hash : evmone::state::Account::EMPTY_CODE_HASH;
+    };
+    auto code = [&](const Hash &hash) {
+        return hash == evmone::state::Account::EMPTY_CODE_HASH ? nil : rlp::encode(store.get(hash));
+    };
+    auto value = [&](const std::optional<Record> &r, const Bytes32 &key) {
+        return r ? intx::be::load<uint256>(read_slot(store, r->storage, key)) : uint256{};
+    };
+    bytes body = rlp::encode(h.hash);
+    for (auto &[addr, keys] : reads.touched) {
+        auto old = read_account(store, parent.state_root, addr);
+        auto now = read_account(store, h.state_root, addr);
+        if (!old && !now)
+            continue;
+        auto entry = rlp::encode(addr);
+        entry += list(account(old) + account(now) + nil);
+        auto before = code_hash(old), after = code_hash(now);
+        if (before == after)
+            entry += nil;
+        else
+            entry += list(code(before) + code(after) +
+                          (after == evmone::state::Account::EMPTY_CODE_HASH ? bytes{1} : nil));
+        if (keys.empty())
+            entry += nil;
+        else {
+            std::map<Hash, Bytes32> sorted;
+            for (auto &key : keys)
+                sorted.emplace(keccak256(key.bytes), key);
+            bytes storage;
+            for (auto &[hash, key] : sorted)
+                storage += rlp::encode_tuple(hash, value(old, key), value(now, key), uint64_t{0});
+            entry += list(storage);
+        }
+        body += list(entry);
+        if (body.size() > (16u << 20))
+            throw RpcError(-32000, "simulation trie log exceeds response limit");
+    }
+    return list(body);
 }
 // A relaxed simulation permits an existing contract as the sender. Preserve
 // its actual bytecode and storage in the execution view.
@@ -67,9 +226,11 @@ Json Node::simulate_blocks(const Json &args) {
     require(args.size() == 2 && args.at(0).is_object(), "expected options and block tag");
     const auto &options = args.at(0);
     const auto &blocks = options.at("blockStateCalls");
-    require(blocks.is_array() && !blocks.empty(), "empty block state calls");
+    require(blocks.is_array() && !blocks.empty(), "empty input");
     const bool strict = options.value("validation", false);
     const bool full = options.value("returnFullTransactions", false);
+    const bool trace_transfers = options.value("traceTransfers", false);
+    const bool trie_log = options.value("returnTrieLog", false);
     auto id = resolve_tag(args.at(1));
     if (!db.has(id))
         throw RpcError(-32000, "header not found");
@@ -77,7 +238,7 @@ Json Node::simulate_blocks(const Json &args) {
     auto history = db.history(parent);
     auto store = db.state();
     auto &[vm, context] = interpreter();
-    uint64_t budget = rpc_gas_budget;
+    uint64_t budget = rpc_gas_budget();
     auto start = uint64_t(parent.number);
     auto number = start, timestamp = uint64_t(parent.timestamp);
     struct Input {
@@ -92,9 +253,14 @@ Json Node::simulate_blocks(const Json &args) {
         require(overrides.is_object(), "bad block overrides");
         auto target = overrides.contains("number") ? u64(overrides.at("number")) : number + 1;
         if (target <= number)
-            throw RpcError(-38020, "block numbers must increase");
+            throw RpcError(-38020, "Block number is invalid. Trying to add a call at block number " +
+                                       std::to_string(target) + ", while current block number is " +
+                                       std::to_string(number) + ".");
         if (target - start > max_blocks || target > INT64_MAX)
-            throw RpcError(-38026, "too many blocks");
+            throw RpcError(-38026, "Block number " + std::to_string(target) + " exceeds the limit of " +
+                                       std::to_string(start + max_blocks) +
+                                       " (header: " + std::to_string(start) +
+                                       " + MAX_BLOCK_CALL_SIZE: " + std::to_string(max_blocks) + ")");
         while (number < target) {
             require(timestamp <= UINT64_MAX - 12, "timestamp overflow");
             auto t = number + 1 == target && overrides.contains("time") ? u64(overrides.at("time"))
@@ -193,6 +359,19 @@ Json Node::simulate_blocks(const Json &args) {
         }
         auto root = scratch.commit();
         World state(store, root), initial(store, root);
+        AccessRecorder reads(state);
+        StateView &execution = trie_log ? static_cast<StateView &>(reads) : state;
+        if (trie_log && row.contains("stateOverrides")) {
+            for (auto &[address, opts] : row.at("stateOverrides").items()) {
+                if (opts.size() == size_t(opts.contains("movePrecompileToAddress")))
+                    continue;
+                auto &slots = reads.touched[fixed<Address>(unhex(address))];
+                for (auto name : {"state", "stateDiff"})
+                    if (opts.contains(name))
+                        for (auto &[key, _] : opts.at(name).items())
+                            slots.insert(fixed<Bytes32>(unhex(key)));
+            }
+        }
         BalBuilder builder;
         auto apply = [&](size_t index, const StateDiff &diff) {
             history.check();
@@ -201,9 +380,18 @@ Json Node::simulate_blocks(const Json &args) {
                 builder.record_diff(uint32_t(index), diff, initial);
                 initial.check();
             }
+            if (trie_log) {
+                for (auto &entry : diff.modified_accounts) {
+                    auto &slots = reads.touched[entry.addr];
+                    for (auto &[key, _] : entry.modified_storage)
+                        slots.insert(key);
+                }
+                for (auto &addr : diff.deleted_accounts)
+                    reads.note(addr);
+            }
             state.apply(diff);
         };
-        apply(0, system_call_block_start(state, h, hashes, h.rev, vm, context));
+        apply(0, system_call_block_start(execution, h, hashes, h.rev, vm, context));
         auto result = Json::array();
         std::vector<bytes> encoded;
         std::vector<TransactionReceipt> receipts;
@@ -217,7 +405,12 @@ Json Node::simulate_blocks(const Json &args) {
             if (!call.contains("blobVersionedHashes"))
                 call.erase("maxFeePerBlobGas");
             Header env = h;
-            auto tx = parse_call(call, env, state, false);
+            // DIFFICULTY and PREVRANDAO share the EVM context field. Keep
+            // the independent mixHash in the pre-Merge header untouched.
+            if (env.rev < R::PARIS)
+                env.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
+            std::map<size_t, Address> authorities;
+            auto tx = parse_call(call, env, state, false, &authorities);
             if (tx.nonce == UINT64_MAX)
                 throw RpcError(-32603, "nonce has max value");
             if (call.contains("nonce") && strict)
@@ -237,6 +430,13 @@ Json Node::simulate_blocks(const Json &args) {
             if (tx.max_gas_price < env.base_fee)
                 throw RpcError(-38012, "max fee per gas below base fee");
             auto wire = tx;
+            for (auto &[index, authority] : authorities) {
+                hashes.authorities.emplace(&tx.authorization_list.at(index), authority);
+                // Besu uses (v=0, r=1, s=1) for the simulated transaction hash.
+                // Execution uses the explicit address and an invalid signature.
+                auto &auth = wire.authorization_list.at(index);
+                auth.r = auth.s = 1;
+            }
             if (call.contains("nonce"))
                 wire.nonce = u64(call.at("nonce"));
             block.txs.push_back(rlp_encode(wire));
@@ -246,15 +446,24 @@ Json Node::simulate_blocks(const Json &args) {
             auto checked = validate_transaction(view, env, tx, h.rev, regular, state_left,
                                                 max_blob_gas_per_block(rules.blob));
             state.check();
-            if (auto e = std::get_if<std::error_code>(&checked))
+            if (auto e = std::get_if<std::error_code>(&checked)) {
+                if (e->message().find("INVALID_CHAINID") != std::string::npos)
+                    throw RpcError(-32000, "transaction was meant for chain id " +
+                                               std::to_string(tx.chain_id) + " and not this chain id " +
+                                               std::to_string(h.chain_id));
                 simulation_error(*e);
+            }
             auto props = std::get<TransactionProperties>(checked);
             if (!strict && h.rev >= R::AMSTERDAM) {
                 // No regular-gas cap in relaxed RPC execution.
                 props.execution_gas_limit += props.state_gas_limit;
                 props.state_gas_limit = 0;
             }
-            auto receipt = transition(state, env, hashes, tx, h.rev, vm, context, props);
+            std::optional<Transfers> transfers;
+            if (trace_transfers && h.rev < R::AMSTERDAM)
+                transfers.emplace(vm, tx);
+            auto receipt = transition(execution, env, hashes, tx, h.rev, vm, context, props);
+            hashes.authorities.clear();
             apply(block.txs.size(), receipt.state_diff);
             budget -= uint64_t(receipt.gas_used);
             regular -= receipt.block_gas_used - receipt.state_gas_used;
@@ -268,7 +477,8 @@ Json Node::simulate_blocks(const Json &args) {
                           {"maxUsedGas", qty(hashes.peak)},
                           {"status", ok ? "0x1" : "0x0"},
                           {"returnData", ok ? hex_data(receipt.output) : "0x"},
-                          {"logs", log_entries(receipt, h, digest(block.txs.back()), receipts.size())}};
+                          {"logs", log_entries(receipt, h, digest(block.txs.back()), receipts.size(),
+                                               transfers)}};
             for (auto &log : entry["logs"])
                 log["logIndex"] = qty(log_index++);
             if (ok && !tx.to) {
@@ -302,13 +512,13 @@ Json Node::simulate_blocks(const Json &args) {
                       : h.rev < R::PETERSBURG ? 3
                                               : 2) *
                      1000000000000000000ULL;
-        apply(end, finalize(state, h.rev, h.coinbase, reward, h.ommers, h.withdrawals));
+        apply(end, finalize(execution, h.rev, h.coinbase, reward, h.ommers, h.withdrawals));
         if (h.rev >= R::PRAGUE) {
             auto deposits = collect_deposit_requests(receipts);
             require(deposits.has_value(), "invalid deposits");
             std::vector<Requests> requests;
             requests.push_back(std::move(*deposits));
-            auto system = system_call_block_end(state, h, hashes, h.rev, vm, context);
+            auto system = system_call_block_end(execution, h, hashes, h.rev, vm, context);
             if (auto error = std::get_if<std::error_code>(&system))
                 throw RpcError(-32000, error->message());
             auto &after = std::get<RequestsResult>(system);
@@ -327,6 +537,8 @@ Json Node::simulate_blocks(const Json &args) {
         h.withdrawal_root = withdrawal_root(h.withdrawals);
         h.hash = digest(h.encode());
         Json response = h.json();
+        if (trie_log)
+            response["trieLog"] = hex_data(bonsai_log(store, parent, h, reads));
         response["uncles"] = Json::array();
         response["size"] = qty(block.encode().size());
         if (h.rev >= R::SHANGHAI) {

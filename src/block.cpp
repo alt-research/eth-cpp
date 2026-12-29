@@ -10,6 +10,9 @@ Hash transaction_id(View raw) {
     return digest(raw);
 }
 void Chain::test_schedule(const Json &cfg) {
+    // Early Amsterdam fixtures predate EIP-7843. This flag is read
+    // exclusively on the historical test path, never from live chains.
+    test_pre_slot_headers = cfg.value("testPreSlotHeaders", false);
     // Historic fixture chains can use fork-specific EIP-7840 schedules.
     if (cfg.contains("blobSchedule")) {
         const auto &blobs = cfg.at("blobSchedule");
@@ -175,8 +178,11 @@ bytes Header::encode() const {
         append(blob_gas_used.value(), excess_blob_gas.value(), parent_beacon_block_root);
     if (rev >= R::PRAGUE)
         append(requests);
-    if (rev >= R::AMSTERDAM)
-        append(bal, slot_number.value());
+    if (rev >= R::AMSTERDAM) {
+        append(bal);
+        if (!pre_slot_header)
+            append(slot_number.value());
+    }
     return list(b);
 }
 static int64_t narrow(uint64_t x) {
@@ -208,8 +214,12 @@ Header Header::decode(View raw, const Chain &c) {
                 "blob header");
     if (h.rev >= R::PRAGUE)
         require(rlp::decode(v, h.requests), "requests hash");
-    if (h.rev >= R::AMSTERDAM)
-        require(rlp::decode_multi(v, h.bal, h.slot_number.emplace()), "Amsterdam header");
+    if (h.rev >= R::AMSTERDAM) {
+        require(rlp::decode(v, h.bal), "Amsterdam header");
+        h.pre_slot_header = c.test_pre_slot_headers && v.empty();
+        if (!h.pre_slot_header)
+            require(rlp::decode(v, h.slot_number.emplace()), "Amsterdam slot number");
+    }
     require(v.empty() && h.nonce.size() == 8, "malformed header tail");
     h.hash = digest(raw);
     return h;
@@ -293,7 +303,8 @@ Json Header::json() const {
         j["requestsHash"] = hex_data(requests);
     if (rev >= R::AMSTERDAM) {
         j["blockAccessListHash"] = hex_data(bal);
-        j["slotNumber"] = qty(*slot_number);
+        if (!pre_slot_header)
+            j["slotNumber"] = qty(*slot_number);
     }
     return j;
 }
@@ -370,7 +381,10 @@ Block Block::payload(const Json &params, const Chain &c, unsigned version) {
                     : h.rev >= R::CANCUN   ? 3
                     : h.rev >= R::SHANGHAI ? 2
                                            : 1;
-    require(version == want && params.size() == (want >= 4   ? 4
+    if (version == 6 && want == 5 && c.at(h.timestamp).bogota)
+        want = 6;
+    require(version == want && params.size() == (want == 6   ? 5
+                                                 : want >= 4   ? 4
                                                  : want == 3 ? 3
                                                              : 1),
             "wrong payload version or arity");

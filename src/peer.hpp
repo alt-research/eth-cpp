@@ -7,6 +7,7 @@
 #include <chrono>
 #include <csignal>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <poll.h>
 #include <spawn.h>
@@ -19,6 +20,9 @@ extern char **environ;
 namespace eth::wire {
 using Clock = std::chrono::steady_clock;
 constexpr size_t max_message = 10 << 20;
+// Local IPC codes. The transport maps SNAP to the wire offset for the negotiated ETH version.
+constexpr uint8_t snap_base = 0x20;
+constexpr uint8_t negotiated = 254;
 constexpr auto timeout = std::chrono::seconds(20);
 
 // A separate, replaceable RLPx transport handles key management, Snappy,
@@ -37,7 +41,7 @@ class Transport {
                 continue;
             require(ready > 0, "peer timeout");
             auto n = sending ? write(fd, data, size) : read(fd, data, size);
-            if (n < 0 && errno == EINTR)
+            if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
                 continue;
             require(n > 0, "peer closed");
             size -= n;
@@ -46,13 +50,17 @@ class Transport {
     }
 
   public:
-    Transport(const std::string &binary, const std::string &node, int accepted = -1) {
+    Transport(const std::string &binary, const std::string &node, int accepted = -1,
+              unsigned max_snapshot = 2, bool local_node = false) {
         // In concurrent downloads no transport may inherit another session's pipes.
         static std::mutex spawn_lock;
         std::lock_guard lock(spawn_lock);
         int sockets[2];
         require(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "socketpair");
-        if (fcntl(sockets[0], F_SETFD, FD_CLOEXEC) == -1 ||
+        // A large write can block after POLLOUT if the remote stops reading.
+        // Only the C++ end is nonblocking so transfers honor the deadline.
+        if (fcntl(sockets[0], F_SETFL, O_NONBLOCK) == -1 ||
+            fcntl(sockets[0], F_SETFD, FD_CLOEXEC) == -1 ||
             fcntl(sockets[1], F_SETFD, FD_CLOEXEC) == -1) {
             close(sockets[0]);
             close(sockets[1]);
@@ -61,7 +69,9 @@ class Transport {
         posix_spawn_file_actions_t actions;
         auto e = posix_spawn_file_actions_init(&actions);
         if (!e) {
-            char *args[]{const_cast<char *>(binary.c_str()), const_cast<char *>(node.c_str()), nullptr};
+            char *args[]{const_cast<char *>(binary.c_str()), const_cast<char *>(node.c_str()),
+                         const_cast<char *>(local_node ? "--mux-node" :
+                                            max_snapshot == 1 ? "--mux-one" : "--mux"), nullptr};
             e = posix_spawn_file_actions_addclose(&actions, sockets[0]) ||
                 posix_spawn_file_actions_adddup2(&actions, sockets[1], STDIN_FILENO) ||
                 posix_spawn_file_actions_adddup2(&actions, sockets[1], STDOUT_FILENO) ||
@@ -80,16 +90,31 @@ class Transport {
     Transport(const Transport &) = delete;
     ~Transport() {
         close(fd);
+        if (pid < 0)
+            return;
         kill(pid, SIGTERM);
         while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
         }
     }
     void send(uint8_t code, bytes data) {
+        require(data.size() <= max_message, "oversized outgoing peer packet");
         auto until = Clock::now() + timeout;
         uint8_t frame[5]{code};
         intx::be::unsafe::store(frame + 1, uint32_t(data.size()));
         transfer(frame, 5, true, until);
         transfer(data.data(), data.size(), true, until);
+    }
+    void disconnect(uint8_t reason) {
+        // Give the helper a bounded opportunity to flush the Disconnect.
+        send(253, bytes{reason});
+        shutdown(fd, SHUT_WR);
+        for (int i = 0; i < 25; ++i) {
+            if (waitpid(pid, nullptr, WNOHANG) == pid) {
+                pid = -1;
+                return;
+            }
+            usleep(2000);
+        }
     }
     bool ready(int millis) {
         pollfd p{fd, POLLIN, 0};
@@ -108,13 +133,13 @@ class Transport {
         transfer(data.data(), length, false, until);
         return {frame[0], std::move(data)};
     }
-    bytes receive(uint8_t expected) {
+    bytes receive(uint8_t expected, unsigned version = 69) {
         auto until = Clock::now() + timeout;
         for (int packets = 0; packets < 256; ++packets) {
             auto [code, data] = read_packet(until);
             if (code == expected)
                 return data;
-            require(expected != 0, "expected status first");
+            require(expected != 0 && expected != negotiated, "expected peer handshake first");
             switch (code) {
             case 2:
             case 8:
@@ -123,12 +148,34 @@ class Transport {
             case 3:
             case 5:
             case 9:
-            case 15: {
+            case 15:
+            case 18:
+            case snap_base:
+            case snap_base + 2:
+            case snap_base + 4:
+            case snap_base + 6:
+            case snap_base + 8: {
                 // A downloader doesn't serve data. Send a well-formed empty reply.
                 auto v = single_list(data);
                 uint64_t id;
                 require(rlp::decode(v, id), "malformed remote request");
-                send(code + 1, list(rlp::encode(id) + list({})));
+                bytes reply = rlp::encode(id);
+                if (code == 15 && version >= 70)
+                    reply += rlp::encode(uint64_t{0});
+                if (code == snap_base || code == snap_base + 2)
+                    reply += list({});
+                bytes items;
+                if (code == 18 || code == snap_base + 8) {
+                    auto hashes = take(v);
+                    require(hashes.is_list, "expected BAL hashes");
+                    auto rest = hashes.payload;
+                    while (!rest.empty() && items.size() < 1024) {
+                        Hash hash;
+                        require(rlp::decode(rest, hash), "invalid BAL hash");
+                        items += uint8_t{0x80};
+                    }
+                }
+                send(code + 1, list(reply + list(items)));
                 break;
             }
             default:
@@ -139,14 +186,81 @@ class Transport {
     }
 };
 
+// Active sessions keep one socket reader. The sync worker can issue one
+// request at a time without opening a competing connection to the same node.
+struct Queries {
+    // Node mutex protects the latest advertised range.
+    uint64_t last = 0;
+    std::optional<Hash> remote;
+    Json info;
+    struct Call {
+        uint8_t code;
+        bytes fields;
+        std::promise<bytes> response;
+    };
+    std::mutex mutex;
+    std::optional<Call> queued;
+    bool closed = false;
+
+    void close() {
+        std::lock_guard lock(mutex);
+        closed = true;
+        queued.reset();
+    }
+    std::optional<Call> pop() {
+        std::lock_guard lock(mutex);
+        return std::exchange(queued, std::nullopt);
+    }
+    bytes query(uint8_t code, bytes fields) {
+        std::future<bytes> result;
+        {
+            std::lock_guard lock(mutex);
+            require(!closed && !queued, "peer busy or closed");
+            result = queued.emplace(Call{code, std::move(fields), {}}).response.get_future();
+        }
+        require(result.wait_for(std::chrono::seconds(4)) == std::future_status::ready,
+                "peer request timeout");
+        try {
+            return result.get();
+        } catch (const std::future_error &) {
+            throw Invalid("peer closed during sync");
+        }
+    }
+};
+
 struct Peer {
     Transport transport;
+    std::optional<Hash> remote;
+    std::string client_name;
+    unsigned version = 0, snapshot = 0;
     uint64_t request = 0;
+    uint64_t first = 0, last = 0;
+    Hash head{};
     Peer(const std::string &binary, const std::string &url, const Header &genesis, uint64_t network,
-         const Header *tip = nullptr, int accepted = -1, View key = {}, const PeerForks &forks = {})
-        : transport(binary, url, accepted) {
-        if (accepted >= 0)
+         const Header *tip = nullptr, int accepted = -1, View key = {}, const PeerForks &forks = {},
+         unsigned max_snapshot = 2, const std::function<bool(View)> &accept_peer = {},
+         uint64_t earliest = 0, bool local_node = false)
+        : transport(binary, url, accepted, max_snapshot, local_node) {
+        if (accepted >= 0 || local_node)
             transport.send(255, bytes{key});
+        auto caps = transport.receive(negotiated);
+        require((local_node ? (caps.size() >= 66 && caps.size() <= 2114) :
+                              caps.size() == (accepted >= 0 ? 66u : 2u)) &&
+                    caps[0] >= 69 && caps[0] <= 71 && caps[1] <= max_snapshot,
+                "invalid negotiated versions");
+        if (local_node) {
+            remote = digest(View{caps}.substr(2, 64));
+            client_name.assign(reinterpret_cast<const char *>(caps.data() + 66), caps.size() - 66);
+            require(std::all_of(client_name.begin(), client_name.end(), [](unsigned char ch) {
+                return ch >= 32 && ch < 127;
+            }), "invalid client name");
+        }
+        if (accepted >= 0 && accept_peer && !accept_peer(View{caps}.substr(2, 64))) {
+            transport.disconnect(4);
+            throw Invalid("inbound session limit");
+        }
+        version = caps[0];
+        snapshot = caps[1];
         // Offline Orbit fetches have a genesis-active fork schedule.
         auto fork = forks.current;
         if (fork.empty()) {
@@ -154,16 +268,17 @@ struct Peer {
             intx::be::unsafe::store(sum.data(), uint32_t(crc32(0, genesis.hash.bytes, 32)));
             fork = rlp::encode_tuple(sum, uint64_t{0});
         }
-        auto status = rlp::encode(uint64_t{69}) + rlp::encode(network) + rlp::encode(genesis.hash) +
-                      fork + rlp::encode(uint64_t{0}) + rlp::encode(uint64_t(tip ? tip->number : 0)) +
+        auto status = rlp::encode(uint64_t{version}) + rlp::encode(network) +
+                      rlp::encode(genesis.hash) + fork + rlp::encode(earliest) +
+                      rlp::encode(uint64_t(tip ? tip->number : 0)) +
                       rlp::encode(tip ? tip->hash : genesis.hash);
         transport.send(0, list(status));
         auto raw = transport.receive(0);
         auto body = single_list(raw);
-        uint64_t version, id, first, last;
-        Hash chain{}, head{};
-        require(rlp::decode_multi(body, version, id, chain) && version == 69 && id == network &&
-                    chain == genesis.hash,
+        uint64_t remote_version, id;
+        Hash chain{};
+        require(rlp::decode_multi(body, remote_version, id, chain) && remote_version == version &&
+                    id == network && chain == genesis.hash,
                 "incompatible peer chain or fork");
         auto remote = take(body).raw;
         require(remote == View(fork) || std::any_of(forks.compatible.begin(), forks.compatible.end(),
@@ -172,16 +287,42 @@ struct Peer {
         require(rlp::decode_multi(body, first, last, head) && body.empty() && first <= last &&
                     head != Hash{},
                 "invalid peer range");
-        std::cerr << "eth/69 peer " << url.substr(0, 20) << "... range " << first << "-" << last
-                  << "\n";
+        std::cerr << "eth/" << version << " snap/" << snapshot << " peer " << url.substr(0, 20)
+                  << "... range " << first << "-" << last << "\n";
     }
-    bytes query(uint8_t code, bytes request_body) {
+    bytes exchange(uint8_t code, bytes request_body) {
         transport.send(code, list(rlp::encode(++request) + request_body));
-        auto raw = transport.receive(code + 1);
+        auto raw = transport.receive(code + 1, version);
         auto body = single_list(raw);
         uint64_t reply;
         require(rlp::decode(body, reply) && reply == request, "wrong eth request ID");
-        auto items = single_list(body);
+        return bytes{body};
+    }
+    // Returns concatenated RLP fields following the response request ID.
+    bytes snap_query(uint8_t code, bytes fields) {
+        require(snapshot && (code == 0 || code == 2 || code == 4 || (code == 6 && snapshot == 1) ||
+                             (code == 8 && snapshot == 2)),
+                "unsupported snap request");
+        return exchange(snap_base + code, std::move(fields));
+    }
+    // Returns the concatenated RLP block receipt lists.
+    bytes receipts(bytes hashes, uint64_t first_receipt, bool &incomplete) {
+        require(version >= 70 || !first_receipt, "peer does not support partial receipts");
+        if (version >= 70)
+            hashes = rlp::encode(first_receipt) + hashes;
+        auto raw = exchange(15, std::move(hashes));
+        View fields = raw;
+        uint64_t flag = 0;
+        if (version >= 70)
+            require(rlp::decode(fields, flag) && flag <= 1, "invalid partial receipts flag");
+        incomplete = flag;
+        auto items = single_list(fields);
+        require(!items.empty(), "peer lacks requested receipts");
+        return bytes{items};
+    }
+    bytes query(uint8_t code, bytes request_body) {
+        auto raw = exchange(code, std::move(request_body));
+        auto items = single_list(raw);
         require(!items.empty(), "peer lacks requested data");
         return bytes{items};
     }

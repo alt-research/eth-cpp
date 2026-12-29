@@ -30,22 +30,53 @@ def main(client, helper, root):
             config = query("eth_config")["current"]
             genesis = query("eth_getBlockByNumber", "earliest", False)["hash"]
             raw = data(query("debug_getRawHeader", "latest"))
-            for _ in range(2):
+            for extra, eth, snap in [([], 69, 0), (["--mux-one"], 71, 1), (["--mux"], 71, 2)]:
+                # Dial with the single-protocol, snap/1-only and full transports.
                 parent, child = socket.socketpair()
-                with parent, child, subprocess.Popen([helper, url], stdin=child, stdout=child) as dialer:
+                with parent, child, subprocess.Popen([helper, url, *extra], stdin=child, stdout=child) as dialer:
                     child.close()
                     parent.settimeout(10)
                     try:
+                        if extra:
+                            assert receive(parent, 254) == bytes((eth, snap))
                         status = receive(parent, 0)
                         _, fields, rest = take(status)
                         assert not rest
-                        assert fields.startswith(integer(69) + integer(int(config["chainId"], 16)) +
+                        assert fields.startswith(integer(eth) + integer(int(config["chainId"], 16)) +
                                                  encode(data(genesis)) +
                                                  group(encode(data(config["forkId"])), integer(0)))
                         send(parent, 0, status)
                         await_value(lambda: query("net_peerCount"), "0x1")
                         send(parent, 3, group(integer(12), group(integer(60), integer(1), integer(0), integer(0))))
                         assert receive(parent, 4) == group(integer(12), group(raw))
+                        if snap:
+                            state = data(query("eth_getBlockByNumber", "latest", False)["stateRoot"])
+                            zero, limit = encode(bytes(32)), encode(b"\xff" * 32)
+                            # Zero soft limit still returns the first account and
+                            # both edge proofs. GetTrieNodes must agree on the root.
+                            send(parent, 0x20, group(integer(13), encode(state), zero, limit, integer(0)))
+                            _, reply, rest = take(receive(parent, 0x21))
+                            reqid, _, reply = take(reply)
+                            assert not rest and reqid == integer(13)
+                            _, accounts, reply = take(reply)
+                            _, account, rest = take(accounts)
+                            assert account and not rest
+                            _, proof, rest = take(reply)
+                            assert proof and not rest
+                            _, root_node, _ = take(proof)
+                            if snap == 1:
+                                paths = group(group(b"\x00"))
+                                send(parent, 0x26, group(integer(14), encode(state), paths, integer(256)))
+                                assert receive(parent, 0x27) == group(integer(14), group(encode(root_node)))
+                            else:
+                                # BAL replies use the same positional RLP as ETH/71.
+                                send(parent, 18, group(integer(15), group(zero)))
+                                send(parent, 0x28, group(integer(15), group(zero), integer(256)))
+                                missing = group(integer(15), group(encode(b"")))
+                                assert receive(parent, 19) == missing
+                                assert receive(parent, 0x29) == missing
+                            send(parent, 0x20, group(integer(16), zero, zero, limit, integer(256)))
+                            assert receive(parent, 0x21) == group(integer(16), group(), group())
                     finally:
                         dialer.terminate()
                 await_value(lambda: query("net_peerCount"), "0x0")

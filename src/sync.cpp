@@ -1,8 +1,10 @@
 #include "peer.hpp"
+#include "snap_sync.hpp"
 #include <atomic>
 #include <charconv>
 #include <filesystem>
 #include <span>
+#include <thread>
 #include <sstream>
 namespace eth {
 namespace {
@@ -21,6 +23,9 @@ struct Download {
     std::mutex *db_lock = nullptr;
     std::stop_token stop{};
     PeerForks forks{};
+    unsigned max_snapshot = 2;
+    const wire::Sessions *sessions = nullptr;
+    std::shared_ptr<wire::Queries> active{};
     std::unique_lock<std::mutex> guard() const {
         if (stop.stop_requested())
             throw Missing("sync stopped");
@@ -34,19 +39,37 @@ struct Download {
             return {};
         return db.header(id);
     }
-    template <class F> void attempt(F action) {
-        while (current || next < peers.size()) {
+    template <bool reuse = false, class F> void attempt(F action) {
+        while (current || active || next < peers.size()) {
             if (stop.stop_requested())
                 throw Missing("sync stopped");
             try {
-                if (!current)
-                    current = std::make_unique<Peer>(binary, peers[next++], genesis, db.chain.id,
-                                                     nullptr, -1, View{}, forks);
+                if (!current && !active) {
+                    auto &url = peers[next++];
+                    if (reuse && sessions) {
+                        auto lock = guard();
+                        auto it = sessions->find(url);
+                        if (it != sessions->end())
+                            active = it->second.lock();
+                    }
+                    if (!active && url.starts_with("inbound:"))
+                        continue;
+                    if (!active)
+                        current = std::make_unique<Peer>(binary, url, genesis, db.chain.id, nullptr,
+                                                         -1, View{}, forks, max_snapshot);
+                }
+                if constexpr (reuse) {
+                    if (active) {
+                        action(*active);
+                        return;
+                    }
+                }
                 action(*current);
                 return;
             } catch (const Invalid &err) {
                 std::cerr << "switching peer (" << err.what() << ")\n";
                 current.reset();
+                active.reset();
             }
         }
         throw Missing("no remaining peers for missing blocks");
@@ -92,9 +115,18 @@ struct Download {
                 --height;
                 continue;
             }
-            attempt([&](Peer &peer) {
+            attempt<true>([&](auto &peer) {
                 auto n = height < 0 ? 1 : std::min<uint64_t>(height, 192);
-                auto data = peer.query(3, rlp::encode_tuple(id, n, uint64_t{0}, uint64_t{1}));
+                auto request = rlp::encode_tuple(id, n, uint64_t{0}, uint64_t{1});
+                auto data = peer.query(3, request);
+                // Keep verified progress across intermittent empty replies from
+                // the sole live session. Always prefer another peer if available.
+                for (unsigned retry = 0; active && data.empty() && next == peers.size() &&
+                                         retry < 16 && !stop.stop_requested(); ++retry) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    data = peer.query(3, request);
+                }
+                require(!data.empty(), "empty header reply");
                 View items{data};
                 while (!items.empty()) {
                     require(n-- > 0, "too many headers");
@@ -128,12 +160,13 @@ struct Download {
                 ++i;
                 continue;
             }
-            attempt([&](Peer &peer) {
+            attempt<true>([&](auto &peer) {
                 bytes hashes;
                 auto end = i;
                 while (end < path.size() && end - i < 64 && !fs::exists(file(path[end].hash)))
                     hashes += rlp::encode(path[end++].hash);
                 auto data = peer.query(5, list(hashes));
+                require(!data.empty(), "empty body reply");
                 View bodies{data};
                 while (!bodies.empty()) {
                     require(i < end, "too many bodies");
@@ -159,21 +192,24 @@ struct Download {
     // state, in chain order, after each body has passed the root checks.
     void bodies(std::span<const Header> path, size_t connections) {
         constexpr size_t chunk = 64;
-        auto first = current ? next - 1 : next;
+        auto first = current || active ? next - 1 : next;
         auto workers = std::min({connections, peers.size() - first, (path.size() + chunk - 1) / chunk});
         if (workers < 2) {
             fetch(path);
             current.reset();
+            active.reset();
             return;
         }
         std::atomic_size_t cursor{};
         std::atomic_bool incomplete{};
         parallel_for(workers, unsigned(workers), [&](size_t t) {
-            Download worker{db, genesis, cache, binary, {}, 0, {}, db_lock, stop, forks};
+            Download worker{db, genesis, cache, binary, {}, 0, {}, db_lock, stop, forks,
+                            max_snapshot, sessions};
             for (auto i = first + t; i < peers.size(); i += workers)
                 worker.peers.push_back(peers[i]);
-            if (!t && current) {
+            if (!t && (current || active)) {
                 worker.current = std::move(current);
+                worker.active = std::move(active);
                 worker.next = 1;
             }
             try {
@@ -242,6 +278,32 @@ void Node::sync_from(const std::function<Block(const Hash &, const Chain &)> &so
         import_peer_block(*it);
     finish_sync(target);
 }
+void Node::recover_snapshot_prefix(const std::string &cache) {
+    if (use_snap || initialized() || db.state_floor)
+        return;
+    auto staged = db.staged_snapshot();
+    if (!staged)
+        return;
+    require(staged->size() % 32 == 0, "corrupt snapshot plan");
+    auto parent = db.header(db.canonical(0));
+    Download dl{db, parent, cache, {}, {}, 0, {}};
+    View path{*staged};
+    while (!path.empty()) {
+        auto id = fixed<Hash>(path.substr(0, 32));
+        path.remove_prefix(32);
+        if (!fs::exists(dl.file(id)))
+            break;
+        auto b = Block::decode(dl.read_block(id), db.chain);
+        require(b.h.hash == id && b.h.parent_hash == parent.hash, "bad snapshot cache branch");
+        import_peer_block(b);
+        parent = b.h;
+    }
+    if (parent.number) {
+        db.choose(parent, db.tag("safe"), db.tag("finalized"));
+        pool_remove();
+        std::cerr << "re-executed cached snapshot prefix through " << parent.number << "\n";
+    }
+}
 void Node::sync_network(const std::string &cache, const std::string &peers, const std::string &binary,
                         std::mutex &lock, std::stop_token stop, unsigned connections) {
     std::unique_lock guard(lock);
@@ -250,10 +312,43 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         return;
     Download dl{db, db.header(db.canonical(0)), cache, binary, {}, 0, {}, &lock, stop};
     db.configuration(&dl.forks);
+    const bool bootstrap = use_snap && !db.state_floor && !initialized();
+    if (bootstrap)
+        dl.max_snapshot = 1;
+    else {
+        dl.sessions = &active_sessions;
+        if (peers.empty()) {
+            // Prefer sessions advertising newer data. Ranges are only
+            // scheduling hints. The forkchoice hash still binds every result.
+            std::vector<std::pair<uint64_t, std::string>> candidates;
+            for (auto &[name, session] : active_sessions)
+                if (auto active = session.lock())
+                    candidates.emplace_back(active->last, name);
+            std::sort(candidates.begin(), candidates.end(), [](auto &a, auto &b) {
+                if (a.first != b.first)
+                    return a.first > b.first;
+                return a.second.starts_with("inbound:") < b.second.starts_with("inbound:");
+            });
+            for (auto &[last, name] : candidates)
+                dl.peers.push_back(name);
+            // For a live session, reuse the channel that served the headers.
+            // Other sessions remain available on a failed request.
+            connections = 1;
+        }
+    }
+    // A newPayload received before its parent is already buffered. Its
+    // own block and inclusion list must go through normal payload validation.
+    auto anchor = target;
+    for (auto &item : waiting)
+        if (item.block.h.hash == target) {
+            anchor = item.block.h.parent_hash;
+            break;
+        }
     guard.unlock();
     fs::create_directories(cache);
-    dl.peers = wire::peer_list(peers);
-    auto path = dl.headers(-1, target);
+    if (!peers.empty())
+        dl.peers = wire::peer_list(peers);
+    auto path = dl.headers(-1, anchor);
     {
         std::lock_guard read(lock);
         if (sync_target() == Hash{})
@@ -267,8 +362,42 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             sync_current = path.front().number - 1;
         }
     }
-    dl.bodies(path, connections);
-    for (auto &h : path) {
+    constexpr size_t tail = 64;
+    const size_t pivot = bootstrap && path.size() > tail && path.front().number == 1
+                             ? path.size() - tail
+                             : 0;
+    const size_t first = pivot > snap_history ? pivot - snap_history - 1 : 0;
+    if (pivot) {
+        auto &h = path[pivot - 1];
+        auto pages = fs::path(cache).parent_path() / "snap" / hex_data(h.state_root);
+        dl.attempt([&](wire::Peer &peer) {
+            fetch_snapshot(peer, h.state_root, pages, stop, [&](const Store &objects) {
+                std::lock_guard write(lock);
+                if (sync_target() != target)
+                    throw Missing("superseded snapshot target");
+                db.save_snapshot_objects(objects);
+            });
+        });
+        if (!first) {
+            std::lock_guard write(lock);
+            if (sync_target() != target || stop.stop_requested())
+                return;
+            db.stage_snapshot(path);
+        }
+        // Reuse the Snap session. A single remote may not accept two dials.
+        dl.fetch(std::span(path).subspan(first));
+        std::lock_guard write(lock);
+        if (sync_target() != target || stop.stop_requested())
+            return;
+        db.install_snapshot(path, pivot, first ? path[first].number : 0,
+                            [&](auto hash) { return dl.read_block(hash); });
+        sync_current = h.number;
+        std::cerr << "verified snapshot at " << h.number << " " << hex_data(h.state_root) << "\n";
+        std::error_code ignored;
+        fs::remove_all(pages, ignored);
+    } else
+        dl.bodies(path, connections);
+    for (auto &h : std::span(path).subspan(pivot)) {
         if (stop.stop_requested())
             return;
         auto b = Block::decode(dl.read_block(h.hash), db.chain);
@@ -281,7 +410,9 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             sync_current = h.number;
     }
     guard.lock();
-    finish_sync(target);
+    resume_payloads();
+    if (sync_target() == target && db.has(target))
+        finish_sync(target);
 }
 // Post-import check in one read-only SQLite snapshot. This verifies the
 // persisted canonical indexes and commitments. Full execution is done on

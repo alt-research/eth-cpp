@@ -1,7 +1,7 @@
 #include "node.hpp"
 
 namespace eth {
-Node::Node(const Json &test) : db(":memory:"), jobs(1) {
+Node::Node(const Json &test) : db(":memory:"), jobs(1), legacy_engine(true) {
     db.chain = Chain::fixture(test);
     Block genesis;
     genesis.h = Header::from_json(test.at("genesisBlockHeader"), db.chain);

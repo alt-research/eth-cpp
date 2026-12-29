@@ -19,16 +19,37 @@ p.add_argument("--rpc", required=True, type=loopback)
 p.add_argument("--genesis", required=True)
 p.add_argument("--data", required=True)
 p.add_argument("--listen")
+p.add_argument("--public")
 p.add_argument("--peers")
+p.add_argument("--testing", choices=["on","off"])
+p.add_argument("--hosts")
+p.add_argument("--sync", choices=["full", "snap"])
+p.add_argument("--history", type=int)
 args = p.parse_args()
 program = os.environ["ETH_CPP"]
 cmd = [program, "serve", "--genesis", args.genesis, "--data", args.data,
-       "--port", args.engine, "--rpc-port", args.rpc]
+       "--port", args.engine, "--rpc-port", args.rpc, "--legacy-engine"]
+cmd.extend(["--metrics-prefix", "eth_rattle_"])
+if args.sync:
+    cmd.extend(["--sync", args.sync])
+if args.history is not None:
+    cmd.extend(["--history", str(args.history)])
+if args.hosts:
+    cmd.extend(["--hosts", args.hosts])
+if args.testing == "on":
+    cmd.append("--testing")
 if args.listen or args.peers:
     cmd.extend(["--transport", os.environ["ETHCPP_RLPX"]])
 if args.listen:
+    cmd.append("--allow-loopback-admin")
     cmd.extend(["--p2p-port", "0" if args.listen == "127.0.0.1:0" else loopback(args.listen)])
-if args.peers:
+if args.listen and args.sync != "snap":
+    cmd.append("--local-discovery")
+    if args.public:
+        cmd.extend(["--advertise", args.public])
+    for seed in args.peers.split(",") if args.peers else []:
+        cmd.extend(["--local-seed", seed])
+elif args.peers:
     nodes = args.peers.split(",")
     if any(urlsplit(x).scheme != "enode" or urlsplit(x).hostname != "127.0.0.1" for x in nodes):
         p.error("peer tests require loopback enodes")

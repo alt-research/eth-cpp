@@ -19,6 +19,7 @@ struct Chain {
     std::vector<std::pair<uint64_t, Revision>> schedule{};
     std::optional<uint64_t> bogota{};
     bool legacy_queues = false;
+    bool test_pre_slot_headers = false;
     std::map<uint64_t, BlobParams> test_blob_schedule{};
     void test_schedule(const Json &config);
     Revision revision(uint64_t time, uint64_t number) const;
@@ -33,6 +34,7 @@ struct Header : BlockInfo {
     BloomFilter bloom{};
     bytes nonce = bytes(8, 0);
     Revision rev = Revision::PARIS;
+    bool pre_slot_header = false;
     bytes encode() const;
     static Header decode(View, const Chain &);
     static Header from_json(const Json &, const Chain &);
@@ -77,6 +79,7 @@ struct Result {
     bytes senders; // Packed 20-byte addresses for the optional historical RPC index.
     std::vector<Requests> requests;
     bytes bal;
+    uint64_t regular_gas_used = 0, state_gas_used = 0;
 };
 Hash withdrawal_root(const std::vector<Withdrawal> &rows);
 void validate_header(const Header &, const Header &, const Chain &);

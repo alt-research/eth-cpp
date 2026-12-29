@@ -5,15 +5,19 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
     auto &world = reads.base;
     const bool diff = cfg.value("diffMode", false), empty = cfg.value("includeEmpty", false),
                code = !cfg.value("disableCode", false), storage = !cfg.value("disableStorage", false);
+    require(!diff || !empty, "cannot use diffMode with includeEmpty");
     auto pre = Json::object(), post = Json::object();
-    std::set<Address> written;
+    std::set<Address> written, removed;
+    if (diff)
+        for (auto &addr : changes.deleted_accounts)
+            if (reads.destructed.contains(addr))
+                removed.insert(addr);
     for (auto &m : changes.modified_accounts) {
         written.insert(m.addr);
-        auto &keys = reads.touched[m.addr];
         for (auto &[k, v] : m.modified_storage)
-            keys.insert(k);
+            reads.touched[m.addr].insert(k);
     }
-    auto account = [&](const Address &addr, const std::set<Bytes32> &keys) {
+    auto account = [&](const Address &addr, const std::set<Bytes32> &keys, bool deleted = false) {
         auto acc = world.get_account(addr);
         Json value = {{"balance", qty(acc ? acc->balance : uint256{})}};
         if (acc) {
@@ -28,16 +32,18 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
         if (storage && (acc || written.contains(addr)))
             for (auto &k : keys) {
                 auto word = world.get_storage(addr, k);
-                if (!diff || word != Bytes32{})
+                if (!diff || deleted || word != Bytes32{})
                     value["storage"][hex_data(k)] = hex_data(word);
             }
         world.check();
         return value;
     };
     for (auto &[addr, keys] : reads.touched) {
-        if (!empty && !world.get_account(addr))
+        auto acc = world.get_account(addr);
+        if (!empty && (!acc || (!acc->nonce && !acc->balance &&
+                                acc->code_hash == evmone::state::Account::EMPTY_CODE_HASH)))
             continue;
-        pre[hex_data(addr)] = account(addr, keys);
+        pre[hex_data(addr)] = account(addr, keys, removed.contains(addr));
     }
     world.check();
     if (apply || diff)
@@ -49,10 +55,7 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
         if (!world.get_account(addr)) {
             // An account created and destroyed in this transaction has
             // no post-state entry, even when empty reads are requested.
-            bool removed = reads.destructed.contains(addr) &&
-                           std::find(changes.deleted_accounts.begin(), changes.deleted_accounts.end(),
-                                     addr) != changes.deleted_accounts.end();
-            if (!pre.contains(id) && !removed)
+            if (!pre.contains(id) && !removed.contains(addr))
                 post[id] = {{"codeHash", hex_data(Hash{})}};
             continue;
         }
@@ -60,10 +63,16 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
         if (!pre.contains(id)) {
             if (now.at("balance") == "0x0")
                 now.erase("balance");
-            post[id] = std::move(now);
+            if (!now.empty())
+                post[id] = std::move(now);
             continue;
         }
         auto &old = pre.at(id);
+        if (old.contains("codeHash") && !now.contains("codeHash")) {
+            now["codeHash"] = hex_data(evmone::state::Account::EMPTY_CODE_HASH);
+            if (code)
+                now["code"] = "0x";
+        }
         if (old == now) {
             pre.erase(id);
             continue;
@@ -135,8 +144,16 @@ Json flat_trace(const Header &h, const Hash &id, size_t index, const Json &root,
             if (cfg.value("convertParityErrors", false)) {
                 if (error == "execution reverted")
                     error = "Reverted";
-                else if (error == "out of gas")
+                else if (error == "out of gas" || error.starts_with("out of gas:") ||
+                         error == "contract creation code storage out of gas" ||
+                         error == "gas uint64 overflow" || error == "max code size exceeded")
                     error = "Out of gas";
+                else if (error == "invalid input length" || error == "precompiled failed")
+                    error = "Built-in failed";
+                else if (error == "return data out of bounds")
+                    error = "Out of bounds";
+                else if (error == "stack limit reached 1024 (1023)")
+                    error = "Out of stack";
                 else if (error == "invalid jump destination")
                     error = "Bad jump destination";
                 else if (error.starts_with("invalid opcode"))
@@ -154,7 +171,7 @@ Json flat_trace(const Header &h, const Hash &id, size_t index, const Json &root,
         size_t count = 0;
         if (f.contains("calls"))
             for (auto &child : f.at("calls")) {
-                if (!include && child.contains("to") && str(child.at("type")).ends_with("CALL") &&
+                if (!include && (child.at("type") == "CALL" || child.at("type") == "STATICCALL") &&
                     is_precompile(h.rev, field<Address>(child.at("to"))))
                     continue;
                 auto next = path;

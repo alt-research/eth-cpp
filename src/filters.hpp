@@ -1,0 +1,45 @@
+#pragma once
+#include "node.hpp"
+#include <chrono>
+#include <map>
+
+namespace eth {
+struct ChainEvent {
+    enum Kind { Added, Removed, Pending };
+    Kind kind;
+    Hash hash;
+    bytes raw;
+};
+
+// Consumers keep cursors, not copies of the event queue. The last disconnect
+// or uninstall releases the journal when there are no other consumers.
+struct EventLog {
+    static constexpr size_t capacity = 8192;
+    std::deque<ChainEvent> rows;
+    uint64_t next = 0;
+    size_t bytes_kept = 0;
+    void add(ChainEvent event);
+};
+struct RpcFilter {
+    enum Kind { Blocks, Heads, Pending, Logs, Receipts, Syncing };
+    Kind kind;
+    uint64_t cursor;
+    std::chrono::steady_clock::time_point used = std::chrono::steady_clock::now();
+    bool full = false;
+    std::optional<bool> syncing;
+    std::optional<uint64_t> first, last;
+    std::optional<Hash> block;
+    Json criteria;
+    std::unordered_set<Hash> transactions;
+    RpcFilter(Kind type, uint64_t next) : kind(type), cursor(next) {}
+};
+struct FilterSet {
+    // Subscription iteration follows registration order on each connection.
+    std::map<uint64_t, RpcFilter> filters;
+    uint64_t counter = 0;
+    std::shared_ptr<EventLog> source;
+    std::chrono::steady_clock::time_point next_expiry{};
+    void expire();
+};
+void validate_log_filter(const Json &criteria);
+} // namespace eth

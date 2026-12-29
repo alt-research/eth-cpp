@@ -12,11 +12,23 @@ struct SimulationHashes final : evmone::state::BlockHashes {
     uint64_t base_fee = 0;
     mutable int64_t peak = 0;
     std::map<evmone::Address, evmone::Address> overrides;
+    // Only entries in the current simulated transaction can supply a sender
+    // in place of a signature. Never infer it from the serialized tuple.
+    std::map<const evmone::state::Authorization *, evmone::Address> authorities;
     explicit SimulationHashes(const BlockHashes &history) : source(history) {}
     evmone::Hash get_block_hash(int64_t n) const noexcept override { return source.get_block_hash(n); }
 };
 // The fast path with no overrides is the common case for real block execution.
 inline thread_local const SimulationHashes *simulation_map = nullptr;
+inline std::optional<evmone::Address>
+simulation_authority(const evmone::state::Authorization &auth) noexcept {
+    if (simulation_map) {
+        auto it = simulation_map->authorities.find(&auth);
+        if (it != simulation_map->authorities.end())
+            return it->second;
+    }
+    return evmone::state::recover_authority(auth);
+}
 inline evmone::Address precompile_target(const evmone::state::BlockHashes &hashes,
                                          const evmone::Address &addr) noexcept {
     if (simulation_map && simulation_map == &hashes) {

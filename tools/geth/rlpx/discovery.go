@@ -1,0 +1,224 @@
+// Loopback-only discovery for local execution test networks. The node key
+// and configuration arrive on the same private socketpair as RLPx metadata.
+// No public bootnodes, hostnames or externally reachable UDP sockets.
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ethereum/go-ethereum/p2p/discover"
+	"github.com/ethereum/go-ethereum/p2p/enode"
+	"github.com/ethereum/go-ethereum/p2p/enr"
+	"github.com/ethereum/go-ethereum/p2p/netutil"
+	"github.com/ethereum/go-ethereum/rlp"
+)
+
+var localIP = netip.MustParseAddr("127.0.0.1")
+var localURL = regexp.MustCompile(`^enode://[0-9a-fA-F]{128}@127\.0\.0\.1:[0-9]{1,5}$`)
+
+// Apply the same boundary to outbound UDP datagrams, even if a peer
+// advertises a signed record for an address outside this test network.
+type localUDP struct{ *net.UDPConn }
+
+func (c localUDP) WriteToUDPAddrPort(p []byte, a netip.AddrPort) (int, error) {
+	if a.Addr().Unmap() != localIP {
+		return 0, errors.New("non-loopback discovery address")
+	}
+	return c.UDPConn.WriteToUDPAddrPort(p, a)
+}
+
+func localPeer(url string) (*enode.Node, error) {
+	if len(url) > 512 || (!strings.HasPrefix(url, "enr:") && !localURL.MatchString(url)) {
+		return nil, errors.New("expected a local enode or ENR")
+	}
+	n, err := enode.Parse(enode.ValidSchemes, url)
+	if err != nil || n.Pubkey() == nil || n.IPAddr() != localIP || n.TCP() == 0 || n.TCP() != n.UDP() {
+		return nil, errors.New("invalid loopback peer")
+	}
+	return n, nil
+}
+
+func readCommand() (byte, []byte, error) {
+	var head [5]byte
+	if _, err := io.ReadFull(os.Stdin, head[:]); err != nil {
+		return 0, nil, err
+	}
+	size := binary.BigEndian.Uint32(head[1:])
+	if size == 0 || size > 8192 {
+		return 0, nil, errors.New("invalid discovery command size")
+	}
+	body := make([]byte, size)
+	_, err := io.ReadFull(os.Stdin, body)
+	return head[0], body, err
+}
+func reply(code byte, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	head := []byte{code, 0, 0, 0, 0}
+	binary.BigEndian.PutUint32(head[1:], uint32(len(raw)))
+	_, err = os.Stdout.Write(append(head, raw...))
+	return err
+}
+
+type neighborhood struct {
+	sync.Mutex
+	peers map[enode.ID]string
+	fork  rlp.RawValue
+}
+
+// Query only explicitly supplied local seeds. The discovery library validates
+// the ENR signature and distance of each FINDNODE response before returning it.
+func (ns *neighborhood) watch(d *discover.UDPv5, seed *enode.Node, done <-chan struct{}) {
+	// These distances cover the 17 routing buckets in Geth's discovery table.
+	distances := make([]uint, 17)
+	for i := range distances {
+		distances[i] = 256 - uint(i)
+	}
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		if node, err := d.RequestENR(seed); err == nil && node.ID() == seed.ID() && node.URLv4() == seed.URLv4() {
+			d.AddKnownNode(node)
+			neighbors, _ := d.Findnode(node, distances)
+			for _, n := range neighbors {
+				var entries []rlp.RawValue
+				if n.ID() == d.Self().ID() || n.IPAddr() != localIP || n.TCP() == 0 || n.TCP() != n.UDP() ||
+					n.Load(enr.WithEntry("eth", &entries)) != nil || len(entries) == 0 || !bytes.Equal(entries[0], ns.fork) {
+					continue
+				}
+				ns.Lock()
+				if len(ns.peers) < 8 {
+					ns.peers[n.ID()] = n.URLv4()
+				}
+				ns.Unlock()
+			}
+		}
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func localDiscovery() error {
+	key, err := readKey()
+	if err != nil {
+		return err
+	}
+	var cfg struct {
+		Port      uint16
+		Advertise string
+		Fork      string
+	}
+	code, data, err := readCommand()
+	if err != nil || code != 1 || json.Unmarshal(data, &cfg) != nil || cfg.Port == 0 {
+		return errors.New("invalid local discovery configuration")
+	}
+	addr := netip.AddrPortFrom(localIP, cfg.Port)
+	if cfg.Advertise != "" {
+		if ip, e := netip.ParseAddr(cfg.Advertise); e == nil {
+			addr = netip.AddrPortFrom(ip, cfg.Port)
+		} else {
+			addr, err = netip.ParseAddrPort(cfg.Advertise)
+		}
+		if err != nil || !addr.Addr().Is4() || addr.Addr().IsUnspecified() || addr.Addr().IsMulticast() || addr.Port() == 0 {
+			return errors.New("expected an advertised IPv4 address and optional port")
+		}
+	}
+	fork, err := hex.DecodeString(cfg.Fork)
+	if err != nil || len(fork) == 0 {
+		return errors.New("invalid fork identifier")
+	}
+	db, err := enode.OpenDB("")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ln := enode.NewLocalNode(db, key)
+	ln.SetStaticIP(net.IP(addr.Addr().AsSlice()))
+	ln.SetFallbackUDP(int(addr.Port()))
+	ln.Set(enr.TCP(addr.Port()))
+	ln.Set(enr.WithEntry("eth", []rlp.RawValue{fork}))
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IP(localIP.AsSlice()), Port: int(cfg.Port)})
+	if err != nil {
+		return err
+	}
+	defer udp.Close()
+	allowed, err := netutil.ParseNetlist("127.0.0.1/32")
+	if err != nil {
+		return err
+	}
+	d, err := discover.ListenV5(localUDP{udp}, ln, discover.Config{PrivateKey: key, NetRestrict: allowed})
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if err := reply(1, map[string]string{"enr": ln.Node().String(), "enode": ln.Node().URLv4()}); err != nil {
+		return err
+	}
+	ns := neighborhood{peers: make(map[enode.ID]string), fork: fork}
+	seeds := make(map[enode.ID]bool)
+	done := make(chan struct{})
+	var workers sync.WaitGroup
+	defer func() {
+		close(done)
+		workers.Wait()
+	}()
+	for {
+		code, data, err := readCommand()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		switch code {
+		case 2:
+			n, err := localPeer(string(data))
+			if err != nil || n.ID() == ln.ID() || (!seeds[n.ID()] && len(seeds) >= 8) {
+				if err := reply(2, nil); err != nil {
+					return err
+				}
+				continue
+			}
+			if !seeds[n.ID()] {
+				seeds[n.ID()] = true
+				workers.Add(1)
+				go func() {
+					defer workers.Done()
+					ns.watch(d, n, done)
+				}()
+			}
+			if err := reply(2, n.URLv4()); err != nil {
+				return err
+			}
+		case 3:
+			ns.Lock()
+			urls := make([]string, 0, len(ns.peers))
+			for _, url := range ns.peers {
+				urls = append(urls, url)
+			}
+			ns.Unlock()
+			if err := reply(3, urls); err != nil {
+				return err
+			}
+		default:
+			return errors.New("unknown discovery command")
+		}
+	}
+}

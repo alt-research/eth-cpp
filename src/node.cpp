@@ -1,6 +1,11 @@
 #include "node.hpp"
 #include "bogota.hpp"
+#include "inclusion.hpp"
+#include "filters.hpp"
 #include <iostream>
+#include <iomanip>
+#include <sstream>
+#include <chrono>
 #include <unordered_set>
 namespace eth {
 namespace {
@@ -79,6 +84,24 @@ Json payload(const Block &b, const Result &r) {
     return out;
 }
 } // namespace
+Json Database::block_json(const Block &b, size_t encoded_size, bool full) {
+    auto j = b.h.json();
+    j["uncles"] = Json::array();
+    for (const auto &uncle : b.uncles)
+        j["uncles"].push_back(hex_data(uncle.hash));
+    j["size"] = qty(encoded_size);
+    if (full) {
+        auto from = senders(b);
+        auto rows = Json::array();
+        for (size_t i = 0; i < b.txs.size(); ++i)
+            rows.push_back(tx_json(b.txs[i], &b.h, i, from));
+        j["transactions"] = std::move(rows);
+    } else
+        j["transactions"] = transactions(b, false);
+    if (b.h.rev >= R::SHANGHAI)
+        j["withdrawals"] = withdrawals(b.h);
+    return j;
+}
 Node::Node(const std::string &path, const Json &spec, unsigned workers, bool orbit)
     : db(path), jobs(workers) {
     auto first = db.start(spec, orbit);
@@ -112,16 +135,20 @@ Hash Node::resolve_tag(const Json &j) {
     auto n = u64(j);
     return n <= INT64_MAX ? db.canonical(n) : Hash{};
 }
-Json Node::submit(const Json &params, unsigned version) {
+Json Node::submit(const Json &params, unsigned version, std::string *raw_witness) {
     auto &j = params.at(0);
     if (version < 5 && ((j.contains("slotNumber") && !j.at("slotNumber").is_null()) ||
                         (j.contains("blockAccessList") && !j.at("blockAccessList").is_null())))
         throw RpcError(-32602, "Amsterdam fields require newPayloadV5");
-    auto rev = db.chain.at(u64(j.at("timestamp"))).rev;
-    if (version != payload_version(rev))
+    auto rule = db.chain.at(u64(j.at("timestamp")));
+    if (version != (rule.bogota ? 6u : payload_version(rule.rev)) &&
+        !(legacy_engine && rule.bogota && version == 5))
         throw RpcError(-38005, "Unsupported fork");
+    std::optional<std::vector<bytes>> listed;
+    if (version == 6)
+        listed = read_inclusions(params.at(4), legacy_engine);
     if (version >= 4) {
-        if (params.size() != 4 || !params.at(3).is_array())
+        if (params.size() != (version == 6 ? 5 : 4) || !params.at(3).is_array())
             throw RpcError(-32602, "Expected execution requests");
         int prev = -1;
         for (auto &req : params.at(3)) {
@@ -137,12 +164,20 @@ Json Node::submit(const Json &params, unsigned version) {
     } catch (const Invalid &e) {
         // A bad envelope can name an otherwise valid block. Only cache
         // invalidity after the hash and the committed inputs are bound.
-        return status("INVALID", nullptr, e.what());
+        auto error = status("INVALID", nullptr, e.what());
+        if (listed)
+            error["inclusionListSatisfied"] = nullptr;
+        return error;
     }
-    auto result = process_payload(b);
+    auto result = process_payload(b, listed, raw_witness);
+    if (listed)
+        result["inclusionListSatisfied"] = result.at("status") == "VALID" ? satisfaction(b.h.hash) : Json(nullptr);
     if (result.at("status") == "SYNCING") {
         constexpr size_t cap = 32 * 1024 * 1024;
         auto size = b.encode().size() + (b.expected_blobs ? b.expected_blobs->size() * 32 : 0);
+        if (listed)
+            for (auto &raw : *listed)
+                size += raw.size() + sizeof(bytes);
         if (size <= cap) {
             for (auto it = waiting.begin(); it != waiting.end(); ++it)
                 if (it->block.h.hash == b.h.hash) {
@@ -154,7 +189,7 @@ Json Node::submit(const Json &params, unsigned version) {
                 waiting_bytes -= waiting.front().size;
                 waiting.pop_front();
             }
-            waiting.push_back({std::move(b), size});
+            waiting.push_back({std::move(b), std::move(listed), size});
             waiting_bytes += size;
         }
     } else
@@ -168,7 +203,8 @@ std::optional<Hash> Node::invalid_ancestor(const Hash &id) const {
             return ancestor;
     return {};
 }
-Json Node::process_payload(Block &b) {
+Json Node::process_payload(Block &b, const std::optional<std::vector<bytes>> &listed,
+                           std::string *raw_witness) {
     auto reject = [&](const Hash &ancestor, const char *message) {
         if (rejected.size() == 1024)
             rejected.pop_front();
@@ -182,19 +218,42 @@ Json Node::process_payload(Block &b) {
     if (!db.has(b.h.parent_hash))
         return status("SYNCING");
     auto p = db.header(b.h.parent_hash);
+    if (p.number < db.state_floor)
+        return status("SYNCING");
     auto history = db.history(p);
     auto store = db.state();
+    std::unordered_set<Hash> programs;
+    if (raw_witness)
+        store.code_reads = &programs;
+    const auto start = std::chrono::steady_clock::now();
+    Result result;
     try {
-        auto result = execute(store, history, p, b, db.chain, jobs);
-        db.save(b, result, store);
-        return status("VALID", hex_data(b.h.hash));
+        result = execute(store, history, p, b, db.chain, jobs);
     } catch (const Invalid &e) {
         // Versioned hashes come from the consensus layer separately from
         // the block. A later submission with corrected inputs may succeed.
         if (std::string_view(e.what()) == "blob versioned hashes" || db.has(b.h.hash))
             return status("INVALID", nullptr, e.what());
+        db.record_bad(b, e.what());
         return reject(p.hash, e.what());
     }
+    if (raw_witness)
+        *raw_witness = encode_witness(store, history, programs);
+    db.save(b, result, store);
+    auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    ++valid_blocks;
+    block_seconds += elapsed;
+    for (size_t i = 0; i < buckets.size(); ++i)
+        bucket_count[i] += elapsed <= buckets[i];
+    if (listed) {
+        // Separate reads keep inclusion-only accounts out of execution witnesses.
+        auto snapshot = db.state();
+        bool satisfied = appendable(snapshot, p, b, result, *listed, false).empty();
+        if (inclusion_status.size() == 1024)
+            inclusion_status.pop_front();
+        inclusion_status.emplace_back(b.h.hash, satisfied);
+    }
+    return status("VALID", hex_data(b.h.hash));
 }
 void Node::resume_payloads() {
     while (!waiting.empty()) {
@@ -204,7 +263,7 @@ void Node::resume_payloads() {
         });
         if (it == waiting.end())
             break;
-        process_payload(it->block);
+        process_payload(it->block, it->listed);
         waiting_bytes -= it->size;
         waiting.erase(it);
     }
@@ -227,7 +286,11 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
     if (t <= uint64_t(p.timestamp))
         throw RpcError(-38003, "Invalid timestamp");
     auto rule = db.chain.at(t);
-    if (version != attributes_version(rule.rev))
+    std::vector<bytes> listed;
+    if (version == 5)
+        listed = read_inclusions(a.at("inclusionListTransactions"), legacy_engine);
+    if (version != (rule.bogota ? 5u : attributes_version(rule.rev)) &&
+        !((legacy_engine || transactions) && rule.bogota && version == 4))
         throw RpcError(-38005, "Unsupported fork");
     h.rev = rule.rev;
     h.timestamp = std::bit_cast<int64_t>(t);
@@ -251,9 +314,28 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
         h.excess_blob_gas = calc_excess_blob_gas(h.rev, rule.blob, p.blob_gas_used.value_or(0), ex,
                                                  p.base_fee, compute_blob_gas_price(rule.blob, ex));
     }
+    auto explicit_list = transactions && !transactions->is_null();
+    if (explicit_list) {
+        require(transactions->is_array(), "expected transaction list");
+        for (auto &item : *transactions) {
+            auto &raw = b.txs.emplace_back(data_of(item));
+            // Reject malformed outer envelopes before processing optional
+            // builder attributes. Execution checks the fields and signature.
+            try {
+                require(!raw.empty(), "empty transaction");
+                single_list(View{raw}.substr(raw.front() < 0x80));
+            } catch (const Invalid &) {
+                throw RpcError(-32602,
+                               "Invalid transaction params (missing or incorrect): "
+                               "Failed to decode transaction: Invalid RLP in raw transaction hex");
+            }
+        }
+    }
     if (h.rev >= R::AMSTERDAM) {
         h.slot_number = u64(a.at("slotNumber"));
-        auto target = std::min<uint64_t>(INT64_MAX, u64(a.at("targetGasLimit")));
+        auto target = transactions && !a.contains("targetGasLimit")
+                          ? uint64_t(db.header(db.canonical(0)).gas_limit)
+                          : std::min<uint64_t>(INT64_MAX, u64(a.at("targetGasLimit")));
         auto delta = uint64_t(p.gas_limit / 1024) - 1;
         h.gas_limit = std::clamp(target, std::max<uint64_t>(5000, uint64_t(p.gas_limit) - delta),
                                  uint64_t(p.gas_limit) + delta);
@@ -261,12 +343,7 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
     auto history = db.history(p);
     auto store = db.state();
     h.extra_data = std::move(extra);
-    auto explicit_list = transactions && !transactions->is_null();
-    if (explicit_list) {
-        require(transactions->is_array(), "expected transaction list");
-        for (auto &item : *transactions)
-            b.txs.push_back(data_of(item));
-    } else {
+    if (!explicit_list) {
         size_t available = rule.blob.max;
         for (auto entry : executable(p)) {
             auto &tx = *entry;
@@ -296,6 +373,29 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
             history = db.history(p);
         }
     }
+    while (!listed.empty()) {
+        auto add = appendable(store, p, b, r, listed, true);
+        if (add.empty())
+            break;
+        const auto prefix = b.txs.size();
+        for (;;) {
+            b.txs.resize(prefix);
+            b.txs.insert(b.txs.end(), add.begin(), add.end());
+            h = initial;
+            store = db.state();
+            history = db.history(p);
+            try {
+                r = execute(store, history, p, b, db.chain, jobs, true);
+                if (b.txs.size() <= prefix)
+                    throw Invalid("listed transaction could not be appended");
+                break;
+            } catch (const Invalid &) {
+                if (add.size() == 1)
+                    throw;
+                add.resize(add.size() / 2);
+            }
+        }
+    }
     if (explicit_list && b.txs.size() != transactions->size())
         throw RpcError(-32000, "unapplicable transaction in explicit list");
     if (commit) {
@@ -321,7 +421,7 @@ Json Node::choose(const Json &params, unsigned version) {
     auto &a = params.size() > 1 ? params.at(1) : empty;
     auto head = field<Hash>(f.at("headBlockHash"));
     require(params.size() == 1 || params.size() == 2 ||
-                (version == 4 && params.size() == 3 &&
+                (version >= 4 && params.size() == 3 &&
                  (params.at(2).is_null() || data_of(params.at(2)).size() == 16)),
             "invalid forkchoice parameters");
     Json response = {{"payloadStatus", status("SYNCING")}, {"payloadId", nullptr}};
@@ -349,8 +449,12 @@ Json Node::choose(const Json &params, unsigned version) {
         return response;
     }
     try {
+        auto previous = db.tag("latest");
         auto removed =
             db.choose(h, field<Hash>(f.at("safeBlockHash")), field<Hash>(f.at("finalizedBlockHash")));
+        if (previous != head && previous != h.parent_hash &&
+            db.canonical(db.header(previous).number) != previous)
+            ++reorgs;
         pool_remove();
         for (auto &tx : removed) {
             auto id = transaction_id(tx);
@@ -387,7 +491,7 @@ Json Node::bodies(const Json &params, bool range, unsigned version) {
     constexpr size_t limit = 32;
     auto out = Json::array();
     auto append = [&](const Hash &hash) {
-        if (!db.has(hash)) {
+        if (!db.body_available(hash)) {
             out.push_back(nullptr);
             return;
         }
@@ -418,24 +522,61 @@ Json Node::bodies(const Json &params, bool range, unsigned version) {
     }
     return out;
 }
+std::string Node::metrics(const std::string &prefix) {
+    std::ostringstream out;
+    auto type = [&](const char *name, const char *kind) {
+        out << "# TYPE " << prefix << name << ' ' << kind << '\n';
+    };
+    type("build_info", "gauge");
+    out << prefix << "build_info{version=\"" ETHCPP_VERSION "\"} 1\n";
+    type("head_block", "gauge");
+    out << prefix << "head_block " << db.header(db.tag("latest")).number << '\n';
+    type("peers", "gauge");
+    out << prefix << "peers " << connected << '\n';
+    type("pending_transactions", "gauge");
+    out << prefix << "pending_transactions " << pool.size() << '\n';
+    type("valid_blocks_total", "counter");
+    out << prefix << "valid_blocks_total " << valid_blocks << '\n';
+    type("reorgs_total", "counter");
+    out << prefix << "reorgs_total " << reorgs << '\n';
+    type("block_seconds", "histogram");
+    out << std::fixed << std::setprecision(3);
+    for (size_t i = 0; i < buckets.size(); ++i)
+        out << prefix << "block_seconds_bucket{le=\"" << buckets[i] << "\"} " << bucket_count[i] << '\n';
+    out << prefix << "block_seconds_bucket{le=\"+Inf\"} " << valid_blocks << '\n';
+    out << prefix << "block_seconds_count " << valid_blocks << '\n';
+    out << prefix << "block_seconds_sum " << std::setprecision(9) << block_seconds << '\n';
+    return out.str();
+}
 Json Node::request(const std::string &method, const Json &params) {
-    // The testing namespace can advance forkchoice, so expose it only on
-    // the isolated in-memory fixture driver. Never on either HTTP listener.
+    if (polling)
+        polling->expire();
+    // Testing methods can advance forkchoice. They require an isolated
+    // fixture driver or an explicitly enabled testing node.
     if (fixture_mode && (method == "testing_buildBlockV1" || method == "testing_commitBlockV1")) {
         const bool commit = method == "testing_commitBlockV1";
         const size_t i = commit ? 0 : 1;
-        require(params.is_array() && params.size() == i + 3,
-                "expected attributes, transactions and extraData");
+        require(params.is_array() && params.size() >= i + 1 && params.size() <= i + 3 &&
+                    (commit || params.at(0).is_string()) && params.at(i).is_object(),
+                "Invalid params");
         auto id = commit ? db.tag("latest") : field<Hash>(params.at(0));
         if (!db.has(id))
-            throw RpcError(-32000, "unknown parent");
+            throw RpcError(-32602, "Invalid params: Parent block not found: " + hex_data(id));
         auto &a = params.at(i);
+        require(a.contains("timestamp") && u64(a.at("timestamp")) > 0,
+                "Invalid params: Missing or invalid timestamp field");
+        require(a.contains("prevRandao"), "Invalid params");
+        require(a.contains("suggestedFeeRecipient"),
+                "Invalid params: Missing suggestedFeeRecipient field");
         auto rev = db.chain.at(u64(a.at("timestamp"))).rev;
-        auto extra = data_of(params.at(i + 2));
+        const Json no_list = nullptr;
+        const auto &txs = params.size() > i + 1 ? params.at(i + 1) : no_list;
+        require(txs.is_null() || txs.is_array(), "Invalid params");
+        auto extra =
+            params.size() > i + 2 && !params.at(i + 2).is_null() ? data_of(params.at(i + 2)) : bytes{};
         require(extra.size() <= 32, "extraData too long");
         try {
-            return build(db.header(id), a, attributes_version(rev), &params.at(i + 1), std::move(extra),
-                         commit);
+            return build(db.header(id), a, attributes_version(rev), &txs, std::move(extra), commit);
         } catch (const Invalid &e) {
             throw RpcError(-32000, e.what());
         }
@@ -452,9 +593,11 @@ Json Node::request(const std::string &method, const Json &params) {
         auto methods = Json::array();
         for (auto [name, n] :
              std::initializer_list<std::pair<std::string, int>>{{"getClientVersion", 1},
-                                                                {"newPayload", 5},
-                                                                {"forkchoiceUpdated", 4},
+                                                                {"newPayload", 6},
+                                                                {"getInclusionList", 1},
+                                                                {"forkchoiceUpdated", 5},
                                                                 {"getPayload", 6},
+                                                                {"newPayloadWithWitness", 6},
                                                                 {"getPayloadBodiesByHash", 2},
                                                                 {"getPayloadBodiesByRange", 2},
                                                                 {"getBlobs", 4}})
@@ -470,6 +613,13 @@ Json Node::request(const std::string &method, const Json &params) {
     };
     if (auto v = version("engine_getBlobsV", '4'))
         return fetch_blobs(params, v);
+    if (auto v = version("engine_newPayloadWithWitnessV", '6')) {
+        std::string encoded;
+        auto result = submit(params, v, &encoded);
+        if (result.at("status") == "VALID")
+            result["witness"] = std::move(encoded);
+        return result;
+    }
     if (auto v = version("engine_getPayloadBodiesByHashV", '2'))
         return bodies(params, false, v);
     if (auto v = version("engine_getPayloadBodiesByRangeV", '2'))
@@ -483,6 +633,14 @@ Json Node::request(const std::string &method, const Json &params) {
         return fees(method, params);
     if (method == "eth_getProof")
         return proof(params);
+    if (method == "eth_fillTransaction")
+        return fill_transaction(params);
+    if (method == "eth_getBlockAccessList" || method == "debug_getRawBlockAccessList")
+        return block_access_list(params, method == "debug_getRawBlockAccessList");
+    if (method == "debug_getBadBlocks") {
+        require(params.empty(), "no parameters expected");
+        return db.bad_blocks();
+    }
     if (method == "eth_simulateV1")
         return simulate_blocks(params);
     if (method == "debug_traceCall") {
@@ -496,10 +654,21 @@ Json Node::request(const std::string &method, const Json &params) {
         return trace_past(method, params);
     if (method == "eth_call" || method == "eth_estimateGas" || method == "eth_createAccessList")
         return simulate(params, method == "eth_estimateGas", method == "eth_createAccessList");
-    if (auto v = version("engine_newPayloadV", '5'))
+    if (method == "engine_getInclusionListV1") {
+        require(params.empty(), "unexpected arguments");
+        return inclusion_list();
+    }
+    if (auto v = version("engine_newPayloadV", '6'))
         return submit(params, v);
-    if (auto v = version("engine_forkchoiceUpdatedV", '4'))
-        return choose(params, v);
+    if (auto v = version("engine_forkchoiceUpdatedV", '5')) {
+        auto response = choose(params, v);
+        if (v == 5) {
+            auto &s = response.at("payloadStatus");
+            s["inclusionListSatisfied"] = s.at("status") == "VALID"
+                ? satisfaction(field<Hash>(params.at(0).at("headBlockHash"))) : Json(nullptr);
+        }
+        return response;
+    }
     if (auto v = version("engine_getPayloadV", '6')) {
         for (auto &[id, obj] : pending)
             if (params.at(0) == id) {
@@ -511,11 +680,36 @@ Json Node::request(const std::string &method, const Json &params) {
     }
     if (method == "web3_clientVersion")
         return "eth-c++/" ETHCPP_VERSION;
+    if (method == "web3_sha3") {
+        require(params.size() == 1 && params[0].is_string() && str(params[0]).starts_with("0x"),
+                "expected 0x-prefixed data");
+        return hex_data(digest(data_of(params[0])));
+    }
+    if (method == "eth_accounts" || method == "eth_coinbase") {
+        require(params.empty(), "no parameters expected");
+        // The client has no wallet or fixed mining beneficiary. Engine
+        // payload attributes supply a separate fee recipient for each build.
+        return method == "eth_accounts" ? Json::array() : Json(hex_data(Address{}));
+    }
+    if (method == "admin_prune") {
+        require(params.empty(), "unexpected arguments");
+        if (!retain_states)
+            return "Disabled";
+        if (sync_target() != Hash{})
+            throw RpcError(-32000, "cannot prune while syncing");
+        return db.prune(retain_states);
+    }
     if (method == "eth_capabilities") {
         auto head = db.header(db.tag("latest"));
         Json out = {{"head", {{"hash", hex_data(head.hash)}, {"number", qty(head.number)}}}};
-        for (auto key : {"state", "tx", "logs", "receipts", "blocks", "stateproofs"})
-            out[key] = Json{{"disabled", false}, {"oldestBlock", "0x0"}};
+        for (auto key : {"state", "tx", "logs", "receipts", "blocks", "stateproofs"}) {
+            auto floor = db.block_floor;
+            if (std::string_view(key).starts_with("state"))
+                floor = db.state_floor;
+            else if (key == std::string_view("receipts") || key == std::string_view("logs"))
+                floor = db.receipt_floor;
+            out[key] = Json{{"disabled", false}, {"oldestBlock", qty(floor)}};
+        }
         return out;
     }
     if (method == "eth_chainId")
@@ -524,12 +718,23 @@ Json Node::request(const std::string &method, const Json &params) {
         return qty(connected);
     if (method == "net_listening")
         return !enode.empty();
-    if (method == "admin_nodeInfo" && !enode.empty())
-        return Json{{"enode", enode},
-                    {"id", hex_data(digest(unhex(enode.substr(8, 128)))).substr(2)},
-                    {"name", "eth-cpp"},
-                    {"ip", "127.0.0.1"},
-                    {"listenAddr", enode.substr(enode.find('@') + 1)}};
+    if (method == "admin_addPeer") {
+        require(params.is_array() && params.size() == 1 && params[0].is_string(),
+                "expected peer enode");
+        return add_peer(str(params[0]));
+    }
+    if (method == "admin_peers" && !enr.empty())
+        return peer_info();
+    if (method == "admin_nodeInfo" && !enode.empty()) {
+        auto address = enode.substr(enode.find('@') + 1);
+        Json info{{"enode", enode},
+                  {"id", hex_data(digest(unhex(enode.substr(8, 128)))).substr(2)},
+                  {"name", "eth-cpp"}, {"ip", address.substr(0, address.find(':'))},
+                  {"listenAddr", address}, {"protocols", {{"eth", {{"network", db.chain.id}}}}}};
+        if (!enr.empty())
+            info["enr"] = enr;
+        return info;
+    }
     if (method == "net_version")
         return std::to_string(db.chain.id);
     if (method == "eth_syncing") {
@@ -566,7 +771,7 @@ Json Node::request(const std::string &method, const Json &params) {
         auto id = method.find("Hash") != std::string::npos ? field<Hash>(params.at(0))
                                                            : resolve_tag(params.at(0));
         auto index = count ? 0 : u64(params.at(1));
-        if (!db.has(id))
+        if (!db.body_available(id))
             return nullptr;
         auto b = db.block(id);
         if (count)
@@ -579,19 +784,50 @@ Json Node::request(const std::string &method, const Json &params) {
     }
     if (method == "eth_getBlockReceipts") {
         auto id = resolve_tag(params.at(0));
-        if (!db.has(id))
+        if (!db.receipts_available(id))
             return nullptr;
         auto b = db.block(id);
         return receipt_list(b, db.receipts(id), db.senders(b));
     }
+    if (method == "eth_getUncleCountByBlockNumber" || method == "eth_getUncleCountByBlockHash" ||
+        method == "eth_getUncleByBlockNumberAndIndex" || method == "eth_getUncleByBlockHashAndIndex") {
+        const bool count = method.starts_with("eth_getUncleCount");
+        const bool by_hash = method.find("Hash") != std::string::npos;
+        require(params.size() == (count ? 1 : 2), "expected block and optional uncle index");
+        auto index = count ? 0 : u64(params[1]);
+        if (!by_hash && params[0] == "pending")
+            return nullptr;
+        auto id = by_hash ? field<Hash>(params[0]) : resolve_tag(params[0]);
+        if (!db.body_available(id))
+            return nullptr;
+        // Post-Merge blocks commit to an empty list. Avoid loading all
+        // transactions for the common case, but support historical ommers.
+        if (db.header(id).ommers_hash == EmptyListHash)
+            return count ? Json("0x0") : Json(nullptr);
+        auto block = db.block(id);
+        if (count)
+            return qty(block.uncles.size());
+        if (index >= block.uncles.size())
+            return nullptr;
+        Block uncle;
+        uncle.h = block.uncles[index];
+        auto result = uncle.h.json();
+        result["uncles"] = Json::array();
+        result["size"] = qty(uncle.encode().size());
+        return result;
+    }
     if (method == "eth_getLogs")
         return logs(params.at(0));
+    if (method == "eth_newFilter" || method == "eth_newBlockFilter" ||
+        method == "eth_newPendingTransactionFilter" || method == "eth_getFilterChanges" ||
+        method == "eth_getFilterLogs" || method == "eth_uninstallFilter")
+        return filter_request(method, params);
     if (method == "eth_sendRawTransaction") {
         require(params.size() == 1, "expected one transaction");
         return hex_data(admit(data_of(params.at(0))));
     }
     if (method == "txpool_status" || method == "txpool_content" || method == "txpool_contentFrom" ||
-        method == "eth_pendingTransactions")
+        method == "txpool_inspect" || method == "eth_pendingTransactions")
         return pool_info(method, params);
     if (method == "eth_getHeaderByHash" || method == "eth_getHeaderByNumber") {
         auto id =
@@ -600,16 +836,23 @@ Json Node::request(const std::string &method, const Json &params) {
     }
     if (method == "eth_getBlockByNumber" || method == "eth_getBlockByHash" ||
         method == "debug_getRawBlock" || method == "debug_getRawHeader" ||
-        method == "debug_getRawReceipts" || method == "debug_executionWitness") {
+        method == "debug_getRawReceipts" || method == "debug_executionWitness" ||
+        method == "debug_executionWitnessByBlockHash") {
         auto &tag = params.at(0);
-        auto id = (method == "eth_getBlockByHash" ||
+        auto id = (method == "eth_getBlockByHash" || method == "debug_executionWitnessByBlockHash" ||
                    (method.starts_with("debug_") && tag.is_string() && str(tag).size() == 66))
                       ? field<Hash>(tag)
                       : resolve_tag(tag);
-        if (!db.has(id))
+        if (method != "debug_getRawHeader" ? !db.body_available(id) : !db.has(id))
             return nullptr;
-        if (method == "debug_executionWitness")
-            return witness(id);
+        if (method == "debug_getRawReceipts" && !db.receipts_available(id))
+            return nullptr;
+        if (method == "debug_executionWitness" || method == "debug_executionWitnessByBlockHash") {
+            require(params.size() == 1, "expected one block");
+            // Retain the original decoded header format of our hash-only replay extension.
+            return witness(id, method.ends_with("ByBlockHash") || !tag.is_string() ||
+                                   str(tag).size() != 66);
+        }
         if (method == "debug_getRawHeader")
             return hex_data(db.header(id).encode());
         if (method == "debug_getRawReceipts") {
@@ -625,20 +868,7 @@ Json Node::request(const std::string &method, const Json &params) {
         auto b = db.block(id);
         if (method == "debug_getRawBlock")
             return hex_data(b.encode());
-        auto j = b.h.json();
-        j["uncles"] = Json::array();
-        j["size"] = qty(b.encode().size());
-        if (params.at(1).get<bool>()) {
-            auto senders = db.senders(b);
-            auto full = Json::array();
-            for (size_t i = 0; i < b.txs.size(); ++i)
-                full.push_back(tx_json(b.txs[i], &b.h, i, senders));
-            j["transactions"] = std::move(full);
-        } else
-            j["transactions"] = transactions(b, false);
-        if (b.h.rev >= R::SHANGHAI)
-            j["withdrawals"] = withdrawals(b.h);
-        return j;
+        return db.block_json(b, b.encode().size(), params.at(1).get<bool>());
     }
     if (method == "eth_getStorageValues") {
         require((params.size() == 1 || params.size() == 2) && params[0].is_object() &&
@@ -647,6 +877,8 @@ Json Node::request(const std::string &method, const Json &params) {
         auto hash = params.size() == 1 ? db.tag("latest") : resolve_tag(params.at(1));
         if (!db.has(hash))
             throw RpcError(-32001, "Unknown block");
+        if (db.state_floor && db.header(hash).number < db.state_floor)
+            throw RpcError(-32000, "historical state unavailable");
         auto store = db.state();
         auto root = db.header(hash).state_root;
         Json out = Json::object();
@@ -673,6 +905,8 @@ Json Node::request(const std::string &method, const Json &params) {
         auto hash = params.size() == n || next_nonce ? db.tag("latest") : resolve_tag(params.at(n));
         if (!db.has(hash))
             throw RpcError(-32001, "Unknown block");
+        if (db.state_floor && db.header(hash).number < db.state_floor)
+            throw RpcError(-32000, "historical state unavailable");
         auto store = db.state();
         auto account = read_account(store, db.header(hash).state_root, addr).value_or(Record{});
         if (method == "eth_getBalance")

@@ -9,7 +9,7 @@ mkdir -p "$out"
   cd "$root/.cache/refs/go-ethereum"
   expected=$(awk '$1=="ethereum/go-ethereum"{print $2}' "$root/references.lock")
   test "$(git rev-parse HEAD)" = "$expected"
-  go build -mod=readonly -o "$out/eth-rlpx" "$root/tools/geth/rlpx/main.go"
+  go build -mod=readonly -o "$out/eth-rlpx" "$root"/tools/geth/rlpx/*.go
 )
 export ETHCPP_RLPX="$out/eth-rlpx"
 cd "$api"

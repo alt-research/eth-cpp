@@ -1,0 +1,307 @@
+#include "node.hpp"
+#include "trace.hpp"
+#include <filesystem>
+#include <fcntl.h>
+#include <iostream>
+#include <unistd.h>
+
+namespace eth {
+namespace {
+template <typename T> T next_field(View &row) {
+    T value;
+    if (!rlp::decode(row, value))
+        throw Missing("corrupt block access list field");
+    return value;
+}
+
+std::string storage_word(View &row) {
+    return hex_data(intx::be::store<Bytes32>(next_field<uint256>(row)));
+}
+
+enum class Change { Storage, Balance, Nonce, Code };
+Json changes(View &row, Change kind) {
+    auto entries = sublist(row);
+    auto out = Json::array();
+    while (!entries.empty()) {
+        auto entry = sublist(entries);
+        Json change{{"index", qty(next_field<uint32_t>(entry))}};
+        switch (kind) {
+        case Change::Storage:
+            change["value"] = storage_word(entry);
+            break;
+        case Change::Balance:
+            change["value"] = qty(next_field<uint256>(entry));
+            break;
+        case Change::Nonce:
+            change["value"] = qty(next_field<uint64_t>(entry));
+            break;
+        case Change::Code:
+            change["code"] = hex_data(next_field<bytes>(entry));
+            break;
+        }
+        if (!entry.empty())
+            throw Missing("corrupt block access list change");
+        out.push_back(std::move(change));
+    }
+    return out;
+}
+
+// EIP-7928 uses minimal RLP integers for storage keys and values. The
+// execution API returns both as 32-byte DATA, unlike balances and nonces.
+Json decoded_access_list(View data) {
+    auto accounts = single_list(data);
+    auto out = Json::array();
+    while (!accounts.empty()) {
+        auto account = sublist(accounts);
+        Json row{{"address", hex_data(next_field<Address>(account))}};
+        auto slots = sublist(account);
+        auto &writes = row["storageChanges"] = Json::array();
+        while (!slots.empty()) {
+            auto slot = sublist(slots);
+            auto key = storage_word(slot);
+            writes.push_back({{"key", key}, {"changes", changes(slot, Change::Storage)}});
+            if (!slot.empty())
+                throw Missing("corrupt block access list slot");
+        }
+        auto keys = sublist(account);
+        auto &reads = row["storageReads"] = Json::array();
+        while (!keys.empty())
+            reads.push_back(storage_word(keys));
+        row["balanceChanges"] = changes(account, Change::Balance);
+        row["nonceChanges"] = changes(account, Change::Nonce);
+        row["codeChanges"] = changes(account, Change::Code);
+        if (!account.empty())
+            throw Missing("corrupt block access list account");
+        out.push_back(std::move(row));
+    }
+    return out;
+}
+
+// EIP-55 applies to the human-readable pool description only.
+std::string checksum(const Address &address) {
+    auto text = hex_data(address);
+    const auto hash = digest({reinterpret_cast<const uint8_t *>(text.data() + 2), 40});
+    for (size_t i = 0; i < 40; ++i) {
+        auto &letter = text[i + 2];
+        if (letter >= 'a' && (hash.bytes[i / 2] & (i % 2 ? 0x08 : 0x80)))
+            letter -= 'a' - 'A';
+    }
+    return text;
+}
+
+uint256 fee_cap(uint256 base, uint256 tip = {}) {
+    require(base <= (~uint256{} - tip) / 2, "fee cap overflow");
+    return base * 2 + tip;
+}
+} // namespace
+
+Json Node::block_access_list(const Json &params, bool raw) {
+    require(params.size() == 1, "expected one block");
+    auto id = params[0] == "pending" ? Hash{} : resolve_tag(params[0]);
+    if (!db.has(id)) {
+        if (raw)
+            throw RpcError(-32001, "Resource not found");
+        return nullptr;
+    }
+    auto header = db.header(id);
+    if (header.rev < Revision::AMSTERDAM)
+        throw RpcError(-32001, "Resource not found");
+    auto encoded = db.access_list(id);
+    if (!encoded)
+        throw RpcError(4444, "Pruned history unavailable");
+    if (digest(*encoded) != header.bal)
+        throw Missing("incorrect stored block access list hash");
+    if (raw)
+        return hex_data(*encoded);
+    return decoded_access_list(*encoded);
+}
+
+std::string inspect_transaction(const Json &tx) {
+    auto target = tx.at("to").is_null() ? "contract creation" : checksum(field<Address>(tx.at("to")));
+    auto decimal = [&](const char *name) { return intx::to_string(quantity(tx.at(name))); };
+    return target + ": " + decimal("value") + " wei + " + decimal("gas") + " gas × " +
+           decimal("gasPrice") + " wei";
+}
+
+Json Node::fill_transaction(const Json &params) {
+    require(params.size() == 1 && params[0].is_object(), "expected one transaction");
+    auto call = params[0];
+    for (auto &[name, value] : call.items())
+        require(name == "type" || name == "chainId" || name == "from" || name == "to" ||
+                    name == "gas" || name == "value" || name == "nonce" || name == "data" ||
+                    name == "input" || name == "gasPrice" || name == "maxFeePerGas" ||
+                    name == "maxPriorityFeePerGas" || name == "accessList" ||
+                    name == "maxFeePerBlobGas" || name == "blobVersionedHashes" ||
+                    name == "authorizationList",
+                "unsupported transaction field");
+    auto header = db.header(db.tag("latest"));
+    const bool legacy_price = call.contains("gasPrice") || header.rev < Revision::LONDON;
+    auto kind = call.contains("authorizationList")     ? 4u
+                : call.contains("blobVersionedHashes") ? 3u
+                : !legacy_price                        ? 2u
+                : call.contains("accessList")          ? 1u
+                                                       : 0u;
+    if (call.contains("type")) {
+        auto requested = u64(call.at("type"));
+        require(requested <= 4, "unsupported transaction type");
+        kind = unsigned(requested);
+    }
+    require(!call.contains("chainId") || u64(call.at("chainId")) == db.chain.id, "incorrect chain ID");
+    require((kind != 0 || !call.contains("accessList")) &&
+                (kind < 1 || header.rev >= Revision::BERLIN) &&
+                (kind < 2 || header.rev >= Revision::LONDON) &&
+                (kind == 3) == call.contains("blobVersionedHashes") &&
+                (kind == 3 || !call.contains("maxFeePerBlobGas")) &&
+                (kind == 4) == call.contains("authorizationList"),
+            "transaction fields do not match type or fork");
+    if (kind < 2) {
+        require(!call.contains("maxFeePerGas") && !call.contains("maxPriorityFeePerGas"),
+                "unexpected dynamic fees");
+        if (!call.contains("gasPrice"))
+            call["gasPrice"] = fees("eth_gasPrice", Json::array());
+    } else {
+        require(!call.contains("gasPrice"), "unexpected gasPrice");
+        if (!call.contains("maxPriorityFeePerGas"))
+            call["maxPriorityFeePerGas"] = fees("eth_maxPriorityFeePerGas", Json::array());
+        if (!call.contains("maxFeePerGas"))
+            call["maxFeePerGas"] = qty(fee_cap(quantity(fees("eth_baseFee", Json::array())),
+                                               quantity(call["maxPriorityFeePerGas"])));
+        if (kind == 3 && !call.contains("maxFeePerBlobGas"))
+            call["maxFeePerBlobGas"] = qty(fee_cap(quantity(fees("eth_blobBaseFee", Json::array()))));
+    }
+    auto store = db.state();
+    World state(store, header.state_root);
+    auto tx = parse_call(call, header, state, false);
+    tx.type = Transaction::Type(kind);
+    require(tx.to || !tx.data.empty(), "contract creation requires input");
+    require(kind < 3 || tx.to.has_value(), "transaction requires destination");
+    if (kind == 3) {
+        for (const auto &hash : tx.blob_hashes)
+            require(hash.bytes[0] == 1, "unsupported blob hash version");
+        require(tx.max_blob_gas_price != 0, "zero blob fee cap");
+    }
+    require(kind != 4 || !tx.authorization_list.empty(), "empty authorization list");
+    tx.nonce =
+        call.contains("nonce")
+            ? u64(call.at("nonce"))
+            : u64(request("eth_getTransactionCount", Json::array({hex_data(tx.sender), "pending"})));
+    auto gas = call.contains("gas") ? u64(call.at("gas")) : u64(simulate(Json::array({call}), true));
+    require(gas <= INT64_MAX, "gas overflow");
+    tx.gas_limit = int64_t(gas);
+    // Render directly from the transaction. The signed decoder correctly
+    // rejects a legacy envelope whose v, r and s are all zero.
+    auto raw = rlp_encode(tx);
+    auto shown = transaction_json(raw, tx);
+    return {{"raw", hex_data(raw)}, {"tx", std::move(shown)}};
+}
+
+std::string Node::encode_witness(const Store &store, const History &history,
+                                 const std::unordered_set<Hash> &programs) {
+    // ExtWitness headers are embedded lists in ascending height order. Code
+    // and trie nodes are byte strings sorted by the bytes, not by their hashes.
+    bytes headers;
+    for (size_t i = 0; i < history.hashes.size(); ++i)
+        headers += db.header(history.hashes.at(history.oldest + int64_t(i))).encode();
+    std::vector<View> codes, nodes;
+    for (const auto &[hash, data] : store.known)
+        (programs.contains(hash) ? codes : nodes).emplace_back(data);
+    std::sort(codes.begin(), codes.end());
+    std::sort(nodes.begin(), nodes.end());
+    return hex_data(list(list(headers) + rlp::encode(codes) + rlp::encode(nodes) + bytes{0xc0}));
+}
+
+namespace {
+// Diagnostic data is separate from chain state. The ring never grows past
+// ten blocks, and the sequence and row are committed in the same transaction.
+constexpr size_t bad_limit = 10;
+struct BadIndex {
+    uint64_t last = 0;
+    std::vector<std::pair<uint64_t, Hash>> rows;
+    explicit BadIndex(const std::optional<bytes> &index) {
+        if (!index)
+            return;
+        auto view = single_list(*index);
+        if (!rlp::decode_multi(view, last, rows) || !view.empty() || rows.size() > bad_limit ||
+            rows.size() > last)
+            throw Missing("corrupt bad block index");
+    }
+};
+std::string bad_key(uint64_t seq) {
+    return "bad-block-" + std::to_string(seq % bad_limit);
+}
+std::string bad_name(uint64_t seq, const std::pair<uint64_t, Hash> &row) {
+    auto n = std::to_string(seq);
+    return std::string(10 - std::min<size_t>(10, n.size()), '0') + n + "-" + std::to_string(row.first) +
+           "-" + hex_data(row.second) + ".txt";
+}
+struct File {
+    int fd;
+    ~File() {
+        if (fd >= 0)
+            close(fd);
+    }
+};
+} // namespace
+
+void Database::record_bad(const Block &b, const char *reason) noexcept try {
+    auto index = BadIndex(get("bad-index"));
+    for (const auto &[_, hash] : index.rows)
+        if (hash == b.h.hash)
+            return;
+    if (index.last == UINT64_MAX)
+        throw Missing("bad block sequence overflow");
+    auto raw = b.encode();
+    std::string old;
+    if (index.rows.size() == bad_limit) {
+        old = bad_name(index.last - bad_limit + 1, index.rows.front());
+        index.rows.erase(index.rows.begin());
+    }
+    ++index.last;
+    index.rows.emplace_back(b.h.number, b.h.hash);
+    import_group([&] {
+        put(bad_key(index.last), raw);
+        put("bad-index", rlp::encode_tuple(index.last, index.rows));
+    });
+    // Keep a user-readable reason alongside the DB. Neither stale text files
+    // nor an in-memory fixture can inject data into debug_getBadBlocks.
+    auto path = sqlite3_db_filename(db, "main");
+    if (!path || !*path)
+        return;
+    auto dir = std::filesystem::path(path).parent_path() / "bad";
+    std::filesystem::create_directory(dir);
+    File folder{open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)};
+    if (folder.fd < 0)
+        throw Missing("cannot open bad block folder");
+    if (!old.empty())
+        unlinkat(folder.fd, old.c_str(), 0);
+    auto name = bad_name(index.last, index.rows.back());
+    auto text = "block " + std::to_string(b.h.number) + " " + hex_data(b.h.hash) + "\nafter " +
+                hex_data(b.h.parent_hash) + "\n" + reason + "\neth-c++\n";
+    File report{openat(folder.fd, name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600)};
+    if (report.fd < 0 || ::write(report.fd, text.data(), text.size()) != ssize_t(text.size()))
+        throw Missing("cannot write bad block report");
+} catch (const std::exception &e) {
+    // Never change a payload's validation status because diagnostics failed.
+    std::cerr << "Bad block report unavailable: " << e.what() << '\n';
+}
+
+Json Database::bad_blocks() {
+    const auto index = BadIndex(get("bad-index"));
+    auto out = Json::array();
+    auto seq = index.last;
+    for (auto it = index.rows.rbegin(); it != index.rows.rend(); ++it) {
+        auto raw = object(bad_key(seq--));
+        try {
+            auto b = Block::decode(raw, chain);
+            if (b.h.hash != it->second || uint64_t(b.h.number) != it->first)
+                throw Missing("incorrect bad block index");
+            auto row = block_json(b, raw.size(), false);
+            out.push_back(
+                {{"block", std::move(row)}, {"hash", hex_data(b.h.hash)}, {"rlp", hex_data(raw)}});
+        } catch (const Invalid &) {
+            // An invalid envelope may be unrepresentable as an RPC block.
+        }
+    }
+    return out;
+}
+} // namespace eth

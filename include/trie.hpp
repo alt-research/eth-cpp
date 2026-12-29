@@ -12,6 +12,16 @@ struct Store {
     std::function<bytes(const Hash &)> load;
     const bytes &get(const Hash &key);
     Hash save(bytes value);
+    // State nodes and bytecode share the content-addressed store. Only code
+    // that can also be an RLP list needs a marker for SNAP GetByteCodes.
+    std::unordered_set<Hash> code_writes;
+    Hash save_code(bytes code) {
+        bool ambiguous = !code.empty() && code.front() >= 0xc0;
+        auto hash = save(std::move(code));
+        if (ambiguous)
+            code_writes.insert(hash);
+        return hash;
+    }
 };
 struct Edit {
     bytes path;  // unpacked nibbles

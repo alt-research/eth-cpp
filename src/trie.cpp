@@ -1,5 +1,4 @@
-#include "trie.hpp"
-#include <array>
+#include "trie_node.hpp"
 namespace eth {
 const bytes &Store::get(const Hash &key) {
     if (auto it = writes.find(key); it != writes.end())
@@ -33,36 +32,9 @@ bytes nibbles(View key) {
     return out;
 }
 namespace {
-const bytes nil{0x80};
-struct Node {
-    bool branch = false, leaf = false;
-    bytes path;
-    View tail;
-    std::array<View, 16> children{};
-    explicit Node(View raw) {
-        auto body = single_list(raw);
-        auto first = take(body), second = take(body);
-        if (body.empty()) {
-            require(!first.is_list && !first.payload.empty() && first.payload.size() <= 33,
-                    "bad trie path");
-            auto flags = first.payload.front() >> 4;
-            require(flags <= 3 && ((flags & 1) || !(first.payload.front() & 15)), "bad compact prefix");
-            leaf = (flags & 2) != 0;
-            path = nibbles(first.payload);
-            path.erase(0, 2 - (flags & 1));
-            require(leaf ? !second.is_list : !path.empty(), "bad short node");
-            tail = second.raw;
-        } else {
-            branch = true;
-            children[0] = first.raw;
-            children[1] = second.raw;
-            for (size_t i = 2; i < 16; ++i)
-                children[i] = take(body).raw;
-            // Account, storage and RLP-index keys are prefix-free.
-            require(body == nil, "bad branch");
-        }
-    }
-};
+using mpt::nil;
+using mpt::resolve;
+using mpt::TrieNode;
 bytes compact(View p, bool leaf) {
     bool odd = p.size() % 2;
     bytes out{uint8_t((leaf ? 32 : 0) + (odd ? 16 + p.front() : 0))};
@@ -70,11 +42,20 @@ bytes compact(View p, bool leaf) {
         out += uint8_t(p[i] * 16 + p[i + 1]);
     return rlp::encode(out);
 }
-View resolve(Store &s, View ref) {
-    if (ref.size() == 33 && ref[0] == 0xa0)
-        return s.get(fixed<Hash>(ref.substr(1)));
-    require(!ref.empty() && ref.front() >= 0xc0 && ref.size() < 32, "bad node reference");
-    return ref;
+// The value of a transaction or receipt leaf may be large. Write its RLP
+// once, without building an encoded value and copying it into another list.
+bytes encode_leaf(View path, View value) {
+    auto key = compact(path, true);
+    auto prefix = value.size() == 1 && value.front() < 0x80
+                      ? bytes{}
+                      : rlp::internal::encode_length<0x80>(value.size());
+    auto body_size = key.size() + prefix.size() + value.size();
+    auto node = rlp::internal::encode_length<0xc0>(body_size);
+    node.reserve(node.size() + body_size);
+    node += key;
+    node += prefix;
+    node += value;
+    return node;
 }
 bytes link(Store &s, bytes raw) {
     if (raw.size() < 32)
@@ -84,7 +65,7 @@ bytes link(Store &s, bytes raw) {
 bytes prefix(Store &s, View path, bytes ref) {
     if (path.empty() || ref == nil)
         return ref;
-    Node n(resolve(s, ref));
+    TrieNode n(resolve(s, ref));
     if (n.branch)
         return link(s, list(compact(path, false) + ref));
     bytes joined(path);
@@ -100,13 +81,13 @@ bytes change(Store &s, View ref, std::span<const Edit> edits, size_t depth) {
         return bytes(ref);
     auto lo = View(edits.front().path).substr(depth);
     auto hi = View(edits.back().path).substr(depth);
-    std::optional<Node> old;
+    std::optional<TrieNode> old;
     if (ref != nil)
         old.emplace(resolve(s, ref));
     if ((!old || old->leaf) && edits.size() == 1 && (!old || lo == old->path)) {
         if (edits.front().value.empty())
             return nil;
-        return link(s, list(compact(lo, true) + rlp::encode(edits.front().value)));
+        return link(s, encode_leaf(lo, edits.front().value));
     }
     size_t same = 0;
     while (same < lo.size() && same < hi.size() && lo[same] == hi[same] &&
@@ -191,20 +172,13 @@ bytes lookup(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
         if (proof && (first || raw.size() >= 32))
             proof->emplace_back(raw);
         first = false;
-        // A full branch of 16 hashed children occupies 529 payload bytes.
-        // Most high-level lookups traverse several. Check the fixed layout before indexing.
-        if (raw.size() == 532 && raw[0] == 0xf9 && raw[1] == 2 && raw[2] == 17 && raw.back() == 0x80) {
-            bool full = true;
-            for (unsigned i = 0; i < 16; ++i)
-                full &= (raw[3 + i * 33] == 0xa0);
-            if (full) {
-                require(!path.empty() && path.front() < 16, "unexpected branch");
-                raw = s.get(fixed<Hash>(raw.substr(4 + 33 * path.front(), 32)));
-                path.remove_prefix(1);
-                continue;
-            }
+        if (mpt::full_branch(raw)) {
+            require(!path.empty() && path.front() < 16, "unexpected branch");
+            raw = s.get(fixed<Hash>(raw.substr(4 + 33 * path.front(), 32)));
+            path.remove_prefix(1);
+            continue;
         }
-        Node node(raw);
+        TrieNode node(raw);
         if (node.branch) {
             require(!path.empty(), "unexpected branch");
             auto ref = node.children[path.front()];
@@ -248,7 +222,7 @@ struct Leaf {
 bytes ordered_node(std::span<const Leaf> leaves, size_t depth) {
     auto lo = View(leaves.front().path).substr(depth);
     if (leaves.size() == 1)
-        return list(compact(lo, true) + rlp::encode(leaves.front().value));
+        return encode_leaf(lo, leaves.front().value);
 
     auto child = [&](std::span<const Leaf> group, size_t n) {
         auto raw = ordered_node(group, depth + n);

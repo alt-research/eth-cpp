@@ -123,8 +123,10 @@ struct Context {
             error.assign(reinterpret_cast<const char *>(data.data()), data.size());
             break;
         case 1:
-            require(data.size() == 8, "LEVM gas width");
+            require(data.size() == 24, "LEVM gas width");
             gas = intx::be::unsafe::load<uint64_t>(data.data());
+            out.regular_gas_used = intx::be::unsafe::load<uint64_t>(data.data() + 8);
+            out.state_gas_used = intx::be::unsafe::load<uint64_t>(data.data() + 16);
             break;
         case 2:
             out.bal = bytes{data};

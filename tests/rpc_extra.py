@@ -1,0 +1,249 @@
+"""Offline regression tests for polling, wallet helpers and execution witnesses."""
+import base64
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+
+from engine import LOG_CALLS, LOG_CONTRACT, RAW, SENDER, TO, ZERO, extended_genesis, fc, start
+
+
+def check(directory):
+    with start(directory) as rpc:
+        genesis = rpc("eth_getBlockByNumber", "earliest", False)
+        origin = genesis["hash"]
+        assert rpc("eth_accounts") == []
+        assert rpc("eth_coinbase") == "0x" + "00" * 20
+        rpc("eth_accounts", SENDER, error=-32602)
+        rpc("eth_coinbase", "latest", error=-32602)
+        # Ethrex web3_sha3 vectors exercise Keccak padding and strict DATA syntax.
+        assert rpc("web3_sha3", "0x") == "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+        assert rpc("web3_sha3", "0x68656c6c6f20776f726c64") == (
+            "0x47173285a8d7341e5e972fc677286384f802f8ef42a5ec5f03bbfa254cb01fad")
+        for params in [[], ["0x00", "0x00"], ["68656c6c6f"], ["0x123"], ["0xzz"], [1]]:
+            rpc("web3_sha3", *params, error=-32602)
+        for mode, known, unknown in [("Number", "latest", "0x42"), ("Hash", origin, ZERO)]:
+            count = "eth_getUncleCountByBlock" + mode
+            uncle = "eth_getUncleByBlock" + mode + "AndIndex"
+            assert rpc(count, known) == "0x0"
+            assert rpc(count, unknown) is None
+            assert rpc(uncle, known, "0x0") is None
+            assert rpc(uncle, unknown, "0x0") is None
+            rpc(count, known, "0x0", error=-32602)
+            rpc(uncle, known, error=-32602)
+            rpc(uncle, known, "0x10000000000000000", error=-32602)
+        # Cancun blocks have no BAL. This differs from an unknown block and
+        # from Amsterdam genesis (an empty RLP list).
+        for method in ("eth_getBlockAccessList", "debug_getRawBlockAccessList"):
+            rpc(method, "latest", error=-32001)
+        assert rpc("eth_getBlockAccessList", "pending") is None
+        assert rpc("eth_getBlockAccessList", "0x42") is None
+        rpc("debug_getRawBlockAccessList", "0x42", error=-32001)
+
+        call = {"from": SENDER, "to": TO, "gas": "0x5208"}
+        legacy = rpc("eth_fillTransaction", dict(call, gasPrice="0x1"))
+        assert legacy["tx"]["type"] == "0x0"
+        assert legacy["raw"] == "0xdf800182520894" + TO[2:] + "8080808080"
+        for kind, fields in [
+            (1, dict(gasPrice="0x1", accessList=[])),
+            (2, dict(maxFeePerGas="0x10")),
+            (3, dict(blobVersionedHashes=["0x01" + "00" * 31])),
+        ]:
+            filled = rpc("eth_fillTransaction", dict(call, **fields))
+            assert filled["raw"].startswith("0x0" + str(kind))
+            tx = filled["tx"]
+            assert tx["type"] == hex(kind) and tx["from"] == SENDER
+            assert tx["nonce"] == tx["v"] == tx["r"] == tx["s"] == "0x0"
+            assert tx["chainId"] == "0x7a69" and tx["gas"] == call["gas"]
+        for extra in [dict(chainId="0x1"), dict(gasPrice="0x1", maxFeePerGas="0x2"),
+                      dict(type="0x0", accessList=[]), dict(input="0x12", data="0x34")]:
+            rpc("eth_fillTransaction", dict(call, **extra), error=-32602)
+        assert rpc("txpool_inspect") == {"pending": {}, "queued": {}}
+        rpc("eth_subscribe", "newHeads", error=-32601)
+        rpc("eth_newFilter", {"topics": [ZERO] * 5}, error=-32602)
+        rpc("eth_newFilter", {"blockHash": origin, "fromBlock": "0x0"}, error=-32602)
+        logs = rpc("eth_newFilter", {"fromBlock": "0x1"})
+        heads = rpc("eth_newBlockFilter")
+        pending = rpc("eth_newPendingTransactionFilter", True)
+        assert rpc("eth_getFilterLogs", logs) == []
+        txid = rpc("eth_sendRawTransaction", RAW)
+        rpc("eth_sendRawTransaction", RAW)
+        assert rpc("eth_fillTransaction", call)["tx"]["nonce"] == "0x1"
+        assert rpc("txpool_inspect")["pending"][SENDER]["0"].endswith("21000 gas × 2000000000 wei")
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(origin), attrs)
+        block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+        method = "engine_newPayloadWithWitnessV3"
+        assert method in rpc("engine_exchangeCapabilities", [])
+        assert rpc(method, block, [ZERO], ZERO)["status"] == "INVALID"
+        assert rpc("debug_getBadBlocks") == []
+        answer = rpc(method, block, [], ZERO)
+        assert answer["status"] == "VALID" and answer["witness"].startswith("0xf")
+        assert rpc("eth_getFilterChanges", heads) == []
+        rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        assert rpc("eth_getFilterChanges", heads) == [block["blockHash"]]
+        assert rpc("eth_getFilterChanges", heads) == []
+        [tx] = rpc("eth_getFilterChanges", pending)
+        assert tx["hash"] == txid and tx["blockHash"] is None
+        assert rpc("eth_getFilterChanges", pending) == []
+        assert rpc("eth_uninstallFilter", pending)
+        assert not rpc("eth_uninstallFilter", pending)
+        rpc("eth_getFilterChanges", pending, error=-32000)
+        witness = rpc("debug_executionWitness", "0x1")
+        assert witness["headers"] == [rpc("debug_getRawHeader", "0x0")]
+        assert witness == rpc("debug_executionWitnessByBlockHash", block["blockHash"])
+        # Keccak of this fixture's block header with its state root replaced.
+        digest = "0xf7480e4d040ead89e0bff7aa41d70af4ada1299f80bae8a6057fdd427ae76133"
+        bad = dict(block, stateRoot="0x" + "ab" * 32, blockHash=digest)
+        invalid = rpc(method, bad, [], ZERO)
+        assert invalid["status"] == "INVALID" and "witness" not in invalid
+        assert rpc("eth_coinbase") == "0x" + "00" * 20
+        assert rpc("web3_sha3", rpc("debug_getRawHeader", block["blockHash"])) == block["blockHash"]
+        assert (directory / "bad" / f"0000000001-1-{digest}.txt").read_text().startswith(
+            f"block 1 {digest}\nafter {origin}\n")
+    with start(directory) as rpc:
+        [entry] = rpc("debug_getBadBlocks")
+        assert entry["hash"] == digest and entry["block"]["stateRoot"] == bad["stateRoot"]
+        assert entry["block"]["transactions"] == [txid]
+        assert rpc("eth_getBlockByHash", digest, False) is None
+        rpc("eth_getFilterChanges", heads, error=-32000)
+
+
+def amsterdam(directory):
+    directory.mkdir()
+    g = extended_genesis()
+    g["config"].update(pragueTime=0, osakaTime=0, amsterdamTime=0, bpo1Time=0, bpo2Time=0)
+    for address in ("0x00000961ef480eb55e80d19ad83579a64c007002",
+                    "0x0000bbddc7ce488642fb579f8b00f3a590007251",
+                    "0x0000bff46984e3725691fa540a8c7589300d8282",
+                    "0x000064d678505ad48f8ccb093bc65613800e8282"):
+        g["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    # Store 42 in existing slot 1 and read slot 2. Both arrive in the BAL
+    # as short RLP integers but are 32-byte data in the JSON response.
+    g["alloc"][LOG_CONTRACT].update(code="0x602a6001556002545000", storage={"0x1": "0x7"})
+    with start(directory, genesis=g) as rpc:
+        origin = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        assert rpc("debug_getRawBlockAccessList", origin) == "0xc0"
+        assert rpc("eth_getBlockAccessList", "0x0") == []
+        rpc("eth_sendRawTransaction", LOG_CALLS[0][1])
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[], targetGasLimit=g["gasLimit"],
+                     slotNumber="0x1")
+        choice = rpc("engine_forkchoiceUpdatedV4", fc(origin), attrs)
+        result = rpc("engine_getPayloadV6", choice["payloadId"])
+        block = result["executionPayload"]
+        status = rpc("engine_newPayloadWithWitnessV5", block, [], ZERO, result["executionRequests"])
+        assert status["status"] == "VALID"
+        assert rpc("debug_getRawBlockAccessList", block["blockHash"]) == block["blockAccessList"]
+        rows = rpc("eth_getBlockAccessList", block["blockHash"])
+        [account] = [row for row in rows if row["address"] == LOG_CONTRACT]
+        assert account["storageReads"] == ["0x" + "00" * 31 + "02"], account
+        assert account["storageChanges"] == [
+            {"key": "0x" + "00" * 31 + "01", "changes": [
+                {"index": "0x1", "value": "0x" + "00" * 31 + "2a"}]}]
+
+
+def websocket_checks(directory):
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        address = reservation.getsockname()
+    host = "127.0.0.1:" + str(address[1])
+
+    @contextmanager
+    def websocket(expected=101, authority=host, extra=""):
+        with socket.create_connection(address, timeout=3) as connection:
+            key = base64.b64encode(os.urandom(16)).decode()
+            upgrade = (f"GET / HTTP/1.1\r\nHost: {authority}\r\nUpgrade: websocket\r\n"
+                       f"Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                       f"Sec-WebSocket-Key: {key}\r\n{extra}\r\n")
+            connection.sendall(upgrade.encode())
+            with connection.makefile("rb") as reader:
+                status = reader.readline().split()[1]
+                assert int(status) == expected, status
+                while reader.readline() not in (b"\r\n", b""):
+                    pass
+
+                def call(method, *params):
+                    data = json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)).encode()
+                    assert len(data) < 126
+                    mask = os.urandom(4)
+                    framed = bytes(byte ^ mask[i % 4] for i, byte in enumerate(data))
+                    connection.sendall(bytes([0x81, 128 + len(data)]) + mask + framed)
+                    first, size = reader.read(2)
+                    assert first == 0x81 and size <= 126
+                    if size == 126:
+                        size = int.from_bytes(reader.read(2), "big")
+                    return json.loads(reader.read(size))
+
+                yield call
+                if expected == 101:
+                    # Close with code 1000 and a four-byte mask.
+                    connection.sendall(bytes([0x88, 0x82, 1, 2, 3, 4, 2, 234]))
+                    assert reader.read(4) == bytes([0x88, 2, 3, 232])
+
+    with start(directory, extra=("--rpc-port", str(address[1]))) as engine:
+        with websocket(403, extra="Origin: https://example.org\r\n"), websocket(403, "example.org"):
+            pass
+        with ExitStack() as stack:
+            clients = []
+            for _ in range(4):
+                call = stack.enter_context(websocket())
+                assert call("eth_chainId")["result"] == "0x7a69"
+                clients.append(call)
+            assert clients[0]("eth_subscribe", "unknown")["error"]["code"] == -32602
+            assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
+            sub = clients[0]("eth_subscribe", "newHeads")["result"]
+            assert not clients[1]("eth_unsubscribe", sub)["result"]
+            assert clients[0]("eth_unsubscribe", sub)["result"]
+            with websocket(503):
+                pass
+            # Ordinary HTTP and Engine requests still have workers.
+            conn = http.client.HTTPConnection(*address, timeout=3)
+            body = json.dumps(dict(jsonrpc="2.0", id=1, method="eth_chainId", params=[]))
+            conn.request("POST", "/", body, {"Content-Type": "application/json"})
+            assert json.loads(conn.getresponse().read())["result"] == engine("eth_chainId")
+            conn.close()
+        with websocket() as call:
+            assert call("eth_chainId")["result"] == "0x7a69"
+
+
+def historical(chain):
+    # Block 3 in the pinned execution-apis fixture includes a block 2 ommer.
+    block_hash = "0xd69523419c14a8c91d66477868b5ac215d792b4ea7047542fc6e20d48f50db75"
+    uncle_hash = "0x3447c2d516ee2e8f5a3a3d5b430b4b6562066b7e2fa083e6951ca2c7145dd6e4"
+    queries = [
+        ("eth_getBlockByNumber", ["0x3", False]),
+        ("eth_getUncleCountByBlockNumber", ["0x3"]),
+        ("eth_getUncleCountByBlockHash", [block_hash]),
+        ("eth_getUncleByBlockNumberAndIndex", ["0x3", "0x0"]),
+        ("eth_getUncleByBlockHashAndIndex", [block_hash, "0x0"]),
+        ("eth_getUncleByBlockHashAndIndex", [block_hash, "0x1"]),
+    ]
+    data = "".join(json.dumps(dict(jsonrpc="2.0", id=i, method=m, params=p)) + "\n"
+                   for i, (m, p) in enumerate(queries))
+    result = subprocess.run([sys.argv[1], "rpc-fixtures", chain / "genesis.json", chain / "chain.rlp"],
+                            input=data, capture_output=True, text=True, timeout=20, check=True)
+    block, count, by_hash, uncle, by_index, absent = [
+        json.loads(line)["result"] for line in result.stdout.splitlines()]
+    assert block["hash"] == block_hash and block["uncles"] == [uncle_hash]
+    assert count == by_hash == "0x1"
+    assert uncle == by_index and uncle["hash"] == uncle_hash and uncle["number"] == "0x2"
+    assert uncle["size"] == "0x20d" and uncle["uncles"] == [] and "transactions" not in uncle
+    assert absent is None
+    print("Historical ommer count, hash and index lookups passed")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        check(Path(folder))
+        amsterdam(Path(folder) / "amsterdam")
+        websocket_checks(Path(folder) / "ws")
+    print("RPC helpers, witness, polling, WebSocket lifecycle and bad block persistence passed")
+    if len(sys.argv) > 2:
+        historical(Path(sys.argv[2]))

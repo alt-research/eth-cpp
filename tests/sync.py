@@ -28,7 +28,7 @@ def main():
         with start(root, args.client, genesis, network) as call:
             assert call("eth_blockNumber") == "0x0"
             fc = dict(headBlockHash=HEAD, safeBlockHash=PARENT, finalizedBlockHash=GENESIS)
-            result = call("engine_forkchoiceUpdatedV4", fc, None)
+            result = call("engine_forkchoiceUpdatedV5", fc, None)
             assert result["payloadStatus"]["status"] == "SYNCING"
             until = time.monotonic() + 120
             while call("eth_blockNumber") != "0xc9":
@@ -54,18 +54,19 @@ def main():
             call("eth_sendRawTransaction", "0x06c0", error=-32602)
             attrs = dict(timestamp=hex(int(top["timestamp"], 16) + 12), prevRandao=ZERO,
                          suggestedFeeRecipient=TO, withdrawals=[], parentBeaconBlockRoot=ZERO,
-                         slotNumber=hex(int(top["slotNumber"], 16) + 1), targetGasLimit=top["gasLimit"])
-            candidate = call("engine_forkchoiceUpdatedV4", fc, attrs)
+                         slotNumber=hex(int(top["slotNumber"], 16) + 1), targetGasLimit=top["gasLimit"],
+                         inclusionListTransactions=[])
+            candidate = call("engine_forkchoiceUpdatedV5", fc, attrs)
             proposal = call("engine_getPayloadV6", candidate["payloadId"])
             payload = proposal["executionPayload"]
             assert payload["parentHash"] == HEAD and payload["transactions"] == []
-            inputs = [[], ZERO, proposal["executionRequests"]]
+            inputs = [[], ZERO, proposal["executionRequests"], []]
             invalid = dict(payload, stateRoot=ZERO)
-            assert call("engine_newPayloadV5", invalid, *inputs)["status"] == "INVALID"
-            reply = call("engine_newPayloadV5", payload, *inputs)
-            assert reply["status"] == "VALID", reply
+            assert call("engine_newPayloadV6", invalid, *inputs)["status"] == "INVALID"
+            reply = call("engine_newPayloadV6", payload, *inputs)
+            assert reply["status"] == "VALID" and reply["inclusionListSatisfied"] is True, reply
             assert call("eth_blockNumber") == "0xc9"  # No new forkchoice yet.
-            assert call("engine_forkchoiceUpdatedV4", fc, None)["payloadStatus"]["status"] == "VALID"
+            assert call("engine_forkchoiceUpdatedV5", fc, None)["payloadStatus"]["status"] == "VALID"
         with start(root, args.client, genesis, ["--orbit"]) as call:
             assert call("eth_getBlockByNumber", "latest", False)["hash"] == HEAD
             assert call("eth_getBlockByNumber", "earliest", False)["hash"] == GENESIS

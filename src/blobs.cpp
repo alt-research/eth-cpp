@@ -1,5 +1,6 @@
 #include "bogota.hpp"
 #include "node.hpp"
+#include "filters.hpp"
 #include <ckzg.h>
 #include <unordered_set>
 #include <openssl/sha.h>
@@ -209,6 +210,8 @@ Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate)
         db.save_pending(tx.id, tx.network());
     pool_bytes += tx.network().size();
     pool.push_back(std::move(tx));
+    if (auto journal = db.events.lock(); journal && !restore)
+        journal->add({ChainEvent::Pending, pool.back().id, pool.back().raw});
     return pool.back().id;
 }
 void Node::recover_pool() {
@@ -261,6 +264,8 @@ std::vector<const PoolTx *> Node::executable(const Header &parent) {
     return out;
 }
 Json Node::pool_info(const std::string &method, const Json &params) {
+    if (method == "txpool_inspect")
+        require(params.empty(), "no parameters expected");
     auto ready = executable(db.header(db.tag("latest")));
     if (method == "txpool_status")
         return Json{{"pending", qty(ready.size())}, {"queued", qty(pool.size() - ready.size())}};
@@ -284,7 +289,7 @@ Json Node::pool_info(const std::string &method, const Json &params) {
         auto &bucket = out[pending_ids.contains(tx.id) ? "pending" : "queued"];
         auto &by_nonce = single ? bucket : bucket[hex_data(sender)];
         auto nonce = std::to_string(u64(row.at("nonce")));
-        by_nonce[nonce] = std::move(row);
+        by_nonce[nonce] = method == "txpool_inspect" ? Json(inspect_transaction(row)) : std::move(row);
     }
     return out;
 }

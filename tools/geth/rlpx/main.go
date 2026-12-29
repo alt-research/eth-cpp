@@ -1,5 +1,5 @@
 // RLPx transport for eth-cpp. The authenticated connection and devp2p base
-// protocol live here. The C++ client owns eth/69 and all block validation.
+// protocol live here. The C++ client owns ETH, SNAP and all block validation.
 // Build from the pinned go-ethereum checkout, like the other tools/geth tools.
 package main
 
@@ -38,15 +38,80 @@ type hello struct {
 
 const limit = 10 << 20
 const offset = 0x10
+const snapBase = 0x20 // local IPC only, stable across ETH versions
+var mux, snapOne, localSession bool
 
-func dial(url string) (*rlpx.Conn, error) {
-	node, err := enode.Parse(enode.ValidSchemes, url)
+type session struct {
+	*rlpx.Conn
+	eth, snap byte
+	remoteID  []byte
+	name      string
+}
+
+func (s *session) ethLength() uint64 {
+	if s.eth == 71 {
+		return 20
+	}
+	return 18
+}
+
+func (s *session) snapCode(code uint64) bool {
+	switch s.snap {
+	case 1:
+		return code < 8
+	case 2:
+		return code < 6 || code == 8 || code == 9
+	default:
+		return false
+	}
+}
+
+// devp2p lays out only mutually negotiated protocols, in name order.
+func (s *session) localCode(code uint64) (byte, bool) {
+	if code < offset {
+		return 0, false
+	}
+	code -= offset
+	if code < s.ethLength() {
+		return byte(code), true
+	}
+	code -= s.ethLength()
+	if s.snapCode(code) {
+		return byte(code + snapBase), true
+	}
+	return 0, false
+}
+
+func (s *session) wireCode(code byte) (uint64, bool) {
+	if uint64(code) < s.ethLength() {
+		return offset + uint64(code), true
+	}
+	if code >= snapBase && s.snapCode(uint64(code-snapBase)) {
+		return offset + s.ethLength() + uint64(code-snapBase), true
+	}
+	return 0, false
+}
+
+func dial(url string) (*session, error) {
+	var node *enode.Node
+	var key *ecdsa.PrivateKey
+	var err error
+	if localSession {
+		key, err = readKey()
+		if err == nil {
+			node, err = localPeer(url)
+		}
+	} else {
+		node, err = enode.Parse(enode.ValidSchemes, url)
+	}
 	if err != nil || node.TCP() == 0 || node.IP() == nil || node.Pubkey() == nil {
 		return nil, errors.New("need a complete TCP enode or ENR")
 	}
-	key, err := crypto.GenerateKey()
-	if err != nil {
-		return nil, err
+	if key == nil {
+		key, err = crypto.GenerateKey()
+		if err != nil {
+			return nil, err
+		}
 	}
 	addr := net.TCPAddr{IP: node.IP(), Port: node.TCP()}
 	conn, err := net.DialTimeout("tcp", addr.String(), 5*time.Second)
@@ -58,16 +123,20 @@ func dial(url string) (*rlpx.Conn, error) {
 
 // Accepted TCP sockets come from the C++ listener. The ephemeral key is
 // shared by its workers over a private socketpair, never via argv or a file.
-func inbound(identity bool) error {
+func readKey() (*ecdsa.PrivateKey, error) {
 	var packet [37]byte
 	if _, err := io.ReadFull(os.Stdin, packet[:]); err != nil {
-		return err
+		return nil, err
 	}
 	if packet[0] != 255 || binary.BigEndian.Uint32(packet[1:5]) != 32 {
-		return errors.New("invalid key frame")
+		return nil, errors.New("invalid key frame")
 	}
 	key, err := crypto.ToECDSA(packet[5:])
 	clear(packet[:])
+	return key, err
+}
+func inbound(identity bool) error {
+	key, err := readKey()
 	if err != nil {
 		return err
 	}
@@ -90,7 +159,7 @@ func inbound(identity bool) error {
 	}
 	return relay(c)
 }
-func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*rlpx.Conn, error) {
+func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*session, error) {
 	ok := false
 	defer func() {
 		if !ok {
@@ -105,8 +174,14 @@ func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*
 	if err != nil {
 		return nil, err
 	}
-	cap := capability{"eth", 69}
-	h := hello{Version: 5, Name: "eth-cpp/0.1", Caps: []capability{cap}, ID: crypto.FromECDSAPub(&key.PublicKey)[1:]}
+	caps := []capability{{"eth", 69}}
+	if mux {
+		caps = append(caps, capability{"eth", 70}, capability{"eth", 71}, capability{"snap", 1})
+		if !snapOne {
+			caps = append(caps, capability{"snap", 2})
+		}
+	}
+	h := hello{Version: 5, Name: "eth-cpp/0.1", Caps: caps, ID: crypto.FromECDSAPub(&key.PublicKey)[1:]}
 	data, err := rlp.EncodeToBytes(h)
 	if err != nil {
 		return nil, err
@@ -122,19 +197,45 @@ func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*
 	if kind != 0 || len(raw) > 2048 || rlp.DecodeBytes(raw, &peer) != nil || peer.Version < 5 || !bytes.Equal(peer.ID, crypto.FromECDSAPub(remote)[1:]) {
 		return nil, fmt.Errorf("invalid devp2p hello (code %d)", kind)
 	}
+	s := &session{Conn: c}
+	if target == nil || localSession {
+		s.remoteID = peer.ID
+		s.name = peer.Name
+	}
 	for _, offered := range peer.Caps {
-		if offered == cap {
-			c.SetSnappy(true)
-			ok = true
-			return c, nil
+		for _, own := range caps {
+			if offered != own {
+				continue
+			}
+			if own.Name == "eth" {
+				s.eth = max(s.eth, byte(own.Version))
+			} else {
+				s.snap = max(s.snap, byte(own.Version))
+			}
 		}
 	}
-	return nil, errors.New("peer lacks eth/69")
+	if s.eth == 0 {
+		return nil, errors.New("no common ETH version")
+	}
+	c.SetSnappy(true)
+	ok = true
+	return s, nil
 }
 
-// IPC framing is one relative eth message code and a four-byte big endian
+// IPC framing is one relative message code and a four-byte big endian
 // length, followed by a single RLP payload. The peer never controls a path.
-func relay(c *rlpx.Conn) error {
+func relay(c *session) error {
+	if mux {
+		// Version metadata is created here, never by a network message.
+		packet := append([]byte{254, 0, 0, 0, 0, c.eth, c.snap}, c.remoteID...)
+		if localSession {
+			packet = append(packet, []byte(c.name)...)
+		}
+		binary.BigEndian.PutUint32(packet[1:], uint32(len(packet)-5))
+		if _, err := os.Stdout.Write(packet); err != nil {
+			return err
+		}
+	}
 	var lock sync.Mutex
 	send := func(code uint64, payload []byte) error {
 		lock.Lock()
@@ -171,14 +272,22 @@ func relay(c *rlpx.Conn) error {
 				return
 			}
 			size := binary.BigEndian.Uint32(hdr[1:])
-			if size == 0 || size > limit || hdr[0] >= 18 {
+			if mux && hdr[0] == 253 && size == 1 {
+				var reason [1]byte
+				if _, err := io.ReadFull(os.Stdin, reason[:]); err == nil {
+					send(1, []byte{0xc1, reason[0]})
+				}
+				return
+			}
+			code, ok := c.wireCode(hdr[0])
+			if size == 0 || size > limit || !ok {
 				return
 			}
 			payload := make([]byte, size)
 			if _, err := io.ReadFull(os.Stdin, payload); err != nil {
 				return
 			}
-			if send(offset+uint64(hdr[0]), payload) != nil {
+			if send(code, payload) != nil {
 				return
 			}
 		}
@@ -202,11 +311,12 @@ func relay(c *rlpx.Conn) error {
 		case 3:
 			continue
 		}
-		if code < offset || code >= offset+18 || len(data) == 0 || len(data) > limit {
+		local, ok := c.localCode(code)
+		if !ok || len(data) == 0 || len(data) > limit {
 			return errors.New("invalid eth packet")
 		}
 		var hdr [5]byte
-		hdr[0] = byte(code - offset)
+		hdr[0] = local
 		binary.BigEndian.PutUint32(hdr[1:], uint32(len(data)))
 		if _, err = os.Stdout.Write(hdr[:]); err != nil {
 			return err
@@ -272,8 +382,17 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) != 2 {
-		log.Fatal("usage: eth-rlpx ENODE | --discover BOOTNODE...")
+	// The standalone one-argument mode keeps the original ETH/69 framing.
+	if len(os.Args) == 3 && (os.Args[2] == "--mux" || os.Args[2] == "--mux-one" || os.Args[2] == "--mux-node") {
+		mux, snapOne, localSession = true, os.Args[2] == "--mux-one", os.Args[2] == "--mux-node"
+	} else if len(os.Args) != 2 {
+		log.Fatal("usage: eth-rlpx ENODE [--mux|--mux-one] | --discover BOOTNODE...")
+	}
+	if os.Args[1] == "--local-discovery" {
+		if err := localDiscovery(); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if os.Args[1] == "--identity" || os.Args[1] == "--accept" {
 		if err := inbound(os.Args[1] == "--identity"); err != nil {

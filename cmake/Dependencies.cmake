@@ -12,7 +12,7 @@ source_tree(intx chfast/intx v0.16.1 951b8195c1b54e5d2cb23005c18011ef6de7ff40d39
 source_tree(blst supranational/blst v0.3.17 c3fef37b566b67419703b2bbb648e15176276af9a880c22aa8f5f2e8cecc2e4d)
 source_tree(json nlohmann/json v3.12.0 4b92eb0c06d10683f7447ce9406cb97cd4b453be18d7279320f7b2f025c10187)
 source_tree(secp bitcoin-core/secp256k1 v0.8.0 eb52b0e9239dff7dc26be5f9623567141b8720ec47da29eb3c1e0a660d17c8bb)
-source_tree(httplib yhirose/cpp-httplib v0.28.0 ccb32f9832c906d571f61794f453223dbb724ba738265551e3cd28ca325b529d)
+source_tree(httplib yhirose/cpp-httplib v0.73.0 edb729bc92a6df6ccc803fca25177a051cc3263397a8e234d12ca1520651da69)
 source_tree(simdjson simdjson/simdjson v4.2.4 6f942d018561a6c30838651a386a17e6e4abbfc396afd0f62740dea1810dedea)
 
 set(BUILD_SHARED_LIBS OFF)
@@ -146,6 +146,10 @@ function(adapt_state unit before after)
     endif()
     string(REPLACE "${before}" "${after}" adapted "${original}")
     if(unit STREQUAL "state")
+        # Only eth_simulateV1 can opt in to Besu's explicit authority field.
+        patch_evmone("const auto authority_addr = recover_authority(auth);"
+            "const auto authority_addr = eth::simulation_authority(auth);"
+            adapted "${adapted}")
         # Peak consumption differs from both billed gas and block gas when
         # the floor and the storage gas dimension interact.
         patch_evmone("const auto refund_limit ="

@@ -50,6 +50,11 @@ def main():
             cfg["chainId"] = cfg.pop("chainID")
         if cfg.get("amsterdamTime") == 0:
             cfg.setdefault("osakaTime", 0)
+        if args.suite == "testing_buildBlockV1":
+            # TestingBuildBlockJsonRpcHttpBySpecTest uses a canned Amsterdam
+            # history from before EIP-7843. Retain and verify its original
+            # headers. Only new payloads carry a slot number.
+            cfg["testPreSlotHeaders"] = True
         config = Path(directory) / "genesis.json"
         config.write_text(json.dumps(genesis))
         command = [args.client.resolve(), "rpc-fixtures", config, chain / "blocks.bin"]
@@ -58,6 +63,16 @@ def main():
 
 def compare(command, folder, paths, results, suite):
     with subprocess.Popen(command, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        if suite == "testing_buildBlockV1":
+            # The upstream Java mock inserts a signed EIP-1559 transfer. The
+            # same wire bytes are a public request input in this suite.
+            source = json.loads((folder / "06_with_transaction.json").read_text())
+            [tx] = source["request"]["params"][2]
+            seed = dict(jsonrpc="2.0", id=0, method="eth_sendRawTransaction", params=[tx])
+            print(json.dumps(seed), file=proc.stdin, flush=True)
+            line = proc.stdout.readline()
+            if not line or "result" not in json.loads(line):
+                raise RuntimeError(f"mock transaction refused: {line}")
         for path in paths:
             spec = json.loads(path.read_text())
             request = spec["request"]

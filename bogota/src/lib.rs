@@ -199,7 +199,15 @@ impl Call {
             let (result, bal) = vm.execute_block(&block)?;
             let bal = bal.ok_or("LEVM did not produce a BAL")?;
             ethrex_common::validate_block_access_list_size(&block.header, &config, &bal)?;
-            self.send(1, &result.block_gas_used.to_be_bytes());
+            // EIP-7805 needs both gas dimensions, before transaction refunds.
+            let (regular, state) = result.tx_gas_breakdowns.iter().fold((0u64, 0u64), |(r, s), tx| {
+                (r + tx.regular_gas_used, s + tx.state_gas_used)
+            });
+            let mut gas = [0u8; 24];
+            gas[..8].copy_from_slice(&result.block_gas_used.to_be_bytes());
+            gas[8..16].copy_from_slice(&regular.to_be_bytes());
+            gas[16..].copy_from_slice(&state.to_be_bytes());
+            self.send(1, &gas);
             self.send(2, &bal.encode_to_vec());
             self.send(3, &blobs);
             for request in result.requests {

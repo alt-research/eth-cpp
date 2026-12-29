@@ -15,7 +15,7 @@ Json nodes(const std::vector<bytes> &path) {
 } // namespace
 // Re-execute from the parent, including final trie normalization. The read
 // set then contains both execution paths and siblings needed for branch collapse.
-Json Node::witness(const Hash &hash) {
+Json Node::witness(const Hash &hash, bool wire_headers) {
     auto block = db.block(hash);
     require(block.h.number > 0, "genesis has no execution witness");
     auto parent = db.header(block.h.parent_hash);
@@ -25,11 +25,14 @@ Json Node::witness(const Hash &hash) {
     store.code_reads = &programs;
     execute(store, history, parent, block, db.chain, jobs);
     auto headers = Json::array(), codes = Json::array(), state = Json::array();
-    for (auto n = parent.number - int64_t(history.hashes.size()) + 1; n <= parent.number; ++n)
-        headers.push_back(db.header(history.hashes.at(n)).json());
+    for (auto n = history.oldest; n <= parent.number; ++n) {
+        auto h = db.header(history.hashes.at(n));
+        headers.push_back(wire_headers ? Json(hex_data(h.encode())) : h.json());
+    }
     for (auto &[key, value] : store.known)
         (programs.contains(key) ? codes : state).push_back(hex_data(value));
-    return {{"headers", std::move(headers)}, {"codes", std::move(codes)}, {"state", std::move(state)}};
+    return {{"headers", std::move(headers)}, {"codes", std::move(codes)}, {"state", std::move(state)},
+            {"keys", Json::array()}};
 }
 Json Node::proof(const Json &args) {
     require((args.size() == 2 || args.size() == 3) && args.at(1).is_array() &&
@@ -84,7 +87,8 @@ Address created(const Transaction &tx) {
 }
 } // namespace
 
-Transaction parse_call(const Json &call, Header &h, World &state, bool access_list) {
+Transaction parse_call(const Json &call, Header &h, World &state, bool access_list,
+                       std::map<size_t, Address> *simulated_authorities) {
     Transaction tx{};
     // RPC calls infer the envelope from the supplied fields. A bare type
     // hint alone does not introduce fees, authorizations, or blobs.
@@ -116,7 +120,23 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
         tx.type = T::set_code;
         require(call.at("authorizationList").is_array(), "expected authorizations");
         for (auto &a : call.at("authorizationList")) {
-            auto parity = u64(a.at("yParity"));
+            if (a.contains("authority")) {
+                require(simulated_authorities && !a.contains("r") && !a.contains("s") &&
+                            !a.contains("v") && !a.contains("yParity"),
+                        "authority requires an unsigned simulation authorization");
+                simulated_authorities->emplace(tx.authorization_list.size(),
+                                               field<Address>(a.at("authority")));
+                tx.authorization_list.push_back({quantity(a.at("chainId")),
+                                                 field<Address>(a.at("address")),
+                                                 u64(a.at("nonce")),
+                                                 0,
+                                                 {},
+                                                 {}});
+                continue;
+            }
+            auto parity = u64(a.at(a.contains("yParity") ? "yParity" : "v"));
+            if (a.contains("v"))
+                require(u64(a.at("v")) == parity, "conflicting authorization parity");
             require(parity <= 255, "invalid yParity");
             tx.authorization_list.push_back({quantity(a.at("chainId")), field<Address>(a.at("address")),
                                              u64(a.at("nonce")), uint8_t(parity), quantity(a.at("r")),
@@ -189,22 +209,46 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     }
     if (h.excess_blob_gas)
         h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);
+    const bool indexed = trace && trace->contains("txIndex") && !trace->at("txIndex").is_null();
     History history;
+    auto root = h.state_root;
     if (h.number) {
         auto parent = db.header(h.parent_hash);
         h.parent_timestamp = parent.timestamp;
         history = db.history(parent);
-    }
+        if (indexed)
+            root = parent.state_root;
+    } else if (indexed)
+        throw RpcError(-32000, "no transaction in genesis");
     auto store = db.state();
-    World state(store, h.state_root);
+    World state(store, root);
     if (trace) {
         require(trace->is_object(), "expected trace options");
+        if (rules.bogota)
+            throw RpcError(-32000, "Bogota tracing unavailable");
+        if (indexed) {
+            auto index = u64(trace->at("txIndex"));
+            auto block = db.block(hash);
+            // Geth also permits index zero on an empty non-genesis block.
+            if (index != 0 && index >= block.txs.size())
+                throw RpcError(-32000, "transaction index out of range");
+            if (h.rev < Revision::PARIS)
+                h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
+            replay_prefix(state, h, history, rules.blob, std::span{block.txs}.first(index));
+        }
         if (trace->contains("stateOverrides"))
             state.overrides(trace->at("stateOverrides"));
-        if (trace->contains("blockOverrides"))
-            override_block(h, trace->at("blockOverrides"));
-        if (trace->contains("txIndex"))
-            throw Invalid("txIndex not supported");
+        if (trace->contains("blockOverrides")) {
+            const auto &overrides = trace->at("blockOverrides");
+            if (overrides.contains("number") && u64(overrides.at("number")) == uint64_t(h.number) + 1) {
+                // Simulating the next block makes the selected block available
+                // to BLOCKHASH, even when the selected block is genesis.
+                history = db.history(h);
+                h.parent_hash = h.hash;
+                h.parent_timestamp = h.timestamp;
+            }
+            override_block(h, overrides);
+        }
     }
     if (h.rev < Revision::PARIS)
         h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
@@ -216,7 +260,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     // A zero-price simulation does not debit the sender for gas.
     if (!rules.bogota && !tx.max_gas_price && !tx.max_priority_gas_price)
         h.base_fee = 0;
-    uint64_t limit = std::min<uint64_t>(h.gas_limit, 50000000);
+    uint64_t limit = std::min<uint64_t>(h.gas_limit, rpc_gas_budget());
     if (h.rev == Revision::OSAKA)
         limit = std::min<uint64_t>(limit, MAX_TX_GAS_LIMIT);
     if (call.contains("gas"))
@@ -228,8 +272,6 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     }
     auto &[vm, context] = interpreter();
     if (trace) {
-        if (rules.bogota)
-            throw RpcError(-32000, "Bogota tracing unavailable");
         tx.gas_limit = limit;
         auto result = trace_tx(state, h, history, tx, rules.blob, *trace, false);
         if (trace->value("tracer", "") == "flatCallTracer")

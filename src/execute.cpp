@@ -266,6 +266,8 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         out.receipts.push_back(rlp_encode(r));
         receipts.push_back(std::move(r));
     }
+    out.regular_gas_used = uint64_t(h.gas_limit - regular);
+    out.state_gas_used = uint64_t(h.gas_limit - state_left);
     recoverers.clear();
     if (build) {
         block.txs = std::move(selected);

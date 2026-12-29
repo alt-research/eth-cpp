@@ -1,7 +1,10 @@
 #include "peer.hpp"
+#include "discovery.hpp"
 #include <arpa/inet.h>
+#include <atomic>
 #include <openssl/rand.h>
 #include <thread>
+#include <test/state/transaction.hpp>
 #include <unordered_set>
 
 namespace eth {
@@ -36,11 +39,15 @@ Hash network_id(View raw) {
 
 // EIP-7642 transfers an explicit type and omits the bloom. Frame receipts
 // already contain [cumulativeGas, payer, results] without a bloom.
-bytes network_receipts(View raw) {
+bytes network_receipts(View raw, uint64_t first, size_t room, bool split, bool &incomplete) {
     bytes out;
     auto rows = single_list(raw);
     while (!rows.empty()) {
         auto item = take(rows);
+        if (first) {
+            --first;
+            continue;
+        }
         require(item.is_list || !item.payload.empty(), "empty receipt");
         uint64_t kind = item.is_list ? 0 : item.payload.front();
         auto fields = item.is_list ? item.payload : single_list(item.payload.substr(1));
@@ -51,7 +58,15 @@ bytes network_receipts(View raw) {
             require(take(fields).payload.size() == 256, "receipt bloom");
         }
         wire.append(fields);
-        out += list(wire);
+        auto encoded = list(wire);
+        if (encoded.size() > room - out.size()) {
+            // Never truncate a receipt or claim an empty continuation.
+            if (!split || out.empty())
+                return {};
+            incomplete = true;
+            break;
+        }
+        out += encoded;
     }
     return list(out);
 }
@@ -61,26 +76,98 @@ struct Announcement {
     uint64_t size;
     Hash id;
 };
+constexpr size_t max_inbound = 25;
+struct InboundSlot {
+    unsigned &count;
+    std::mutex &lock;
+    bool reserved = false;
+    ~InboundSlot() {
+        if (reserved) {
+            std::lock_guard guard(lock);
+            --count;
+        }
+    }
+};
 struct SessionCount {
     unsigned &count;
     std::mutex &lock;
-    SessionCount(unsigned &n, std::mutex &m) : count(n), lock(m) {
+    std::unordered_set<Hash> &fetching;
+    wire::Sessions &sessions;
+    std::string name;
+    std::shared_ptr<wire::Queries> queries = std::make_shared<wire::Queries>();
+    std::deque<Announcement> requested;
+    SessionCount(unsigned &n, std::mutex &m, std::unordered_set<Hash> &fetching,
+                 wire::Sessions &sessions, std::string name, const wire::Peer &peer, bool inbound)
+        : count(n), lock(m), fetching(fetching), sessions(sessions), name(std::move(name)) {
         std::lock_guard guard(lock);
+        if (peer.remote) {
+            for (const auto &[_, channel] : sessions)
+                if (auto other = channel.lock(); other && other->remote == peer.remote)
+                    throw Invalid("duplicate RLPx session");
+            queries->remote = peer.remote;
+            auto caps = Json::array({"eth/" + std::to_string(peer.version)});
+            if (peer.snapshot)
+                caps.push_back("snap/" + std::to_string(peer.snapshot));
+            queries->info = {{"id", hex_data(*peer.remote).substr(2)},
+                             {"name", peer.client_name}, {"caps", caps},
+                             {"network", {{"inbound", inbound}}},
+                             {"protocols", {{"eth", {{"version", peer.version}}}}}};
+        }
+        queries->last = peer.last;
+        sessions[this->name] = queries;
         ++count;
     }
-    ~SessionCount() {
+    void release() {
         std::lock_guard guard(lock);
+        for (const auto &a : requested)
+            fetching.erase(a.id);
+        requested.clear();
+    }
+    ~SessionCount() {
+        queries->close();
+        release();
+        std::lock_guard guard(lock);
+        auto it = sessions.find(name);
+        if (it != sessions.end() && it->second.lock() == queries)
+            sessions.erase(it);
         --count;
     }
 };
 } // namespace
 
+// Both ETH/71 and SNAP/2 require positional BALs, including unknown hashes.
+bytes Node::serve_access_lists(View hashes, uint64_t limit) {
+    bytes out;
+    limit = std::min<uint64_t>(limit, soft_limit);
+    for (size_t i = 0; i < 1024 && !hashes.empty(); ++i) {
+        Hash hash;
+        require(rlp::decode(hashes, hash), "bad BAL hash");
+        auto bal = db.access_list(hash);
+        if (!bal)
+            out += uint8_t{0x80};
+        else {
+            if (bal->size() > wire::max_message - 32 - out.size())
+                break;
+            out += *bal;
+        }
+        if (out.size() >= limit)
+            break;
+    }
+    return list(out);
+}
+
 // Called with the node lock held. Never block the RPC server on socket I/O.
-bytes Node::serve_query(uint8_t code, View data) {
+bytes Node::serve_query(uint8_t code, View data, unsigned version) {
     auto fields = single_list(data);
     uint64_t id;
     require(rlp::decode(fields, id), "missing request ID");
+    uint64_t first = 0;
+    bool split = code == 15 && version >= 70, incomplete = false;
+    if (split)
+        require(rlp::decode(fields, first), "bad receipt index");
     auto args = single_list(fields);
+    if (code == 18)
+        return list(rlp::encode(id) + serve_access_lists(args, soft_limit));
     bytes out;
     if (code == 3) {
         auto origin = take(args);
@@ -125,22 +212,35 @@ bytes Node::serve_query(uint8_t code, View data) {
                 auto data = it->second->network();
                 item = data.front() >= 0xc0 ? bytes{data} : rlp::encode(bytes{data});
             } else {
-                if (!db.has(hash) || db.canonical(db.header(hash).number) != hash)
-                    continue;
                 if (code == 5) {
+                    if (!db.body_available(hash))
+                        continue;
                     auto raw = db.block(hash).encode();
                     auto body = single_list(raw);
                     take(body);
                     item = list(bytes{body});
-                } else
-                    item = network_receipts(db.receipts(hash));
+                } else {
+                    if (!db.receipts_available(hash))
+                        break;
+                    // Leave room for the packet, response ID, continuation flag
+                    // and both nested RLP list headers.
+                    item = network_receipts(db.receipts(hash), i ? 0 : first,
+                                            wire::max_message - 40 - out.size(), split, incomplete);
+                    if (item.empty())
+                        break;
+                }
             }
             if (item.size() > wire::max_message - 32 - out.size())
                 break;
             out += item;
+            if (incomplete)
+                break;
         }
     }
-    return list(rlp::encode(id) + list(out));
+    auto prefix = rlp::encode(id);
+    if (split)
+        prefix += rlp::encode(uint64_t(incomplete));
+    return list(prefix + list(out));
 }
 
 void Node::peer_session(const std::string &binary, const std::string &url, std::mutex &lock,
@@ -148,22 +248,83 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     std::unique_lock guard(lock);
     auto genesis = db.header(db.canonical(0));
     auto tip = db.header(db.tag("latest"));
+    // The advertised full block range must include receipts as well as bodies.
+    auto first_block = [&]() -> uint64_t {
+        auto floor = std::max(db.block_floor, db.receipt_floor);
+        return uint64_t(std::min(floor, tip.number));
+    };
+    auto earliest = first_block();
+    bool local = !enr.empty() && !key.empty();
     PeerForks forks;
     db.configuration(&forks);
     guard.unlock();
-    wire::Peer peer(binary, url, genesis, db.chain.id, &tip, accepted, key, forks);
-    SessionCount active(connected, lock);
+    InboundSlot slot{inbound_count, lock};
+    auto allow = [&](View identity) {
+        std::lock_guard read(lock);
+        if (named_peers.contains(digest(identity)))
+            return true;
+        if (inbound_count >= max_inbound)
+            return false;
+        ++inbound_count;
+        slot.reserved = true;
+        return true;
+    };
+    wire::Peer peer(binary, url, genesis, db.chain.id, &tip, accepted, key, forks, 2, allow, earliest,
+                    local);
+    SessionCount active(connected, lock, tx_fetching, active_sessions,
+                        accepted < 0 ? url : "inbound:" + std::to_string(accepted), peer, accepted >= 0);
     auto &stream = peer.transport;
     std::unordered_set<Hash> known;
-    std::deque<Announcement> requested;
+    auto &requested = active.requested;
+    std::deque<Announcement> offers;
+    std::optional<wire::Queries::Call> sync;
+    uint64_t tx_request = 0, sync_request = 0;
     auto next = Clock::now(), range = next + 2min, deadline = Clock::time_point::max();
     auto window = next;
-    unsigned packets = 0;
-    size_t received = 0;
+    unsigned packets = 0, snapshots = 0;
+    size_t received = 0, served = 0;
     while (!stop.stop_requested()) {
         auto now = Clock::now();
         require(now < deadline, "pooled transaction timeout");
         require(known.size() <= 65536, "peer transaction history limit");
+        if (!sync && (sync = active.queries->pop())) {
+            sync_request = ++peer.request;
+            stream.send(sync->code, list(rlp::encode(sync_request) + sync->fields));
+        }
+        if (!offers.empty() && requested.empty()) {
+            bytes query;
+            {
+                std::lock_guard read(lock);
+                if (sync_target() != Hash{})
+                    offers.clear();
+                std::unordered_set<Hash> local;
+                for (auto &tx : pool)
+                    local.insert(tx.id);
+                // Another peer may have this transaction in flight. Keep its
+                // alternate offer until that claim is fulfilled or released.
+                size_t total = 0;
+                for (size_t n = offers.size(); n && requested.size() < 128 && total < soft_limit; --n) {
+                    auto a = offers.front();
+                    offers.pop_front();
+                    if (tx_fetching.contains(a.id)) {
+                        offers.push_back(a);
+                        continue;
+                    }
+                    if (local.contains(a.id) || tx_invalid.contains(a.id) ||
+                        db.transaction_block(a.id) != Hash{})
+                        continue;
+                    requested.push_back(a);
+                    tx_fetching.insert(a.id);
+                    query += rlp::encode(a.id);
+                    total += a.size;
+                }
+            }
+            if (!query.empty()) {
+                deadline = Clock::now() + wire::timeout;
+                tx_request = ++peer.request;
+                stream.send(9, list(rlp::encode(tx_request) + list(query)));
+            }
+        }
         if (now >= next) {
             bytes types, sizes, ids, update;
             {
@@ -172,7 +333,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     auto latest = db.header(db.tag("latest"));
                     if (latest.hash != tip.hash) {
                         tip = latest;
-                        update = rlp::encode_tuple(uint64_t{0}, uint64_t(tip.number), tip.hash);
+                        update = rlp::encode_tuple(first_block(), uint64_t(tip.number), tip.hash);
                     }
                     range = now + 2min;
                 }
@@ -193,76 +354,77 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 stream.send(8, list(rlp::encode(types) + list(sizes) + list(ids)));
             next = now + 250ms;
         }
-        if (!stream.ready(200))
+        if (!stream.ready(50))
             continue;
         auto [code, data] = stream.read_packet(Clock::now() + wire::timeout);
         if (now - window > 1s) {
             window = now;
-            received = packets = 0;
+            served = received = packets = snapshots = 0;
         }
         received += data.size();
-        require(++packets <= 128 && received <= 32 * 1024 * 1024, "peer packet rate");
-        if (code == 3 || code == 5 || code == 9 || code == 15) {
+        // A single snapshot page can trigger hundreds of short storage queries.
+        bool within_rate = code >= wire::snap_base ? ++snapshots <= 2048 : ++packets <= 128;
+        require(within_rate && received <= 32 * 1024 * 1024, "peer packet rate");
+        if (code == 3 || code == 5 || code == 9 || code == 15 || (code == 18 && peer.version >= 71) ||
+            (code >= wire::snap_base && peer.snapshot)) {
             bytes result;
             {
                 std::lock_guard read(lock);
-                result = serve_query(code, data);
+                result = code >= wire::snap_base
+                             ? serve_snap(code - wire::snap_base, data, peer.snapshot)
+                             : serve_query(code, data, peer.version);
             }
+            served += result.size();
+            require(served <= 128 * 1024 * 1024, "peer response rate");
             stream.send(code + 1, std::move(result));
             continue;
         }
         auto fields = single_list(data);
-        if (code == 17) {
+        if (sync && code == sync->code + 1) {
+            uint64_t id;
+            require(rlp::decode(fields, id) && id == sync_request, "wrong sync response ID");
+            sync->response.set_value(bytes{single_list(fields)});
+            sync.reset();
+        } else if (code == 17) {
             uint64_t first, last;
             Hash hash;
             require(rlp::decode_multi(fields, first, last, hash) && fields.empty() && first <= last &&
                         hash != Hash{},
                     "bad BlockRangeUpdate");
+            std::lock_guard read(lock);
+            active.queries->last = last;
         } else if (code == 8) {
             auto types = take(fields);
             auto sizes = sublist(fields), ids = sublist(fields);
             require(!types.is_list && types.payload.size() <= 4096 && fields.empty(),
                     "bad transaction announcement");
-            bytes query;
-            {
-                std::lock_guard read(lock);
-                const bool fetch = requested.empty() && sync_target() == Hash{};
-                size_t total = 0;
-                std::unordered_set<Hash> local;
-                if (fetch)
-                    for (auto &tx : pool)
-                        local.insert(tx.id);
-                for (auto kind : types.payload) {
-                    uint64_t size;
-                    Hash hash;
-                    require(rlp::decode(sizes, size) && rlp::decode(ids, hash),
-                            "short transaction announcement");
-                    if (!fetch || !size || size > max_tx || total >= soft_limit || kind > 6 ||
-                        requested.size() >= 128 || local.contains(hash) || !known.insert(hash).second ||
-                        db.transaction_block(hash) != Hash{})
-                        continue;
-                    total += size;
-                    requested.push_back({kind, size, hash});
-                    query += rlp::encode(hash);
-                }
-                require(sizes.empty() && ids.empty(), "extra transaction announcements");
+            for (auto kind : types.payload) {
+                uint64_t size;
+                Hash hash;
+                require(rlp::decode(sizes, size) && rlp::decode(ids, hash),
+                        "short transaction announcement");
+                if (!size || size > max_tx || kind > 6 || offers.size() >= 4096 ||
+                    !known.insert(hash).second)
+                    continue;
+                offers.push_back({kind, size, hash});
             }
-            if (!query.empty()) {
-                deadline = Clock::now() + wire::timeout;
-                stream.send(9, list(rlp::encode(++peer.request) + list(query)));
-            }
+            require(sizes.empty() && ids.empty(), "extra transaction announcements");
         } else if (code == 2 || code == 10) {
             if (code == 10) {
                 uint64_t id;
-                require(!requested.empty() && rlp::decode(fields, id) && id == peer.request,
+                require(!requested.empty() && rlp::decode(fields, id) && id == tx_request,
                         "unsolicited pooled transactions");
                 fields = single_list(fields);
             }
-            size_t count = 0;
+            size_t count = 0, index = 0;
+            View previous;
             while (!fields.empty()) {
-                require(++count <= 1024, "oversized transaction list");
                 auto tx = take(fields);
                 auto raw = tx.is_list ? tx.raw : tx.payload;
+                if (code == 2 && !raw.empty() && raw == previous)
+                    continue;
+                previous = raw;
+                require(++count <= 1024, "oversized transaction list");
                 auto kind = type(raw);
                 require(tx.is_list == (kind == 0) && raw.size() <= max_tx, "bad wire envelope");
                 if (code == 2)
@@ -272,16 +434,29 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 if (code == 10) {
                     // Missing transactions can be omitted, but replies must
                     // remain an ordered subset of the actual request.
-                    while (!requested.empty() && requested.front().id != hash)
-                        requested.pop_front();
-                    require(!requested.empty() && requested.front().kind == kind &&
-                                requested.front().size == raw.size(),
-                            "unannounced pooled transaction");
-                    requested.pop_front();
+                    while (index < requested.size() && requested[index].id != hash)
+                        ++index;
+                    if (index >= requested.size() || requested[index].kind != kind ||
+                        requested[index].size != raw.size()) {
+                        stream.disconnect(2);
+                        throw Invalid("unannounced pooled transaction");
+                    }
+                    ++index;
                 }
                 known.insert(hash);
                 std::lock_guard write(lock);
-                if (sync_target() == Hash{}) {
+                if (sync_target() == Hash{} && !tx_invalid.contains(hash)) {
+                    // A transaction below the base intrinsic gas cost can
+                    // never enter the pool. Nonce and fee errors can change.
+                    if (kind <= 4 && kind != 3) {
+                        auto tx = decode_transaction(raw);
+                        if (tx && tx->gas_limit < 21000) {
+                            if (tx_invalid.size() >= 8192)
+                                tx_invalid.clear();
+                            tx_invalid.insert(hash);
+                            continue;
+                        }
+                    }
                     try {
                         admit(bytes{raw}, false, &hash);
                     } catch (const RpcError &) {
@@ -290,7 +465,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 }
             }
             if (code == 10) {
-                requested.clear();
+                active.release();
                 deadline = Clock::time_point::max();
             }
         } else
@@ -299,16 +474,16 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
 }
 
 void Node::run_peers(const std::string &binary, const std::vector<std::string> &urls, unsigned count,
-                     std::mutex &lock, std::stop_token stop) {
+                     std::mutex &lock, std::stop_token stop, View key) {
     count = std::min<unsigned>(count, urls.size());
     try {
         parallel_for(count, count, [&](size_t t) {
             auto i = t;
             while (!stop.stop_requested()) {
                 try {
-                    peer_session(binary, urls[i], lock, stop);
+                    peer_session(binary, urls[i], lock, stop, -1, key);
                 } catch (const std::exception &e) {
-                    std::cerr << "eth/69 session: " << e.what() << "\n";
+                    std::cerr << "ETH session: " << e.what() << "\n";
                 }
                 i = i + count < urls.size() ? i + count : t;
                 for (int wait = 0; wait < 20 && !stop.stop_requested(); ++wait)
@@ -326,6 +501,8 @@ struct PeerListener {
     int fd = -1;
     bytes secret = bytes(32, 0);
     std::vector<std::jthread> workers;
+    std::function<void(std::string)> dial;
+    std::shared_ptr<wire::Discovery> discovery;
     ~PeerListener() {
         for (auto &worker : workers)
             worker.request_stop();
@@ -335,13 +512,54 @@ struct PeerListener {
         OPENSSL_cleanse(secret.data(), secret.size());
     }
 };
+// Keep peer management local. A remote hostname, path, alternate loopback
+// spelling, or extra URL parameter must never become a transport argument.
+bool Node::add_peer(const std::string &name, bool discovered) {
+    auto network = listener.lock();
+    if (!network)
+        throw RpcError(-32000, "peer listener is disabled");
+    auto url = network->discovery && !discovered ? network->discovery->resolve(name) : name;
+    constexpr std::string_view local = "@127.0.0.1:";
+    constexpr size_t at = 8 + 128;
+    constexpr size_t port = at + local.size();
+    require(url.starts_with("enode://") && url.size() > port && url.size() <= port + 5 &&
+                url.compare(at, local.size(), local) == 0, "expected loopback TCP enode");
+    auto key = unhex(url.substr(8, 128));
+    require(key.size() == 64 && key != unhex(enode.substr(8, 128)), "invalid peer public key");
+    unsigned number;
+    auto end = url.data() + url.size();
+    auto [pos, err] = std::from_chars(url.data() + port, end, number);
+    require(err == std::errc() && pos == end && number > 0 && number <= 65535,
+            "invalid peer port");
+    auto id = digest(key);
+    if (named_peers.contains(id))
+        return true;
+    if (discovered)
+        for (const auto &[_, channel] : active_sessions)
+            if (auto peer = channel.lock(); peer && peer->remote == id)
+                return true;
+    if (named_peers.size() >= 8)
+        throw RpcError(-32000, "named peer limit");
+    if (network->discovery && !discovered)
+        network->discovery->remember(url);
+    network->dial(url);
+    named_peers.insert(id);
+    return true;
+}
+
 std::shared_ptr<PeerListener> Node::listen_peers(const std::string &binary, int port, unsigned count,
-                                                 std::mutex &lock) {
+                                                 std::mutex &lock, View secret) {
     require(!binary.empty() && count > 0 && count <= 8, "invalid inbound peer settings");
     std::signal(SIGPIPE, SIG_IGN);
-    auto listener = std::make_shared<PeerListener>();
-    auto p = listener.get();
-    require(RAND_priv_bytes(p->secret.data(), 32) == 1, "could not initialize peer key");
+    auto network = std::make_shared<PeerListener>();
+    listener = network;
+    auto p = network.get();
+    if (secret.empty())
+        require(RAND_priv_bytes(p->secret.data(), 32) == 1, "could not initialize peer key");
+    else {
+        require(secret.size() == p->secret.size(), "invalid node key");
+        std::copy(secret.begin(), secret.end(), p->secret.begin());
+    }
     bytes pub;
     {
         wire::Transport identity(binary, "--identity");
@@ -361,37 +579,112 @@ std::shared_ptr<PeerListener> Node::listen_peers(const std::string &binary, int 
     require(bind(p->fd, reinterpret_cast<sockaddr *>(&addr), length) == 0 && listen(p->fd, 16) == 0 &&
                 getsockname(p->fd, reinterpret_cast<sockaddr *>(&addr), &length) == 0,
             "cannot bind loopback P2P listener");
-    for (unsigned i = 0; i < count; i++) {
-        p->workers.emplace_back([this, p, binary, &lock](std::stop_token stop) {
-            while (!stop.stop_requested()) {
-                pollfd fd{p->fd, POLLIN, 0};
-                auto n = poll(&fd, 1, 200);
-                if (n < 0 && errno == EINTR)
-                    continue;
-                if (n < 0 || fd.revents & (POLLERR | POLLHUP | POLLNVAL))
-                    break;
-                if (!n)
-                    continue;
-                auto client = accept(p->fd, nullptr, nullptr);
-                if (client < 0) {
-                    if (errno != EWOULDBLOCK && errno != EAGAIN && errno != EINTR)
-                        std::this_thread::sleep_for(100ms);
-                    continue;
-                }
-                if (fcntl(client, F_SETFD, FD_CLOEXEC) == 0) {
+    p->dial = [this, p, binary, &lock](std::string url) {
+        p->workers.emplace_back([this, p, binary, &lock, url = std::move(url)](std::stop_token stop) {
+            run_peers(binary, {url}, 1, lock, stop, p->secret);
+        });
+    };
+    // One acceptor and a bounded number of live sessions. Extra handshakes
+    // can reach Hello to identify a named peer or send Disconnect(too many).
+    p->workers.emplace_back([this, p, binary, count, &lock](std::stop_token stop) {
+        struct Session {
+            std::shared_ptr<std::atomic_bool> done;
+            std::jthread worker;
+        };
+        std::vector<Session> sessions;
+        sessions.reserve(max_inbound + count + 1);
+        while (!stop.stop_requested()) {
+            std::erase_if(sessions, [](const Session &s) { return s.done->load(); });
+            pollfd fd{p->fd, POLLIN, 0};
+            auto n = poll(&fd, 1, 200);
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n < 0 || fd.revents & (POLLERR | POLLHUP | POLLNVAL))
+                break;
+            if (!n)
+                continue;
+            auto client = accept(p->fd, nullptr, nullptr);
+            if (client < 0) {
+                if (errno != EWOULDBLOCK && errno != EAGAIN && errno != EINTR)
+                    std::this_thread::sleep_for(100ms);
+                continue;
+            }
+            if (sessions.size() >= max_inbound + count + 1 ||
+                fcntl(client, F_SETFD, FD_CLOEXEC) != 0) {
+                close(client);
+                continue;
+            }
+            try {
+                auto done = std::make_shared<std::atomic_bool>(false);
+                auto serve = [this, p, binary, client, done, &lock](std::stop_token stopped) {
                     try {
-                        peer_session(binary, "--accept", lock, stop, client, p->secret);
+                        peer_session(binary, "--accept", lock, stopped, client, p->secret);
                     } catch (const std::exception &e) {
-                        if (!stop.stop_requested())
+                        if (!stopped.stop_requested())
                             std::cerr << "inbound peer: " << e.what() << "\n";
                     }
-                }
+                    close(client);
+                    done->store(true);
+                };
+                sessions.push_back({done, std::jthread(std::move(serve))});
+            } catch (const std::exception &e) {
                 close(client);
+                std::cerr << "starting peer session: " << e.what() << "\n";
             }
-        });
-    }
+        }
+        for (auto &session : sessions)
+            session.worker.request_stop();
+    });
     enode = "enode://" + hex_data(pub).substr(2) + "@127.0.0.1:" + std::to_string(ntohs(addr.sin_port));
     std::cerr << "RLPx listening " << enode << "\n";
-    return listener;
+    return network;
+}
+
+Json Node::peer_info() const {
+    auto rows = Json::array();
+    for (const auto &[_, channel] : active_sessions)
+        if (auto peer = channel.lock(); peer && peer->remote)
+            rows.push_back(peer->info);
+    return rows;
+}
+
+std::jthread Node::local_discovery(const std::string &binary, const std::string &data,
+                                   const std::string &advertise,
+                                   const std::vector<std::string> &seeds, std::mutex &lock) {
+    std::lock_guard guard(lock);
+    auto network = listener.lock();
+    require(network && !enode.empty(), "discovery needs a loopback listener");
+    PeerForks forks;
+    db.configuration(&forks);
+    Json config{{"port", std::stoul(enode.substr(enode.rfind(':') + 1))},
+                {"advertise", advertise}, {"fork", hex_data(forks.current).substr(2)}};
+    auto bridge = std::make_shared<wire::Discovery>(binary, network->secret, data, config);
+    network->discovery = bridge;
+    enr = str(bridge->identity.at("enr"));
+    enode = str(bridge->identity.at("enode"));
+    auto saved = bridge->saved;
+    for (const auto &name : seeds)
+        add_peer(name);
+    for (const auto &name : saved)
+        add_peer(name);
+    return std::jthread([this, bridge, &lock](std::stop_token stop) {
+        try {
+            while (!stop.stop_requested()) {
+                auto candidates = bridge->candidates();
+                if (!candidates.empty()) {
+                    std::lock_guard guard(lock);
+                    for (const auto &name : candidates) {
+                        if (named_peers.size() >= 8)
+                            break;
+                        add_peer(str(name), true);
+                    }
+                }
+                for (int i = 0; i < 5 && !stop.stop_requested(); ++i)
+                    std::this_thread::sleep_for(100ms);
+            }
+        } catch (const std::exception &e) {
+            std::cerr << "Local discovery stopped: " << e.what() << "\n";
+        }
+    });
 }
 } // namespace eth
