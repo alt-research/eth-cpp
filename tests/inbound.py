@@ -5,7 +5,11 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-from peers import await_value, data, encode, group, integer, receive, send, take
+import tempfile
+
+from engine import TO, fc, start
+from peers import (await_value, data, encode, group, integer, peer_genesis, receive,
+                   send, sibling_chains, take)
 
 
 def bytecodes(parent, query, root):
@@ -32,6 +36,38 @@ def bytecodes(parent, query, root):
     check([ka] * 4, len(a), [a, a])
     check([ka, kb] * 513, 1 << 20, [a, b] * 512)
     print("Sparse, repeated and byte-limited Snap code replies passed")
+
+
+def branch_sync(client, helper):
+    """Fetch a displaced branch from a peer advertising a shorter canonical chain."""
+    spec = peer_genesis(72)
+    with tempfile.TemporaryDirectory() as tmp:
+        source, target = Path(tmp) / "source", Path(tmp) / "target"
+        source.mkdir()
+        target.mkdir()
+        with start(source, client, spec, ["--p2p-port", "0", "--transport", helper]) as provider:
+            left, right = sibling_chains(provider, True)
+            peers = source / "peers"
+            peers.write_text(provider("admin_nodeInfo")["enode"] + "\n")
+            flags = ["--gossip", "--connections", "1", "--peers", peers, "--transport", helper]
+            with start(target, client, spec, flags) as replica:
+                await_value(lambda: replica("net_peerCount"), "0x1")
+                choice = "engine_forkchoiceUpdatedV3"
+                for branch in (left, right):
+                    status = replica(choice, fc(branch[-1], branch[2]), None)["payloadStatus"]
+                    assert status["status"] == "SYNCING", status
+                    await_value(lambda: replica("eth_getBlockByNumber", "latest", False)["hash"],
+                                branch[-1])
+                    assert replica("eth_getBlockByNumber", "finalized", False)["hash"] == branch[2]
+                    balance = provider("eth_getBalance", TO, {"blockHash": branch[-1]})
+                    assert replica("eth_getBalance", TO, "latest") == balance
+                    for h in branch[3:]:
+                        assert replica("debug_getRawBlock", h) == provider("debug_getRawBlock", h)
+                    assert provider("eth_getBlockByNumber", "latest", False)["hash"] == right[-1]
+        with start(target, client, spec) as restored:
+            assert restored("eth_getBlockByNumber", "latest", False)["hash"] == right[-1]
+            assert restored("eth_getBlockByHash", left[-1], False)["hash"] == left[-1]
+    print("RLPx replica executed a retained side branch, reorged at the shared final block and restarted")
 
 
 def main(client, helper, root):
@@ -122,3 +158,4 @@ def main(client, helper, root):
 
 if __name__ == "__main__":
     main(sys.argv[1], sys.argv[2], Path(sys.argv[3]) if len(sys.argv)>3 else Path(".cache/refs/execution-apis/tests"))
+    branch_sync(sys.argv[1], sys.argv[2])

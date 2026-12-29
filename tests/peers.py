@@ -203,6 +203,98 @@ def short_replies(root, client, version):
     print(f"ETH/{version} sparse pool replies, continuations, alternate source and strict metadata passed")
 
 
+def peer_genesis(version):
+    spec = extended_genesis()
+    if version >= 71:
+        # Keep an existing ETH/71 session alive through Osaka, and exercise
+        # ETH/72 on an Osaka genesis where cell proofs are available.
+        activation = 0 if version >= 72 else 12
+        spec["config"].update(pragueTime=activation, osakaTime=activation)
+        for address in ("0x00000961ef480eb55e80d19ad83579a64c007002",
+                        "0x0000bbddc7ce488642fb579f8b00f3a590007251"):
+            spec["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    return spec
+
+
+def sibling_chains(rpc, osaka):
+    """Build two branches sharing blocks 0–2 with distinct withdrawals after the split."""
+    method = "engine_forkchoiceUpdatedV3"
+
+    def extend(path, height, amount):
+        result = path[:]
+        for n in range(len(path), height + 1):
+            withdrawal = dict(index=hex(n), validatorIndex="0x1", address=TO, amount=hex(amount))
+            attrs = dict(timestamp=hex(n * 12), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                         parentBeaconBlockRoot=ZERO, withdrawals=[withdrawal])
+            proposal = rpc(method, fc(result[-1]), attrs)
+            built = rpc("engine_getPayloadV5" if osaka else "engine_getPayloadV3", proposal["payloadId"])
+            block = built["executionPayload"]
+            if osaka:
+                reply = rpc("engine_newPayloadV4", block, [], ZERO, built["executionRequests"])
+            else:
+                reply = rpc("engine_newPayloadV3", block, [], ZERO)
+            assert reply["status"] == "VALID", reply
+            result.append(block["blockHash"])
+            assert rpc(method, fc(result[-1]), None)["payloadStatus"]["status"] == "VALID"
+        return result
+
+    shared = extend([rpc("eth_getBlockByNumber", "earliest", False)["hash"]], 2, 1)
+    displaced = extend(shared, 7, 2)
+    canonical = extend(shared, 6, 3)
+    assert displaced[3] != canonical[3]
+    return displaced, canonical
+
+
+def branch_headers(root, client, version):
+    spec = peer_genesis(version)
+    with node(root / "branches", client, version, genesis=spec, keep_alive=True) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        left, right = sibling_chains(rpc, version >= 71)
+        headers = {h: data(rpc("debug_getRawHeader", h)) for h in left + right}
+        request = 0
+
+        def query(origin, want, reverse=True, skip=0, count=12):
+            nonlocal request
+            request += 1
+            start = integer(origin) if isinstance(origin, int) else encode(data(origin))
+            args = group(start, integer(count), integer(skip), integer(int(reverse)))
+            send(peer, 3, group(integer(request), args))
+            result = receive(peer, 4)
+            expected = group(integer(request), group(*(headers[h] for h in want)))
+            assert result == expected, (version, request, origin, len(result), len(expected))
+
+        # Left extends above the current head. Below that height both
+        # branches exist, but numeric requests follow the canonical branch.
+        query(left[7], left[::-1])
+        query(left[6], left[6::-1])
+        query(left[5], left[5:2:-1], count=3)
+        query(left[3], [left[3]], reverse=False)
+        query(left[4], [left[4]], reverse=False, skip=1)
+        for skip in (1, 2, 4, 6):
+            query(left[7], left[::-(skip + 1)], skip=skip)
+        query(left[6], [left[6]], skip=2**64 - 1)
+        query(left[7], [], count=0)
+        query("0x" + "ff" * 32, [])
+        query(7, [])
+        query(6, right[::-1])
+        query(3, right[3:], reverse=False)
+        query(left[2], right[2:], reverse=False)
+        query(left[2], right[2::2], reverse=False, skip=1)
+
+        # Switch branches while retaining this session. The same height now
+        # has a new canonical hash. Exact hashes still bind each parent walk.
+        method = "engine_forkchoiceUpdatedV3"
+        assert rpc(method, fc(left[7]), None)["payloadStatus"]["status"] == "VALID"
+        query(6, left[6::-1])
+        query(right[6], right[::-1])
+        query(right[5], right[5::-2], skip=1)
+        query(right[3], [right[3]], reverse=False)
+        query(left[2], left[2:], reverse=False)
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == left[7]
+    print(f"ETH/{version} exact-hash ancestry and canonical numeric queries across reorg passed")
+
+
 def fork_handshake(root, client):
     chain = extended_genesis()
     chain["timestamp"] = "0x10"
@@ -286,15 +378,7 @@ def fork_gas(root, client):
 
 
 def check(root, client, version):
-    spec = extended_genesis()
-    if version >= 71:
-        # Keep an existing ETH/71 session alive through Osaka, and exercise
-        # ETH/72 on an Osaka genesis where cell proofs are available.
-        activation = 0 if version >= 72 else 12
-        spec["config"].update(pragueTime=activation, osakaTime=activation)
-        for address in ("0x00000961ef480eb55e80d19ad83579a64c007002",
-                        "0x0000bbddc7ce488642fb579f8b00f3a590007251"):
-            spec["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    spec = peer_genesis(version)
     with node(root / "a", client, version, wallet=True, genesis=spec) as (a, first), \
             node(root / "b", client, version, genesis=spec) as (b, second):
         status = receive(first, 0)
@@ -395,6 +479,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             check(Path(d), sys.argv[1], version)
             short_replies(Path(d), sys.argv[1], version)
+            branch_headers(Path(d), sys.argv[1], version)
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
         fork_handshake(Path(d), sys.argv[1])
         fork_gas(Path(d), sys.argv[1])

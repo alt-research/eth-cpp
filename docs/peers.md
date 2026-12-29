@@ -17,6 +17,10 @@ Use `--gossip --peers FILE --transport build/eth-rlpx` for persistent outbound s
 
 The [ETH handler](../src/peers.cpp) negotiates versions 69 through 72. It supports header and body retrieval, transaction announcements, pooled transactions and blob wrappers, range updates, split receipt responses on ETH/70+, access lists on ETH/71+ and [blob cell relay](txpool.md#eth72-blob-relay) on ETH/72. The [Snap handler](../src/snap_serve.cpp) serves account and storage ranges with proofs, bytecodes, Snap/1 trie nodes and Snap/2 access lists. The node limits state serving to recent canonical roots.
 
+[GetBlockHeaders](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L469-L488) by number follows the canonical chain. An unavailable origin returns an empty list. Like [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L175-L214) and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L118-L187), the client also serves a retained side branch by exact hash. A reverse request follows its parents. A forward request from a side branch returns just the requested header because it has no unique canonical child.
+
+The server limits a reply to 1,024 headers with a 2 MiB soft target. With a nonzero skip, it follows at most [100 side-branch links](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/headerchain.go#L352-L382) per request. It can jump by height after confirming an ancestor on the canonical chain. Serving headers never changes fork choice or the range advertised to peers.
+
 The handshake uses [EIP-2124](https://eips.ethereum.org/EIPS/eip-2124)
 and [Geth's timestamp extension](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/forkid/forkid.go).
 The checksum includes each distinct activated block fork and then the
@@ -124,12 +128,15 @@ The [pruner](../src/prune.cpp) keeps the most recent N block heights and never a
 ## Reproduce on loopback
 
 ```sh
+ctest --test-dir build -R '^(peers|ancestor-sync)$' --output-on-failure
 python3 tests/inbound.py build/eth-cpp build/eth-rlpx
 python3 tests/cells.py build/eth-cpp --helper build/eth-rlpx --geth .cache/refs/go-ethereum
 python3 tests/snap.py build/eth-cpp build/eth-rlpx
 python3 tests/prune.py build/eth-cpp
 python3 tests/discovery.py build/eth-cpp build/eth-rlpx
 ```
+
+The [inbound test](../tests/inbound.py) connects two clients over loopback RLPx. A fresh replica follows fork choice to a retained branch at height 7 while the provider advertises heights 0–6. It then switches to the provider's canonical branch at the shared finalized block and verifies both tips after restart.
 
 The [Snap integration test](../tests/snap.py) builds a disposable 384-block chain crossing Amsterdam. It checks the exact hashes retried after sparse bytecode replies on both versions and tests provider failover and genesis execution after empty replies. It exercises Snap/1 fallback, truncated and missing BALs, unavailable base state, invalid proofs and an incorrect intermediate state root with valid BAL hashes. It checks contract creation and storage deletion during advancement, isolation before installation, resume after interruption and full execution of cached blocks. A [separate Geth checker](../tools/geth/snap/main.go) decodes the captured range and BAL packets, verifies range proofs and checks all 32 BALs against the source headers.
 

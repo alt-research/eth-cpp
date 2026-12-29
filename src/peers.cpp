@@ -74,6 +74,51 @@ bytes network_receipts(View raw, uint64_t first, size_t room, bool split, bool &
     return list(out);
 }
 
+bytes header_segment(Database &db, const Hash &start, uint64_t limit, uint64_t skip, bool reverse) {
+    if (!limit || !db.has(start))
+        return {};
+    auto header = db.header(start);
+    bool canonical = db.canonical(header.number) == start;
+    // Geth requests 512 contiguous headers for the sync skeleton. For sparse
+    // queries, cap the total side-branch parent lookups as in GetAncestor.
+    unsigned side_budget = 100;
+    bytes out;
+    for (auto left = std::min<uint64_t>(limit, 1024); left; --left) {
+        out += header.encode();
+        auto n = header.number;
+        if (left == 1 || out.size() >= soft_limit || skip >= uint64_t(reverse ? n : INT64_MAX - n))
+            break;
+        auto target = n + (reverse ? -int64_t(skip + 1) : int64_t(skip + 1));
+
+        // A peer may ask for a retained fork by hash. There is no unique
+        // forward child. In reverse, prove each link back to the common
+        // ancestor before using the canonical height index for a jump.
+        if (!canonical) {
+            if (!reverse)
+                break;
+            do {
+                if ((skip && !side_budget) || !db.has(header.parent_hash))
+                    return out;
+                auto parent = db.header(header.parent_hash);
+                if (parent.number != header.number - 1)
+                    return out;
+                header = std::move(parent);
+                if (skip) {
+                    --side_budget;
+                    canonical = db.canonical(header.number) == header.hash;
+                }
+            } while (!canonical && header.number > target);
+            if (header.number == target)
+                continue;
+        }
+        auto hash = db.canonical(target);
+        if (hash == Hash{})
+            break;
+        header = db.header(hash);
+    }
+    return out;
+}
+
 struct Announcement {
     uint8_t kind;
     uint64_t size;
@@ -188,20 +233,7 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
             require(rlp::decode(v, n) && v.empty(), "bad header origin");
             return n <= INT64_MAX ? db.canonical(n) : Hash{};
         }();
-        if (db.has(start)) {
-            auto n = db.header(start).number;
-            if (db.canonical(n) == start)
-                // Geth asks for 512 headers at a time to assemble the sync skeleton.
-                for (size_t i = 0; i < std::min<uint64_t>(limit, 1024) && out.size() < soft_limit; ++i) {
-                    auto hash = db.canonical(n);
-                    if (hash == Hash{})
-                        break;
-                    out += db.header(hash).encode();
-                    if (skip >= uint64_t(reverse ? n : INT64_MAX - n))
-                        break;
-                    n += reverse ? -int64_t(skip + 1) : int64_t(skip + 1);
-                }
-        }
+        out = header_segment(db, start, limit, skip, reverse);
     } else {
         auto cap = code == 9 ? 256 : 128;
         std::unordered_map<Hash, const PoolTx *> pending;

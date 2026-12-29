@@ -39,6 +39,23 @@ def skeleton(root, client, spec):
         send(peer, 3, group(integer(42), group(tip, integer(512), integer(2**64 - 1), integer(1))))
         assert receive(peer, 4) == group(integer(42), group(headers[0]))
 
+        # Displace a long branch without losing its retained headers. A
+        # contiguous skeleton still works. Sparse walks share Geth's total
+        # budget of 100 side-branch parent links per request.
+        common = blocks[149][0]['blockHash']
+        assert rpc(FCU, fc(common), None)['payloadStatus']['status'] == 'VALID'
+        assert rpc('eth_getBlockByNumber', 'latest', False)['hash'] == common
+        for request, skip, expected in ((43, 0, headers), (44, 1, headers[:101:2]),
+                                        (45, 99, headers[:101:100]), (46, 100, headers[:1])):
+            send(peer, 3, group(integer(request), group(tip, integer(512), integer(skip), integer(1))))
+            assert receive(peer, 4) == group(integer(request), group(*expected))
+
+        # A large stride that reaches the common ancestor in budget can
+        # finish at the correct height via the canonical index.
+        start = encode(data(blocks[199][0]['blockHash']))
+        send(peer, 3, group(integer(47), group(start, integer(2), integer(100), integer(1))))
+        assert receive(peer, 4) == group(integer(47), group(blocks[199][1], blocks[98][1]))
+
 
 def change(rpc, block, index, field, value):
     payload, header = block
