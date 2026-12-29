@@ -341,6 +341,46 @@ def check_engine_transitions(directory):
         assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == cancun["blockHash"]
 
 
+def check_builder_limit(directory):
+    initial = 30_000_000
+    step = initial // 1024 - 1
+    for target, expected in ((None, initial), (60_000_000, initial + step),
+                             (5000, initial - step), (initial + 1, initial + 1),
+                             (initial - 1, initial - 1)):
+        extra = ["--builder-gas-limit", str(target)] if target else []
+        work = directory / str(target)
+        work.mkdir()
+        with start(work, extra=extra) as rpc:
+            head = rpc("eth_getBlockByNumber", "latest", False)
+            assert int(head["gasLimit"], 16) == initial
+            attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                         parentBeaconBlockRoot=ZERO, withdrawals=[])
+            job = rpc("engine_forkchoiceUpdatedV3", fc(head["hash"]), attrs)
+            block = rpc("engine_getPayloadV3", job["payloadId"])["executionPayload"]
+            assert int(block["gasLimit"], 16) == expected
+            assert block["baseFeePerGas"] == hex(875_000_000)
+            assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+            parent = block["blockHash"]
+            attrs["timestamp"] = "0x18"
+            job = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)
+            child = rpc("engine_getPayloadV3", job["payloadId"])["executionPayload"]
+            delta = expected // 1024 - 1
+            limit = min(expected + delta, max(expected - delta, target or initial))
+            assert int(child["gasLimit"], 16) == limit
+            assert rpc("engine_newPayloadV3", child, [], ZERO)["status"] == "VALID"
+
+    chain = directory / "empty.rlp"
+    chain.touch()
+    base = [sys.argv[1], "rpc-fixtures", Path(__file__).with_name("genesis.json"), chain]
+    for value in ("", "0", "4999", "+5000", "5000x", "0x1388", "-1", str(2**63), str(2**64)):
+        bad = subprocess.run([*base, "--builder-gas-limit", value], text=True,
+                             input="", capture_output=True, timeout=5)
+        assert bad.returncode and "--builder-gas-limit" in bad.stderr, bad
+    repeat = subprocess.run([*base, "--builder-gas-limit", "5000", "--builder-gas-limit", "6000"],
+                            text=True, input="", capture_output=True, timeout=5)
+    assert repeat.returncode and "duplicate" in repeat.stderr
+
+
 def check_concurrent_proposals(directory):
     fcu = "engine_forkchoiceUpdatedV3"
     with start(directory, genesis=extended_genesis()) as rpc, ThreadPoolExecutor(4) as workers:
@@ -737,6 +777,8 @@ if __name__ == "__main__":
         check_checkpoints(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_engine_transitions(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_builder_limit(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_concurrent_proposals(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

@@ -128,6 +128,7 @@ class Node {
     std::unordered_map<Hash, uint256> fixture_difficulties;
     unsigned jobs;
     bool fixture_mode = false, legacy_engine = false;
+    uint64_t builder_gas_limit = 0;
     bool use_snap = false;
     unsigned snap_version = 2;
     uint64_t snap_history = UINT64_MAX, retain_states = 0;
@@ -255,6 +256,7 @@ class Node {
         snap_history = history;
     }
     void allow_legacy_engine() { legacy_engine = true; }
+    void set_builder_gas_limit(uint64_t limit) { builder_gas_limit = limit; }
     void enable_testing() { fixture_mode = true; }
     explicit Node(const Json &fixture);
     Node(const Json &spec, View chain_rlp, unsigned jobs);
@@ -300,6 +302,5 @@ inline constexpr auto orbit_genesis =
 int sync_chain(int argc, char **argv);
 int audit_orbit(const std::string &path, const std::string &genesis, bool rows);
 int serve(int argc, char **argv);
-int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::string &transport,
-                 bool refresh_proposals);
+int rpc_fixtures(int argc, char **argv);
 } // namespace eth

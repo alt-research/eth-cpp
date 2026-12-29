@@ -3,6 +3,7 @@
 #include "wallet.hpp"
 #include "graphql.hpp"
 #include <atomic>
+#include <charconv>
 #include <httplib.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
@@ -278,6 +279,13 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
     }
     return response;
 }
+void read_builder_limit(std::string_view value, uint64_t &limit) {
+    require(!limit, "duplicate --builder-gas-limit");
+    const auto end = value.data() + value.size();
+    const auto [next, err] = std::from_chars(value.data(), end, limit);
+    require(err == std::errc{} && next == end && limit >= 5000 && limit <= INT64_MAX,
+            "--builder-gas-limit requires a decimal integer from 5000 to 9223372036854775807");
+}
 } // namespace
 // Isolated conformance input. The fixture supplies the historical PoW chain
 // and merge boundary. Execute every transition and check every commitment.
@@ -322,11 +330,28 @@ Node::Node(const Json &spec, View chain_rlp, unsigned workers)
     db.choose(parent, {}, {});
     std::cerr << "fixture head " << parent.number << " " << hex_data(parent.hash) << "\n";
 }
-int rpc_fixtures(const std::string &spec, const std::string &blocks, const std::string &transport,
-                 bool refresh_proposals) {
-    auto raw = read_file(blocks);
-    Node node(Json::parse(read_file(spec)), {reinterpret_cast<const uint8_t *>(raw.data()), raw.size()},
+int rpc_fixtures(int argc, char **argv) {
+    constexpr auto usage = "usage: eth-cpp rpc-fixtures GENESIS CHAIN.rlp [RLPX] [--builder] "
+                           "[--builder-gas-limit N]";
+    require(argc >= 4, usage);
+    std::string transport;
+    bool refresh_proposals = false;
+    uint64_t builder_limit = 0;
+    for (int i = 4; i < argc; ++i) {
+        const auto arg = std::string_view{argv[i]};
+        if (arg == "--builder" && !refresh_proposals)
+            refresh_proposals = true;
+        else if (arg == "--builder-gas-limit" && i + 1 < argc)
+            read_builder_limit(argv[++i], builder_limit);
+        else if (i == 4 && !arg.starts_with("--"))
+            transport = arg;
+        else
+            throw Invalid(usage);
+    }
+    auto raw = read_file(argv[3]);
+    Node node(Json::parse(read_file(argv[2])), {reinterpret_cast<const uint8_t *>(raw.data()), raw.size()},
               2);
+    node.set_builder_gas_limit(builder_limit);
     std::mutex lock;
     auto inbound = transport.empty() ? nullptr : node.listen_peers(transport, 0, 1, lock);
     // Timed Engine sequences may add transactions after forkchoiceUpdated.
@@ -357,7 +382,7 @@ int serve(int argc, char **argv) {
     int port = 8551, public_port = -1, peer_port = -1;
     bool snap = false;
     unsigned snap_version = 0;
-    uint64_t history = UINT64_MAX, retain = 0, prune_interval = 0;
+    uint64_t history = UINT64_MAX, retain = 0, prune_interval = 0, builder_limit = 0;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--mainnet-archive") {
@@ -412,6 +437,8 @@ int serve(int argc, char **argv) {
             data = value;
         else if (arg == "--genesis")
             genesis = value;
+        else if (arg == "--builder-gas-limit")
+            read_builder_limit(value, builder_limit);
         else if (arg == "--fixture-chain")
             fixture = value;
         else if (arg == "--peers")
@@ -501,7 +528,7 @@ int serve(int argc, char **argv) {
         require(public_port > 0 && !testing && !orbit && !snap && !graph && !rpc_trace &&
                     !loopback_admin && !legacy_engine && !retain && secret.empty() &&
                     wallet_file.empty() && fixture.empty() && transport.empty() && peer_port < 0 &&
-                    peers.empty() && trees.empty() && !local_discovery && !gossip,
+                    peers.empty() && trees.empty() && !local_discovery && !gossip && !builder_limit,
                 "--mainnet-archive requires --rpc-port and read-only operation");
     } else {
         std::filesystem::create_directories(data);
@@ -524,6 +551,7 @@ int serve(int argc, char **argv) {
         instance = std::make_unique<Node>(data + "/chain.sqlite", spec, jobs, orbit);
     }
     auto &node = *instance;
+    node.set_builder_gas_limit(builder_limit);
     require(snap || history == UINT64_MAX, "--history requires --sync snap");
     if (snap)
         node.enable_snap(history, snap_version ? snap_version : 2);

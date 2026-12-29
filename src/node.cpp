@@ -540,12 +540,16 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
             }
         }
     }
-    uint64_t target = 0;
+    // The local proposal target only applies before Amsterdam. Thereafter
+    // the consensus client's targetGasLimit takes precedence, including zero.
+    uint64_t target = transactions ? 0 : builder_gas_limit;
     if (h.rev >= R::AMSTERDAM) {
         h.slot_number = u64(a.at("slotNumber"));
         target = transactions && !a.contains("targetGasLimit")
                      ? uint64_t(db.header(db.canonical(0)).gas_limit)
                      : u64(a.at("targetGasLimit"));
+    }
+    if (h.rev >= R::AMSTERDAM || target) {
         auto delta = uint64_t(p.gas_limit / 1024) - 1;
         h.gas_limit = std::clamp(std::min<uint64_t>(INT64_MAX, target),
                                  std::max<uint64_t>(5000, uint64_t(p.gas_limit) - delta),

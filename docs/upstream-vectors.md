@@ -158,6 +158,26 @@ client returned `-32602` and Besu expected `-32603`. The Besu-specific
 `txpool_besuStatistics` method was unavailable. Together these differences
 account for all 25 failures with payload IDs bound.
 
+### Matching Besu's builder gas limit
+
+Besu's [acceptance node factory](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/dsl/src/main/java/org/hyperledger/besu/tests/acceptance/dsl/node/configuration/BesuNodeFactory.java#L603-L623)
+explicitly sets a 60,000,000 gas target. The pinned
+[mainnet configuration](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/config/src/main/java/org/hyperledger/besu/config/NetworkDefinition.java#L25-L33)
+uses the same target. To repeat the diagnostic with that builder setting, run
+
+```sh
+python3 tools/besu_engine.py build/eth-cpp --builder-gas-limit 60000000 --bind-payload-ids
+```
+
+Both builds matched **67 of the same 81 responses**. All eleven successful
+`getPayload` results matched in full, including the block hashes, JSON
+types, transaction bytes and any envelope, execution requests and blob
+bundle. There were two V1 results, one V2, two V3, four V4 and two V5.
+They contained two legacy and five type-3 transactions, five blobs, five
+commitments and 132 proofs. The ten altered-hash controls still passed.
+The command exits nonzero for the remaining 14 differences in error
+details, blob rejection code and the Besu transaction pool method.
+
 ## Precompiles
 
 [The vector adapter](../tools/upstream_vectors.py) passed 1,959 of 1,959 rows from 15 files. There were 1,410 distinct combinations of precompile address and input bytes. Of these, 338 were absent from [the previous adapter](../tools/client_vectors.py). The optional overlap comparison uses the other local reference checkouts and ignores differences in gas price and fork when counting duplicate inputs.

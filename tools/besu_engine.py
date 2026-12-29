@@ -119,6 +119,19 @@ def without_error_detail(response):
     return dict(response, error=error)
 
 
+def count_payload(method, result, counts):
+    # Count only complete matches, including the exact signed transactions,
+    # envelope fields and every byte of the commitments, proofs and blobs.
+    counts[method.removeprefix("engine_")] += 1
+    payload = result if method == "engine_getPayloadV1" else result["executionPayload"]
+    for raw in payload["transactions"]:
+        first = int(raw[2:4], 16)
+        counts["legacy_txs" if first >= 0xc0 else f"type_{first}_txs"] += 1
+    if "blobsBundle" in result:
+        for field in ("blobs", "commitments", "proofs"):
+            counts[field] += len(result["blobsBundle"][field])
+
+
 def compare(proc, rows, bind, counts):
     anchor = genesis_hash(rows)
     if not (genesis := block(proc, anchor)) or genesis["hash"] != anchor or genesis["number"] != "0x0":
@@ -159,6 +172,8 @@ def compare(proc, rows, bind, counts):
             counts["failed"] += 1
         else:
             counts["passed"] += 1
+            if method.startswith("engine_getPayloadV") and "result" in actual:
+                count_payload(method, actual["result"], counts)
             if method.startswith("engine_newPayload") and expected.get("result", {}).get("status") == "VALID":
                 accepted.append(request)
     for request in accepted:
@@ -173,7 +188,11 @@ def main():
     parser.add_argument("--suite", choices=COUNTS, help="default: all six suites")
     parser.add_argument("--bind-payload-ids", action="store_true",
                         help="use returned payload handles for subsequent getPayload requests")
+    parser.add_argument("--builder-gas-limit", type=int, metavar="N",
+                        help="set the client's proposal target (Besu's test harness uses 60000000)")
     args = parser.parse_args()
+    if args.builder_gas_limit is not None and not 5000 <= args.builder_gas_limit <= 2**63 - 1:
+        parser.error("--builder-gas-limit must be between 5000 and 9223372036854775807")
     revision = reference_pins()["besu-eth/besu"]
     results = {}
     with tempfile.TemporaryDirectory() as directory:
@@ -183,6 +202,8 @@ def main():
         # Osaka 14 and 19 reuse a payload ID. The proposal must remain live
         # while the intervening blob transaction enters the pool.
         command = [args.client.resolve(strict=True), "rpc-fixtures", config, chain, "--builder"]
+        if args.builder_gas_limit is not None:
+            command.extend(["--builder-gas-limit", str(args.builder_gas_limit)])
         for suite in [args.suite] if args.suite else COUNTS:
             spec, groups = fixtures(args.besu, revision, suite)
             config.write_text(json.dumps(spec))
@@ -195,8 +216,10 @@ def main():
                     if proc.wait():
                         raise RuntimeError(f"{suite} fixture driver failed")
     totals = sum(results.values(), Counter())
-    print(json.dumps(dict(besu=revision, bind_payload_ids=args.bind_payload_ids,
-                          suites=results, totals=totals), indent=2))
+    summary = dict(besu=revision, bind_payload_ids=args.bind_payload_ids, suites=results, totals=totals)
+    if args.builder_gas_limit is not None:
+        summary["builder_gas_limit"] = args.builder_gas_limit
+    print(json.dumps(summary, indent=2))
     return int(any(row["failed"] for row in results.values()))
 
 

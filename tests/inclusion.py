@@ -39,7 +39,7 @@ def payload(rpc, block, listed):
 
 
 def check(root):
-    with start(root, genesis=genesis()) as rpc:
+    with start(root, genesis=genesis(), extra=["--builder-gas-limit", "60000000"]) as rpc:
         first = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         caps = rpc("engine_exchangeCapabilities", [])
         for method in ("newPayloadV6", "forkchoiceUpdatedV5", "getInclusionListV1"):
@@ -62,6 +62,10 @@ def check(root):
             assert results == [results[0]] * len(ids)
 
         distinct_same_block([job(targetGasLimit=hex(n)) for n in (1, 2)])
+        # The consensus target wins even for zero, below the minimum gas limit.
+        for target, expected in ((0, 29_970_705), (29_999_999, 29_999_999), (30_000_000, 30_000_000)):
+            chosen = rpc("engine_getPayloadV6", job(targetGasLimit=hex(target)))
+            assert int(chosen["executionPayload"]["gasLimit"], 16) == expected
         lists = [[], ["0x06c0"], ["0x06c0"] * 2, ["0x06c0", "0x03c0"], ["0x03c0", "0x06c0"]]
         ids = [job(inclusionListTransactions=items) for items in lists]
         distinct_same_block(ids)
