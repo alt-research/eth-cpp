@@ -166,19 +166,29 @@ withdrawals, extract execution requests and record a block access list.
 The C++ caller computes the resulting roots and makes them available to
 subsequent simulated blocks. The canonical database stays unchanged.
 
-For `eth_simulateV1`, an override on a precompile address suppresses the
-built-in implementation for that simulated block. To run the implementation
-at a different address, set `movePrecompileToAddress` on the original
-address. A move alone creates no trie account. Replacement `code` can
-execute at the original address while the built-in runs at the destination,
-including in nested calls. Each block resolves its own precompile mapping.
-The source must be an active precompile. A destination can be another
-precompile but cannot have its own override in the same block.
+## Overriding precompiles
+
+`eth_call`, `eth_estimateGas`, `eth_createAccessList`, `debug_traceCall` and
+`eth_simulateV1` use the same [state override rules](../src/simulate.cpp).
+An override on a precompile address suppresses the built-in implementation
+even if it only changes the account balance. Set `movePrecompileToAddress`
+on the source to run that implementation elsewhere. A pure move creates
+no trie account. Replacement `code` can execute at the original address
+while the built-in runs at the destination, including in nested calls.
+The mapping lasts for one request or one simulated block. It applies to
+each gas trial, access-list pass and trace after any `txIndex` replay.
+
+As in [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/override/override.go#L56)
+and [Ethrex](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a5194d10958c0822286b0fba4cd/crates/vm/levm/src/precompiles.rs#L315),
+the source must be active at the selected fork. A destination can be a
+precompile but cannot have its own override. Conflicts return `-32000`.
+If multiple moves share a destination, the numerically highest source
+address wins. Warmth and the `4byteTracer` and `flatCallTracer` display
+filters still use the fork's original precompile addresses.
 
 Current limits apply to the Bogota path.
 
-* Precompile overrides are limited to `eth_simulateV1`. Direct
-  `blobBaseFee` overrides and unsigned `authority` entries in block
+* Direct `blobBaseFee` overrides and unsigned `authority` entries in block
   simulations are unsupported. A trace timestamp override cannot cross
   the Bogota activation. Use a simulated block to execute across that
   fork boundary.
@@ -230,8 +240,9 @@ imports a two-transaction block across the fork boundary and compares the
 state, receipt, request and block access list commitments with simulation.
 It checks trace interruption and recovery on one connection, exact response
 size boundaries, 4,096-step and 64-step capture limits, nested calls to a
-relocated precompile, address conflicts
-and isolation across simulated blocks. The optional eth-rattle check reads its original `KEY_REQUEST` and
+relocated precompile, conflicts, replacement code, combined block and
+state overrides, and isolation between requests and simulated blocks. The
+optional eth-rattle check reads its original `KEY_REQUEST` and
 `genesis-1.json`, imports four blocks, and reproduces block four from block
 three with `eth_simulateV1`. It checks the full block, transaction identifiers,
 logs and gas, plus frame calls, gas estimation and access lists.

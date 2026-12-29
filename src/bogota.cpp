@@ -521,7 +521,8 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
                       "disableCode", "includePrecompiles", "convertParityErrors"})
         if (config.contains(name))
             require(config.at(name).is_boolean(), "expected boolean tracer option");
-    Json args = {{"options", opts}};
+    Json args = call ? *call : Json::object();
+    args["options"] = opts;
     for (auto name : {"stateOverrides", "blockOverrides", "txIndex"})
         args["options"].erase(name);
     const bool named_opcode = tracer == "opcodeTracer";
@@ -535,8 +536,6 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
                 "cannot use diffMode with includeEmpty");
     } else if (tracer != "callTracer" && tracer != "noopTracer" && !tracer.empty())
         throw RpcError(-32000, "unsupported Bogota tracer");
-    if (call)
-        args["call"] = *call;
     if (index)
         args["index"] = *index;
     Context ctx(store, history, root);

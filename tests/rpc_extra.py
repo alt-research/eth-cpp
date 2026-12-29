@@ -57,7 +57,23 @@ def overrides(directory):
             rpc(name, target, tag, {TO: dict(state={}, stateDiff={})}, error=-32602)
             rpc(name, target, tag, [], error=-32602)
             rpc(name, target, tag, {TO: dict(movePrecompileToAddress=reader)}, error=-32000)
-            rpc(name, target, tag, {"0x" + "00" * 19 + "04": dict(code="0x")}, error=-32000)
+        # This fork precedes Prague. The identity precompile can be moved,
+        # while 0x0b (BLS12_G1ADD) is still an ordinary account.
+        identity = "0x" + "00" * 19 + "04"
+        inactive = "0x" + "00" * 19 + "0b"
+        moved = {identity: dict(movePrecompileToAddress=reader, code="0x5f545f5260205ff3",
+                                state={ZERO: word(7)})}
+        source = dict(call, to=identity, input="0x1234")
+        for name in ("eth_call", "eth_estimateGas", "eth_createAccessList"):
+            rpc(name, source, tag, {inactive: dict(movePrecompileToAddress=reader)}, error=-32000)
+        assert rpc("eth_call", dict(source, to=reader), tag, moved) == "0x1234"
+        gas = rpc("eth_estimateGas", source, tag, moved)
+        assert rpc("eth_call", dict(source, gas=gas), tag, moved) == word(7)
+        access = rpc("eth_createAccessList", source, tag, moved)
+        assert access["accessList"] == [dict(address=identity, storageKeys=[ZERO])], access
+        trace = rpc("debug_traceCall", source, tag, dict(stateOverrides=moved))
+        assert trace["returnValue"] == word(7)
+        assert rpc("eth_call", source, tag) == "0x1234"
         rpc("eth_createAccessList", target, tag, account, block, error=-32602)
         assert rpc("eth_getProof", reader, [ZERO], tag) == original
         assert rpc("eth_getBalance", TO, tag) == rpc("eth_getTransactionCount", TO, tag) == "0x0"

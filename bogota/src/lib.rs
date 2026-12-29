@@ -138,8 +138,7 @@ impl Call {
         }
         if self.mode == 8 {
             use serde_json::json;
-            let input = unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) };
-            let tx = serde_json::from_slice(input)?;
+            let tx = serde_json::from_value(self.rpc_args(&mut vm)?["call"].take())?;
             let (gas, entries, error) = vm.create_access_list(&tx, &block.header)?;
             let list: Vec<_> = entries
                 .into_iter()
@@ -159,9 +158,7 @@ impl Call {
             } else {
                 ExecutionGasCap::Enforced
             };
-            // The caller keeps the UTF-8 call object live for the duration of this call.
-            let json = unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) };
-            let tx = serde_json::from_slice(json)?;
+            let tx = serde_json::from_value(self.rpc_args(&mut vm)?["call"].take())?;
             match vm.simulate_tx_from_generic(&tx, &block.header, cap)? {
                 ExecutionResult::Success { output, .. } => self.send(12, &output),
                 ExecutionResult::Revert { output, .. } => self.send(13, &output),

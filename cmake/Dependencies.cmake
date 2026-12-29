@@ -100,7 +100,7 @@ patch_evmone("${destruct}" [=[if (m_rev >= Revision::CANCUN &&
 # A delegated precompile is empty even if bytecode is present at that address.
 # Read the account before returning, to retain the EIP-7928 access.
 patch_evmone("if (code.empty())  // Skip trivial execution."
-    "if (code.empty() || ((msg.flags & EVMC_DELEGATED) && is_precompile(m_rev, code_address)))"
+    "if (code.empty() || ((msg.flags & EVMC_DELEGATED) && is_precompile(m_rev, target)))"
     host_source "${host_source}")
 patch_evmone("const auto state_checkpoint = m_state.checkpoint();"
     "const auto vouch_checkpoint = eth::Vouches::checkpoint();\n    const auto state_checkpoint = m_state.checkpoint();"

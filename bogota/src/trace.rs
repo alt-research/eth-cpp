@@ -3,7 +3,7 @@ use super::Call;
 use ethrex_common::{U256, types::Block};
 use ethrex_crypto::NativeCrypto;
 use ethrex_vm::Evm;
-use std::{io, slice};
+use std::io;
 
 // Charge UTF-8 bytes while serializing, including cumulative storage and
 // memory snapshots. Reuse one transaction buffer across a block trace.
@@ -98,8 +98,7 @@ impl Call {
         use ethrex_vm::tracing::OpcodeTracerConfig;
 
         let started = std::time::Instant::now();
-        let args: serde_json::Value =
-            serde_json::from_slice(unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) })?;
+        let args = self.rpc_args(vm)?;
         // The C++ request owner supplies the remaining time on each entry,
         // including separate prestate and call tree passes for a mux trace.
         let nanos = args["timeoutNanos"]

@@ -21,6 +21,47 @@ uint64_t rpc_gas_budget() {
     }();
     return limit;
 }
+// Apply state changes separately from precompile dispatch. A move alone
+// changes the VM's address table without creating an account in the trie.
+void override_accounts(World &state, Revision rev, Json items, SimulationHashes &hashes,
+                       Json *dispatch) {
+    require(items.is_object(), "expected account overrides");
+    std::map<Address, std::optional<Address>> overrides;
+    for (auto it = items.begin(); it != items.end();) {
+        const auto source = fixed<Address>(unhex(it.key()));
+        auto [entry, inserted] = overrides.try_emplace(source);
+        require(inserted, "duplicate override address");
+        if (it->contains("movePrecompileToAddress")) {
+            entry->second = field<Address>(it->at("movePrecompileToAddress"));
+            it->erase("movePrecompileToAddress");
+        }
+        if (it->is_object() && it->empty())
+            it = items.erase(it);
+        else
+            ++it;
+    }
+    // Use numeric address order, as in Geth. A later source can replace an
+    // earlier move to the same destination, including another precompile.
+    for (const auto &[source, destination] : overrides) {
+        const bool active = is_precompile(rev, source);
+        if (destination && (!active || overrides.contains(*destination)))
+            throw RpcError(-32000, "invalid precompile override");
+        if (!active)
+            continue;
+        if (dispatch) {
+            // LEVM validates sources again against its own fork table.
+            auto &move = (*dispatch)[hex_data(source)];
+            if (destination)
+                move = hex_data(*destination);
+        } else {
+            hashes.overrides[source] = {};
+            if (destination)
+                hashes.overrides[*destination] = source;
+        }
+    }
+    state.overrides(items);
+}
+
 namespace {
 using R = Revision;
 constexpr uint64_t max_blocks = 256;
@@ -330,58 +371,15 @@ Json Node::simulate_blocks(const Json &args) {
         }
         SimulationHashes hashes(history);
         hashes.base_fee = h.base_fee;
-        simulation_map = &hashes;
-        struct Reset {
-            ~Reset() { simulation_map = nullptr; }
-        } reset;
         World scratch(store, parent.state_root);
+        Json *moves = nullptr;
 #ifdef ETHCPP_BOGOTA
         Json dispatch;
+        if (rules.bogota)
+            moves = &dispatch;
 #endif
-        if (row.contains("stateOverrides")) {
-            auto overrides = row.at("stateOverrides");
-            std::set<Address> sources;
-            if (rules.bogota)
-                for (auto &[key, _] : overrides.items())
-                    require(sources.insert(fixed<Address>(unhex(key))).second,
-                            "duplicate override address");
-            for (auto &[key, opts] : overrides.items()) {
-                auto source = fixed<Address>(unhex(key));
-#ifdef ETHCPP_BOGOTA
-                if (rules.bogota) {
-                    // Send normalized addresses only. LEVM resolves active
-                    // precompiles with the same fork as the execution.
-                    auto normalized = hex_data(source);
-                    require(!dispatch.contains(normalized), "duplicate override address");
-                    auto &destination = dispatch[normalized];
-                    if (opts.contains("movePrecompileToAddress")) {
-                        destination = hex_data(field<Address>(opts.at("movePrecompileToAddress")));
-                        opts.erase("movePrecompileToAddress");
-                    }
-                    continue;
-                }
-#endif
-                bool precompile = is_precompile(h.rev, source);
-                if (opts.contains("movePrecompileToAddress")) {
-                    auto to = field<Address>(opts.at("movePrecompileToAddress"));
-                    if (!precompile || source == to || overrides.contains(hex_data(to)) ||
-                        sources.contains(to))
-                        throw RpcError(-32000, "invalid precompile override");
-                    hashes.overrides[to] = source;
-                    opts.erase("movePrecompileToAddress");
-                }
-                if (precompile)
-                    hashes.overrides[source] = {};
-            }
-            // A pure move changes dispatch without creating a trie account.
-            for (auto it = overrides.begin(); it != overrides.end();) {
-                if (it->is_object() && it->empty())
-                    it = overrides.erase(it);
-                else
-                    ++it;
-            }
-            scratch.overrides(overrides);
-        }
+        if (row.contains("stateOverrides"))
+            override_accounts(scratch, h.rev, row.at("stateOverrides"), hashes, moves);
         auto root = scratch.commit();
         World state(store, root), initial(store, root);
         AccessRecorder reads(state);

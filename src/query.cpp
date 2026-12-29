@@ -2,9 +2,9 @@
 #include "trace.hpp"
 #include "bogota.hpp"
 #include "interpreter.hpp"
+#include "orbit_evm.hpp"
 #ifndef ETHCPP_BOGOTA
 #include "frame.hpp"
-#include "orbit_evm.hpp"
 #endif
 #include <test/state/precompiles.hpp>
 #include <set>
@@ -369,7 +369,12 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     };
     if (rules.bogota && call.contains("chainId") && u64(call.at("chainId")) != h.chain_id)
         throw RpcError(-32000, "wrong chain id");
+    std::optional<SimulationHashes> hashes;
+    Json *moves = nullptr;
 #ifdef ETHCPP_BOGOTA
+    Json dispatch;
+    if (rules.bogota)
+        moves = &dispatch;
     auto bogota_input = [&](uint64_t gas) {
         Json input = call;
         input["gas"] = qty(gas);
@@ -379,7 +384,11 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             require(input.at("input") == input.at("data"), "ambiguous call input");
             input.erase("data");
         }
-        return input;
+        Json args;
+        args["call"] = std::move(input);
+        if (!dispatch.empty())
+            args["dispatch"] = dispatch;
+        return args;
     };
 #endif
     if (trace || args.size() > 2) {
@@ -409,13 +418,9 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 replay_prefix(state, h, history, rules.blob, std::span{block.txs}.first(index));
         }
         if (auto overrides = option(2, "stateOverrides")) {
-            require(overrides->is_object(), "expected account overrides");
-            if (rules.bogota || !trace)
-                for (auto &[address, opts] : overrides->items())
-                    if (is_precompile(h.rev, fixed<Address>(unhex(address))) ||
-                        opts.contains("movePrecompileToAddress"))
-                        throw RpcError(-32000, "precompile override unavailable");
-            state.overrides(*overrides);
+            // Install dispatch only after any requested transaction prefix.
+            // It stays in scope across all gas and access-list trials.
+            override_accounts(state, h.rev, *overrides, hashes.emplace(history), moves);
 #ifdef ETHCPP_BOGOTA
             // LEVM reads through the root instead of World. Commit only
             // to this request's scratch store, once for all gas trials.

@@ -23,7 +23,7 @@ impl Call {
         message.to_string().into()
     }
 
-    // Relocation is confined to this block's VM. Every explicitly overridden
+    // Relocation is confined to this request's VM. Every explicitly overridden
     // address suppresses its normal precompile, including pure moves. A move
     // to another precompile is valid unless its destination is also overridden.
     fn configure_precompiles(&self, vm: &mut Evm, entries: &Value) -> Result<(), Failure> {
@@ -114,12 +114,20 @@ impl Call {
         }
     }
 
-    pub(super) fn simulate_block(&self, vm: &mut Evm, mut block: Block) -> Result<(), Failure> {
+    // The C++ side sends the validated mapping outside the transaction
+    // envelope. Tracing, access-list generation and every estimate trial
+    // create a fresh VM, so each needs to install it before execution.
+    pub(super) fn rpc_args(&self, vm: &mut Evm) -> Result<Value, Failure> {
         let args: Value =
             serde_json::from_slice(unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) })?;
         if let Some(entries) = args.get("dispatch") {
             self.configure_precompiles(vm, entries)?;
         }
+        Ok(args)
+    }
+
+    pub(super) fn simulate_block(&self, vm: &mut Evm, mut block: Block) -> Result<(), Failure> {
+        let args = self.rpc_args(vm)?;
         let calls = args["calls"].as_array().ok_or("expected calls")?;
         let mut budget = args["budget"].as_u64().ok_or("missing gas budget")?;
         let validate = args["strict"]

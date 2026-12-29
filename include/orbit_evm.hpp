@@ -5,21 +5,27 @@
 #include <test/state/state.hpp>
 
 namespace eth {
-// Scoped to an individual simulated block. Passing the mapping on the
-// BlockHashes interface keeps it out of consensus and other RPC requests.
+struct SimulationHashes;
+inline thread_local const SimulationHashes *simulation_map = nullptr;
+// Bound to one simulated block or direct call. A direct call forwards the
+// original History to the host, while block simulation passes this wrapper.
 struct SimulationHashes final : evmone::state::BlockHashes {
     const BlockHashes &source;
+    const SimulationHashes *previous;
     uint64_t base_fee = 0;
     mutable int64_t peak = 0;
     std::map<evmone::Address, evmone::Address> overrides;
     // Only entries in the current simulated transaction can supply a sender
     // in place of a signature. Never infer it from the serialized tuple.
     std::map<const evmone::state::Authorization *, evmone::Address> authorities;
-    explicit SimulationHashes(const BlockHashes &history) : source(history) {}
+    explicit SimulationHashes(const BlockHashes &history) : source(history), previous(simulation_map) {
+        simulation_map = this;
+    }
+    SimulationHashes(const SimulationHashes &) = delete;
+    SimulationHashes &operator=(const SimulationHashes &) = delete;
+    ~SimulationHashes() override { simulation_map = previous; }
     evmone::Hash get_block_hash(int64_t n) const noexcept override { return source.get_block_hash(n); }
 };
-// The fast path with no overrides is the common case for real block execution.
-inline thread_local const SimulationHashes *simulation_map = nullptr;
 inline std::optional<evmone::Address>
 simulation_authority(const evmone::state::Authorization &auth) noexcept {
     if (simulation_map) {
@@ -41,7 +47,8 @@ inline evmone::Address precompile_target(const evmone::state::BlockHashes &hashe
         // A Bogota simulation wraps the same request-local mapping in the
         // fork marker. Ordinary block execution never consults the mapping.
         auto orbit = dynamic_cast<const OrbitHashes *>(&hashes);
-        if (simulation_map == (orbit ? &orbit->source : &hashes)) {
+        auto source = orbit ? &orbit->source : &hashes;
+        if (source == simulation_map || source == &simulation_map->source) {
             if (auto it = simulation_map->overrides.find(addr); it != simulation_map->overrides.end())
                 return it->second;
         }

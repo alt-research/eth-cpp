@@ -63,6 +63,8 @@ void filter_mux_calls(Json &, Revision, const Json &);
 uint64_t rpc_gas_budget();
 Transaction parse_call(const Json &, Header &, World &, bool,
                        std::map<size_t, Address> *simulated_authorities = nullptr);
+struct SimulationHashes;
+void override_accounts(World &, Revision, Json, SimulationHashes &, Json *dispatch);
 void override_block(Header &, const Json &);
 std::string revert_reason(View);
 size_t replay_prefix(World &, const Header &, History &, const BlobParams &, std::span<const bytes>);

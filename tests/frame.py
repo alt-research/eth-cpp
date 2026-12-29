@@ -85,6 +85,11 @@ def calls(rpc):
     elsewhere = "0x" + "e1" * 20
     relocated = {recover["to"]: {"movePrecompileToAddress": elsewhere}}
     moved = dict(recover, to=elsewhere)
+    for overrides, result in [(relocated, expected), ({**relocated, **with_code}, "0x")]:
+        gas = rpc("eth_estimateGas", moved, "latest", overrides)
+        assert rpc("eth_call", dict(moved, gas=gas), "latest", overrides) == result
+        trace = rpc("debug_traceCall", moved, "latest", dict(stateOverrides=overrides))
+        assert trace["returnValue"] == result
     test = dict(blockStateCalls=[dict(calls=[moved], stateOverrides=relocated),
                                  dict(calls=[moved], stateOverrides={**relocated, **with_code})])
     one, two = rpc("eth_simulateV1", test, "latest")
@@ -237,6 +242,19 @@ def policy(root, client):
         assert [s["op"] for s in trace["structLogs"]] == [
             "PUSH0", "POP", "STOP", "PUSH1", "PUSH0", "PUSH0", "APPROVE"]
         assert rpc("debug_traceCall", request, "latest", dict(opts, tracer="noopTracer")) == {}
+        # An active precompile cannot act as a contract verifier. Moving
+        # it away lets the verifier's bytecode execute at the old address.
+        identity = "0x" + "00" * 19 + "04"
+        override = {identity: dict(movePrecompileToAddress=verifier, code="0x5f5000")}
+        swapped = dict(request, frames=[dict(proof, target=identity), approval])
+        rpc("debug_traceCall", swapped, "latest", {}, error=-32000)
+        moved = rpc("debug_traceCall", swapped, "latest", dict(stateOverrides=override))
+        assert [s["op"] for s in moved["structLogs"]] == [s["op"] for s in trace["structLogs"]]
+        assert rpc("eth_call", swapped, "latest", override) == "0x"
+        assert rpc("eth_createAccessList", swapped, "latest", override)["gasUsed"] == hex(moved["gas"])
+        # The relocated implementation now occupies the other address.
+        rpc("debug_traceCall", request, "latest", dict(stateOverrides=override), error=-32000)
+        rpc("eth_call", swapped, "latest", error=-32000)
         # Tracing a verifier still enforces its timeout after the prefix
         # has filled. Aborting must leave the original approval unaffected.
         looping = dict(request, frames=[dict(proof, executionGas="0x400000"), approval])

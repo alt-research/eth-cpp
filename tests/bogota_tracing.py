@@ -71,8 +71,10 @@ def test_calls(rpc):
     rpc("debug_traceCall", call, "latest", dict(blockOverrides={"blobBaseFee": "0x1"}), error=-32000)
     rpc("debug_traceCall", call, "latest", dict(blockOverrides={"time": "0x1"}), error=-32000)
     rpc("debug_traceCall", call, "latest", dict(tracer="unknown"), error=-32000)
-    rpc("debug_traceCall", call, "latest",
-        dict(stateOverrides={"0x" + "00" * 19 + "04": {"code": "0x00"}}), error=-32000)
+    # An unrelated valid precompile override must leave ordinary code alone.
+    plain = rpc("debug_traceCall", call, "latest", {})
+    assert plain == rpc("debug_traceCall", call, "latest",
+                        dict(stateOverrides={"0x" + "00" * 19 + "04": {"code": "0x00"}}))
     assert rpc("eth_getBlockByNumber", "latest", False) == block
     assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x1"
 
@@ -196,12 +198,72 @@ def test_precompile_dispatch(rpc):
     assert rpc("eth_call", request(identity)[0], "latest") == data
     assert rpc("eth_call", request(destination)[0], "latest") == "0x"
 
+    source, moved, nested = calls
+    assert rpc("eth_call", source, "latest", {identity: {"balance": "0x1"}}) == "0x"
+    # Later sources win in address order when two moves target the same
+    # destination. Moving to an already active precompile replaces it.
+    collision = {identity: move(destination), sha256: move(destination)}
+    assert rpc("eth_call", moved, "latest", collision) == data
+    assert rpc("eth_call", request(sha256)[0], "latest", {identity: replacement}) == data
+    for call, expected in zip(calls, ["0x", data, data]):
+        gas = rpc("eth_estimateGas", call, "latest", overrides)
+        assert rpc("eth_call", dict(call, gas=gas), "latest", overrides) == expected
+        opts = dict(stateOverrides=overrides, tracer="callTracer")
+        trace = rpc("debug_traceCall", call, "latest", opts)
+        assert trace.get("output", "0x") == expected, trace
+    assert trace["calls"][0]["to"] == destination
+    assert trace["calls"][0]["output"] == data
+    cfg = {"callTracer": {}, "prestateTracer": {}, "flatCallTracer": {}, "4byteTracer": {}}
+    mux = rpc("debug_traceCall", nested, "latest",
+              dict(opts, tracer="muxTracer", tracerConfig=cfg, txIndex="0x0"))
+    assert mux["callTracer"]["output"] == data
+    for name in cfg:
+        assert mux[name] == rpc("debug_traceCall", nested, "latest",
+                                dict(opts, tracer=name, txIndex="0x0"))
+
+    # Storage is a visible access even though the source address starts warm.
+    value = "0x" + "00" * 31 + "2a"
+    state = {identity: dict(move(destination), code="0x5f545f5260205ff3", state={ZERO: value})}
+    gas = rpc("eth_estimateGas", source, "latest", state)
+    assert rpc("eth_call", dict(source, gas=gas), "latest", state) == value
+    access = rpc("eth_createAccessList", source, "latest", state)
+    assert access["accessList"] == [dict(address=identity, storageKeys=[ZERO])], access
+    trace = rpc("debug_traceCall", source, "latest", dict(stateOverrides=state))
+    assert trace["returnValue"] == value and any(step["op"] == "SLOAD" for step in trace["structLogs"])
+    # Delegation executes the replacement code with the caller's storage.
+    delegated = {**state, LOG_CONTRACT: dict(code="0xef0100" + identity[2:], state={ZERO: value})}
+    assert rpc("eth_call", nested, "latest", delegated) == value
+    assert rpc("eth_getCode", identity, "latest") == "0x"
+    assert rpc("eth_getStorageAt", identity, "0x0", "latest") == ZERO
+
+    # Return NUMBER, TIMESTAMP, BASEFEE, COINBASE, PREVRANDAO and GASLIMIT
+    # from replacement code. Both sets of overrides survive all gas trials.
+    priced = dict(source, gasPrice="0xc")
+    code = "0x435f52426020524860405241606052446080524560a05260c05ff3"
+    state = {identity: {"code": code}}
+    env = dict(number="0x2", time="0x123", baseFeePerGas="0xb", feeRecipient=TO,
+               prevRandao="0x" + "f1" * 32, gasLimit="0x12345")
+    packed = "0x" + "".join(v[2:].rjust(64, "0") for v in env.values())
+    gas = rpc("eth_estimateGas", priced, "latest", state, env)
+    assert rpc("eth_call", dict(priced, gas=gas), "latest", state, env) == packed
+    opts = dict(stateOverrides=state, blockOverrides=env, tracer="callTracer")
+    assert rpc("debug_traceCall", priced, "latest", opts)["output"] == packed
+
     # A non-precompile source, self move, or overridden destination is
     # invalid, even when the destination has a different hex spelling.
     for invalid in [{destination: move(identity)}, {identity: move(identity)},
                     {identity: move(destination), "0x" + "EF" * 20: {"balance": "0x1"}}]:
         row = dict(calls=calls, stateOverrides=invalid)
         rpc("eth_simulateV1", dict(blockStateCalls=[row]), "latest", error=-32000)
+        for name in ("eth_call", "eth_estimateGas", "eth_createAccessList"):
+            rpc(name, source, "latest", invalid, error=-32000)
+        rpc("debug_traceCall", source, "latest", dict(stateOverrides=invalid), error=-32000)
+    # Catch both successful-request leakage and failed-request leakage on
+    # the same keep-alive connection.
+    invalid = {identity: move(destination), LOG_CONTRACT: {"unknown": "0x1"}}
+    rpc("eth_call", source, "latest", invalid, error=-32602)
+    assert rpc("eth_call", source, "latest") == data
+    assert rpc("eth_call", moved, "latest") == "0x"
 
 
 def test_frame(root, binary, source):
