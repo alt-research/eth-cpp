@@ -1,0 +1,177 @@
+{
+  "host": "Apple M3 Pro, macOS arm64, shared, no CPU affinity",
+  "build": {
+    "release": true,
+    "BOGOTA": false,
+    "NATIVE": false
+  },
+  "warmupsPerBinary": 1,
+  "order": "Alternating process order every round. Times include process startup and shutdown.",
+  "orbit": {
+    "cache": "Verified trie and code objects shared up to a 32-block commit boundary.",
+    "genesisSHA256": "87995aeb28021a00f8024a15edd565eb08cf026892ea474b8912b3939cf1965a",
+    "sqliteVerification": {
+      "rows": 703840,
+      "encoding": "kv ordered by binary key. Each key and value is prefixed by its 8-byte big-endian length.",
+      "sha256": "6ff92fd52fa3b928645a3e647c0bc4e6c4f8952272ed554172806c727ebdb885",
+      "checks": [
+        "PRAGMA integrity_check",
+        "eth-cpp audit --rows",
+        "exact row comparison"
+      ]
+    },
+    "importBench": {
+      "height": 600,
+      "hash": "0xb70ea45adb906daa98ea77f03d2947744d7d6c2d6f9f871a414052ada55e9690",
+      "jobs": 6,
+      "rounds": 3,
+      "transactions": 145984,
+      "gas": 11092581121,
+      "rows_sha256": "d9b90e7a8a562cb44b64dc2e105cc1040d418639309bb0b509e737702fffdc0a",
+      "binaries": {
+        "previous": "85d99f641196ae6e297cdddc380793e4d1b9779a02a66cbfc8d3d7fe43a10411",
+        "candidate": "436895f52c19c54a3a5826966e22dd611027b5d30ae6018813b24308045f3e1e"
+      },
+      "samples": {
+        "previous": [
+          {
+            "seconds": 14.189209207999998,
+            "peak_mib": 302.90625,
+            "db_bytes": 293236736
+          },
+          {
+            "seconds": 14.026368832999992,
+            "peak_mib": 280.5625,
+            "db_bytes": 293236736
+          },
+          {
+            "seconds": 12.025682584000009,
+            "peak_mib": 312.59375,
+            "db_bytes": 293236736
+          }
+        ],
+        "candidate": [
+          {
+            "seconds": 12.287932708,
+            "peak_mib": 291.015625,
+            "db_bytes": 293236736
+          },
+          {
+            "seconds": 12.112723374999995,
+            "peak_mib": 314.421875,
+            "db_bytes": 293236736
+          },
+          {
+            "seconds": 11.457000417000003,
+            "peak_mib": 321.0625,
+            "db_bytes": 293236736
+          }
+        ]
+      },
+      "median_seconds": {
+        "previous": 14.026368832999992,
+        "candidate": 12.112723374999995
+      },
+      "speedup": 1.157986391561592
+    }
+  },
+  "witness": {
+    "method": "Ordered replay. sequential passes one job only to the final account trie update. after passes all available jobs. All other stages use the same pipeline.",
+    "inputSHA256": {
+      "26687119": "fa339bf46c854d26394cd94b369faa157c82ac486e7aec0ec531d3bf5ce3c14a",
+      "26687120": "0bf06f8ebee11407962877b8b45d024eda15cb721293abf6994123dd56174b5a",
+      "26687121": "6f6e44e3981986e9b09d1d4d7287594109a4c13d4acc6561fb716c08474f52e9",
+      "26687122": "10a3a986b1889e815a2c1ae32679f0185b34e331820d63c48a529fe4d98127f8"
+    },
+    "clientSHA256": {
+      "sequential": "f7df1e0e16fa658997c771c49a685292b36fb8bcdd2647044407b3b418785d65",
+      "after": "8f54ccb78d330a86803cdc15cb952402e230e0856744e82243123f8d9eaae922"
+    },
+    "transactionsPerPass": 993,
+    "gasPerPass": 95952954,
+    "rows": [
+      "26687119 0xcf2d2161052b8634629be9db63d7af39fea9384d2680522a05d0aae12457f69a is valid, with 4419715 gas",
+      "26687120 0x3473d584e153b7d16064445a8599f98c5870cf934c81b5fa1c2229103ce670a1 is valid, with 38003963 gas",
+      "26687121 0x29a0ffcd927237ae975790b34137f983a46c7759fc990a6764bae06f29c88f9e is valid, with 19017619 gas",
+      "26687122 0x2936f0545e707a6d0c831e3a1f50b2ccb74bbdfe419485169d226efd61113f18 is valid, with 34511657 gas"
+    ],
+    "samples": [
+      {
+        "jobs": 6,
+        "repeats": 1,
+        "runs": 14,
+        "seconds": {
+          "sequential": [
+            0.199824,
+            0.184221,
+            0.208362,
+            0.195216,
+            0.181578,
+            0.21994,
+            0.218597,
+            0.21717,
+            0.246591,
+            0.223098,
+            0.185873,
+            0.23208,
+            0.233683,
+            0.202847
+          ],
+          "after": [
+            0.196206,
+            0.203441,
+            0.196733,
+            0.208705,
+            0.18839,
+            0.202118,
+            0.237853,
+            0.214712,
+            0.283567,
+            0.232418,
+            0.214566,
+            0.240477,
+            0.176754,
+            0.184077
+          ]
+        },
+        "rowsSHA256": "f03b00f52dc7935bc640238e3795c56ef82ff7a8d0c4d4e8a872b565e0134930",
+        "medianSeconds": {
+          "sequential": 0.212766,
+          "after": 0.206073
+        }
+      },
+      {
+        "jobs": 6,
+        "repeats": 6,
+        "runs": 8,
+        "seconds": {
+          "sequential": [
+            1.157699,
+            1.237148,
+            1.078118,
+            1.143222,
+            1.013718,
+            1.186448,
+            1.155133,
+            0.986667
+          ],
+          "after": [
+            1.100623,
+            1.199064,
+            1.086043,
+            1.131366,
+            0.955117,
+            1.026614,
+            1.162041,
+            0.978425
+          ]
+        },
+        "rowsSHA256": "efec0f71a83628aa6d459d22cb36cbf7e6acfde416c345a5b9cf03322de92acb",
+        "medianSeconds": {
+          "sequential": 1.1491775,
+          "after": 1.093333
+        }
+      }
+    ]
+  }
+}

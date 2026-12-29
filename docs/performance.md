@@ -47,6 +47,61 @@ The [measurements](orbit-import.json) used a populated RLP cache, a new database
 python3 tools/import_bench.py build/eth-cpp path/to/442fe25/eth-cpp --jobs 6 --rounds 3
 ```
 
+## Native trie updates and offline import
+
+The [paired measurements](native-trie.json) used an Apple M3 Pro, six jobs
+and a release build with `BOGOTA=OFF` and `NATIVE=OFF`. Each comparison
+discarded one warmup per executable and alternated launch order. The table
+shows median process wall time on the shared machine.
+
+| Workload | Rounds | Before | After |
+| --- | ---: | ---: | ---: |
+| Offline Orbit import, blocks 1–600 | 3 | 14.026 s | 12.113 s |
+| Mainnet witnesses 26,687,119–122 | 14 | 212.766 ms | 206.073 ms |
+| The same four witnesses repeated six times per process | 8 | 1.149 s | 1.093 s |
+
+### Reusing verified objects during import
+
+The [offline sync loop](../src/sync.cpp) shares trie and code bytes by hash
+between successfully executed blocks in the same SQLite transaction.
+Every object comes from a hash-checked read or a locally hashed write.
+The cache holds up to 32,768 entries and 16 MiB of byte buffers per
+transaction. Commit and rollback both discard it. Each block still checks
+the computed state, receipts and access list before saving.
+
+Using a fresh database each time, this reduced median wall time by 13.6%.
+Median peak RSS rose from 302.9 to 314.4 MiB. The 600 execution rows agreed
+for all 145,984 transactions and 11,092,581,121 gas. A separate pair of
+imports passed SQLite integrity and canonical audits, and all 703,840
+stored key-value rows matched exactly.
+
+The [offline regression](../tests/orbit_cache.py) corrupts the parent
+state root on disk at a commit boundary. The next group must reject that
+object. It then forces a rollback, resumes and compares every row against
+single-block commits. For an existing cache of hash-named RLP blocks,
+supply the Orbit genesis and the cache directory.
+
+```sh
+ETHCPP_NATIVE_BOGOTA=1 python3 tools/import_bench.py build-native/eth-cpp previous/eth-cpp \
+    --genesis "$GENESIS" --cache "$CACHE" --jobs 6 --rounds 3
+python3 tests/orbit_cache.py build-native/eth-cpp --genesis "$GENESIS" --cache "$CACHE"
+```
+
+### Partitioning witness updates
+
+For a full root branch and at least 256 account edits, the
+[trie updater](../src/trie.cpp) partitions sorted edits by the first
+nibble. Workers read immutable witness data and build private sets of
+new nodes. The caller merges these after all workers succeed. The
+[core tests](../tests/core.cpp) compare roots and all generated nodes
+against serial execution, including deletion and collapse cases.
+
+The witness comparison changed only the final account update's job
+count. The four unique inputs contain 993 transactions and 95,952,954
+gas per pass. Every run reported identical heights, hashes and gas.
+This small tuning sample had variable timings. It does not establish
+a speedup on the separate Linux corpus above.
+
 ## Earlier optimization measurements
 
 On 115 mainnet witnesses outside the tuning sample, [dc1e7df](https://github.com/jiayaoqijia/eth-cpp/commit/dc1e7df99ae6904665a94609905e75e2c0d9cd65) processed **40.9% more gas per second in ordered replay** and **23.9% more in batch** than [128bb3a](https://github.com/jiayaoqijia/eth-cpp/commit/128bb3a048bc96d8bbdaf63aa32d87cead00fc33). The two executables reported identical heights, block hashes and gas use for every run. [Raw measurements](performance.json) include per-round results, CPU selection and binary and input digests.
