@@ -6,5 +6,5 @@ struct GraphResponse {
     int status;
     Json body;
 };
-GraphResponse graphql(Node &, const Json &);
+GraphResponse graphql(Node &, const Json &, bool legacy = false);
 } // namespace eth

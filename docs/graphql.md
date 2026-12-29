@@ -120,7 +120,7 @@ When selecting a block by hash, its transaction receipts and the transactions
 referenced by its logs follow that block even before fork choice selects it.
 The resolver reuses the most recent block's receipts within a query.
 
-`pending.transactions`, `pending.transactionCount` and the nonce from
+By default, `pending.transactions`, `pending.transactionCount` and the nonce from
 `pending.account(address: …).transactionCount` use the executable pool.
 A pending transaction has no block, index or receipt. Its `status` is
 `null` and `rawReceipt` is the empty byte string `"0x"`. Legacy transactions
@@ -150,6 +150,29 @@ adds the local priority fee suggestion to the current head's base fee.
 `nextBaseFeePerGas` returns `null` before activation and the initial
 1,000,000,000 wei when the next block activates London.
 
+## Optional historical views
+
+Add `--graphql-legacy` alongside `--graphql` for two older query conventions.
+The same option works with `rpc-fixtures`, which already accepts GraphQL.
+
+* `gasPrice` samples each transaction's effective price once across up to 100
+  canonical blocks. This follows [OpenEthereum's sample](https://github.com/openethereum/openethereum/blob/6c2d392d867b058ff867c4373e40850ca3f96969/crates/ethcore/src/client/traits.rs#L391-L416)
+  and [one-based percentile](https://github.com/openethereum/openethereum/blob/6c2d392d867b058ff867c4373e40850ca3f96969/crates/util/stats/src/lib.rs#L116-L125)
+  with rank `floor(transactionCount / 2)`. The scan stops at the oldest
+  retained body. It uses the ordinary suggestion for fewer than two samples
+  or a window larger than 64 MiB or 100,000 transactions. Aliases share one
+  scan per query, charged as 100 reads. The price may fall below the current
+  base fee. JSON-RPC suggestions and transaction fields remain unchanged.
+* `pending.transactionCount` and `pending.transactions` include queued
+  transactions, in local admission order. [Besu's resolver](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/graphql/internal/pojoadapter/PendingStateAdapter.java#L66-L79)
+  counts and lists the [whole pool](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/layered/AbstractTransactionsLayer.java#L150-L157).
+  Queued transactions still wait for missing nonces before they can affect
+  pending account state, calls, proposals or peer announcements.
+
+The independent [`--txpool-local-price-bump`](txpool.md#admission-and-block-selection)
+option changes admission for local replacements across RPC interfaces.
+`--graphql-legacy` alone leaves admission unchanged.
+
 ## Reproduce checks
 
 ```sh
@@ -174,10 +197,21 @@ Geth returns `null` for a missing positive height where Hive expects HTTP
 
 The last command runs all 51 [Hive inputs](https://github.com/ethereum/hive/tree/28abc34dfd2a8199560f0faee3a847a411b88ab4/simulators/ethereum/graphql)
 in order on a single in-memory chain.
-The Docker run and local runner each passed 48 cases. Three differences remain.
+The default Docker run and local runner each passed 48 cases. Three differences remain.
 
 | Case | Observed behavior |
 | --- | --- |
 | 07 | Block 34 has a base fee of 876,019,786 wei. The local tip adds 1,000,000,000 wei. The fixture accepts 1 or 16 wei. |
-| 35 | Empty input without a destination creates a contract and costs 53,000 gas. The fixture expects 21,000. |
+| 35 | The fixture includes a queued transaction at nonce 50 and expects 21,000 gas for an empty request without a destination. By default the list omits queued transactions. The estimate for contract creation is 53,000. |
 | 38 | The second transaction with nonce 55 increases the gas price by one wei. The pool enforces a [10% replacement bump](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L163). |
+
+The local runner reports the chosen options and keeps the pinned expectations.
+Each option alone passed 49/51. With both, the local replay passed 50/51.
+
+```sh
+python3 tools/hive_graphql.py build/eth-cpp --graphql-legacy --txpool-local-price-bump 0
+```
+
+Case 35 then differs only on `estimateGas`, so the command still exits nonzero.
+[Besu's corresponding test](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/test/resources/org/hyperledger/besu/ethereum/api/graphql/graphql_pending.json)
+also expects 53,000 gas for that call.

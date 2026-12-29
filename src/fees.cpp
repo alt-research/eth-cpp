@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include <algorithm>
 
 namespace eth {
 namespace {
@@ -71,6 +72,32 @@ std::vector<uint256> rewards(Database &db, const Hash &id, const std::vector<dou
     return rewards(b, b.txs.empty() ? bytes{} : db.receipts(id), points);
 }
 } // namespace
+
+// OpenEthereum samples effective prices once per transaction, with a 1-based
+// percentile rank. Never cross a missing body or use a partial oversized sample.
+std::optional<uint256> Node::graph_historical_price() {
+    std::vector<uint256> prices;
+    size_t bytes_left = 64u << 20;
+    auto h = db.header(db.tag("latest"));
+    for (int i = 0; i < 100 && h.number > 0 && h.number >= db.block_floor; ++i) {
+        if (h.tx_root != EMPTY_MPT_HASH) {
+            auto block = db.block(h.hash);
+            auto size = block.encoded_size();
+            if (size > bytes_left || block.txs.size() > 100'000 - prices.size())
+                return {};
+            bytes_left -= size;
+            for (const auto &tx : block.txs)
+                prices.push_back(block.h.base_fee + tip(tx, block.h));
+        }
+        h = db.header(h.parent_hash);
+    }
+    const auto rank = prices.size() / 2;
+    if (!rank)
+        return {};
+    auto price = prices.begin() + (rank - 1);
+    std::nth_element(prices.begin(), price, prices.end());
+    return *price;
+}
 
 Json Node::fees(const std::string &method, const Json &params) {
     // Snap keeps headers before the pivot but lacks receipts through the pivot.

@@ -55,7 +55,7 @@ def await_value(getter, expected):
 
 @contextmanager
 def node(root, client, version, wallet=False, genesis=None, count=1, *, keep_alive=False,
-         fixture_chain=None):
+         fixture_chain=None, options=()):
     root.mkdir()
     genesis = genesis or extended_genesis()
     flags = ["--mux"]
@@ -101,6 +101,7 @@ while True:
             keyfile.write_text(DEV_FILE)
             keyfile.chmod(0o600)
             extra += ["--wallet-key", keyfile]
+        extra.extend(options)
         rpc = stack.enter_context(start(root, client, genesis, extra, keep_alive=keep_alive))
         connected = [stack.enter_context(server.accept()[0]) for server in servers]
         for peer in connected:
@@ -206,6 +207,26 @@ def short_replies(root, client, version):
         assert rpc("eth_getRawTransactionByHash", signed[8]["tx"]["hash"]) is None
         assert rpc("txpool_status") == {"pending": "0x8", "queued": "0x0"}
     print(f"ETH/{version} sparse pool replies, continuations, alternate source and strict metadata passed")
+
+
+def replacement_origin(root, client, version):
+    # A local discount applies in neither direction across the peer boundary.
+    with node(root / "bump", client, version, wallet=True, genesis=peer_genesis(version),
+              options=["--txpool-local-price-bump", "0"]) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        local = rpc("eth_sendTransaction", LEGACY)
+        weak = rpc("eth_signTransaction", dict(LEGACY, gasPrice=hex(2_000_000_001)))
+        # A second sender in the packet proves the first bid was processed.
+        send(peer, 2, group(data(weak["raw"]), data(LOG_CALLS[1][1])))
+        await_value(lambda: rpc("txpool_status")["pending"], "0x2")
+        assert rpc("eth_getTransactionByHash", local)["hash"] == local
+        better = rpc("eth_signTransaction", dict(LEGACY, gasPrice=hex(2_200_000_000)))
+        send(peer, 2, group(data(better["raw"])))
+        await_value(lambda: rpc("eth_getRawTransactionByHash", better["tx"]["hash"]), better["raw"])
+        rpc("eth_sendTransaction", dict(LEGACY, gasPrice=hex(2_200_000_001)), error=-32000)
+        assert rpc("txpool_besuStatistics")["remoteCount"] == 2
+    print(f"ETH/{version} local replacement policy isolated from peer transactions")
 
 
 def peer_genesis(version):
@@ -496,6 +517,7 @@ if __name__ == "__main__":
     for version in (69, 70, 71, 72):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             check(Path(d), sys.argv[1], version)
+            replacement_origin(Path(d), sys.argv[1], version)
             short_replies(Path(d), sys.argv[1], version)
             branch_headers(Path(d), sys.argv[1], version)
     with tempfile.TemporaryDirectory(dir="/tmp") as d:

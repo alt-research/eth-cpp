@@ -289,8 +289,15 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
             successor = true;
     }
     if (replaced != pool.end()) {
-        auto raised = [](uint256 now, uint256 old) {
-            return now > old && now - old >= old / 10;
+        // A local bid cannot relax the replacement rule on a peer's entry.
+        // Restore, reorg recovery, frames and blobs keep the network policy.
+        const bool local = (mode == Admission::Normal || mode == Admission::Immediate) &&
+                           origin == PoolOrigin::Local && replaced->origin == PoolOrigin::Local &&
+                           !frame && replaced->raw.front() != 6 && tx.blobs.empty();
+        const auto bump = local ? local_price_bump : default_price_bump;
+        auto raised = [bump](uint256 now, uint256 old) {
+            // floor(old * bump / 100) without overflowing a 256-bit price.
+            return now > old && now - old >= (old / 100) * bump + (old % 100) * bump / 100;
         };
         if (!raised(tx.fee_cap, replaced->fee_cap) || !raised(tx.tip_cap, replaced->tip_cap) ||
             tx.blobs.empty() != replaced->blobs.empty())

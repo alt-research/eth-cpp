@@ -8,6 +8,9 @@
 #include <vector>
 
 namespace eth {
+Json Node::graph_pool_tx(size_t index) const {
+    return tx_json(pool.at(index).raw);
+}
 Json Node::graph_next_fee(const Json &block) const {
     if (!block.contains("baseFeePerGas")) {
         if (db.chain.revision(u64(block.at("timestamp")), u64(block.at("number")) + 1) <
@@ -525,6 +528,8 @@ struct Path {
 
 class Executor {
     Node &node;
+    bool legacy;
+    Json historical_price;
     size_t remaining = 32768, bytes_left = 16u << 20, calls = 1024, simulations = 8;
     Json errors = Json::array();
     // A transaction can appear on multiple branches. Keep at most one block
@@ -565,9 +570,9 @@ class Executor {
         return nullptr;
     }
 
-    void charge_lookup() {
-        budget(calls > 0, "too many lookups");
-        --calls;
+    void charge_lookup(size_t count = 1) {
+        budget(calls >= count, "too many lookups");
+        calls -= count;
     }
     PendingBlock &pending_state() {
         if (!candidate) {
@@ -582,6 +587,23 @@ class Executor {
     Json rpc(const std::string &method, Json params = Json::array()) {
         charge_lookup();
         return node.request(method, params);
+    }
+    Json current_price() {
+        const auto head = rpc("eth_getHeaderByNumber", {"latest"});
+        const auto tip = quantity(rpc("eth_maxPriorityFeePerGas"));
+        const auto base = quantity(head.value("baseFeePerGas", "0x0"));
+        return qty(tip + std::min(base, ~tip));
+    }
+    Json gas_price() {
+        if (!legacy)
+            return current_price();
+        // Aliases share a single lookback for this pinned head.
+        if (historical_price.is_null()) {
+            charge_lookup(100);
+            auto price = node.graph_historical_price();
+            historical_price = price ? Json(qty(*price)) : current_price();
+        }
+        return historical_price;
     }
     static Json member(const Json &obj, Text key) {
         return obj.contains(key) ? obj.at(key) : Json(nullptr);
@@ -741,12 +763,8 @@ class Executor {
                 auto v = rpc("eth_syncing");
                 return v == false ? Json(nullptr) : v;
             }
-            if (k == "gasPrice") {
-                const auto head = rpc("eth_getHeaderByNumber", {"latest"});
-                const auto tip = quantity(rpc("eth_maxPriorityFeePerGas"));
-                const auto base = quantity(head.value("baseFeePerGas", "0x0"));
-                return qty(tip + std::min(base, ~tip));
-            }
+            if (k == "gasPrice")
+                return gas_price();
             if (k == "maxPriorityFeePerGas")
                 return rpc("eth_maxPriorityFeePerGas");
             if (k == "chainID")
@@ -856,6 +874,16 @@ class Executor {
             Path path{parent, f.key};
             bool required = f.field->type.ends_with('!');
             auto v = resolve(path, required, [&] {
+                // Stream all pool entries in admission order for the legacy
+                // view. Nonce gaps never affect pending execution or accounts.
+                if (legacy && type == "Pending" &&
+                    (f.name == "transactionCount" || f.name == "transactions")) {
+                    charge_lookup();
+                    const auto count = node.graph_pool_size();
+                    if (f.name == "transactionCount")
+                        return Json(qty(count));
+                    return rows(path, f, count, [&](size_t i) { return node.graph_pool_tx(i); });
+                }
                 auto value = get(type, obj, f, path);
                 if (f.children.empty() || (type == "Query" && f.name == "blocks"))
                     return value;
@@ -881,7 +909,7 @@ class Executor {
     }
 
   public:
-    explicit Executor(Node &n) : node(n) {}
+    Executor(Node &n, bool compat) : node(n), legacy(compat) {}
     GraphResponse execute(Text root, const std::vector<Selection> &selection) {
         Json body;
         body["data"] = project(root, Json::object(), selection, nullptr);
@@ -893,14 +921,14 @@ class Executor {
 };
 } // namespace gql
 
-GraphResponse graphql(Node &node, const Json &request) {
+GraphResponse graphql(Node &node, const Json &request, bool legacy) {
     auto error = [](int status, std::string message) {
         return GraphResponse{status,
                              Json{{"errors", Json::array({{{"message", message.substr(0, 512)}}})}}};
     };
     try {
         auto [root, selection] = gql::Parser(request).parse(request);
-        return gql::Executor(node).execute(root, selection);
+        return gql::Executor(node, legacy).execute(root, selection);
     } catch (const gql::ValidationError &e) {
         auto response = error(400, e.what());
         response.body["errors"][0]["locations"] =

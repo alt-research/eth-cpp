@@ -10,7 +10,7 @@ import tempfile
 from unittest.mock import patch
 from engine import LOG_CALLS, RAW, SENDER, TO, ZERO, extended_genesis, fc, start
 from inclusion import genesis as fork_genesis
-from wallet import DEV_FILE, DYNAMIC
+from wallet import DEV_FILE, DYNAMIC, LEGACY
 
 
 def fragments(post, head):
@@ -158,10 +158,6 @@ def pending_state(root, post, flags):
     # Return storage[0], first overwriting it from calldata when present.
     code = "0x36156009575f355f555b5f545f5260205ff3"
     chain["alloc"][TO] = dict(balance="0x0", code=code, storage={ZERO: "0x7"})
-    key = root / "dev-wallet"
-    key.write_text(DEV_FILE)
-    key.chmod(0o400)
-    flags = [*flags, "--graphql", "--wallet-key", str(key)]
     def word(n):
         return "0x" + format(n, "064x")
 
@@ -220,6 +216,99 @@ def pending_state(root, post, flags):
         rpc("eth_call", {"to": TO}, "pending", error=-32005)
         assert rpc("txpool_status")["pending"] == "0x1"
         assert rpc("eth_getStorageAt", TO, ZERO, "latest") == word(7)
+
+
+def legacy_profile(root, post, flags):
+    directory = root / "profiles"
+    directory.mkdir()
+    legacy = [*flags, "--graphql-legacy"]
+    bump = "--txpool-local-price-bump"
+    fee, tip = 2_000_000_098, 101
+
+    def bid(cap, premium):
+        return dict(DYNAMIC, nonce="0x3", maxFeePerGas=hex(cap), maxPriorityFeePerGas=hex(premium))
+
+    def submit(rpc, tx):
+        raw = rpc("eth_signTransaction", tx)["raw"]
+        return post('mutation($s:Bytes!){sendRawTransaction(data:$s)}',
+                    variables=dict(s=raw))["sendRawTransaction"]
+
+    def check_pool(rpc, queued=None, first=None):
+        assert rpc("txpool_status") == dict(pending=hex(int(bool(first))), queued="0x1")
+        assert [tx["hash"] for tx in rpc("eth_pendingTransactions")] == ([first] if first else [])
+        query = ('{ pending { transactionCount transactions { hash nonce } estimateGas(data:{}) '
+                 f'account(address:"{TO}") {{ balance }} }} }}')
+        rows = [dict(hash=h, nonce=n) for h, n in [(first, "0x0"), (queued, "0x3")] if h]
+        assert post(query)["pending"] == dict(transactionCount=hex(len(rows)), transactions=rows,
+                                              estimateGas=hex(53000),
+                                              account=dict(balance=LEGACY["value"] if first else "0x0"))
+
+    # Restart the same journal with each policy independently selected.
+    with start(directory, extra=flags) as rpc:
+        queued = submit(rpc, bid(fee, tip))
+        check_pool(rpc)
+    with start(directory, extra=legacy) as rpc:
+        check_pool(rpc, queued)
+        rpc("eth_sendTransaction", bid(fee + 1, tip + 1), error=-32000)
+        first = rpc("eth_sendTransaction", LEGACY)
+        rows = post("{pending{transactions{hash}}}")["pending"]["transactions"]
+        assert [row["hash"] for row in rows] == [queued, first]
+    with start(directory, extra=[*flags, bump, "0"]) as rpc:
+        check_pool(rpc, first=first)
+        for weak in [bid(fee, tip + 1), bid(fee + 1, tip), bid(fee - 1, tip + 1)]:
+            rpc("eth_sendTransaction", weak, error=-32000)
+        assert rpc("eth_getTransactionByHash", queued)["hash"] == queued
+        fee, tip = fee + 1, tip + 1
+        queued = submit(rpc, bid(fee, tip))
+    with start(directory, extra=[*legacy, bump, "17"]) as rpc:
+        check_pool(rpc, queued, first)
+        cap, premium = fee + fee * 17 // 100, tip + tip * 17 // 100
+        rpc("eth_sendTransaction", bid(cap - 1, premium), error=-32000)
+        rpc("eth_sendTransaction", bid(cap, premium - 1), error=-32000)
+        changed = rpc("eth_sendTransaction", bid(cap, premium))
+        assert changed != queued and rpc("eth_getTransactionByHash", queued) is None
+        check_pool(rpc, changed, first)
+
+    # Count each transaction once, use effective prices, and follow the chosen
+    # branch on a reorg. Aliases share one bounded historical lookup.
+    directory = root / "history-price"
+    directory.mkdir()
+    with start(directory, extra=legacy) as rpc:
+        def confirm(parent, stamp, *txs):
+            for tx in txs:
+                rpc("eth_sendTransaction", tx)
+            attrs = dict(timestamp=hex(stamp), prevRandao=ZERO, suggestedFeeRecipient=TO,
+                         parentBeaconBlockRoot=ZERO, withdrawals=[])
+            ident = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)["payloadId"]
+            block = rpc("engine_getPayloadV3", ident)["executionPayload"]
+            assert len(block["transactions"]) == len(txs)
+            assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+            head = block["blockHash"]
+            assert rpc("engine_forkchoiceUpdatedV3", fc(head), None)["payloadStatus"]["status"] == "VALID"
+            return head, int(block["baseFeePerGas"], 16)
+
+        genesis = rpc("eth_getBlockByNumber", "latest", False)
+        assert post("{gasPrice}")["gasPrice"] == genesis["baseFeePerGas"]
+        one, base = confirm(genesis["hash"], 12, dict(DYNAMIC, nonce="0x0"),
+                            dict(LEGACY, nonce="0x1", gasPrice=hex(1_700_000_000)),
+                            dict(LEGACY, nonce="0x2", gasPrice=hex(2_400_000_000)))
+        assert post("{gasPrice}")["gasPrice"] == hex(base + 1)  # rank 1 of 3
+        confirm(one, 24, bid(2_800_000_000, 2_700_000_000))
+        estimate = rpc("eth_gasPrice")
+        prices = post("{" + " ".join(f"p{i}:gasPrice" for i in range(20)) + "}")
+        assert set(prices.values()) == {hex(1_700_000_000)}  # rank 2 of 4
+        assert rpc("eth_gasPrice") == estimate != prices["p0"]
+        assert rpc("engine_forkchoiceUpdatedV3", fc(one), None)["payloadStatus"]["status"] == "VALID"
+        assert post("{gasPrice}")["gasPrice"] == hex(base + 1)
+
+    for invalid in [[bump], [bump, "-1"], [bump, "0x1"], [bump, "101"], [bump, "0", bump, "8"],
+                    ["--graphql-legacy"], ["--graphql-legacy", "--graphql-legacy"],
+                    ["--mainnet-archive", "--rpc-port", "8545", bump, "0"]]:
+        cmd = [sys.argv[1], "serve", "--genesis", Path(__file__).with_name("genesis.json"),
+               "--data", directory, "--port", "0", *invalid]
+        result = subprocess.run(cmd, capture_output=True, timeout=5)
+        reason = "missing option value" if invalid == [bump] else invalid[0]
+        assert result.returncode and reason in result.stderr.decode(), result
 
 
 def test(root):
@@ -347,7 +436,12 @@ def test(root):
             "estimateGas": hex(53000),
             "transactions": [dict(raw=RAW, rawReceipt="0x", block=None, status=None, accessList=[])]}
 
-    pending_state(root, post, flags)
+    key = root / "dev-wallet"
+    key.write_text(DEV_FILE)
+    key.chmod(0o400)
+    wallet = [*flags, "--graphql", "--wallet-key", str(key)]
+    pending_state(root, post, wallet)
+    legacy_profile(root, post, wallet)
     london_activation(root)
     directory = root / "amsterdam"
     directory.mkdir()
@@ -415,4 +509,4 @@ def test(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         test(Path(folder))
-    print("GraphQL validation, response paths, null propagation, mutations and fork transitions passed")
+    print("GraphQL validation, null propagation, profiles, mutations and fork transitions passed")

@@ -214,6 +214,8 @@ class Node {
     uint64_t proposal_serial = 0;
     std::deque<std::shared_ptr<Proposal>> pending;
     std::condition_variable_any proposal_ready;
+    static constexpr unsigned default_price_bump = 10;
+    unsigned local_price_bump = default_price_bump;
     std::deque<PoolTx> pool, recent_blobs;
     std::deque<Hash> mined_local;
     struct DisplacedTx {
@@ -301,6 +303,10 @@ class Node {
     }
     void allow_legacy_engine() { legacy_engine = true; }
     void set_builder_gas_limit(uint64_t limit) { builder_gas_limit = limit; }
+    void set_local_price_bump(unsigned percent) {
+        require(percent <= 100, "invalid local price bump");
+        local_price_bump = percent;
+    }
     void enable_testing() { fixture_mode = true; }
     explicit Node(const Json &fixture);
     Node(const Json &spec, View chain_rlp, unsigned jobs);
@@ -331,6 +337,9 @@ class Node {
     PendingBlock pending_block();
     Json graph_call(const PendingBlock &, const Json &data, const Json &trace);
     Json graph_next_fee(const Json &block) const;
+    std::optional<uint256> graph_historical_price();
+    size_t graph_pool_size() const { return pool.size(); }
+    Json graph_pool_tx(size_t index) const;
     Transaction prepare_transaction(const Json &params);
     Json request(const std::string &method, const Json &params);
     Json filter_request(const std::string &, const Json &, FilterSet *connection = nullptr);

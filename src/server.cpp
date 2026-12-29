@@ -280,6 +280,13 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
     }
     return response;
 }
+void read_local_bump(std::string_view value, std::optional<unsigned> &bump) {
+    require(!bump, "duplicate --txpool-local-price-bump");
+    const auto end = value.data() + value.size();
+    const auto [next, err] = std::from_chars(value.data(), end, bump.emplace());
+    require(err == std::errc{} && next == end && *bump <= 100,
+            "--txpool-local-price-bump requires a decimal percentage from 0 to 100");
+}
 void read_builder_limit(std::string_view value, uint64_t &limit) {
     require(!limit, "duplicate --builder-gas-limit");
     const auto end = value.data() + value.size();
@@ -333,15 +340,20 @@ Node::Node(const Json &spec, View chain_rlp, unsigned workers)
 }
 int rpc_fixtures(int argc, char **argv) {
     constexpr auto usage = "usage: eth-cpp rpc-fixtures GENESIS CHAIN.rlp [RLPX] [--builder] "
-                           "[--builder-gas-limit N]";
+                           "[--builder-gas-limit N] [--graphql-legacy] [--txpool-local-price-bump N]";
     require(argc >= 4, usage);
     std::string transport;
-    bool refresh_proposals = false;
+    bool refresh_proposals = false, graph_legacy = false;
+    std::optional<unsigned> local_bump;
     uint64_t builder_limit = 0;
     for (int i = 4; i < argc; ++i) {
         const auto arg = std::string_view{argv[i]};
         if (arg == "--builder" && !refresh_proposals)
             refresh_proposals = true;
+        else if (arg == "--graphql-legacy" && !graph_legacy)
+            graph_legacy = true;
+        else if (arg == "--txpool-local-price-bump" && i + 1 < argc)
+            read_local_bump(argv[++i], local_bump);
         else if (arg == "--builder-gas-limit" && i + 1 < argc)
             read_builder_limit(argv[++i], builder_limit);
         else if (i == 4 && !arg.starts_with("--"))
@@ -353,6 +365,8 @@ int rpc_fixtures(int argc, char **argv) {
     Node node(Json::parse(read_file(argv[2])), {reinterpret_cast<const uint8_t *>(raw.data()), raw.size()},
               2);
     node.set_builder_gas_limit(builder_limit);
+    if (local_bump)
+        node.set_local_price_bump(*local_bump);
     std::mutex lock;
     auto inbound = transport.empty() ? nullptr : node.listen_peers(transport, 0, 1, lock);
     // Timed Engine sequences may add transactions after forkchoiceUpdated.
@@ -365,7 +379,7 @@ int rpc_fixtures(int argc, char **argv) {
         std::lock_guard guard(lock);
         auto request = Json::parse(line);
         if (request.contains("query") && !request.contains("jsonrpc")) {
-            auto result = graphql(node, request);
+            auto result = graphql(node, request, graph_legacy);
             std::cout << Json{{"status", result.status}, {"body", result.body}}.dump() << std::endl;
         } else
             std::cout << dispatch(node, request).dump() << std::endl;
@@ -375,7 +389,8 @@ int rpc_fixtures(int argc, char **argv) {
 int serve(int argc, char **argv) {
     std::string data, genesis, secret, transport, peers, host_names, prefix = "eth_cpp_";
     bool orbit = false, gossip = false, legacy_engine = false, testing = false;
-    bool loopback_admin = false, graph = false, rpc_trace = false;
+    bool loopback_admin = false, graph = false, graph_legacy = false, rpc_trace = false;
+    std::optional<unsigned> local_bump;
     bool local_discovery = false, hive_discovery = false, archive = false;
     std::string advertise, wallet_file, fixture;
     std::vector<std::string> seeds, trees;
@@ -392,6 +407,11 @@ int serve(int argc, char **argv) {
         }
         if (arg == "--rpc-trace") {
             rpc_trace = true;
+            continue;
+        }
+        if (arg == "--graphql-legacy") {
+            require(!graph_legacy, "duplicate --graphql-legacy");
+            graph_legacy = true;
             continue;
         }
         if (arg == "--graphql") {
@@ -438,6 +458,8 @@ int serve(int argc, char **argv) {
             data = value;
         else if (arg == "--genesis")
             genesis = value;
+        else if (arg == "--txpool-local-price-bump")
+            read_local_bump(value, local_bump);
         else if (arg == "--builder-gas-limit")
             read_builder_limit(value, builder_limit);
         else if (arg == "--fixture-chain")
@@ -522,6 +544,7 @@ int serve(int argc, char **argv) {
                               !transport.empty() && std::filesystem::is_regular_file(transport)),
             "use up to four --discovery-tree entries with --transport and no local or static peers");
     require(!rpc_trace || public_port != -1, "--rpc-trace requires --rpc-port");
+    require(!graph_legacy || graph, "--graphql-legacy requires --graphql");
     require(!graph || public_port != -1, "--graphql requires --rpc-port");
     require(!prune_interval || retain, "--prune-interval requires --retain-states");
     require(!snap_version || snap, "--snap-version requires --sync snap");
@@ -529,7 +552,8 @@ int serve(int argc, char **argv) {
         require(public_port > 0 && !testing && !orbit && !snap && !graph && !rpc_trace &&
                     !loopback_admin && !legacy_engine && !retain && secret.empty() &&
                     wallet_file.empty() && fixture.empty() && transport.empty() && peer_port < 0 &&
-                    peers.empty() && trees.empty() && !local_discovery && !gossip && !builder_limit,
+                    peers.empty() && trees.empty() && !local_discovery && !gossip && !builder_limit &&
+                    !local_bump,
                 "--mainnet-archive requires --rpc-port and read-only operation");
     } else {
         std::filesystem::create_directories(data);
@@ -553,6 +577,8 @@ int serve(int argc, char **argv) {
     }
     auto &node = *instance;
     node.set_builder_gas_limit(builder_limit);
+    if (local_bump)
+        node.set_local_price_bump(*local_bump);
     require(snap || history == UINT64_MAX, "--history requires --sync snap");
     if (snap)
         node.enable_snap(history, snap_version ? snap_version : 2);
@@ -736,7 +762,7 @@ int serve(int argc, char **argv) {
                     return;
                 }
                 std::lock_guard guard(lock);
-                auto result = graphql(node, input);
+                auto result = graphql(node, input, graph_legacy);
                 res.status = result.status;
                 res.set_content(result.body.dump(), "application/json");
             });
