@@ -38,7 +38,7 @@ def check(root):
                     peers = rpc("admin_peers")
                     assert len(peers) == 2 and len({p["id"] for p in peers}) == 2
                     assert all(p["name"].startswith("eth-cpp/") for p in peers)
-                    assert all("eth/71" in p["caps"] for p in peers)
+                    assert all("eth/72" in p["caps"] for p in peers)
         for address in ("203.0.113.5", "203.0.113.5:9"):
             with node("hidden", "--advertise", address) as hidden:
                 info = hidden("admin_nodeInfo")

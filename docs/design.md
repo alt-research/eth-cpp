@@ -32,7 +32,7 @@ The client reuses simdjson parsers, decodes hex with SSSE3 or ARM NEON when comp
 
 The Engine port accepts authenticated JSON-RPC POST requests at `/`, with a 32 MiB request limit and batches of up to 32 calls. Both HTTP listeners bind to IPv4 loopback. Optional `--rpc-port PORT` serves `eth_`, `net_`, `web3_`, `txpool_`, `admin_nodeInfo` and selected raw export calls without a JWT. It enforces an 8 MiB body limit, checks Host and Content-Type and rejects requests with Origin. The `testing_` methods can change fork choice. They require either the fixture driver or the explicit `--testing` flag on a disposable node. Any local application with access to a testing listener can call them.
 
-The [peer service](../src/peers.cpp) negotiates ETH/69–71 and Snap/1–2. The application listener also offers HTTP filters, WebSockets, Prometheus metrics and limited diagnostics. See [peer sync and retention](peers.md) and [local RPC](rpc.md) for flags, trust boundaries and reproduction.
+The [peer service](../src/peers.cpp) negotiates ETH/69–72 and Snap/1–2. The application listener also offers HTTP filters, WebSockets, Prometheus metrics and limited diagnostics. See [peer sync and retention](peers.md) and [local RPC](rpc.md) for flags, trust boundaries and reproduction.
 
 The table lists the main methods. See [tested subsets](conformance.md) for coverage.
 

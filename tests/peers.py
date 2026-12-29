@@ -1,4 +1,4 @@
-"""Run two fixed-fork nodes and relay ETH/69-71 packets on isolated Unix sockets."""
+"""Run two fixed-fork nodes and relay ETH/69-72 packets on isolated Unix sockets."""
 from contextlib import contextmanager
 from pathlib import Path
 import socket
@@ -91,7 +91,7 @@ while True:
             yield rpc, peer
 
 
-def nonce_gap(rpc, peer):
+def nonce_gap(rpc, peer, mask):
     # Nonce zero is already pending. Announcing an unrelated sender gives
     # us a deterministic barrier without relying on a sleep or a timeout.
     one = rpc("eth_signTransaction", dict(LEGACY, nonce="0x1"))
@@ -101,12 +101,12 @@ def nonce_gap(rpc, peer):
     other = LOG_CALLS[1][1]
     marker = rpc("eth_sendRawTransaction", other)
     assert receive(peer, 8) == group(b"\x00", group(integer(len(data(other)))),
-                                     group(encode(data(marker))))
+                                     group(encode(data(marker))), mask)
     low = rpc("eth_sendRawTransaction", one["raw"])
     assert rpc("txpool_status") == {"pending": "0x4", "queued": "0x0"}
     sizes = group(integer(len(data(one["raw"]))), integer(len(data(two["raw"]))))
     hashes = group(encode(data(low)), encode(data(high)))
-    assert receive(peer, 8) == group(encode(bytes(2)), sizes, hashes)
+    assert receive(peer, 8) == group(encode(bytes(2)), sizes, hashes, mask)
     send(peer, 9, group(integer(23), hashes))
     assert receive(peer, 10) == group(integer(23), group(data(one["raw"]), data(two["raw"])))
 
@@ -172,7 +172,8 @@ def check(root, client, version):
         raw = data(LOG_CALLS[0][1])
         tid = a("eth_sendRawTransaction", LOG_CALLS[0][1])
         announce = receive(first, 8)
-        assert announce == group(b"\x00", group(integer(len(raw))), group(encode(data(tid))))
+        mask = encode(bytes(16)) if version >= 72 else b""
+        assert announce == group(b"\x00", group(integer(len(raw))), group(encode(data(tid))), mask)
         send(second, 8, announce)
         pull = receive(second, 9)
         send(first, 9, pull)
@@ -180,7 +181,7 @@ def check(root, client, version):
         assert reply == group(integer(1), group(raw))
         send(second, 10, reply)
         await_value(lambda: b("eth_getRawTransactionByHash", tid), LOG_CALLS[0][1])
-        nonce_gap(a, first)
+        nonce_gap(a, first, mask)
         send(second, 2, group(data(LOG_CALLS[1][1])))
         await_value(lambda: b("txpool_status")["pending"], "0x2")
         genesis = b("eth_getBlockByNumber", "earliest", False)["hash"]
@@ -231,7 +232,7 @@ def check(root, client, version):
 
 
 if __name__ == "__main__":
-    for version in (69, 70, 71):
+    for version in (69, 70, 71, 72):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             check(Path(d), sys.argv[1], version)
     with tempfile.TemporaryDirectory(dir="/tmp") as d:

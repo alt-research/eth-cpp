@@ -1,8 +1,10 @@
 #include "bogota.hpp"
+#include "cells.hpp"
 #include "node.hpp"
 #include "filters.hpp"
 #include "pool_limits.hpp"
 #include <ckzg.h>
+#include <cstring>
 #include <unordered_set>
 #include <openssl/sha.h>
 
@@ -123,6 +125,42 @@ void append_proofs(Json &proofs, const BlobData &item) {
         proofs.push_back(hex_data(View{item.proofs}.substr(pos, proof_bytes)));
 }
 } // namespace
+// EIP-7594 places the original blob in the first 64 cells. Recover only
+// when some of those columns are missing. Check any additional columns
+// against the reconstructed blob before normal full-sidecar verification.
+bytes wire::recover_blob(const Columns &columns) {
+    static_assert(sizeof(Blob) == CELLS_PER_BLOB * sizeof(Cell));
+    std::array<uint64_t, CELLS_PER_BLOB> indices;
+    auto input = std::make_unique<Cell[]>(CELLS_PER_BLOB);
+    size_t n = 0;
+    for (size_t i = 0; i < columns.size() && n < CELLS_PER_BLOB; ++i) {
+        if (columns[i].empty())
+            continue;
+        require(columns[i].size() == sizeof(Cell), "wrong cell size");
+        indices[n] = i;
+        std::copy_n(columns[i].begin(), sizeof(Cell), input[n++].bytes);
+    }
+    require(n == CELLS_PER_BLOB, "not enough blob cells");
+    auto blob = std::make_unique<Blob>();
+    if (indices.back() < CELLS_PER_BLOB && std::none_of(columns.begin() + CELLS_PER_BLOB, columns.end(),
+                                                        [](auto &c) { return !c.empty(); }))
+        return bytes{reinterpret_cast<const uint8_t *>(input.get()), sizeof(Blob)};
+    auto recovered = std::make_unique<Cell[]>(CELLS_PER_EXT_BLOB);
+    if (indices.back() < CELLS_PER_BLOB) {
+        std::memcpy(blob->bytes, input.get(), sizeof(Blob));
+        check_kzg(compute_cells_and_kzg_proofs(recovered.get(), nullptr, blob.get(), settings()));
+    } else {
+        check_kzg(recover_cells_and_kzg_proofs(recovered.get(), nullptr, indices.data(), input.get(), n,
+                                               settings()));
+        std::memcpy(blob->bytes, recovered.get(), sizeof(Blob));
+    }
+    for (size_t i = indices.back() + 1; i < columns.size(); ++i)
+        if (!columns[i].empty())
+            require(View(columns[i]) == View(recovered[i].bytes, sizeof(Cell)),
+                    "inconsistent blob cells");
+    return bytes{blob->bytes, sizeof(Blob)};
+}
+
 Hash Node::admit(bytes wire, bool restore, const Hash *expected, bool immediate) {
     auto head = db.header(db.tag("latest"));
     auto rules = db.chain.at(head.timestamp);

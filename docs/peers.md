@@ -15,7 +15,9 @@ root="$PWD"
 
 Use `--gossip --peers FILE --transport build/eth-rlpx` for persistent outbound sessions. Supply one enode or ENR per line. An optional `--p2p-port 0` binds an ephemeral TCP port on loopback. Read `admin_nodeInfo.enode` for its address. The identity persists in `nodekey.hex`. The listener can serve requests and fetch missing ancestors through established sessions. [Discovery options](rpc.md#loopback-discovery-and-reproduction) are for local networks. The Orbit wrapper can separately obtain peers from the devnet directory and published bootnodes.
 
-The [ETH handler](../src/peers.cpp) negotiates versions 69 through 71. It supports header and body retrieval, transaction announcements, pooled transactions and blob wrappers, range updates, receipt requests including split responses on ETH/70+, and access lists on ETH/71. The [Snap handler](../src/snap_serve.cpp) serves account and storage ranges with proofs, bytecodes, Snap/1 trie nodes and Snap/2 access lists. The node limits state serving to recent canonical roots.
+The [ETH handler](../src/peers.cpp) negotiates versions 69 through 72. It supports header and body retrieval, transaction announcements, pooled transactions and blob wrappers, range updates, split receipt responses on ETH/70+, access lists on ETH/71+ and [blob cell relay](txpool.md#eth72-blob-relay) on ETH/72. The [Snap handler](../src/snap_serve.cpp) serves account and storage ranges with proofs, bytecodes, Snap/1 trie nodes and Snap/2 access lists. The node limits state serving to recent canonical roots.
+
+The RLPx helper reserves 18 ETH message codes for versions 69 and 70, 20 for version 71 and 22 for version 72. The negotiated Snap range follows the ETH range. The helper translates these offsets for the C++ client. The standalone helper profiles exercised below offer ETH/69 alone, ETH/69–71 with Snap/1 (`--mux-one`) or all implemented versions (`--mux`).
 
 ## Initial state download
 
@@ -42,6 +44,7 @@ The [pruner](../src/prune.cpp) keeps the most recent N block heights and never a
 
 ```sh
 python3 tests/inbound.py build/eth-cpp build/eth-rlpx
+python3 tests/cells.py build/eth-cpp --helper build/eth-rlpx --geth .cache/refs/go-ethereum
 python3 tests/snap.py build/eth-cpp build/eth-rlpx
 python3 tests/prune.py build/eth-cpp
 python3 tests/discovery.py build/eth-cpp build/eth-rlpx

@@ -30,7 +30,7 @@ def main(client, helper, root):
             config = query("eth_config")["current"]
             genesis = query("eth_getBlockByNumber", "earliest", False)["hash"]
             raw = data(query("debug_getRawHeader", "latest"))
-            for extra, eth, snap in [([], 69, 0), (["--mux-one"], 71, 1), (["--mux"], 71, 2)]:
+            for extra, eth, snap in [([], 69, 0), (["--mux-one"], 71, 1), (["--mux"], 72, 2)]:
                 # Dial with the single-protocol, snap/1-only and full transports.
                 parent, child = socket.socketpair()
                 with parent, child, subprocess.Popen([helper, url, *extra], stdin=child, stdout=child) as dialer:
@@ -75,6 +75,11 @@ def main(client, helper, root):
                                 missing = group(integer(15), group(encode(b"")))
                                 assert receive(parent, 19) == missing
                                 assert receive(parent, 0x29) == missing
+                                # Cells is the final ETH/72 code. The next wire
+                                # code belongs to Snap GetAccountRange.
+                                mask = encode(bytes([255] * 16))
+                                send(parent, 20, group(integer(17), group(zero), mask))
+                                assert receive(parent, 21) == group(integer(17), group(), group(), mask)
                             send(parent, 0x20, group(integer(16), zero, zero, limit, integer(256)))
                             assert receive(parent, 0x21) == group(integer(16), group(), group())
                     finally:

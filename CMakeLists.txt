@@ -90,18 +90,20 @@ add_test(NAME blobs COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tes
 set_tests_properties(blobs PROPERTIES TIMEOUT 120)
 add_test(NAME peers COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/peers.py $<TARGET_FILE:eth-cpp>)
 set_tests_properties(peers PROPERTIES TIMEOUT 45)
+add_test(NAME cells COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/cells.py $<TARGET_FILE:eth-cpp>)
+set_tests_properties(cells PROPERTIES TIMEOUT 120)
 add_executable(el-vectors EXCLUDE_FROM_ALL tests/vectors.cpp)
 target_link_libraries(el-vectors PRIVATE execution)
 
 add_executable(trace-vectors EXCLUDE_FROM_ALL tests/trace_vectors.cpp)
 target_include_directories(trace-vectors PRIVATE src)
 target_link_libraries(trace-vectors PRIVATE execution)
-target_sources(execution PRIVATE src/rpc_extra.cpp src/filters.cpp src/discovery.cpp)
+target_sources(execution PRIVATE src/rpc_extra.cpp src/filters.cpp src/discovery.cpp src/cells.cpp)
 add_test(NAME rpc-extra COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/rpc_extra.py $<TARGET_FILE:eth-cpp>)
 set_tests_properties(rpc-extra PROPERTIES TIMEOUT 30)
 
 # Keep the edit loop local. All tests stay registered for unfiltered CTest runs.
-set_tests_properties(blobs peers PROPERTIES LABELS integration)
+set_tests_properties(blobs peers cells PROPERTIES LABELS integration)
 set(ETHCPP_TEST_JOBS 4 CACHE STRING "Parallel CTest processes for the check targets")
 function(ethcpp_check target)
     add_custom_target(${target}

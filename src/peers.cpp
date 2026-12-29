@@ -1,4 +1,5 @@
 #include "peer.hpp"
+#include "cells.hpp"
 #include "discovery.hpp"
 #include <arpa/inet.h>
 #include <atomic>
@@ -75,6 +76,7 @@ struct Announcement {
     uint8_t kind;
     uint64_t size;
     Hash id;
+    wire::Custody cells;
 };
 constexpr size_t max_inbound = 25;
 struct InboundSlot {
@@ -161,6 +163,8 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
     auto fields = single_list(data);
     uint64_t id;
     require(rlp::decode(fields, id), "missing request ID");
+    if (code == 20 && version >= 72)
+        return wire::answer_cells(id, fields, pool, soft_limit);
     uint64_t first = 0;
     bool split = code == 15 && version >= 70, incomplete = false;
     if (split)
@@ -210,7 +214,10 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
                 auto it = pending.find(hash);
                 if (it == pending.end())
                     continue;
-                auto data = it->second->network();
+                bytes scratch;
+                auto data = wire::pooled_envelope(*it->second, version, scratch);
+                if (data.empty())
+                    continue;
                 item = data.front() >= 0xc0 ? bytes{data} : rlp::encode(bytes{data});
             } else {
                 if (code == 5) {
@@ -279,6 +286,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     std::optional<uint64_t> announced_generation;
     auto &requested = active.requested;
     std::deque<Announcement> offers;
+    std::optional<wire::CellDownload> cells;
     std::optional<wire::Queries::Call> sync;
     uint64_t tx_request = 0, sync_request = 0;
     auto next = Clock::now(), range = next + 2min, deadline = Clock::time_point::max();
@@ -315,10 +323,19 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     if (local.contains(a.id) || tx_invalid.contains(a.id) ||
                         db.transaction_block(a.id) != Hash{})
                         continue;
+                    // A single maximal blob transaction can fill a packet.
+                    // Keep its envelope and cell request under one claim.
+                    const bool elided = peer.version >= 72 && a.kind == 3;
+                    if (elided && !requested.empty()) {
+                        offers.push_front(a);
+                        break;
+                    }
                     requested.push_back(a);
                     tx_fetching.insert(a.id);
                     query += rlp::encode(a.id);
                     total += a.size;
+                    if (elided)
+                        break;
                 }
             }
             if (!query.empty()) {
@@ -346,8 +363,14 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     for (auto *tx : executable(db.header(db.tag("latest")))) {
                         if (!known.insert(tx->id).second)
                             continue;
+                        bytes scratch;
+                        auto data = wire::pooled_envelope(*tx, peer.version, scratch);
+                        if (data.empty()) {
+                            known.erase(tx->id);
+                            continue;
+                        }
                         types.push_back(type(tx->raw));
-                        sizes += rlp::encode(uint64_t(tx->network().size()));
+                        sizes += rlp::encode(uint64_t(data.size()));
                         ids += rlp::encode(tx->id);
                         if (types.size() >= 256) {
                             announced_generation.reset();
@@ -358,8 +381,16 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
             }
             if (!update.empty())
                 stream.send(17, std::move(update));
-            if (!types.empty())
-                stream.send(8, list(rlp::encode(types) + list(sizes) + list(ids)));
+            if (!types.empty()) {
+                auto fields = rlp::encode(types) + list(sizes) + list(ids);
+                if (peer.version >= 72) {
+                    wire::Custody custody;
+                    if (types.find(uint8_t{3}) != bytes::npos)
+                        custody.bits.fill(0xff);
+                    fields += custody.encode();
+                }
+                stream.send(8, list(fields));
+            }
             next = now + 250ms;
         }
         if (!stream.ready(50))
@@ -374,7 +405,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         bool within_rate = code >= wire::snap_base ? ++snapshots <= 2048 : ++packets <= 128;
         require(within_rate && received <= 32 * 1024 * 1024, "peer packet rate");
         if (code == 3 || code == 5 || code == 9 || code == 15 || (code == 18 && peer.version >= 71) ||
-            (code >= wire::snap_base && peer.snapshot)) {
+            (code == 20 && peer.version >= 72) || (code >= wire::snap_base && peer.snapshot)) {
             bytes result;
             {
                 std::lock_guard read(lock);
@@ -404,23 +435,30 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         } else if (code == 8) {
             auto types = take(fields);
             auto sizes = sublist(fields), ids = sublist(fields);
+            wire::Custody custody;
+            if (peer.version >= 72) {
+                // Ethrex also accepts/sends nil on non-blob announcements.
+                bool regular = types.payload.find(uint8_t{3}) == View::npos;
+                custody = wire::Custody::read(fields, regular);
+            }
             require(!types.is_list && types.payload.size() <= 4096 && fields.empty(),
                     "bad transaction announcement");
+            bool recoverable = peer.version < 72 || custody.count() >= 64;
             for (auto kind : types.payload) {
                 uint64_t size;
                 Hash hash;
                 require(rlp::decode(sizes, size) && rlp::decode(ids, hash),
                         "short transaction announcement");
-                if (!size || size > max_tx || kind > 6 || offers.size() >= 4096 ||
-                    !known.insert(hash).second)
+                if (!size || size > max_tx || kind > 6 || (kind == 3 && !recoverable) ||
+                    offers.size() >= 4096 || !known.insert(hash).second)
                     continue;
-                offers.push_back({kind, size, hash});
+                offers.push_back({kind, size, hash, custody});
             }
             require(sizes.empty() && ids.empty(), "extra transaction announcements");
         } else if (code == 2 || code == 10) {
             if (code == 10) {
                 uint64_t id;
-                require(!requested.empty() && rlp::decode(fields, id) && id == tx_request,
+                require(!cells && !requested.empty() && rlp::decode(fields, id) && id == tx_request,
                         "unsolicited pooled transactions");
                 fields = single_list(fields);
             }
@@ -454,6 +492,11 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 known.insert(hash);
                 std::lock_guard write(lock);
                 if (sync_target() == Hash{} && !tx_invalid.contains(hash)) {
+                    if (peer.version >= 72 && kind == 3) {
+                        cells.emplace(hash, raw, requested[index - 1].cells,
+                                      db.header(db.tag("latest")), db.chain);
+                        continue;
+                    }
                     // Only cache gas limits below every fork's minimum.
                     // EIP-2780 permits a 12,000-gas self-transfer, even if
                     // this hash was first received before Amsterdam.
@@ -474,9 +517,35 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 }
             }
             if (code == 10) {
-                active.release();
-                deadline = Clock::time_point::max();
+                if (cells)
+                    stream.send(20, cells->query(++peer.request));
+                else {
+                    active.release();
+                    deadline = Clock::time_point::max();
+                }
             }
+        } else if (code == 21 && peer.version >= 72) {
+            require(cells.has_value(), "unsolicited Cells response");
+            bool more;
+            auto full = cells->accept(fields, more);
+            if (more) {
+                stream.send(20, cells->query(++peer.request));
+                continue;
+            }
+            if (full) {
+                std::lock_guard write(lock);
+                if (sync_target() == Hash{}) {
+                    try {
+                        admit(std::move(*full), false, &cells->id);
+                    } catch (const RpcError &) {
+                        // A valid sidecar may have become stale or underpriced.
+                    }
+                }
+            } else
+                known.erase(cells->id);
+            cells.reset();
+            active.release();
+            deadline = Clock::time_point::max();
         } else
             throw Invalid("unexpected eth message");
     }

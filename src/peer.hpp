@@ -150,6 +150,7 @@ class Transport {
             case 9:
             case 15:
             case 18:
+            case 20:
             case snap_base:
             case snap_base + 2:
             case snap_base + 4:
@@ -160,6 +161,17 @@ class Transport {
                 uint64_t id;
                 require(rlp::decode(v, id), "malformed remote request");
                 bytes reply = rlp::encode(id);
+                if (code == 20) {
+                    require(version >= 72, "unexpected GetCells request");
+                    sublist(v);
+                    auto mask = take(v);
+                    require(!mask.is_list && mask.payload.size() == 16 && v.empty(),
+                            "invalid GetCells mask");
+                    reply += list({}) + list({});
+                    reply.append(mask.raw);
+                    send(21, list(reply));
+                    break;
+                }
                 if (code == 15 && version >= 70)
                     reply += rlp::encode(uint64_t{0});
                 if (code == snap_base || code == snap_base + 2)
@@ -246,7 +258,7 @@ struct Peer {
         auto caps = transport.receive(negotiated);
         require((local_node ? (caps.size() >= 66 && caps.size() <= 2114) :
                               caps.size() == (accepted >= 0 ? 66u : 2u)) &&
-                    caps[0] >= 69 && caps[0] <= 71 && caps[1] <= max_snapshot,
+                    caps[0] >= 69 && caps[0] <= 72 && caps[1] <= max_snapshot,
                 "invalid negotiated versions");
         if (local_node) {
             remote = digest(View{caps}.substr(2, 64));

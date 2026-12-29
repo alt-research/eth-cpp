@@ -49,6 +49,9 @@ type session struct {
 }
 
 func (s *session) ethLength() uint64 {
+	if s.eth == 72 {
+		return 22 // ETH/72 adds GetCells and Cells before the Snap range.
+	}
 	if s.eth == 71 {
 		return 20
 	}
@@ -176,7 +179,12 @@ func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*
 	}
 	caps := []capability{{"eth", 69}}
 	if mux {
-		caps = append(caps, capability{"eth", 70}, capability{"eth", 71}, capability{"snap", 1})
+		caps = append(caps, capability{"eth", 70}, capability{"eth", 71})
+		if !snapOne {
+			// --mux-one remains the ETH/71 + Snap/1 compatibility profile.
+			caps = append(caps, capability{"eth", 72})
+		}
+		caps = append(caps, capability{"snap", 1})
 		if !snapOne {
 			caps = append(caps, capability{"snap", 2})
 		}

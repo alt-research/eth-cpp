@@ -14,6 +14,14 @@ The [pool](../src/blobs.cpp) journals up to 4,096 signed transactions or 48 MiB 
 
 The approach follows Geth's [pending transaction announcements](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/sync.go#L26) and [removal of spent nonces](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L1508). Pool limits and pricing are local policy.
 
+## ETH/72 blob relay
+
+The [cell handler](../src/cells.cpp) implements full-provider relay for Osaka type-3 transactions following [EIP-8070](https://eips.ethereum.org/EIPS/eip-8070) and the pinned [Geth wire types](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/protocol.go). On ETH/72 the announcement carries a 16-byte little-endian mask. All 128 columns are offered for a transaction with verified cell proofs. The announced size is the length of the typed envelope with an empty blob list. `PooledTransactions` carries the signed transaction, version, empty list, commitments and proofs. ETH/69–71 keep the full wrapper. Pre-Osaka wrappers without cell proofs are omitted on ETH/72.
+
+The peer requests columns using `GetCells` (`0x14`). A `Cells` reply (`0x15`) groups each transaction's data by blob and then by ascending column index. The server looks up at most 64 hashes per request and applies a 2 MiB soft limit between transaction groups. One connection downloads one elided transaction at a time. It accepts up to eight partial replies within the transaction deadline. The client checks request IDs, hashes, masks, cell count and width, and reconstructs a blob from any 64 columns using c-kzg. Extra cells must agree with that reconstruction. Only a full transaction passing ordinary admission and KZG verification enters the journal or Engine API.
+
+This policy requires at least 64 available columns per blob from one peer. Smaller announcements can be followed by a usable offer. Aggregation across multiple peers, probabilistic sampling and custody changes coordinated with a consensus client remain unsupported.
+
 ## Fork choice and restart
 
 Canonical inclusion removes the mined hash from the SQLite journal. A competing transaction or an authorization that consumes the same sender nonce also removes the displaced entry. Until finality, a separate in-memory queue retains the displaced signed bytes, including sidecars, up to 4,096 entries or 16,000,000 bytes. A reorg can change which block consumes a nonce, so expiry follows the new branch. If the nonce becomes available, the client retries ordinary admission and replacement checks. A separate cache holds up to 64 recently mined blobs for reorg recovery.
@@ -27,10 +35,11 @@ Run these tests with a locally built client. They use temporary databases, loopb
 ```sh
 python3 tests/wallet.py build/eth-cpp
 python3 tests/peers.py build/eth-cpp
+python3 tests/cells.py build/eth-cpp
 python3 tests/blobs.py build/eth-cpp
 python3 tests/engine.py build/eth-cpp
 ```
 
-The tests cover nonce gaps on ETH/69–71, a change of branch with delayed nonce consumption, finalization, SQLite restart, rising and falling fees, gas accounting, proposal value, the Amsterdam transition and blob recovery.
+The tests cover nonce gaps on ETH/69–72, a change of branch with delayed nonce consumption, finalization, SQLite restart, rising and falling fees, gas accounting, proposal value, the Amsterdam transition and blob recovery. The [cell test](../tests/cells.py) checks ETH/71 fallback, column order for multiple blobs, full and partial replies, retries, invalid proofs and unsolicited data. Add the [loopback flags](peers.md#reproduce-on-loopback) to relay the transaction over RLPx and run the [Geth packet decoder and proof checker](../tools/geth/cells/main.go).
 
 Run `python3 tests/blobs.py build/eth-cpp --large-pool` to enqueue more than 300 valid Cancun blobs, check the wire limit, reopen the journal and verify that the same proposal is built. The test reuses one deterministic blob and its proof to check capacity and selection.
