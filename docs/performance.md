@@ -2,16 +2,16 @@
 
 ## Cross-client replay
 
-The [Linux conformance build](conformance.json) processed 115 mainnet witnesses, blocks 26,687,151 through 26,687,265, with 3,345,712,583 gas. [All timed rounds](replay-vs-clients.json) contain the input and binary digests. Rates are millions of gas per second, calculated from median wall time. Each row is a separate paired measurement.
+The [Linux conformance build](conformance.json) at [5886ce0](https://github.com/jiayaoqijia/eth-cpp/commit/5886ce02d9eeab7ee5f8b8989c0f6f5c0cca0990) processed 115 mainnet witnesses, blocks 26,687,151 through 26,687,265, with 3,345,712,583 gas. [All timed rounds](replay-vs-clients.json) contain the input and binary digests. Rates are millions of gas per second, calculated from median wall time. Each row is a separate paired measurement.
 
 | Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
 | --- | --- | ---: | ---: | ---: |
-| Ordered | Ethrex | 345.16 | 151.84 | 2.27× |
-| Ordered | eth-rattle | 336.09 | 220.96 | 1.52× |
-| Ordered | Geth | 348.30 | 85.90 | 4.05× |
-| Batch | Ethrex | 1,499.16 | 1,113.03 | 1.35× |
-| Batch | eth-rattle | 1,465.82 | 1,057.77 | 1.39× |
-| Batch | Geth | 1,483.87 | 379.00 | 3.92× |
+| Ordered | Ethrex | 355.73 | 156.71 | 2.27× |
+| Ordered | eth-rattle | 355.38 | 221.35 | 1.61× |
+| Ordered | Geth | 358.05 | 86.68 | 4.13× |
+| Batch | Ethrex | 1,491.21 | 1,130.08 | 1.32× |
+| Batch | eth-rattle | 1,553.93 | 1,055.48 | 1.47× |
+| Batch | Geth | 1,515.50 | 379.20 | 4.00× |
 
 The shared x86-64 Linux dev VM restricted both programs to logical CPUs 4–11. [The harness](../tools/compare.py) used one warmup per binary and three timed rounds in alternating order. It includes process startup, input parsing and verification, and compares every height, hash and gas count. Ordered replay uses an eight-job C++ pipeline and a single reference CLI process with its own concurrency. In batch mode the harness distributes independent inputs to eight reference processes by file size. Each process gets one CPU. The C++ client uses one process with eight workers.
 

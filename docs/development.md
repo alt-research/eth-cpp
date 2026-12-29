@@ -13,6 +13,21 @@ Both targets incrementally build the client and the core tests before running CT
 * `check-fast` runs all local tests except the `integration` label. That includes the Engine, RPC, pruning and tracing tests. Bogota builds also exercise inclusion lists and frame-aware simulation.
 * `check` runs every local CTest, including peer sessions and blob proofs. It still needs the separate [external test runs](conformance.md#reproduce) for release evidence.
 
+## Cache unchanged compilations
+
+To use [sccache](https://github.com/mozilla/sccache), install it and put it on PATH. The opt-in setting adds C and C++ compiler launchers and sets `RUSTC_WRAPPER` for the optional Bogota Cargo build. Nothing is required for the default configuration.
+
+```sh
+cmake -S . -B build-cache -G Ninja -DBOGOTA=ON -DETHCPP_SCCACHE=ON
+cmake --build build-cache --target check-fast -j 6
+sccache --show-stats
+python3 tools/compile_bench.py build-cache --jobs 6 --rounds 3
+```
+
+Use a trusted, current Ninja build for this measurement. The [benchmark](../tools/compile_bench.py) reruns the execution library's C++ compilation commands in temporary output directories, first directly and then through the launcher. It checks each object against the original and requires exactly one cache hit per cached object. Avoid concurrent builds using the same cache server while reading its counters.
+
+At `77ba2e9`, 31 translation units with six jobs took 17.522 seconds to recompile without the launcher on arm64 macOS. Warm runs with sccache 0.22.0 took 0.084, 0.076 and 0.075 seconds, with 93 of 93 hits. The median ratio was 229× for unchanged object retrieval. A Linux x86-64 run also returned 31 hits with identical object bytes. The benchmark excludes linking, modified sources, Rust builds and tests. Ninja normally skips up-to-date objects altogether.
+
 ## Focus a fixture run
 
 ```sh
@@ -27,7 +42,7 @@ Each selected suite must meet its pinned count with no failures or skips. Repeat
 
 ## Local measurements
 
-On arm64 macOS with AppleClang 21, an incremental build with no source changes and nine fast tests took 0.88, 0.83 and 0.78 seconds wall time. All eleven tests took 11.83 seconds in CTest. The selected v21 command above passed 1,184 cases in 1.61 seconds. These are different test sets. The release counts in the test matrix come from separate full execution runs.
+At `c837cec` on arm64 macOS with AppleClang 21, an incremental build with no source changes and nine fast tests took 0.88, 0.83 and 0.78 seconds wall time. All eleven tests took 11.83 seconds in CTest. The selected v21 command above passed 1,184 cases in 1.61 seconds. These are different test sets. The release counts in the test matrix come from separate full execution runs.
 
 Three serial `-O3` object rebuild trials gave the following medians. Each trial compiled the translation unit again without a compiler cache. Linking was excluded.
 
@@ -37,3 +52,10 @@ Three serial `-O3` object rebuild trials gave the following medians. Each trial 
 | `receipts.cpp` | 2.690 s | 1.997 s |
 
 The precompiled header took 2.04 seconds to build. Both object files were byte-identical between configurations in this comparison. Changes to project headers leave the dependency header reusable. The option defaults to off.
+
+
+## Fixture scheduling
+
+The runner orders larger files first and gives each available worker the next file. Single-worker runs remain in path order. Rows of a state fixture share an immutable starting trie and write into separate overlays. The [regression test](../tests/fixture_states.py) checks independent allocations and deliberate wrong roots across worker counts.
+
+In five alternating local trials with four workers, the median v21 sync run fell from 1.234 to 0.695 seconds. Peak resident memory rose from 675 to 924 MiB. Median reorg time fell from 0.531 to 0.451 seconds. On the shared Linux VM, scheduler-only trials on 83,559 state cases took a median 11.32 seconds against 12.58 seconds previously on the same eight logical CPUs. Adding overlays had little effect on this v21 sample.

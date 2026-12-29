@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 29, 2026, the C++ client passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM. That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 29, 2026, the C++ client passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [77ba2e9](https://github.com/jiayaoqijia/eth-cpp/commit/77ba2e900672bde5348e5ebd0b2d957810b5333f). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -28,25 +28,32 @@ Reorg tests use RPC dispatch and check permitted results. The dedicated sync fix
 | --- | ---: | --- |
 | [ethereum/execution-apis](https://github.com/ethereum/execution-apis/tree/074c220c6a19b89f5c75642c23a44e036c35a60c/tests) | 470 / 470 | All pinned IO files, including 148 tracing and 107 simulation cases |
 | [Besu](../tools/besu_tests.py) | 377 / 377 | Every debug-geth response on its supplied 41-block chain. 40 selector, 90 call, 47 flat call and 200 prestate traces |
-| Besu eth/simulateV1 | 2 / 17 | Strict comparison, including wording, on a separate 45-block chain |
-| Besu testing_buildBlockV1 | 11 blocked | Incompatible archival Amsterdam header |
-| [Geth native tracer fixtures](../tools/trace_vectors.py) | 53 / 81 | Call, call with logs, flat call, prestate and prestate diff |
-| [Erigon native tracer fixtures](../tools/trace_vectors.py) | 52 / 77 | Same five categories, with overlap between the two repositories |
-| Reth rpc-compat | 20 / 24 | Strict response comparison on its 45-block chain |
+| Besu eth/simulateV1 | 8 / 17 | 17 / 17 with the call gas cap set to 150 million |
+| Besu testing_buildBlockV1 | 11 / 11 | Historical headers and seeded pool as described below |
+| [Geth native tracers](../tools/trace_vectors.py) | 65 / 81 | 81 / 81 through the original Go types |
+| [Erigon native tracers](../tools/trace_vectors.py) | 63 / 77 | 77 / 77 through the original Go types, with some overlap with Geth |
+| Reth rpc-compat | 20 / 24 | 24 / 24 with legacy log output |
 | Ethrex EF runner fixtures | 11 / 11 | Five JSON files including block access lists and rejected blocks |
-| [eth-rattle](../tools/rattle_tests.sh) | 17 / 42 | Complete pinned client Engine integration target. 17 failed, 8 stopped on unsupported CLI arguments |
+| [eth-rattle](../tools/rattle_tests.sh) | 38 / 42 | Complete pinned client Engine integration target, with four failures |
 
-The [RPC checker](../tools/rpc-spec/main.go) generates OpenRPC from the pinned execution-apis sources and uses the upstream script runner. It checks response schemas, fixture values and error codes, ignoring error message wording. Successful `speconly` cases use schema and script checks. Inputs can deliberately violate request schemas. The isolated in-memory driver executes each fixture chain and applies the supplied fork choice. Only this driver enables `testing_buildBlockV1` and `testing_commitBlockV1`. Tracing and multi-block simulation on Bogota are unsupported.
+The [RPC checker](../tools/rpc-spec/main.go) generates OpenRPC from the pinned execution-apis sources and uses the upstream script runner. It checks response schemas, fixture values and error codes, ignoring error message wording. Successful `speconly` cases use schema and script checks. Inputs can deliberately violate request schemas. The isolated in-memory driver executes each fixture chain and applies the supplied fork choice. The fixture driver and an isolated node with explicit `--testing` support `testing_buildBlockV1` and `testing_commitBlockV1`.
 
-Besu's simulation genesis uses the spelling `chainID`. The test adapter maps it to `chainId` in a temporary copy. Differences include synthetic block hashes, error text, delegation and override handling, and transfer log order. The older block-building chain omits the Amsterdam slot field. The [upstream test](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/test/java/org/hyperledger/besu/ethereum/api/jsonrpc/bonsai/TestingBuildBlockJsonRpcHttpBySpecTest.java#L54) explicitly skips header validation. This driver verifies the chain before issuing test requests, so those cases stopped at the first block.
+Besu's simulation genesis uses the spelling `chainID`. The [adapter](../tools/besu_tests.py) maps it to `chainId` in a temporary copy. The nine simulation differences at the default 50 million gas cap disappear at 150 million. The block-building suite uses an older Amsterdam chain without slot numbers. The fixture loader verifies its 22-field headers with `testPreSlotHeaders` and retains the slot field for new payloads. The adapter seeds the pool with the suite's signed transfer to reproduce the [upstream Java mock](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/test/java/org/hyperledger/besu/ethereum/api/jsonrpc/bonsai/TestingBuildBlockJsonRpcHttpBySpecTest.java#L54).
 
-The additional [trace driver](../tests/trace_vectors.cpp) runs the signed transactions on their supplied pre-states. It evaluates fork activation for each isolated block and omits flat trace metadata excluded from the upstream structs. The remaining comparison is stricter than Go struct decoding. In each repository 11 flat trace differences disappear when omitted fields receive Go zero values. They remain failures here. Other differences involve failed calls, error descriptions, log indices, precompiles, code removal and account lifecycle. The vector runner excludes JavaScript legacy tracers and the ERC-7562 tracer.
+The [trace driver](../tests/trace_vectors.cpp) executes signed transactions on their supplied pre-states. It evaluates fork activation for each block and omits flat trace metadata excluded from the upstream structs. The raw comparison reports 28 flat traces with different representations of zero values and two Geth log fixtures that omit the first index. The [typed comparison](../tools/typed_trace_vectors.py) uses each repository's original Go test declarations. All 158 match under those comparison rules. Both runs exclude legacy JavaScript tracers and the ERC-7562 tracer. [Tracing and simulation](tracing.md) documents these checks and the settings used.
 
 All four Reth failures report an extra `blockTimestamp` in `eth_getLogs`. The [pinned execution API schema](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/receipt.yaml#L29) includes that field. A [separate diagnostic](../tools/reth_logs.py) checked the block hash and timestamp of every returned log against the corresponding canonical block. After removing only that key in the diagnostic, all four responses matched the archived expectations, covering 25 log entries. The strict results above retain the failures.
 
-The eth-rattle tests drive real HTTP clients with a [CLI translator](../tools/rattle_client.py). Responses are unmodified. Passing cases include JWT authentication, competing branches, invalid ancestry, recovery, a 200-block peer catch-up, [synchronous transaction receipts](https://eips.ethereum.org/EIPS/eip-7966) and blob exchange. Remaining differences include ETH/71 and Snap negotiation, discovery, filtering and subscriptions, block access list RPCs, inclusion lists, and client-specific flags for Snap, HTTP hosts and testing. Two restart tests depend on eth-rattle's own files. They could not directly manipulate this client's SQLite layout. The C++ [live sync test](../tests/sync.py) separately covers interrupted import, restart and corrupted data.
+The eth-rattle Engine target at client checkpoint `eca0297` drives real HTTP clients with a [CLI translator](../tools/rattle_client.py). It selects the earlier Engine dialect and metrics prefix, and leaves RPC responses unchanged. Passing cases include peer catch-up, Snap range proofs, invalid ancestry, reorgs, subscriptions, inclusion lists, [synchronous transaction receipts](https://eips.ethereum.org/EIPS/eip-7966) and blob exchange. The four remaining failures have distinct causes.
+
+* `finds_other_nodes` expects every connected client name to start with `eth-rattle/`. The C++ peer advertises its own name.
+* `snap::gets_rid_of_old_states` expects unauthenticated pruning and checks eth-rattle's files. The C++ node requires explicit retention settings and an authenticated call. [Pruning tests](../tests/prune.py) inspect SQLite retention independently.
+* `snap::starts_again_after_a_crash` timed out waiting for a fixed pattern of requests before stopping the node. The [Snap test](../tests/snap.py) interrupts a bootstrap, reuses verified ranges and replays 64 cached blocks in full-sync mode.
+* `trouble::starts_after_a_power_cut` tries to truncate eth-rattle's flat files. The C++ client uses SQLite. Its [live sync test](../tests/sync.py) covers interrupted imports, restarts and corrupted cached blocks.
 
 ## Client and legacy vectors
+
+[Additional offline checks](upstream-vectors.md) passed two imports of Geth’s 600-block test chain and 1,959 Besu and Nethermind precompile rows. The two imports use the same chain. Of 1,410 distinct precompile inputs, 338 were absent from the table below.
 
 The [vector adapter](../tools/client_vectors.py) feeds selected upstream data and ported assertions to [the C++ VM, decoder and trie](../tests/vectors.cpp). Counts refer to adapter cases. The native language test suites and every integration environment of each project were outside this run.
 
@@ -97,7 +104,7 @@ build/eth-cpp fixtures .cache/refs/ethrex/tooling/ef_tests/runners/tests/fixture
 ETHCPP_RLPX="$PWD/.cache/rpc-spec/eth-rlpx" bash tools/rattle_tests.sh build/eth-cpp --all
 ```
 
-Run the following checks individually. The strict Reth, vector, additional Besu, full eth-rattle, evmone and legacy blockchain commands exit nonzero on the differences described above.
+Run the following checks individually. The strict Reth, raw trace, cross-client vector, default Besu simulation, full eth-rattle, evmone and legacy blockchain commands exit nonzero on the differences described above.
 
 ```sh
 refs=.cache/refs
@@ -106,7 +113,9 @@ refs=.cache/refs
 python3 tools/reth_logs.py build/eth-cpp
 python3 tools/client_vectors.py build/el-vectors
 python3 tools/trace_vectors.py build/trace-vectors
+python3 tools/typed_trace_vectors.py build/trace-vectors
 python3 tools/besu_tests.py build/eth-cpp --suite eth/simulateV1
+ETHCPP_RPC_GAS_CAP=150000000 python3 tools/besu_tests.py build/eth-cpp --suite eth/simulateV1
 python3 tools/besu_tests.py build/eth-cpp --suite testing_buildBlockV1
 build/eth-cpp fixtures --jobs 4 "$refs/tests/TransactionTests"
 mkdir -p .cache/legacy
@@ -118,4 +127,4 @@ build/eth-cpp fixtures "$refs/evmone/test/integration/evmone-cli/test/blockchain
 build/eth-cpp fixtures "$refs/evmone/test/integration/evmone-cli/test/statetest"
 ```
 
-Release CTest passed on arm64 macOS and x86-64 Linux. A separate macOS evmone build with AddressSanitizer and UndefinedBehaviorSanitizer passed CTest, four mainnet witnesses, 416 reorg cases, the 470 execution API cases and 377 Besu comparisons. The sanitizer runs exclude the Rust backend. The local suite also tested Geth proof verification, two independent RLPx connections and interrupting and resuming a live 201-block sync.
+All 12 release CTests passed on arm64 macOS and x86-64 Linux at `77ba2e9`. The portable macOS build passed all 10 applicable CTests. A separate macOS evmone build with AddressSanitizer and UndefinedBehaviorSanitizer passed CTest, four mainnet witnesses, 416 reorg cases, the 470 execution API cases and 377 Besu comparisons. The sanitizer runs exclude the Rust backend. The local suite also tested Geth proof verification, two independent RLPx connections and interrupting and resuming a live 201-block sync.

@@ -1,29 +1,46 @@
 {
-  "observed": "2026-12-29T14:53:27.503586+00:00",
+  "observed": "2026-12-29T16:11:18.650757+00:00",
   "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
   "finalized": {
-    "hash": "0xa11e72fbfc24ef423d17feb3858f52219d32b15345024128c3204e20457e79c8",
-    "number": "0x1b48",
-    "slotNumber": "0x1cdf",
-    "stateRoot": "0x36bd45076bb86e58222dfc4f581392aef4635cd67dcf83d3b280c0d71adc55e9"
+    "hash": "0xfab8fe49825524935aa0b7564fde2fc6b1301009ca9bddf445a99e3a00329f81",
+    "number": "0x1cb6",
+    "slotNumber": "0x1e5f",
+    "stateRoot": "0xf3708124e558957ca3f878a7fcc7e44ac38f69e463fdf3cc012ea9b848ab333b"
   },
   "safe": {
-    "hash": "0x7f67731621547dd7273f3eb7dcc9fc10ffc1c7b9f23b331929605a07025a88fe",
-    "number": "0x1b67",
-    "slotNumber": "0x1cff",
-    "stateRoot": "0xf975d17ead5440b9cab7685d5137890dfb54cbb5bcd4109c25074c6890197e46"
+    "hash": "0x1e5db9b50845cc36f2ef0f5c1639fa3c7069d41377c81b58340e195b25b27b5f",
+    "number": "0x1cd5",
+    "slotNumber": "0x1e7f",
+    "stateRoot": "0xb457ec9e27816f54b6512e011d2f031bd321d3e26e0abdfc92d13f07dcfdb9b5"
   },
   "latest": {
-    "hash": "0x64d695e69fff2faf850e1a0cb4273c9637b18eda4efba8cfafdb6648b5acc27e",
-    "number": "0x1b8c",
-    "slotNumber": "0x1d26",
-    "stateRoot": "0xd5b582c2ff21fb47d83a3f5e0bf5420fc7b353c26a283ccc34571b3a82dc5eef"
+    "hash": "0x03289134c925b735fc48e59a326d897c0374f60fa485a87e2891d8146a074768",
+    "number": "0x1d00",
+    "slotNumber": "0x1eab",
+    "stateRoot": "0x129e4c69f7fab34ac13c51774dac3310f5d83ee5d419ab557a881d6bb2c3195b"
   },
-  "rechecked": "2026-12-29T14:53:31.668278+00:00",
-  "blocksAfterGenesis": 7052,
+  "rechecked": "2026-12-29T16:11:20.374413+00:00",
+  "blocksAfterGenesis": 7424,
   "chainId": 708091751,
-  "gasUsed": 129957760365,
-  "keccak256OfOrderedBlockHashes": "0x24ef16904740ac344566cddf6a13485b949a3420aef44d23976d744ddd87346d",
-  "transactions": 2133448,
-  "matchingImportRowsSha256": "506d8798b4e17715aaf97ce7dcc3bedc61724dd560d7883eab7ff905c20e2ecc"
+  "gasUsed": 136699306523,
+  "keccak256OfOrderedBlockHashes": "0xda5bc47d4ee6fdc9955435d1b552a699216b55d27b9ab938e21b6a5db50ef639",
+  "transactions": 2247180,
+  "matchingImportRowsSha256": "1eae572b9097f4490f12d47d0581d173f713a042c8e047829d9f9b0f64286bd8",
+  "perHeightRpcComparison": {
+    "genesisMatched": true,
+    "matchedDescendants": 7424,
+    "cachedFinalizedThrough": 7259,
+    "fields": [
+      "number",
+      "hash",
+      "parentHash",
+      "stateRoot",
+      "gasUsed",
+      "transactionCount"
+    ]
+  },
+  "localPaths": [
+    "Bogota build with LEVM",
+    "standalone C++ evmone build"
+  ]
 }

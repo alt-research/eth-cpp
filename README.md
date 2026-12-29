@@ -1,12 +1,12 @@
 # eth-c++
 
-A C++23 Ethereum execution client for post-Merge chains, execution fixtures and stateless replay. It runs an authenticated Engine API, executes blocks, builds proposals, tracks competing branches and syncs [orb-devnet-1 from peers](docs/orbit.md). The C++ core owns block validation, trie updates, storage, fork choice, RPC and the eth/69 downloader. It uses [evmone](https://github.com/ipsilon/evmone) and an optional [Ethrex LEVM](https://github.com/lambdaclass/ethrex) backend for Bogota.
+A C++23 Ethereum execution client for post-Merge chains, execution fixtures and stateless replay. It runs an authenticated Engine API, executes blocks, builds proposals, tracks competing branches and syncs [orb-devnet-1 from peers](docs/orbit.md). The C++ core owns block validation, trie updates, storage, fork choice, RPC and ETH/69–71 peer sessions. It uses [evmone](https://github.com/ipsilon/evmone) and an optional [Ethrex LEVM](https://github.com/lambdaclass/ethrex) backend for Bogota.
 
-**Experimental and unaudited.** Keep funded validators disconnected. The client relies on external fork choice. Peer sync has been exercised on Orbit. General Snap sync, production pruning and full RPC coverage remain open. See the [design notes](docs/design.md).
+**Experimental and unaudited.** Keep funded validators disconnected. The client relies on external fork choice. Full peer sync has been exercised on Orbit. Snap bootstrap, manual pruning and discovery have local test coverage. Public mainnet bootstrap and full RPC and consensus interoperability remain open. See the [design notes](docs/design.md).
 
-[Specification and cross-client tests](docs/conformance.md) · [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
+[Feature coverage and gaps](docs/coverage.md) · [Peer sync and retention](docs/peers.md) · [RPC and events](docs/rpc.md) · [Tracing](docs/tracing.md) · [Specification and cross-client tests](docs/conformance.md) · [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
-On 115 mainnet witnesses, this client processed **336–348 Mgas/s** in ordered replay and **1,466–1,499 Mgas/s** in independent batches on eight logical CPUs. The [paired runs against Ethrex, eth-rattle and Geth](docs/performance.md#cross-client-replay) measure offline verification. A separate [600-block Orbit import](docs/performance.md#persistent-orbit-import) took 13.10 seconds, down from 28.33 seconds.
+On 115 mainnet witnesses, this client processed **355–358 Mgas/s** in ordered replay and **1,491–1,554 Mgas/s** in independent batches on eight logical CPUs. The [paired runs against Ethrex, eth-rattle and Geth](docs/performance.md#cross-client-replay) measure offline verification. A separate [600-block Orbit import](docs/performance.md#persistent-orbit-import) took 13.10 seconds, down from 28.33 seconds.
 
 ## Build and test
 
@@ -18,6 +18,8 @@ cmake --build build -j 6
 ctest --test-dir build --output-on-failure
 ```
 
+For the [fast development loop](docs/development.md), build the `check-fast` target after an edit and `check` for all local suites. For cached builds, configure with `-DETHCPP_SCCACHE=ON` and put sccache on PATH. `-DETHCPP_PCH=ON` separately enables precompiled dependency headers.
+
 Leave `NATIVE` off for binaries that need to work on other CPUs. The local tests cover cache collisions and eviction, trie updates, malformed inputs, authenticated Engine sessions, signed calls and transfers, filtered logs, reorgs, restart and simulation. They also export witnesses from both sides of a fork and replay them without the database.
 
 ## Run an isolated node
@@ -28,7 +30,7 @@ build/eth-cpp serve --data data/dev --genesis tests/genesis.json --jobs 4 --port
 
 The sample genesis is a Cancun development chain with ID 31337 and public test accounts. Keep the same genesis and configuration on restart. A new data directory gets a SQLite database and an owner-only `jwt.hex`. The Engine listener binds to IPv4 loopback and requires an HS256 JWT with a recent `iat` on every request. Configure a local consensus driver with that file, or pass an existing secret file with `--jwt FILE`. Never publish the secret.
 
-Optional `--rpc-port 8545` adds a separate loopback endpoint without JWT for local applications. Anyone on that host can submit transactions through it. The Engine and tracing methods remain restricted. See [peer and RPC options](docs/design.md#rpc-scope) before enabling it.
+Optional `--rpc-port 8545` adds a separate loopback endpoint without JWT for local applications. Anyone on that host can submit transactions through it. The Engine and tracing methods remain restricted. This listener also supports WebSocket subscriptions and Prometheus metrics at `/metrics`. See [RPC options](docs/rpc.md).
 
 **Upgrading an existing database** — back it up first. New transaction locations include the position in the block. This version reads old locations too. Earlier builds cannot read the new entries.
 
@@ -37,6 +39,12 @@ Optional `--rpc-port 8545` adds a separate loopback endpoint without JWT for loc
 ```sh
 python3 tests/engine.py build/eth-cpp
 ```
+
+## Bogota Engine API
+
+Enable `-DBOGOTA=ON` for the pinned Hegotá devnet rules. At the configured Bogota timestamp, submit `engine_newPayloadV6` with the inclusion-list array and build through `engine_forkchoiceUpdatedV5` with `inclusionListTransactions`. Retrieve proposals through `engine_getPayloadV6`. The node can suggest up to 8,192 bytes of eligible pool transactions through `engine_getInclusionListV1`.
+
+A valid block can return `inclusionListSatisfied: false`. The [inclusion check](src/inclusion.cpp) uses pre-withdrawal state, both remaining gas dimensions and encoded payload size. See the [Bogota Engine API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/bogota.md) and [EIP-7805](https://eips.ethereum.org/EIPS/eip-7805). Use `--legacy-engine` only to interoperate with earlier devnet controllers that still submit V5 payloads or V4 build attributes. It also tolerates their empty-string inclusion entry. Strict version checks are the default.
 
 ## Verify existing blocks
 
@@ -64,7 +72,7 @@ cmake --build build -j 6
 python3 tools/orbit_sync.py build/eth-cpp --jobs 6 --audit > imports.txt
 ```
 
-The helper pins the chain and fork choice, downloads blocks over RLPx, executes from genesis, checks the resulting head against the public RPC and verifies the finalized block against the beacon API. Rerun to catch up. The [run report](docs/orbit-run.json) covers **7,052 blocks and 2,133,448 transactions**. See [the Orbit guide](docs/orbit.md) for serving, optional discv4 discovery, cache verification, native replay and fork coverage.
+The helper pins the chain and fork choice, downloads blocks over RLPx, executes from genesis, checks the resulting head against the public RPC and verifies the finalized block against the beacon API. Rerun to catch up. The [run report](docs/orbit-run.json) covers **7,424 blocks and 2,247,180 transactions**. See [the Orbit guide](docs/orbit.md) for serving, optional discv4 discovery, cache verification, native replay and fork coverage.
 
 ## Reproduce conformance results
 
