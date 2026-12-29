@@ -38,28 +38,52 @@ def check(args, directory):
     genesis = json.loads(spec)
     n = len(rows) - 1
     initial = n - args.advance
-    pivot = initial - 64
+    interrupts = list(range(initial, n, args.restart_every)) if args.restart_every else []
+    first_pivot = initial - 64
+    pivot = n - 64 if interrupts else first_pivot
+    first_list = first_pivot - 31
     opts = ["--orbit", "--sync", "snap", "--jobs", str(args.jobs), "--history", "256",
             "--peers", args.peers, "--transport", args.transport]
     deadline = time.monotonic() + args.timeout
+
+    def choose(call, height):
+        choice = dict(headBlockHash=rows[height][1], safeBlockHash=snap["safe"]["hash"],
+                      finalizedBlockHash=snap["finalized"]["hash"])
+        status = call("engine_forkchoiceUpdatedV5", choice, None)["payloadStatus"]
+        assert status["status"] == "SYNCING", status
+
+    # Stop the first download after state verification but before publication.
+    # On later attempts wait for a new BAL packet in the original pivot cache.
+    # A retry which silently downloads a fresh pivot must fail this test.
+    staged = directory / "snap" / rows[first_pivot][4]
+    for height in interrupts:
+        existing = set(staged.glob("8-0x*"))
+        with start(directory, args.client, genesis, opts) as call:
+            assert call("eth_blockNumber") == "0x0"
+            choose(call, height)
+            while True:
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"no staged Orbit progress for target {height}")
+                new = set(staged.glob("8-0x*")) - existing
+                if any(p.suffix != ".part" for p in new) and any((directory / "blocks").glob("*.rlp")):
+                    assert any(staged.glob("0-0x*"))
+                    assert call("eth_blockNumber") == "0x0"
+                    break
+                time.sleep(0.05)
+        print(f"Interrupted staged Snap/2 target {height}", file=sys.stderr)
+
     with start(directory, args.client, genesis, opts) as call:
         assert call("eth_getBlockByNumber", "earliest", False)["hash"] == orbit.ANCHOR
-
-        def choose(height):
-            choice = dict(headBlockHash=rows[height][1], safeBlockHash=snap["safe"]["hash"],
-                          finalizedBlockHash=snap["finalized"]["hash"])
-            status = call("engine_forkchoiceUpdatedV5", choice, None)["payloadStatus"]
-            assert status["status"] == "SYNCING", status
-
-        choose(initial)
-        advanced = not args.advance
+        assert call("eth_blockNumber") == "0x0"
+        choose(call, n if interrupts else initial)
+        advanced = bool(interrupts) or not args.advance
         while call("eth_blockNumber") != hex(n):
             if time.monotonic() > deadline:
                 raise TimeoutError("live Snap bootstrap did not reach the recorded Orbit head")
             if not advanced:
                 progress = call("eth_syncing")
                 if progress and progress.get("highestBlock") == hex(initial):
-                    choose(n)
+                    choose(call, n)
                     advanced = True
             time.sleep(1 if advanced else 0.1)
         assert advanced and call("eth_syncing") is False
@@ -74,7 +98,7 @@ def check(args, directory):
         for tag in ("latest", "safe", "finalized"):
             block = call("eth_getBlockByNumber", tag, False)
             assert all(block[k] == snap[tag][k] for k in ("number", "hash", "stateRoot")), tag
-        for i in range(pivot - 31, pivot + 1):
+        for i in range(first_list, pivot + 1):
             bal = call("debug_getRawBlockAccessList", hex(i))
             assert bal and bal != "0x", i
         txs = gas = 0
@@ -102,7 +126,7 @@ def check(args, directory):
         return closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True))
 
     with readonly(directory / "chain.sqlite") as replica, readonly(args.full_db) as full:
-        for i in range(pivot - 31, n + 1):
+        for i in range(first_list, n + 1):
             for prefix in (b"a",) if i <= pivot else (b"a", b"r"):
                 key = prefix + bytes.fromhex(rows[i][1][2:])
                 observed, expected = (db.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
@@ -110,7 +134,8 @@ def check(args, directory):
                 assert observed and observed == expected, (i, prefix)
     tail = "\n".join(" ".join(row) for row in rows[pivot:]) + "\n"
     return dict(genesis=orbit.ANCHOR, initialTarget=initial, head=n, headHash=rows[n][1],
-                pivot=pivot, pivotStateRoot=rows[pivot][4], retainedAccessLists=32,
+                pivot=pivot, pivotStateRoot=rows[pivot][4], retainedAccessLists=pivot - first_list + 1,
+                interruptedTargets=interrupts,
                 executedBlocks=n - pivot, transactions=txs, gasUsed=gas,
                 pivotThroughHeadSha256=hashlib.sha256(tail.encode("ascii")).hexdigest(),
                 verifiedRowsSha256=snap["matchingImportRowsSha256"],
@@ -126,11 +151,15 @@ if __name__ == "__main__":
     p.add_argument("--peers", type=Path, default=Path(".cache/orbit-node/peers.txt"))
     p.add_argument("--transport", type=Path, default=Path("build/eth-rlpx"))
     p.add_argument("--advance", type=int, default=0, help="advance fork choice by N blocks mid-download")
+    p.add_argument("--restart-every", type=int, default=0,
+                   help="restart at each N-block advance instead of changing a running download")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--timeout", type=int, default=1200)
     args = p.parse_args()
     if not 0 <= args.advance <= 32 or not 1 <= args.jobs <= 64 or args.timeout < 1:
         p.error("expected 0..32 blocks of advancement, 1..64 jobs and a positive timeout")
+    if args.restart_every and not 1 <= args.restart_every <= args.advance <= 31:
+        p.error("--restart-every requires a step in 1..advance and at most 31 blocks of advancement")
     if not __debug__:
         p.error("this integration test requires Python assertions")
     with tempfile.TemporaryDirectory() as tmp:

@@ -91,6 +91,20 @@ python3 tests/orbit_live_snap.py build/eth-cpp --advance 4 \
     --transport build/eth-rlpx --peers .cache/orbit-node/peers.txt
 ```
 
+Add `--restart-every 2` to test interrupted downloads with a four-block
+advance. The first node stops after staging verified state and starting
+the body download. Its replacement must stage additional lists in the
+same cache as the target moves forward. Each interruption must leave
+genesis canonical. After the final restart the test requires an advanced
+pivot and compares all 36 retained lists to the full archive.
+
+In the [live restart test](orbit-snap-restarts.json), the LEVM build of
+`a1b85ec` stopped at targets 8,845 and 8,847 before publishing any new
+canonical block. At target 8,849 the node verified the new pivot at
+8,785 and executed 18,692 transactions in 64 blocks. All 100 access
+lists and 64 receipt lists matched the full node byte for byte after
+the final offline restart.
+
 ## Reorgs below the Snap pivot
 
 On a short post-Merge chain, the running peer sync service can recover a fork choice whose branch joins the canonical chain before the installed pivot. It requires a pivot at or below block 8,192, the complete body history from genesis and no prior pruning. This limit bounds replay on local chains. Larger pivots, trimmed histories and pruned state still require an independent resync. The previous finalized checkpoint remains binding.
