@@ -805,12 +805,36 @@ std::jthread Node::local_discovery(const std::string &binary, const std::string 
         add_peer(name);
     for (const auto &name : saved)
         add_peer(name);
-    return std::jthread([this, bridge, &lock](std::stop_token stop) {
+    std::optional<Hash> head = db.tag("latest");
+    return std::jthread([this, bridge, &lock, head](std::stop_token stop) mutable {
         try {
             while (!stop.stop_requested()) {
-                auto candidates = bridge->candidates();
-                if (!candidates.empty()) {
+                std::optional<bytes> update;
+                {
                     std::lock_guard guard(lock);
+                    auto latest = db.tag("latest");
+                    if (latest != head) {
+                        PeerForks active;
+                        db.configuration(&active);
+                        update = std::move(active.current);
+                        head = latest;
+                    }
+                }
+                // The helper signs the ENR and filters FINDNODE responses using
+                // the same fork. Never wait for its IPC while holding the chain lock.
+                if (update)
+                    bridge->update_fork(*update);
+                auto candidates = bridge->candidates();
+                if (update || !candidates.empty()) {
+                    std::lock_guard guard(lock);
+                    if (db.tag("latest") != head) {
+                        // The canonical head changed during IPC. Reconcile the
+                        // helper again even if a reorg restores the previous hash.
+                        head.reset();
+                        continue;
+                    }
+                    if (update)
+                        enr = str(bridge->identity.at("enr"));
                     for (const auto &name : candidates) {
                         if (named_peers.size() >= 8)
                             break;

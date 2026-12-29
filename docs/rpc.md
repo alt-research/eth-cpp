@@ -130,6 +130,12 @@ To include the pre-Merge ommer regression, fetch the pinned chain with `python3 
 
 Add `--transport build/eth-rlpx --p2p-port 30303 --local-discovery` to the server command to enable local discv5. Supply up to eight `--local-seed` values as loopback enodes or signed ENRs with matching TCP and UDP ports. The node saves explicit peers in `nodes`. The optional `--advertise IP[:PORT]` changes its advertised address only. The `--allow-loopback-admin` flag enables `admin_addPeer` and `admin_peers` on the application listener. Omit this flag to keep peer management behind JWT.
 
+Local discv5 polls the canonical head every 500 ms. A fork change or rewind
+refreshes the signed ENR and its neighbor filter. Importing a payload before
+fork choice leaves the advertised fork unchanged. A same-fork extension
+preserves the ENR sequence. Explicit seeds and connected peers remain in
+place. Rebuild `eth-rlpx` with the client to use this update.
+
 For the Hegota integration tests, use a build with `-DBOGOTA=ON` and install Go and Rust.
 
 ```sh

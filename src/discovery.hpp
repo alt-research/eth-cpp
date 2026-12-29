@@ -7,13 +7,14 @@ namespace eth::wire {
 class Discovery {
     Transport transport;
     std::mutex ipc;
-    std::string path;
+    std::string path, fork;
     Json exchange(uint8_t code, const std::string &value);
 
   public:
     Json identity;
     std::vector<std::string> saved;
     Discovery(const std::string &binary, View key, const std::string &data, const Json &settings);
+    void update_fork(View id);
     std::string resolve(const std::string &name);
     void remember(const std::string &url);
     Json candidates() { return exchange(3, "[]"); }

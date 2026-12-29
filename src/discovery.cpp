@@ -27,7 +27,7 @@ Json Discovery::exchange(uint8_t code, const std::string &value) {
     return Json::parse(packet.begin(), packet.end());
 }
 Discovery::Discovery(const std::string &binary, View key, const std::string &data, const Json &settings)
-    : transport(binary, "--local-discovery"), path(data + "/nodes") {
+    : transport(binary, "--local-discovery"), path(data + "/nodes"), fork(str(settings.at("fork"))) {
     transport.send(255, bytes{key});
     identity = exchange(1, settings.dump());
     NodeFile file{open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)};
@@ -44,6 +44,15 @@ Discovery::Discovery(const std::string &binary, View key, const std::string &dat
         require(saved.size() < 8 && line.size() <= 512, "too many saved peers");
         saved.push_back(std::move(line));
     }
+}
+void Discovery::update_fork(View id) {
+    auto next = hex_data(id).substr(2);
+    if (next == fork)
+        return;
+    auto record = str(exchange(4, next));
+    require(record.starts_with("enr:") && record.size() <= 512, "invalid local discovery response");
+    identity["enr"] = std::move(record);
+    fork = std::move(next);
 }
 std::string Discovery::resolve(const std::string &name) {
     require(!name.empty() && name.size() <= 512, "invalid discovery peer");

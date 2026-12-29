@@ -80,6 +80,42 @@ type neighborhood struct {
 	fork  rlp.RawValue
 }
 
+// Keep the signed record and the filter in step across both fork activation
+// and rewinds. Seeds stay in place, but queued neighbors need a fresh record.
+func (ns *neighborhood) setFork(ln *enode.LocalNode, value string) error {
+	var id struct {
+		Hash [4]byte
+		Next uint64
+	}
+	fork, err := hex.DecodeString(value)
+	if err != nil || rlp.DecodeBytes(fork, &id) != nil {
+		return errors.New("invalid fork identifier")
+	}
+	ns.Lock()
+	defer ns.Unlock()
+	if !bytes.Equal(fork, ns.fork) {
+		ln.Set(enr.WithEntry("eth", []rlp.RawValue{fork}))
+		ns.fork = fork
+		ns.peers = make(map[enode.ID]string)
+	}
+	return nil
+}
+
+func (ns *neighborhood) consider(self enode.ID, n *enode.Node) {
+	var entries []rlp.RawValue
+	if n.ID() == self || n.IPAddr() != localIP || n.TCP() == 0 || n.TCP() != n.UDP() ||
+		n.Load(enr.WithEntry("eth", &entries)) != nil || len(entries) == 0 {
+		return
+	}
+	// The fork can change during a FINDNODE request. Compare and insert
+	// under the same lock to avoid admitting stale responses after a reset.
+	ns.Lock()
+	defer ns.Unlock()
+	if bytes.Equal(entries[0], ns.fork) && len(ns.peers) < 8 {
+		ns.peers[n.ID()] = n.URLv4()
+	}
+}
+
 // Query only explicitly supplied local seeds. The discovery library validates
 // the ENR signature and distance of each FINDNODE response before returning it.
 func (ns *neighborhood) watch(d *discover.UDPv5, seed *enode.Node, done <-chan struct{}) {
@@ -94,17 +130,9 @@ func (ns *neighborhood) watch(d *discover.UDPv5, seed *enode.Node, done <-chan s
 		if node, err := d.RequestENR(seed); err == nil && node.ID() == seed.ID() && node.URLv4() == seed.URLv4() {
 			d.AddKnownNode(node)
 			neighbors, _ := d.Findnode(node, distances)
+			self := d.Self().ID()
 			for _, n := range neighbors {
-				var entries []rlp.RawValue
-				if n.ID() == d.Self().ID() || n.IPAddr() != localIP || n.TCP() == 0 || n.TCP() != n.UDP() ||
-					n.Load(enr.WithEntry("eth", &entries)) != nil || len(entries) == 0 || !bytes.Equal(entries[0], ns.fork) {
-					continue
-				}
-				ns.Lock()
-				if len(ns.peers) < 8 {
-					ns.peers[n.ID()] = n.URLv4()
-				}
-				ns.Unlock()
+				ns.consider(self, n)
 			}
 		}
 		select {
@@ -140,10 +168,6 @@ func localDiscovery() error {
 			return errors.New("expected an advertised IPv4 address and optional port")
 		}
 	}
-	fork, err := hex.DecodeString(cfg.Fork)
-	if err != nil || len(fork) == 0 {
-		return errors.New("invalid fork identifier")
-	}
 	db, err := enode.OpenDB("")
 	if err != nil {
 		return err
@@ -153,7 +177,10 @@ func localDiscovery() error {
 	ln.SetStaticIP(net.IP(addr.Addr().AsSlice()))
 	ln.SetFallbackUDP(int(addr.Port()))
 	ln.Set(enr.TCP(addr.Port()))
-	ln.Set(enr.WithEntry("eth", []rlp.RawValue{fork}))
+	var ns neighborhood
+	if err := ns.setFork(ln, cfg.Fork); err != nil {
+		return err
+	}
 	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IP(localIP.AsSlice()), Port: int(cfg.Port)})
 	if err != nil {
 		return err
@@ -171,7 +198,6 @@ func localDiscovery() error {
 	if err := reply(1, map[string]string{"enr": ln.Node().String(), "enode": ln.Node().URLv4()}); err != nil {
 		return err
 	}
-	ns := neighborhood{peers: make(map[enode.ID]string), fork: fork}
 	seeds := make(map[enode.ID]bool)
 	done := make(chan struct{})
 	var workers sync.WaitGroup
@@ -215,6 +241,13 @@ func localDiscovery() error {
 			}
 			ns.Unlock()
 			if err := reply(3, urls); err != nil {
+				return err
+			}
+		case 4:
+			if err := ns.setFork(ln, string(data)); err != nil {
+				return err
+			}
+			if err := reply(4, ln.Node().String()); err != nil {
 				return err
 			}
 		default:

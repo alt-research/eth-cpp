@@ -2,12 +2,16 @@
 
 Requires eth-rlpx built from tools/geth/rlpx/*.go against the pinned Geth.
 """
+import base64
 import sys
 import tempfile
 import time
+import zlib
 from pathlib import Path
 
 from engine import TO, ZERO, extended_genesis, fc, start
+from frame import rlp
+from peers import take
 
 
 def wait_for(predicate):
@@ -17,6 +21,21 @@ def wait_for(predicate):
             return
         time.sleep(0.05)
     raise AssertionError("local peer connection timed out")
+
+
+def record(info):
+    text = info["enr"]
+    assert text.startswith("enr:")
+    _, fields, tail = take(base64.urlsafe_b64decode(text[4:] + "==="))
+    assert not tail
+    _, signature, fields = take(fields)
+    assert len(signature) == 64
+    _, sequence, fields = take(fields)
+    entries = {}
+    while fields:
+        _, key, fields = take(fields)
+        entries[key], _, fields = take(fields)
+    return int.from_bytes(sequence, "big"), entries[b"eth"]
 
 
 def rewind(root):
@@ -31,6 +50,21 @@ def rewind(root):
     with start(root / "maker", genesis=spec, extra=flags) as a, \
             start(root / "replica", genesis=spec, extra=flags) as b:
         genesis = a("eth_getBlockByNumber", "earliest", False)["hash"]
+        checksum = zlib.crc32(bytes.fromhex(genesis[2:]))
+        before = rlp([[checksum.to_bytes(4, "big"), 12]])
+        # Prague and Osaka share one timestamp, so the fork ID includes it once.
+        checksum = zlib.crc32((12).to_bytes(8, "big"), checksum)
+        after = rlp([[checksum.to_bytes(4, "big"), 0]])
+        initial = [rpc("admin_nodeInfo") for rpc in (a, b)]
+        assert all(record(info)[1] == before for info in initial)
+
+        def refreshed(rpc, prior, expected):
+            wait_for(lambda: record(rpc("admin_nodeInfo"))[1] == expected)
+            info = rpc("admin_nodeInfo")
+            assert info["id"] == prior["id"] and info["enode"] == prior["enode"]
+            assert record(info)[0] > record(prior)[0]
+            return info
+
         method = "engine_forkchoiceUpdatedV3"
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
                      parentBeaconBlockRoot=ZERO, withdrawals=[])
@@ -38,7 +72,12 @@ def rewind(root):
         block = built["executionPayload"]
         for rpc in (a, b):
             assert rpc("engine_newPayloadV4", block, [], ZERO, built["executionRequests"])["status"] == "VALID"
-            assert rpc(method, fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+        assert a(method, fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+        advanced = refreshed(a, initial[0], after)
+        # A known payload does not change the advertised fork until canonical.
+        assert b("admin_nodeInfo")["enr"] == initial[1]["enr"]
+        assert b(method, fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+        remote = refreshed(b, initial[1], after)
 
         def negotiated(version):
             for rpc in (a, b):
@@ -47,12 +86,21 @@ def rewind(root):
                     return False
             return True
 
-        assert a("admin_addPeer", b("admin_nodeInfo")["enode"])
+        # The discovery helper verifies the refreshed ENR signature on resolve.
+        assert a("admin_addPeer", remote["enr"])
         wait_for(lambda: negotiated(72))
+        # A new head on the same fork should not bump the ENR sequence.
+        attrs["timestamp"] = "0x18"
+        child = b("engine_getPayloadV5", b(method, fc(block["blockHash"]), attrs)["payloadId"])
+        payload = child["executionPayload"]
+        assert b("engine_newPayloadV4", payload, [], ZERO, child["executionRequests"])["status"] == "VALID"
+        assert b(method, fc(payload["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
         # Only the dialer rewinds. Its automatic reconnect must cap ETH,
         # even though the remote peer can still accept 72.
         assert a(method, fc(genesis), None)["payloadStatus"]["status"] == "VALID"
+        refreshed(a, advanced, before)
         wait_for(lambda: negotiated(71))
+        assert b("admin_nodeInfo")["enr"] == remote["enr"]
 
 
 def check(root):
