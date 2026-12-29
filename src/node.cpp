@@ -2,6 +2,7 @@
 #include "bogota.hpp"
 #include "cells.hpp"
 #include "inclusion.hpp"
+#include "payload_reader.hpp"
 #include "filters.hpp"
 #include "graphql.hpp"
 #include "trace.hpp"
@@ -206,16 +207,12 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
         // V3 requires structural errors before unsupported-fork errors.
         // On a supported fork, decode these values once in Block::payload.
         if (version >= 3) {
-            auto check_hash = [](const Json &value) {
-                require(str(value).size() == 66 && str(value).starts_with("0x"),
-                        "expected payload DATA32");
-                field<Hash>(value);
-            };
-            check_hash(params.at(2));
-            payload_quantity(j.at("blobGasUsed"));
-            payload_quantity(j.at("excessBlobGas"));
+            const PayloadReader read{true};
+            read.field<Hash>(params.at(2));
+            read.number(j.at("blobGasUsed"));
+            read.number(j.at("excessBlobGas"));
             for (const auto &hash : params.at(1))
-                check_hash(hash);
+                read.field<Hash>(hash);
         }
         throw RpcError(-38005, "Unsupported fork");
     }
@@ -481,7 +478,9 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
                  bytes extra, bool commit, GraphState *candidate) {
     Block b;
     auto &h = b.h;
-    auto t = u64(a.at("timestamp"));
+    const bool proposal = !transactions && !candidate;
+    const PayloadReader read{proposal};
+    auto t = read.number(a.at("timestamp"));
     if (t <= uint64_t(p.timestamp))
         throw RpcError(-38003, "Invalid timestamp");
     auto rule = db.chain.at(t);
@@ -492,11 +491,23 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
             version = 1;
         }
     }
-    if (!transactions && version == 3) {
-        require(a.at("withdrawals").is_array(), "withdrawals array");
-        field<Hash>(a.at("parentBeaconBlockRoot"));
+    // Validate the attributes for the requested method before rejecting
+    // an unsupported fork. Only a real Engine proposal uses wire encoding.
+    h.prev_randao = read.field<Bytes32>(a.at("prevRandao"));
+    h.coinbase = read.field<Address>(a.at("suggestedFeeRecipient"));
+    if (version >= 2)
+        h.withdrawals = read.withdrawals(a.at("withdrawals"));
+    if (version >= 3)
+        h.parent_beacon_block_root = read.field<Hash>(a.at("parentBeaconBlockRoot"));
+    // The local proposal target only applies before Amsterdam. Thereafter
+    // the consensus client's targetGasLimit takes precedence, including zero.
+    uint64_t target = transactions ? 0 : builder_gas_limit;
+    if (version >= 4) {
+        h.slot_number = read.number(a.at("slotNumber"));
+        target = transactions && !a.contains("targetGasLimit")
+                     ? uint64_t(db.header(db.canonical(0)).gas_limit)
+                     : read.number(a.at("targetGasLimit"));
     }
-    const bool proposal = !transactions && !candidate;
     bytes encoded_inclusions;
     std::vector<bytes> listed;
     if (version == 5)
@@ -513,16 +524,7 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
     h.number = p.number + 1;
     h.gas_limit = p.gas_limit;
     h.base_fee = calc_base_fee(p.gas_limit, p.gas_used, p.base_fee);
-    h.prev_randao = field<Bytes32>(a.at("prevRandao"));
-    h.coinbase = field<Address>(a.at("suggestedFeeRecipient"));
-    if (h.rev >= R::SHANGHAI) {
-        require(a.at("withdrawals").is_array(), "withdrawals array");
-        for (auto &w : a.at("withdrawals"))
-            h.withdrawals.push_back({u64(w.at("index")), u64(w.at("validatorIndex")),
-                                     field<Address>(w.at("address")), u64(w.at("amount"))});
-    }
     if (h.rev >= R::CANCUN) {
-        h.parent_beacon_block_root = field<Hash>(a.at("parentBeaconBlockRoot"));
         auto ex = p.excess_blob_gas.value_or(0);
         h.excess_blob_gas = calc_excess_blob_gas(h.rev, rule.blob, p.blob_gas_used.value_or(0), ex,
                                                  p.base_fee, compute_blob_gas_price(rule.blob, ex));
@@ -543,15 +545,6 @@ Json Node::build(const Header &p, const Json &a, unsigned version, const Json *t
                                "Failed to decode transaction: Invalid RLP in raw transaction hex");
             }
         }
-    }
-    // The local proposal target only applies before Amsterdam. Thereafter
-    // the consensus client's targetGasLimit takes precedence, including zero.
-    uint64_t target = transactions ? 0 : builder_gas_limit;
-    if (h.rev >= R::AMSTERDAM) {
-        h.slot_number = u64(a.at("slotNumber"));
-        target = transactions && !a.contains("targetGasLimit")
-                     ? uint64_t(db.header(db.canonical(0)).gas_limit)
-                     : u64(a.at("targetGasLimit"));
     }
     if (h.rev >= R::AMSTERDAM || target) {
         auto delta = uint64_t(p.gas_limit / 1024) - 1;
@@ -680,9 +673,10 @@ Json Node::choose(const Json &params, unsigned version) {
     auto &f = params.at(0);
     const Json empty = nullptr;
     auto &a = params.size() > 1 ? params.at(1) : empty;
-    auto head = field<Hash>(f.at("headBlockHash"));
-    auto safe = field<Hash>(f.at("safeBlockHash"));
-    auto finalized = field<Hash>(f.at("finalizedBlockHash"));
+    const PayloadReader read{true};
+    auto head = read.field<Hash>(f.at("headBlockHash"));
+    auto safe = read.field<Hash>(f.at("safeBlockHash"));
+    auto finalized = read.field<Hash>(f.at("finalizedBlockHash"));
     require(params.size() == 1 || params.size() == 2 || (version >= 4 && params.size() == 3),
             "invalid forkchoice parameters");
     // Validate custodyColumns before changing fork choice. This node always
@@ -746,6 +740,7 @@ Json Node::bodies(const Json &params, bool range, unsigned version) {
     // Shanghai requires at least 32. Allow two such batches in one call,
     // including clients that request an inclusive window with both endpoints.
     constexpr size_t limit = 64;
+    const PayloadReader read{true};
     auto out = Json::array();
     auto append = [&](const Hash &hash) {
         if (!db.body_available(hash)) {
@@ -763,7 +758,7 @@ Json Node::bodies(const Json &params, bool range, unsigned version) {
     };
     if (range) {
         require(params.size() == 2, "expected start and count");
-        auto start = u64(params.at(0)), count = u64(params.at(1));
+        auto start = read.number(params.at(0)), count = read.number(params.at(1));
         require(start && count, "invalid range");
         if (count > limit)
             throw RpcError(-38004, "Too large request");
@@ -775,7 +770,7 @@ Json Node::bodies(const Json &params, bool range, unsigned version) {
         if (params.at(0).size() > limit)
             throw RpcError(-38004, "Too large request");
         for (auto &hash : params.at(0))
-            append(field<Hash>(hash));
+            append(read.field<Hash>(hash));
     }
     return out;
 }

@@ -303,6 +303,9 @@ def check_engine_transitions(directory):
         attrs["withdrawals"] = []
         rpc(fcu3, parent, attrs, error=-38003)
         rpc(fcu3, parent, dict(attrs, parentBeaconBlockRoot=ZERO), error=-38005)
+        rpc(fcu3, parent, dict(attrs, parentBeaconBlockRoot=ZERO[2:]), error=-38003)
+        rpc(fcu3, parent, dict(attrs, parentBeaconBlockRoot=ZERO, withdrawals=[None]), error=-38003)
+        rpc("engine_forkchoiceUpdatedV4", parent, dict(attrs, parentBeaconBlockRoot=ZERO), error=-38003)
         rpc(fcu2, parent, dict(attrs, parentBeaconBlockRoot=ZERO), error=-38003)
         pid = rpc(fcu2, parent, attrs)["payloadId"]
         shanghai = rpc(get2, pid)["executionPayload"]
@@ -347,12 +350,68 @@ def check_engine_transitions(directory):
         assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == cancun["blockHash"]
 
 
-def check_payload_envelope(directory):
+def amsterdam_genesis():
     spec = extended_genesis()
     spec["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0, amsterdamTime=0)
     for address in ("0x00000961ef480eb55e80d19ad83579a64c007002", "0x0000bbddc7ce488642fb579f8b00f3a590007251",
                     "0x0000bff46984e3725691fa540a8c7589300d8282", "0x000064d678505ad48f8ccb093bc65613800e8282"):
         spec["alloc"][address] = {"balance": "0x0", "code": "0x00"}
+    return spec
+
+
+def check_forkchoice_envelope(directory):
+    spec = amsterdam_genesis()
+    method = "engine_forkchoiceUpdatedV4"
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        w = dict(index="0x0", validatorIndex="0x1", address=TO, amount="0x2")
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[w], slotNumber="0x1",
+                     targetGasLimit=spec["gasLimit"])
+        job = rpc(method, fc(origin), attrs)
+        built = rpc("engine_getPayloadV6", job["payloadId"])
+        block = built["executionPayload"]
+        assert rpc("engine_newPayloadV5", block, [], ZERO, built["executionRequests"])["status"] == "VALID"
+        head = block["blockHash"]
+
+        def latest():
+            return rpc("eth_getBlockByNumber", "latest", False)["hash"]
+
+        # Invalid forkchoice state must have no effect. Malformed attributes
+        # are examined only after a valid update and cannot roll it back.
+        for key in fc(head):
+            bad = fc(head)
+            bad[key] = bad[key][2:]
+            rpc(method, bad, None, error=-32602)
+            assert latest() == origin
+        future = dict(attrs, timestamp="0x18", slotNumber="0x2")
+        bad = dict(future, prevRandao=ZERO[2:])
+        assert rpc(method, fc("0x" + "ab" * 32), bad)["payloadStatus"]["status"] == "SYNCING"
+        assert latest() == origin
+        rpc(method, fc(head), bad, error=-38003)
+        assert latest() == head
+        pid = rpc(method, fc(head), future)["payloadId"]
+        for key, value in (("timestamp", "0x018"), ("timestamp", 24),
+                           ("suggestedFeeRecipient", TO[2:]), ("parentBeaconBlockRoot", ZERO[2:]),
+                           ("slotNumber", "0x02"), ("targetGasLimit", "30000000"),
+                           ("withdrawals", [None]), ("withdrawals", [dict(w, index="0x00")]),
+                           ("withdrawals", [dict(w, validatorIndex=1)]),
+                           ("withdrawals", [dict(w, amount="0x02")]),
+                           ("withdrawals", [dict(w, address=TO[2:])])):
+            rpc(method, fc(head), dict(future, **{key: value}), error=-38003)
+        assert rpc(method, fc(head), future)["payloadId"] == pid
+
+        for v in (1, 2):
+            by_hash = f"engine_getPayloadBodiesByHashV{v}"
+            by_range = f"engine_getPayloadBodiesByRangeV{v}"
+            rpc(by_hash, [head, head[2:]], error=-32602)
+            for start_at, count in (("0x01", "0x1"), ("1", "0x1"), ("0x1", 1), ("0x1", "0x01")):
+                rpc(by_range, start_at, count, error=-32602)
+            assert rpc(by_hash, [head]) == rpc(by_range, "0x1", "0x1")
+
+
+def check_payload_envelope(directory):
+    spec = amsterdam_genesis()
     method = "engine_newPayloadV5"
     with start(directory, genesis=spec, keep_alive=True) as rpc:
         head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
@@ -839,6 +898,8 @@ if __name__ == "__main__":
         check_checkpoints(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_engine_transitions(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_forkchoice_envelope(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_payload_envelope(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

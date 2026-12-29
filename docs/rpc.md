@@ -9,6 +9,12 @@ build/eth-cpp serve --genesis tests/genesis.json --data data/rpc \
 
 The Engine listener requires JWT. The optional application listener accepts HTTP POST and WebSocket upgrades at `127.0.0.1:8545/`. It rejects requests with an Origin header. Host defaults to `localhost` or `127.0.0.1`. The `--hosts` option adds a comma-separated list. Local applications can submit transactions.
 
+## Engine parameter validation
+
+The authenticated listener checks forkchoice hashes, payload attributes and payload body requests against the Engine [DATA and QUANTITY formats](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md). For example, a 32-byte hash needs its `0x` prefix, and the quantity zero is `"0x0"`.
+
+Malformed forkchoice hashes return `-32602` before the head can change. For a known, valid head the node applies forkchoice first. Malformed proposal attributes then return `-38003` and leave that head in place. An unknown head can return `SYNCING` without validating proposal attributes. The [Engine tests](../tests/engine.py) check this ordering and verify that a malformed request leaves an existing proposal usable.
+
 ## Wallets and events
 
 ```sh

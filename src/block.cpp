@@ -1,5 +1,6 @@
 #include "block.hpp"
 #include "difficulty.hpp"
+#include "payload_reader.hpp"
 #include <charconv>
 #include <limits>
 namespace eth {
@@ -244,31 +245,6 @@ uint64_t payload_quantity(const Json &j, bool fee) {
     require(ec == std::errc{}, "quantity exceeds uint64");
     return n;
 }
-namespace {
-// Fixtures and ordinary block JSON also use these decoders but may carry
-// unprefixed bytes or decimal numbers. Engine DATA and QUANTITY are stricter.
-struct PayloadReader {
-    bool rpc;
-    bytes data(const Json &j, size_t width = 0) const {
-        if (!rpc)
-            return data_of(j);
-        const auto &text = str(j);
-        if (!text.starts_with("0x") || (width && text.size() != 2 + 2 * width))
-            throw PayloadFormatError("invalid payload DATA");
-        try {
-            return unhex(text);
-        } catch (const Invalid &e) {
-            throw PayloadFormatError(e.what());
-        }
-    }
-    template <class T> T field(const Json &j) const { return fixed<T>(data(j, sizeof(T{}.bytes))); }
-    uint64_t number(const Json &j, bool fee = false) const {
-        if (!rpc)
-            return u64(j);
-        return payload_quantity(j, fee);
-    }
-};
-} // namespace
 static Header common(const Json &j, const Chain &c, bool engine, bool rpc = false) {
     const PayloadReader read{rpc};
     Header h;
@@ -448,11 +424,7 @@ Block Block::payload(const Json &params, const Chain &c, unsigned version, bool 
     for (auto &tx : j.at("transactions"))
         b.txs.push_back(read.data(tx));
     if (want >= 2) {
-        require(j.at("withdrawals").is_array(), "withdrawals array");
-        for (auto &w : j.at("withdrawals"))
-            h.withdrawals.push_back({read.number(w.at("index")), read.number(w.at("validatorIndex")),
-                                     read.field<Address>(w.at("address")),
-                                     read.number(w.at("amount"))});
+        h.withdrawals = read.withdrawals(j.at("withdrawals"));
         h.withdrawal_root = withdrawal_root(h.withdrawals);
     }
     if (want >= 3) {
