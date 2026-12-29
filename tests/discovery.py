@@ -103,6 +103,92 @@ def rewind(root):
         assert b("admin_nodeInfo")["enr"] == remote["enr"]
 
 
+def relocation(root):
+    """A signed endpoint changes while another client's dial worker stays alive."""
+    caller, origin = root / "caller", root / "origin"
+    helper = ("--p2p-port", "0", "--transport", sys.argv[2], "--local-discovery")
+
+    def connected(rpc, wanted):
+        def ready():
+            remotes = rpc("admin_peers")
+            return len(remotes) == len(wanted) and {p["id"] for p in remotes} == wanted
+        wait_for(ready)
+
+    def saved(info):
+        assert (caller / "nodes").read_text().splitlines() == [info["enode"]]
+        records = (caller / "nodes.enr").read_text().splitlines()
+        assert 1 <= len(records) <= 2 and records[-1] == info["enr"]
+
+    with start(caller, extra=helper) as a:
+        own = a("admin_nodeInfo")
+        with start(origin, extra=helper) as b:
+            old = b("admin_nodeInfo")
+            assert a("admin_addPeer", old["enr"])
+            connected(a, {old["id"]})
+            assert (caller / "nodes").read_text().splitlines() == [old["enode"]]
+        connected(a, set())
+        with start(origin, extra=helper) as b:
+            moved = b("admin_nodeInfo")
+            assert moved["id"] == old["id"] and moved["enode"] != old["enode"]
+            assert record(moved)[0] > record(old)[0]
+            assert a("admin_addPeer", moved["enr"])
+            connected(a, {moved["id"]})
+            saved(moved)
+            # Repeating the same record is idempotent. A replay or an
+            # unsigned URL cannot overwrite a newer signed endpoint.
+            assert a("admin_addPeer", moved["enr"])
+            for stale in (old["enr"], old["enode"]):
+                assert a("admin_addPeer", stale) is False
+            saved(moved)
+            connected(b, {own["id"]})
+
+            # The UDP discovery worker must follow the new endpoint too.
+            with start(root / "new-neighbor", extra=(*helper, "--local-seed", moved["enr"])) as c:
+                other = c("admin_nodeInfo")
+                connected(a, {moved["id"], other["id"]})
+                connected(c, {own["id"], moved["id"]})
+                saved(moved)
+
+    # An explicit boot seed can replace the old endpoint on disk. A
+    # subsequent launch with no boot seed must use the updated address.
+    with start(origin, extra=helper) as b:
+        fresh = b("admin_nodeInfo")
+        assert fresh["id"] == moved["id"] and fresh["enode"] != moved["enode"]
+        with start(caller, extra=(*helper, "--local-seed", fresh["enr"])) as a:
+            connected(a, {fresh["id"]})
+            saved(fresh)
+        with start(caller, extra=helper) as a:
+            connected(a, {fresh["id"]})
+            assert a("admin_addPeer", moved["enr"]) is False
+            saved(fresh)
+        with start(caller, extra=(*helper, "--local-seed", moved["enr"])) as a:
+            connected(a, {fresh["id"]})
+            saved(fresh)
+
+        # Simulate an exit between publishing the new set of signed records
+        # and replacing the URL file. The previous sequence must still apply.
+        interrupted = root / "interrupted"
+        interrupted.mkdir()
+        records = (caller / "nodes.enr").read_text()
+        assert records.splitlines() == [moved["enr"], fresh["enr"]]
+        (interrupted / "nodes.enr").write_text(records)
+        (interrupted / "nodes").write_text(moved["enode"] + "\n")
+        with start(interrupted, extra=helper) as a:
+            assert a("admin_addPeer", old["enr"]) is False
+            assert a("admin_addPeer", fresh["enr"])
+            connected(a, {fresh["id"]})
+
+        # The plain URL list is authoritative. A stale companion file
+        # cannot redirect a manually restored or older enode-only list.
+        legacy = root / "legacy"
+        legacy.mkdir()
+        (legacy / "nodes").write_text(fresh["enode"] + "\n")
+        (legacy / "nodes.enr").write_text(moved["enr"] + "\n")
+        with start(legacy, extra=helper) as a:
+            connected(a, {fresh["id"]})
+    print("Signed ENR relocation, replay rejection, neighbor discovery and seed restart passed")
+
+
 def check(root):
     flags = ("--p2p-port", "0", "--transport", sys.argv[2], "--local-discovery")
 
@@ -152,4 +238,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
         rewind(Path(folder))
+        relocation(Path(folder))
     print("Loopback discovery, signed ENRs, mesh, advertisement and Osaka rewind passed")

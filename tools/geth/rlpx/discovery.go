@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethereum/go-ethereum/p2p/discover"
@@ -74,9 +75,15 @@ func reply(code byte, value any) error {
 	return err
 }
 
+// URL and sequence come from the same verified discovery record.
+type localEndpoint struct {
+	URL string `json:"url"`
+	Seq uint64 `json:"seq"`
+}
+
 type neighborhood struct {
 	sync.Mutex
-	peers map[enode.ID]string
+	peers map[enode.ID]localEndpoint
 	fork  rlp.RawValue
 }
 
@@ -96,7 +103,7 @@ func (ns *neighborhood) setFork(ln *enode.LocalNode, value string) error {
 	if !bytes.Equal(fork, ns.fork) {
 		ln.Set(enr.WithEntry("eth", []rlp.RawValue{fork}))
 		ns.fork = fork
-		ns.peers = make(map[enode.ID]string)
+		ns.peers = make(map[enode.ID]localEndpoint)
 	}
 	return nil
 }
@@ -111,14 +118,16 @@ func (ns *neighborhood) consider(self enode.ID, n *enode.Node) {
 	// under the same lock to avoid admitting stale responses after a reset.
 	ns.Lock()
 	defer ns.Unlock()
-	if bytes.Equal(entries[0], ns.fork) && len(ns.peers) < 8 {
-		ns.peers[n.ID()] = n.URLv4()
+	previous, known := ns.peers[n.ID()]
+	if !bytes.Equal(entries[0], ns.fork) || (known && n.Seq() <= previous.Seq) || (!known && len(ns.peers) >= 8) {
+		return
 	}
+	ns.peers[n.ID()] = localEndpoint{n.URLv4(), n.Seq()}
 }
 
 // Query only explicitly supplied local seeds. The discovery library validates
 // the ENR signature and distance of each FINDNODE response before returning it.
-func (ns *neighborhood) watch(d *discover.UDPv5, seed *enode.Node, done <-chan struct{}) {
+func (ns *neighborhood) watch(d *discover.UDPv5, target *atomic.Pointer[enode.Node], done <-chan struct{}) {
 	// These distances cover the 17 routing buckets in Geth's discovery table.
 	distances := make([]uint, 17)
 	for i := range distances {
@@ -127,12 +136,15 @@ func (ns *neighborhood) watch(d *discover.UDPv5, seed *enode.Node, done <-chan s
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for {
-		if node, err := d.RequestENR(seed); err == nil && node.ID() == seed.ID() && node.URLv4() == seed.URLv4() {
+		seed := target.Load()
+		if node, err := d.RequestENR(seed); err == nil && node.ID() == seed.ID() && node.URLv4() == seed.URLv4() && seed == target.Load() {
 			d.AddKnownNode(node)
 			neighbors, _ := d.Findnode(node, distances)
 			self := d.Self().ID()
-			for _, n := range neighbors {
-				ns.consider(self, n)
+			if seed == target.Load() {
+				for _, n := range neighbors {
+					ns.consider(self, n)
+				}
 			}
 		}
 		select {
@@ -198,7 +210,7 @@ func localDiscovery() error {
 	if err := reply(1, map[string]string{"enr": ln.Node().String(), "enode": ln.Node().URLv4()}); err != nil {
 		return err
 	}
-	seeds := make(map[enode.ID]bool)
+	seeds := make(map[enode.ID]*atomic.Pointer[enode.Node])
 	done := make(chan struct{})
 	var workers sync.WaitGroup
 	defer func() {
@@ -215,27 +227,43 @@ func localDiscovery() error {
 		}
 		switch code {
 		case 2:
+			// Validation has no dialing side effects. The node checks
+			// capacity and freshness before committing a local seed.
 			n, err := localPeer(string(data))
-			if err != nil || n.ID() == ln.ID() || (!seeds[n.ID()] && len(seeds) >= 8) {
-				if err := reply(2, nil); err != nil {
+			if err != nil || n.ID() == ln.ID() {
+				err = reply(2, nil)
+			} else {
+				err = reply(2, localEndpoint{n.URLv4(), n.Seq()})
+			}
+			if err != nil {
+				return err
+			}
+		case 5:
+			n, err := localPeer(string(data))
+			if err != nil || n.ID() == ln.ID() || (seeds[n.ID()] == nil && len(seeds) >= 8) {
+				if err := reply(5, false); err != nil {
 					return err
 				}
 				continue
 			}
-			if !seeds[n.ID()] {
-				seeds[n.ID()] = true
+			if target := seeds[n.ID()]; target != nil {
+				target.Store(n)
+			} else {
+				target := new(atomic.Pointer[enode.Node])
+				target.Store(n)
+				seeds[n.ID()] = target
 				workers.Add(1)
 				go func() {
 					defer workers.Done()
-					ns.watch(d, n, done)
+					ns.watch(d, target, done)
 				}()
 			}
-			if err := reply(2, n.URLv4()); err != nil {
+			if err := reply(5, true); err != nil {
 				return err
 			}
 		case 3:
 			ns.Lock()
-			urls := make([]string, 0, len(ns.peers))
+			urls := make([]localEndpoint, 0, len(ns.peers))
 			for _, url := range ns.peers {
 				urls = append(urls, url)
 			}

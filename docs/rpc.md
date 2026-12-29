@@ -203,6 +203,10 @@ To include the pre-Merge ommer regression, fetch the pinned chain with `python3 
 
 Add `--transport build/eth-rlpx --p2p-port 30303 --local-discovery` to the server command to enable local discv5. Supply up to eight `--local-seed` values as loopback enodes or signed ENRs with matching TCP and UDP ports. The node saves explicit peers in `nodes`. The optional `--advertise IP[:PORT]` changes its advertised address only. The `--allow-loopback-admin` flag enables `admin_addPeer` and `admin_peers` on the application listener. Omit this flag to keep peer management behind JWT.
 
+When a local node changes port, pass its [updated signed ENR](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/discovery/discv5/discv5-theory.md#L27-L30) to `admin_addPeer` or `--local-seed`. The existing discovery and reconnect workers follow the new address. A healthy RLPx session stays open. The next dial uses the latest endpoint. Once an explicit record has been signed, a different endpoint requires a higher signed sequence for the same identity. A stale or unsigned move returns `false` from `admin_addPeer` and is ignored at startup. Malformed or non-loopback records are rejected.
+
+The `nodes` file remains a list of explicit loopback enodes. Its optional `nodes.enr` companion holds their signed records. A signed move publishes both the previous record and the new record before replacing the address list. If the process stops between those writes, the previous address retains its sequence. On restart the helper verifies each signature again and applies a record only to the matching saved address. Learned neighbors can move within the eight-peer limit on a newer record. They cannot override explicit destinations and are kept in memory only.
+
 Local discv5 polls the canonical head every 500 ms. A fork change or rewind
 refreshes the signed ENR and its neighbor filter. Importing a payload before
 fork choice leaves the advertised fork unchanged. A same-fork extension

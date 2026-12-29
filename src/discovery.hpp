@@ -12,11 +12,14 @@ class Discovery {
 
   public:
     Json identity;
-    std::vector<std::string> saved;
+    struct Seed {
+        std::string url, record;
+    };
+    std::vector<Seed> saved;
     Discovery(const std::string &binary, View key, const std::string &data, const Json &settings);
     void update_fork(View id);
-    std::string resolve(const std::string &name);
-    void remember(const std::string &url);
+    std::pair<std::string, std::optional<uint64_t>> resolve(const std::string &name);
+    void remember(const std::string &url, const std::string &name);
     Json candidates() { return exchange(3, "[]"); }
 };
 } // namespace eth::wire

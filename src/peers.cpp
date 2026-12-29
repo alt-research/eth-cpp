@@ -680,7 +680,8 @@ struct PeerListener {
     int fd = -1;
     bytes secret = bytes(32, 0);
     std::vector<std::jthread> workers;
-    std::function<void(std::string)> dial;
+    std::function<void(Hash)> dial;
+    std::condition_variable_any changed;
     std::shared_ptr<wire::Discovery> discovery;
     std::unique_ptr<wire::Transport> hive_discovery;
     ~PeerListener() {
@@ -694,11 +695,14 @@ struct PeerListener {
 };
 // Keep peer management local. A remote hostname, path, alternate loopback
 // spelling, or extra URL parameter must never become a transport argument.
-bool Node::add_peer(const std::string &name, bool discovered) {
+bool Node::add_peer(const std::string &name, std::optional<uint64_t> discovered) {
     auto network = listener.lock();
     if (!network)
         throw RpcError(-32000, "peer listener is disabled");
-    auto url = network->discovery && !discovered ? network->discovery->resolve(name) : name;
+    auto url = name;
+    auto sequence = discovered;
+    if (network->discovery && !discovered)
+        std::tie(url, sequence) = network->discovery->resolve(name);
     constexpr std::string_view local = "@127.0.0.1:";
     constexpr size_t at = 8 + 128;
     constexpr size_t port = at + local.size();
@@ -712,18 +716,44 @@ bool Node::add_peer(const std::string &name, bool discovered) {
     require(err == std::errc() && pos == end && number > 0 && number <= 65535,
             "invalid peer port");
     auto id = digest(key);
-    if (named_peers.contains(id))
+    auto existing = named_peers.find(id);
+    if (existing != named_peers.end()) {
+        auto &prior = existing->second;
+        // A learned neighbor cannot move an operator-configured destination.
+        if (discovered && prior.persistent)
+            return false;
+        if (prior.sequence && (!sequence || *sequence <= *prior.sequence)) {
+            if (prior.url != url)
+                return false;
+            sequence = prior.sequence;
+        }
+        if (network->discovery && !discovered &&
+            (!prior.persistent || prior.url != url || prior.sequence != sequence))
+            network->discovery->remember(url, name);
+        auto moved = prior.url != url;
+        prior = {std::move(url), sequence, !discovered};
+        if (moved)
+            network->changed.notify_all();
         return true;
-    if (discovered)
+    }
+    if (discovered) {
+        if (named_peers.size() >= 8)
+            return false;
         for (const auto &[_, channel] : active_sessions)
             if (auto peer = channel.lock(); peer && peer->remote == id)
                 return true;
+    }
     if (named_peers.size() >= 8)
         throw RpcError(-32000, "named peer limit");
     if (network->discovery && !discovered)
-        network->discovery->remember(url);
-    network->dial(url);
-    named_peers.insert(id);
+        network->discovery->remember(url, name);
+    named_peers.emplace(id, NamedPeer{std::move(url), sequence, !discovered});
+    try {
+        network->dial(id);
+    } catch (...) {
+        named_peers.erase(id);
+        throw;
+    }
     return true;
 }
 
@@ -759,9 +789,30 @@ std::shared_ptr<PeerListener> Node::listen_peers(const std::string &binary, int 
     require(bind(p->fd, reinterpret_cast<sockaddr *>(&addr), length) == 0 && listen(p->fd, 16) == 0 &&
                 getsockname(p->fd, reinterpret_cast<sockaddr *>(&addr), &length) == 0,
             "cannot bind loopback P2P listener");
-    p->dial = [this, p, binary, &lock](std::string url) {
-        p->workers.emplace_back([this, p, binary, &lock, url = std::move(url)](std::stop_token stop) {
-            run_peers(binary, {url}, 1, lock, stop, p->secret);
+    // One worker per identity. Keep an authenticated connection through
+    // an address change, then use the latest endpoint on the next attempt.
+    p->dial = [this, p, binary, &lock](Hash id) {
+        p->workers.emplace_back([this, p, binary, &lock, id](std::stop_token stop) {
+            std::unique_lock guard(lock);
+            while (!stop.stop_requested()) {
+                const auto url = named_peers.at(id).url;
+                auto already_connected =
+                    std::any_of(active_sessions.begin(), active_sessions.end(), [&](const auto &entry) {
+                        auto session = entry.second.lock();
+                        return session && session->remote == id;
+                    });
+                if (!already_connected) {
+                    guard.unlock();
+                    try {
+                        peer_session(binary, url, lock, stop, -1, p->secret);
+                    } catch (const std::exception &e) {
+                        if (!stop.stop_requested())
+                            std::cerr << "named peer: " << e.what() << "\n";
+                    }
+                    guard.lock();
+                }
+                p->changed.wait_for(guard, stop, 2s, [&] { return named_peers.at(id).url != url; });
+            }
         });
     };
     // One acceptor and a bounded number of live sessions. Extra handshakes
@@ -852,15 +903,18 @@ std::jthread Node::local_discovery(const std::string &binary, const std::string 
     PeerForks forks;
     db.configuration(&forks);
     Json config{{"port", std::stoul(enode.substr(enode.rfind(':') + 1))},
-                {"advertise", advertise}, {"fork", hex_data(forks.current).substr(2)}};
+                {"advertise", advertise},
+                {"fork", hex_data(forks.current).substr(2)}};
     auto bridge = std::make_shared<wire::Discovery>(binary, network->secret, data, config);
     network->discovery = bridge;
     enr = str(bridge->identity.at("enr"));
     enode = str(bridge->identity.at("enode"));
+    // Compare boot seeds against saved signed records before letting
+    // dial workers run. An old boot seed cannot roll back the address.
     auto saved = bridge->saved;
+    for (const auto &peer : saved)
+        add_peer(peer.record.empty() ? peer.url : peer.record);
     for (const auto &name : seeds)
-        add_peer(name);
-    for (const auto &name : saved)
         add_peer(name);
     std::optional<Hash> head = db.tag("latest");
     return std::jthread([this, bridge, &lock, head](std::stop_token stop) mutable {
@@ -892,11 +946,9 @@ std::jthread Node::local_discovery(const std::string &binary, const std::string 
                     }
                     if (update)
                         enr = str(bridge->identity.at("enr"));
-                    for (const auto &name : candidates) {
-                        if (named_peers.size() >= 8)
-                            break;
-                        add_peer(str(name), true);
-                    }
+                    // Existing identities may move even when all eight slots are occupied.
+                    for (const auto &candidate : candidates)
+                        add_peer(str(candidate.at("url")), candidate.at("seq").get<uint64_t>());
                 }
                 for (int i = 0; i < 5 && !stop.stop_requested(); ++i)
                     std::this_thread::sleep_for(100ms);

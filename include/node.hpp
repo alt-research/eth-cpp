@@ -220,9 +220,14 @@ class Node {
     void recover_pool();
     unsigned connected = 0, inbound_count = 0;
     std::vector<std::string> dns_bootstrap;
-    std::unordered_set<Hash> named_peers;
+    struct NamedPeer {
+        std::string url;
+        std::optional<uint64_t> sequence;
+        bool persistent;
+    };
+    std::unordered_map<Hash, NamedPeer> named_peers;
     std::weak_ptr<PeerListener> listener;
-    bool add_peer(const std::string &url, bool discovered = false);
+    bool add_peer(const std::string &url, std::optional<uint64_t> discovered = {});
     Json peer_info() const;
     wire::Sessions active_sessions;
     std::shared_ptr<wire::CellCache> cell_cache;

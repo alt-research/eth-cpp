@@ -56,7 +56,7 @@ func TestLocalForkRefresh(t *testing.T) {
 		ns.consider(ln.ID(), oldRecord)
 		ns.consider(ln.ID(), newRecord)
 		ns.consider(ln.ID(), n)
-		if len(ns.peers) != 1 || ns.peers[expected.ID()] != expected.URLv4() {
+		if len(ns.peers) != 1 || ns.peers[expected.ID()] != (localEndpoint{expected.URLv4(), expected.Seq()}) {
 			t.Fatal("unexpected candidates", ns.peers)
 		}
 		return n.Seq()
@@ -107,5 +107,32 @@ func TestConcurrentNeighborhoodChange(t *testing.T) {
 	workers.Wait()
 	if len(ns.peers) != 0 {
 		t.Fatal("stale record admitted after fork")
+	}
+}
+
+// A port move must update an existing identity even in a full table.
+// A late response from the old port must not replace the newer ENR.
+func TestLocalPeerRelocation(t *testing.T) {
+	const fork = "c684010203040c"
+	ln, ns := localRecord(t, fork)
+	remote, _ := localRecord(t, fork)
+	first := remote.Node()
+	ns.consider(ln.ID(), first)
+	for range 7 {
+		other, _ := localRecord(t, fork)
+		ns.consider(ln.ID(), other.Node())
+	}
+	remote.SetFallbackUDP(30304)
+	remote.Set(enr.TCP(30304))
+	moved, err := localPeer(remote.Node().String())
+	if err != nil || moved.Seq() <= first.Seq() || moved.ID() != first.ID() {
+		t.Fatal("expected same-identity signed relocation", err)
+	}
+	ns.consider(ln.ID(), moved)
+	ns.consider(ln.ID(), first)
+	excess, _ := localRecord(t, fork)
+	ns.consider(ln.ID(), excess.Node())
+	if len(ns.peers) != 8 || ns.peers[first.ID()] != (localEndpoint{moved.URLv4(), moved.Seq()}) {
+		t.Fatal("lost endpoint at capacity", ns.peers)
 	}
 }
