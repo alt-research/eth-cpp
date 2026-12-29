@@ -1061,8 +1061,12 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     if (base)
         *base += r.logs.size();
     if (execution.parity) {
-        auto result = parity_result(world, h, id, index, *execution.parity, r,
-                                    trace.parity_tree(tx, props.execution_gas_limit, r));
+        // On Bogota the call tracer reports aggregate gas for transactions
+        // with two gas dimensions, including independent EIP-8141 frames.
+        auto tree =
+            execution.bogota ? trace.result(r) : trace.parity_tree(tx, props.execution_gas_limit, r);
+        auto result = parity_result(world, h, id, index, *execution.parity, r.state_diff,
+                                    uint64_t(r.gas_used), std::move(tree));
         if (execution.parity->vm_trace)
             result["vmTrace"] = trace.take_vm_trace();
         if (apply)

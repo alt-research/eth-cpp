@@ -6,9 +6,9 @@ StateDiff bogota_system(World &, const Header &, const OrbitHashes &, Address, V
                         std::vector<Requests> *);
 std::array<Address, 6> bogota_requests(const Chain &);
 
+bytes frame_envelope(const Json &, Header &, World &, bool strict);
 #ifndef ETHCPP_BOGOTA
 struct Interpreter;
-bytes frame_envelope(const Json &, Header &, World &, bool strict);
 // Trace only this transaction using the request's private interpreter.
 // The log journal is checkpointed at the start of each atomic batch.
 struct FrameTrace {

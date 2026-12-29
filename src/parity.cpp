@@ -1,4 +1,6 @@
 #include "trace.hpp"
+#include "bogota.hpp"
+#include "frame.hpp"
 
 namespace eth {
 namespace {
@@ -152,8 +154,6 @@ struct TracePage {
 };
 
 History prepare(Database &db, Header &h, const Rules &rules) {
-    if (rules.bogota)
-        throw RpcError(-32000, "Parity traces unavailable on Bogota");
     if (h.excess_blob_gas)
         h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);
     if (h.rev < Revision::PARIS)
@@ -167,6 +167,69 @@ History prepare(Database &db, Header &h, const Rules &rules) {
 
 const Json trace_config = {{"tracer", "flatCallTracer"}};
 
+// The Bogota call tracer has a fork-specific aggregate gas result. A
+// single legacy vmTrace would lose frame boundaries and state gas.
+void validate_types(const Rules &rules, const ParityOptions &opts) {
+    if (rules.bogota && opts.vm_trace)
+        throw RpcError(-32000, "vmTrace unavailable on Bogota");
+}
+
+Transaction decode_trace_tx(View raw, const Header &h, bool bogota) {
+    require(!raw.empty(), "empty transaction");
+    if (bogota && raw.front() == 6) {
+        const auto info = frame_info(raw, &h);
+        require(info.chain == h.chain_id && info.gas <= uint64_t(h.gas_limit),
+                "invalid frame chain or gas limit");
+        Transaction tx{};
+        tx.sender = info.sender;
+        tx.to = info.sender;
+        tx.gas_limit = int64_t(info.gas);
+        return tx;
+    }
+    return signed_transaction(raw, h.rev);
+}
+
+Json run_trace([[maybe_unused]] Store &store, World &world, History &history, const Header &h,
+               const Rules &rules, const Transaction &tx, View raw, const Json *call,
+               const ParityOptions &opts, bool apply, const Hash &id = {}, size_t index = 0) {
+#ifdef ETHCPP_BOGOTA
+    if (rules.bogota) {
+        // LEVM reads from a trie root. Materialize only pending private
+        // changes so the next transaction sees all nonce, fee and slot edits.
+        Json input;
+        if (call) {
+            input = *call;
+            input["gas"] = qty(tx.gas_limit);
+        }
+        auto [tree, changes] =
+            trace_bogota_item(store, history, world.checkpoint(), h, rules.blob, raw, std::move(input));
+        const auto used = u64(tree.at("gasUsed"));
+        auto result = parity_result(world, h, id, index, opts, changes, used, std::move(tree));
+        if (apply)
+            world.apply(changes);
+        return result;
+    }
+#endif
+    TraceExecution execution{.bogota = rules.bogota, .parity = &opts};
+    CallValidation validation(world, tx.sender);
+    if (rules.bogota) {
+        if (!raw.empty() && raw.front() == 6)
+            execution.frame = raw;
+        else if (call)
+            execution.call_validation = &validation;
+    }
+    try {
+        return trace_tx(world, h, history, tx, rules.blob, trace_config, apply, nullptr, id, index,
+                        execution);
+    } catch (const Invalid &error) {
+        if (execution.frame.empty())
+            throw;
+        world.check();
+        history.check();
+        throw RpcError(-32000, error.what());
+    }
+}
+
 void replay(Database &db, Hash id, const std::optional<Hash> &wanted, const ParityOptions &opts,
             TracePage &out) {
     TraceBudget::check();
@@ -176,26 +239,38 @@ void replay(Database &db, Hash id, const std::optional<Hash> &wanted, const Pari
         throw RpcError(-32000, "block body unavailable");
     auto block = db.block(id);
     auto &h = block.h;
+    const auto rules = db.chain.at(h.timestamp);
+    validate_types(rules, opts);
     if (!block.txs.empty() && out.count) {
         if (h.number <= db.state_floor)
             throw RpcError(-32000, "parent state unavailable");
-        const auto rules = db.chain.at(h.timestamp);
         auto history = prepare(db, h, rules);
         auto store = db.state();
-        World world(store, db.header(h.parent_hash).state_root);
+        const auto parent_root = db.header(h.parent_hash).state_root;
+        World world(store, parent_root);
         size_t start = 0;
         if (wanted)
             while (start < block.txs.size() && transaction_id(block.txs[start]) != *wanted)
                 ++start;
         if (start == block.txs.size())
             return;
-        replay_prefix(world, h, history, rules.blob, std::span{block.txs}.first(start));
+        if (rules.bogota) {
+#ifdef ETHCPP_BOGOTA
+            Block prefix;
+            prefix.h = h;
+            prefix.txs.assign(block.txs.begin(), block.txs.begin() + start);
+            replay_bogota_prefix(store, parent_root, world, history, prefix, start, rules.blob);
+#else
+            replay_native_bogota(world, h, history, rules.blob, std::span{block.txs}.first(start));
+#endif
+        } else
+            replay_prefix(world, h, history, rules.blob, std::span{block.txs}.first(start));
         for (size_t i = start; i < block.txs.size() && out.count; ++i) {
             const auto &raw = block.txs[i];
             auto hash = transaction_id(raw);
-            auto tx = signed_transaction(raw, h.rev);
-            auto item = trace_tx(world, h, history, tx, rules.blob, trace_config, !wanted, nullptr,
-                                 hash, i, {.parity = &opts});
+            auto tx = decode_trace_tx(raw, h, rules.bogota);
+            auto item =
+                run_trace(store, world, history, h, rules, tx, raw, nullptr, opts, !wanted, hash, i);
             if (opts.located) {
                 for (auto &row : item.at("trace"))
                     out.accept(std::move(row));
@@ -211,20 +286,20 @@ void replay(Database &db, Hash id, const std::optional<Hash> &wanted, const Pari
 } // namespace
 
 Json parity_result(World &world, const Header &h, const Hash &id, size_t index,
-                   const ParityOptions &opts, const TransactionReceipt &receipt, Json tree) {
+                   const ParityOptions &opts, const StateDiff &changes, uint64_t gas_used, Json tree) {
     Json result = {{"output", tree.value("output", "0x")},
                    {"trace", Json::array()},
                    {"stateDiff", nullptr},
                    {"vmTrace", nullptr}};
     if (opts.remaining_gas) {
-        if (uint64_t(receipt.gas_used) > *opts.remaining_gas)
+        if (gas_used > *opts.remaining_gas)
             throw RpcError(-32000, "trace calls exceed gas budget");
-        *opts.remaining_gas -= uint64_t(receipt.gas_used);
+        *opts.remaining_gas -= gas_used;
     }
     if (id != Hash{} && !opts.located)
         result["transactionHash"] = hex_data(id);
     if (opts.state_diff)
-        result["stateDiff"] = state_changes(world, receipt.state_diff);
+        result["stateDiff"] = state_changes(world, changes);
     if (opts.trace) {
         auto rows = flat_trace(h, id, index, tree, {{"convertParityErrors", true}});
         for (auto &row : rows) {
@@ -329,34 +404,52 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
             auto h = header;
             auto opts = trace_options(entry.at(1));
             auto &call = entry.at(0);
-            Transaction tx;
+            validate_types(rules, opts);
+            Transaction tx{};
+            bytes wire;
             if (raw) {
-                tx = signed_transaction(data_of(call), h.rev);
+                wire = data_of(call);
+                if (rules.bogota && db.chain.legacy_queues && !wire.empty() && wire.front() == 6)
+                    throw RpcError(-32000, "frames require Hegota devnet 1");
+                tx = decode_trace_tx(wire, h, rules.bogota);
             } else {
                 require(call.is_object(), "expected call object");
                 for (auto &[k, v] : call.items())
-                    require(k == "from" || k == "to" || k == "gas" || k == "value" || k == "input" ||
-                                k == "data" || k == "nonce" || k == "chainId" || k == "gasPrice" ||
-                                k == "maxFeePerGas" || k == "maxPriorityFeePerGas" ||
+                    require((rules.bogota && (k == "frames" || k == "maxFee" || k == "nonceKeys")) ||
+                                k == "from" || k == "to" || k == "gas" || k == "value" ||
+                                k == "input" || k == "data" || k == "nonce" || k == "chainId" ||
+                                k == "gasPrice" || k == "maxFeePerGas" || k == "maxPriorityFeePerGas" ||
                                 k == "accessList" || k == "type" || k == "maxFeePerBlobGas" ||
                                 k == "blobVersionedHashes" || k == "authorizationList",
                             "unsupported call field");
-                tx = parse_call(call, h, world, false);
-                if (!tx.max_gas_price && !tx.max_priority_gas_price)
-                    h.base_fee = 0;
+                if (rules.bogota && call.contains("chainId") && u64(call.at("chainId")) != h.chain_id)
+                    throw RpcError(-32000, "wrong chain id");
                 auto gas = std::min<uint64_t>(remaining, h.gas_limit);
-                if (h.rev >= Revision::OSAKA)
+                if (h.rev >= Revision::OSAKA && !rules.bogota)
                     gas = std::min<uint64_t>(gas, MAX_TX_GAS_LIMIT);
                 if (call.contains("gas"))
                     gas = std::min(gas, u64(call.at("gas")));
-                tx.gas_limit = int64_t(gas);
+                if (rules.bogota && (call.contains("frames") || call.contains("maxFee") ||
+                                     (call.contains("nonceKeys") && !call.at("nonceKeys").empty()) ||
+                                     (call.contains("type") && u64(call.at("type")) == 6))) {
+                    if (db.chain.legacy_queues)
+                        throw RpcError(-32000, "frames require Hegota devnet 1");
+                    wire = frame_envelope(call, h, world, false);
+                    tx = decode_trace_tx(wire, h, true);
+                    require(uint64_t(tx.gas_limit) <= gas, "frame budgets exceed call gas limit");
+                } else {
+                    tx = parse_call(call, h, world, false);
+                    if (!tx.max_gas_price && !tx.max_priority_gas_price)
+                        h.base_fee = 0;
+                    tx.gas_limit = int64_t(gas);
+                }
             }
             if (uint64_t(tx.gas_limit) > remaining)
                 throw RpcError(-32000, "trace calls exceed gas budget");
             if (many)
                 opts.remaining_gas = &remaining;
-            return trace_tx(world, h, history, tx, rules.blob, trace_config, many, nullptr, {}, 0,
-                            {.parity = &opts});
+            return run_trace(store, world, history, h, rules, tx, wire, wire.empty() ? &call : nullptr,
+                             opts, many);
         };
         if (!many)
             return TraceBudget::finish(run(args));

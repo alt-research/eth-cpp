@@ -581,6 +581,138 @@ def test_precompile_dispatch(rpc):
     assert rpc("eth_call", moved, "latest") == "0x"
 
 
+def test_parity(binary):
+    history = "0x0000f90827f1c53a10cb7a02335b175320002935"
+    counter = "0x" + "c1" * 20
+    reverter = "0x" + "c2" * 20
+    spec = genesis()
+    # A block-start system call increments slot zero. A read with no data
+    # returns its value, making missing or repeated system calls observable.
+    spec["alloc"][history] = {"balance": "0x0",
+                              "code": "0x3615600d575f546001015f55005b5f545f5260205ff3"}
+    spec["alloc"][LOG_CONTRACT]["code"] = "0x60205f5f5f73" + history[2:] + "5afa5060205ff3"
+    spec["alloc"][counter] = {"balance": "0x0", "code": "0x5f54600101805f555f5260205ff3"}
+    spec["alloc"][reverter] = {"balance": "0x0", "code": "0x60015f555f5ffd"}
+    flags = ["trace", "stateDiff"]
+    raws = [raw for _, raw in LOG_CALLS]
+    word = lambda n: f"0x{n:064x}"
+    with tempfile.TemporaryDirectory() as root:
+        root = Path(root)
+        with start(root, binary, spec, keep_alive=True) as rpc:
+            genesis_hash = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            first = install(rpc, genesis_hash, attrs(1, []))
+            assert rpc("eth_getStorageAt", history, ZERO, "latest") == word(1)
+            raw = rpc("trace_rawTransaction", raws[0], flags)
+            assert raw["output"] == word(1)
+            assert raw["trace"][1]["action"]["to"] == history
+            assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x0"
+
+            fork = attrs(3, [])
+            alternate = build(rpc, first["hash"], fork)
+            assert payload(rpc, alternate, [])["status"] == "VALID"
+            sibling = alternate["executionPayload"]["blockHash"]
+            block = install(rpc, first["hash"], attrs(2, raws))
+            txs = block["transactions"]
+            assert len(txs) == 2
+            rows = rpc("trace_block", "latest")
+            assert rows == rpc("trace_filter", {"fromBlock": "0x1", "toBlock": "0x2"})
+            assert len(rows) == 4 and [r["traceAddress"] for r in rows] == [[], [0], [], [0]]
+            assert rpc("trace_filter", {"toAddress": [history]}) == rows[1::2]
+            results = rpc("trace_replayBlockTransactions", "latest", flags)
+            assert [r["transactionHash"] for r in results] == txs
+            assert [r["output"] for r in results] == [word(2), word(2)]
+            for i, txid in enumerate(txs):
+                expected = rows[2 * i:2 * i + 2]
+                debug = rpc("debug_traceTransaction", txid, {"tracer": "flatCallTracer"})
+                assert expected == debug == rpc("trace_transaction", txid)
+                assert rpc("trace_get", txid, ["0x0"]) == expected[1]
+                replay = rpc("trace_replayTransaction", txid, flags)
+                assert replay == results[i]
+                receipt = rpc("eth_getTransactionReceipt", txid)
+                assert expected[0]["result"]["gasUsed"] == receipt["gasUsed"]
+                sender = receipt["from"]
+                sender_diff = replay["stateDiff"][sender]
+                assert sender_diff["nonce"] == {"*": {"from": "0x0", "to": "0x1"}}
+                balance = sender_diff["balance"]["*"]
+                assert int(balance["from"], 16) - int(balance["to"], 16) == (
+                    int(receipt["gasUsed"], 16) * int(receipt["effectiveGasPrice"], 16))
+            assert rpc("eth_getStorageAt", history, ZERO, "latest") == word(2)
+            rpc("trace_rawTransaction", raws[0], flags, error=-32000)
+            tx = {"from": SENDER, "to": counter, "gas": "0x30000"}
+            one = rpc("trace_call", tx, flags)
+            sequence = rpc("trace_callMany", [[tx, flags], [tx, flags]], "latest")
+            assert sequence[0] == one and one["output"] == word(1)
+            assert sequence[1]["output"] == word(2)
+            assert sequence[1]["stateDiff"][counter]["storage"][ZERO] == {
+                "*": {"from": word(1), "to": word(2)}}
+            assert sequence[1]["stateDiff"][SENDER]["nonce"] == {
+                "*": {"from": "0x2", "to": "0x3"}}
+            assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x1"
+            assert rpc("eth_getStorageAt", counter, ZERO, "latest") == ZERO
+            # The reverted call still consumes its nonce. Its slot edit and
+            # value transfer are absent from the next transaction's pre-state.
+            reverted, following = rpc("trace_callMany", [
+                [dict(tx, to=reverter, value="0x1"), flags], [tx, flags]])
+            assert reverted["trace"][0]["error"] == "Reverted"
+            assert reverter not in reverted["stateDiff"]
+            assert reverted["stateDiff"][SENDER]["balance"] == "="
+            assert following["stateDiff"][SENDER]["nonce"]["*"]["from"] == "0x2"
+            assert following["output"] == word(1)
+            assert rpc("eth_getStorageAt", reverter, ZERO, "latest") == ZERO
+            rpc("trace_call", dict(tx, chainId="0x1"), flags, error=-32000)
+            for method, params in (("trace_call", [tx, ["vmTrace"]]),
+                                   ("trace_replayTransaction", [txs[0], ["vmTrace"]]),
+                                   ("trace_callMany", [[[tx, flags], [tx, ["vmTrace"]]]])):
+                assert "vmTrace unavailable" in rpc(method, *params, error=-32000)["message"]
+            assert rpc("trace_call", tx, flags) == one
+
+            rpc("engine_forkchoiceUpdatedV5", fc(sibling), None)
+            assert rpc("trace_block", "latest") == [] and rpc("trace_transaction", txs[0]) is None
+            rpc("trace_replayBlockTransactions", "latest", ["vmTrace"], error=-32000)
+            assert rpc("trace_filter", {"blockHash": block["hash"]}) == rows
+            assert rpc("trace_rawTransaction", raws[0], flags)["output"] == word(2)
+            rpc("engine_forkchoiceUpdatedV5", fc(block["hash"]), None)
+            assert rpc("trace_replayBlockTransactions", "latest", flags) == results
+
+        with patch.dict(os.environ, ETHCPP_TRACE_BYTES="128", ETHCPP_RPC_GAS_CAP="40000"):
+            with start(root, binary, spec, keep_alive=True) as rpc:
+                err = rpc("trace_replayTransaction", txs[0], flags, error=-32000)
+                assert "response budget" in err["message"]
+                assert "gas budget" in rpc("trace_rawTransaction", raws[0], flags, error=-32000)["message"]
+                assert rpc("eth_blockNumber") == "0x2"
+
+
+def check_parity_frame(rpc, tx_id, call, raw, receipt, parent):
+    flags = ["trace", "stateDiff"]
+    prior = rpc("eth_getBlockByNumber", "0x3", False)
+    current = rpc("eth_getBlockByHash", parent, False)
+    assert rpc("trace_call", call, flags, "0x3") == raw
+    assert rpc("trace_callMany", [[call, flags]], "0x3") == [raw]
+    replay = rpc("trace_replayTransaction", tx_id, flags)
+    assert rpc("trace_replayBlockTransactions", "latest", flags) == [replay]
+    assert replay["trace"] == raw["trace"] and replay["output"] == raw["output"]
+    rows = rpc("trace_transaction", tx_id)
+    assert rows == rpc("debug_traceTransaction", tx_id, {"tracer": "flatCallTracer"})
+    assert rows == rpc("trace_block", "latest") == rpc("trace_filter", {"blockHash": parent})
+    assert rpc("trace_get", tx_id, []) == rows[0]
+    assert rows[0]["action"]["gas"] == call["gas"]
+    assert rows[0]["result"]["gasUsed"] == receipt["gasUsed"]
+    queue = "0x8874c93c00294137fc7f76089058d1cdf40a8483"
+    assert replay["stateDiff"][queue]["storage"]
+    assert replay["stateDiff"][queue] == raw["stateDiff"][queue]
+    # The trace on the previous head uses that head's base fee. Historical
+    # replay uses the imported block's base fee and real fee recipient.
+    for item, block in ((raw, prior), (replay, current)):
+        sender = item["stateDiff"][call["from"]]
+        assert sender["nonce"] == {"*": {"from": "0x0", "to": "0x1"}}
+        balance = sender["balance"]["*"]
+        paid = int(balance["from"], 16) - int(balance["to"], 16)
+        price = int(block["baseFeePerGas"], 16) + int(call["maxPriorityFeePerGas"], 16)
+        deposit = int(item["stateDiff"][queue]["balance"]["*"]["to"], 16)
+        assert paid == deposit + price * int(receipt["gasUsed"], 16)
+    assert rpc("eth_getTransactionCount", call["from"], "latest") == "0x1"
+
+
 def test_frame(root, binary, source):
     # Read the original signed EIP-8141 frame and devnet-1 genesis directly.
     fixtures = source / "bin/client/tests"
@@ -590,7 +722,7 @@ def test_frame(root, binary, source):
         return "".join(raw.replace("\\", "").split())
 
     initial = json.loads((fixtures / "genesis-1.json").read_text())
-    with start(root, binary, initial) as rpc:
+    with start(root, binary, initial, keep_alive=True) as rpc:
         parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         for slot in range(1, 5):
             a = attrs(slot, [])
@@ -606,6 +738,8 @@ def test_frame(root, binary, source):
                 parent = block["executionPayload"]["blockHash"]
             else:
                 if slot == 4:
+                    raw_trace = rpc("trace_rawTransaction", constant("KEY_REQUEST"),
+                                    ["trace", "stateDiff"])
                     tx_id = rpc("eth_sendRawTransaction", constant("KEY_REQUEST"))
                     assert tx_id == constant("KEY_REQUEST_HASH")
                 block = install(rpc, parent, a)
@@ -616,6 +750,9 @@ def test_frame(root, binary, source):
         tx = rpc("eth_getTransactionByHash", tx_id)
         call = {key: tx[key] for key in
                 ["type", "nonce", "from", "gas", "frames", "maxFee", "maxPriorityFeePerGas"]}
+        check_parity_frame(rpc, tx_id, call, raw_trace, receipt, parent)
+        rpc("trace_rawTransaction", constant("KEY_REQUEST"), ["trace"], error=-32000)
+        rpc("trace_call", dict(call, gas="0x5208"), ["trace"], "0x3", error=-32602)
         for opts in [dict(tracer="callTracer", tracerConfig={"withLog": True}), {},
                      dict(tracer="prestateTracer", tracerConfig={"diffMode": True})]:
             trace = rpc("debug_traceTransaction", tx_id, opts)
@@ -694,6 +831,8 @@ if __name__ == "__main__":
         print("Bogota simulation base fees, refunds and request gas cap passed")
         test_step_limits(args.binary)
         print("Bogota trace timeouts, step limits, response sizes and recovery passed")
+    test_parity(args.binary)
+    print("Bogota Parity system calls, gas, storage, sibling reorg and limits passed")
     if args.rattle:
         with tempfile.TemporaryDirectory() as root:
             test_frame(Path(root), args.binary, args.rattle)

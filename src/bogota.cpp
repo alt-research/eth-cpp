@@ -20,7 +20,8 @@ enum class Mode : uint8_t {
     Trace,
     Prefix,
     Simulate,
-    AccessList
+    AccessList,
+    Parity
 };
 struct Call {
     void *context;
@@ -279,7 +280,7 @@ struct Context {
                         rpc.size()};
         auto raw = b.encode();
         auto status = bogota_execute(&call, raw.data(), raw.size());
-        if (mode == Mode::Trace || mode == Mode::Prefix)
+        if (mode == Mode::Trace || mode == Mode::Prefix || mode == Mode::Parity)
             TraceBudget::check();
         if (failure)
             std::rethrow_exception(failure);
@@ -471,6 +472,47 @@ void replay_bogota_prefix(Store &store, const Hash &root, World &world, History 
     ctx.run(block, bp, Mode::Prefix, std::to_string(TraceBudget::remaining_ns()));
     history.check();
     world.apply(ctx.updates);
+}
+
+// The caller supplies the exact transaction pre-state. Return changes from
+// the same LEVM execution that produced the call tree, before advancing a
+// private chain of calls. No block finalization or persistent storage writes.
+std::pair<Json, StateDiff> trace_bogota_item(Store &store, History &history, const Hash &root,
+                                             const Header &h, const BlobParams &bp, View raw,
+                                             Json call) {
+    Block block;
+    block.h = h;
+    Json args = {{"options", {{"tracer", "callTracer"}}}, {"maxBytes", TraceBudget::response_limit()}};
+    if (!raw.empty()) {
+        block.txs.emplace_back(raw);
+        args["index"] = 0;
+    } else {
+        if (!call.contains("to"))
+            call["to"] = nullptr;
+        if (call.contains("input") && call.contains("data")) {
+            require(call.at("input") == call.at("data"), "ambiguous call input");
+            call.erase("data");
+        }
+        if (call.contains("authorizationList"))
+            bogota_authorizations(call.at("authorizationList"), false);
+        args["call"] = std::move(call);
+    }
+    Context ctx(store, history, root);
+    try {
+        args["timeoutNanos"] = TraceBudget::remaining_ns();
+        ctx.run(block, bp, Mode::Parity, args.dump());
+    } catch (const Invalid &e) {
+        history.check();
+        if (std::string_view(e.what()).find("trace output limit") != std::string_view::npos)
+            throw RpcError(-32000, "trace exceeds response budget");
+        throw RpcError(-32000, e.what());
+    }
+    history.check();
+    if (ctx.traces.size() != 1)
+        throw Missing("incomplete LEVM trace");
+    auto &tree = ctx.traces.at(0);
+    visit_calls(tree, h.rev, nullptr);
+    return {std::move(tree), std::move(ctx.updates)};
 }
 
 Json trace_bogota(Store &store, History &history, const Hash &root, const Block &block,

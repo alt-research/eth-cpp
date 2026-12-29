@@ -98,12 +98,15 @@ pub struct Call {
     fraction: u64,
     deposit: [u8; 20],
     // Matches Mode in src/bogota.cpp. From zero: block, state case, pool
-    // prefix, call, estimate, trace, replay prefix, simulation, access list.
+    // prefix, call, estimate, trace, replay prefix, simulation, access list,
+    // then a single Parity trace against an already positioned state.
     mode: u8,
     rpc: *const u8,
     rpc_len: usize,
 }
 impl Call {
+    const PARITY: u8 = 9;
+
     fn send(&self, kind: u32, data: &[u8]) {
         (self.emit)(self.context, kind, data.as_ptr(), data.len())
     }
@@ -135,6 +138,10 @@ impl Call {
         let block = Block::decode(raw)?;
         if self.mode == 5 {
             return self.trace(&mut vm, &block);
+        }
+        if self.mode == Self::PARITY {
+            self.trace(&mut vm, &block)?;
+            return self.emit_updates(&mut vm);
         }
         if self.mode == 8 {
             use ethrex_common::types::GenericTransaction;
@@ -352,6 +359,10 @@ impl Call {
             }
             self.send(8, &value.to_big_endian());
         }
+        self.emit_updates(&mut vm)
+    }
+
+    fn emit_updates(&self, vm: &mut Evm) -> Result<(), Box<dyn std::error::Error>> {
         for a in vm.get_state_transitions()? {
             // Fixed-width big-endian fields, followed by zero or more slot/value pairs.
             let mut buf = Vec::with_capacity(94 + 64 * a.added_storage.len());

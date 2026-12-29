@@ -74,12 +74,37 @@ std::optional<std::string> unpack_revert(View);
 std::string revert_reason(View);
 size_t replay_prefix(World &, const Header &, History &, const BlobParams &, std::span<const bytes>);
 const char *bogota_opcode(uint8_t);
+// eth_call and eth_estimateGas allow a simulated origin that is a contract.
+// Only admission sees the account without code. During execution EXTCODE*
+// and calls back to the sender must still see the original code and storage.
+struct CallValidation final : StateView {
+    const StateView &state;
+    Address origin;
+    CallValidation(const StateView &state, Address sender) : state(state), origin(sender) {}
+    std::optional<Account> get_account(const Address &addr) const noexcept override {
+        auto result = state.get_account(addr);
+        if (result && addr == origin)
+            result->code_hash = evmone::state::Account::EMPTY_CODE_HASH;
+        return result;
+    }
+    bytes get_account_code(const Address &addr) const noexcept override {
+        return state.get_account_code(addr);
+    }
+    Bytes32 get_storage(const Address &addr, const Bytes32 &slot) const noexcept override {
+        return state.get_storage(addr, slot);
+    }
+};
+
 struct ParityOptions {
     bool trace = false, state_diff = false, located = false, vm_trace = false;
     uint64_t *remaining_gas = nullptr;
 };
 Json parity_result(World &, const Header &, const Hash &, size_t, const ParityOptions &,
-                   const TransactionReceipt &, Json);
+                   const StateDiff &, uint64_t, Json);
+#ifdef ETHCPP_BOGOTA
+std::pair<Json, StateDiff> trace_bogota_item(Store &, History &, const Hash &, const Header &,
+                                             const BlobParams &, View, Json);
+#endif
 struct TraceExecution {
     bool bogota = false;
     View frame{};

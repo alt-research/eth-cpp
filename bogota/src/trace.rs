@@ -70,7 +70,9 @@ impl Call {
             });
             if let Some((end, _)) = last {
                 let mut vm = vm.clone();
-                vm.rerun_block_with_cancel(block, Some(0), Some(cancel))?;
+                if self.mode != Self::PARITY {
+                    vm.rerun_block_with_cancel(block, Some(0), Some(cancel))?;
+                }
                 for (i, tx) in txs.iter().enumerate().take(end + 1) {
                     if cancel() {
                         return Err("execution timeout".into());
@@ -124,7 +126,14 @@ impl Call {
         };
         let mut buffer = TraceBuffer {
             bytes: Vec::new(),
-            remaining: 32usize << 20,
+            remaining: if self.mode == Self::PARITY {
+                args["maxBytes"]
+                    .as_u64()
+                    .ok_or("missing trace budget")?
+                    .min(32 << 20) as usize
+            } else {
+                32usize << 20
+            },
         };
         let call_result = |i: usize,
                            frames: ethrex_common::tracing::CallTrace|
@@ -158,7 +167,10 @@ impl Call {
             block.body.transactions.len()
         };
         let mut log_base = 0;
-        if call.is_none() {
+        // Parity starts at the actual transaction pre-state, including the
+        // block-start system calls for historical replays. A raw transaction
+        // or call sequence instead starts at the selected post-state.
+        if call.is_none() && self.mode != Self::PARITY {
             // Replay the pre-block system calls and any preceding transactions
             // against the parent trie. Never consume the target's post-state.
             vm.rerun_block_with_cancel(block, Some(0), Some(&cancel))?;

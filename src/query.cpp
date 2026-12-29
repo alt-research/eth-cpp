@@ -4,35 +4,12 @@
 #include "bogota.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
-#ifndef ETHCPP_BOGOTA
 #include "frame.hpp"
-#endif
 #include <test/state/precompiles.hpp>
 #include <set>
 #include <simdjson.h>
 namespace eth {
 namespace {
-// eth_call and eth_estimateGas allow a simulated origin that is a contract.
-// Only admission sees the account without code. During execution EXTCODE*
-// and calls back to the sender must still see the original code and storage.
-struct CallValidation final : StateView {
-    const StateView &state;
-    Address origin;
-    CallValidation(const StateView &state, Address sender) : state(state), origin(sender) {}
-    std::optional<Account> get_account(const Address &addr) const noexcept override {
-        auto result = state.get_account(addr);
-        if (result && addr == origin)
-            result->code_hash = evmone::state::Account::EMPTY_CODE_HASH;
-        return result;
-    }
-    bytes get_account_code(const Address &addr) const noexcept override {
-        return state.get_account_code(addr);
-    }
-    Bytes32 get_storage(const Address &addr, const Bytes32 &slot) const noexcept override {
-        return state.get_storage(addr, slot);
-    }
-};
-
 Json nodes(const std::vector<bytes> &path) {
     auto out = Json::array();
     for (auto &raw : path)
@@ -185,7 +162,6 @@ Address created(const Transaction &tx) {
     return fixed<Address>({hash.bytes + 12, 20});
 }
 } // namespace
-#ifndef ETHCPP_BOGOTA
 // A type-6 call carries its own approval program. Preserve every signed
 // field, run normal proof verification, and discard the resulting state.
 bytes frame_envelope(const Json &call, Header &h, World &state, bool strict) {
@@ -239,6 +215,7 @@ bytes frame_envelope(const Json &call, Header &h, World &state, bool strict) {
            list(rlp::encode(h.chain_id) + list({}) + rlp::encode(nonce) + rlp::encode(sender) +
                 list(frames) + rlp::encode_tuple(fee, amount("maxPriorityFeePerGas")) + list(hashes));
 }
+#ifndef ETHCPP_BOGOTA
 namespace {
 Json frame_call(const Json &call, Header &h, World &state, History &history, const BlobParams &blob,
                 uint64_t limit, bool estimate, bool access, const Json *trace) {

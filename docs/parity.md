@@ -35,13 +35,26 @@ Use either a single `blockHash` or an inclusive range of up to 1,024 blocks. Eac
 
 Choose up to three entries in the types array. The response includes `output`, `trace`, `stateDiff` and `vmTrace`. An unrequested trace array is empty and the other unrequested components are `null`. Replays include `transactionHash`. Batch methods return one result per transaction.
 
-* `trace` returns flattened call, creation and self-destruct frames. Root gas excludes intrinsic transaction charges. Ordinary calls report execution cost before refunds.
+* `trace` returns flattened call, creation and self-destruct frames. Before Bogota, root gas excludes intrinsic transaction charges and ordinary calls report execution cost before refunds.
 * `stateDiff` compares accounts before and after each execution. It uses `+` for creations, `-` for deletions, `*` for changes and `=` for unchanged fields. Storage reports modified keys. A deleted account does not enumerate its old storage trie.
 * `vmTrace` records executed bytecode, opcode costs, remaining gas, stack outputs, affected memory windows, storage writes and nested execution. It omits implicit end-of-code padding. The recorder limits a transaction to 100,000 instructions and 128 nested execution frames.
 
 Calls start from the selected block's post-state, defaulting to `latest`. A raw transaction executes against `latest` with ordinary transaction validation. Up to 1,024 calls in a sequence share a private working state and the configured RPC gas budget. Each successful transition advances that state for the next call. All changes are discarded at the end of the request, including on errors.
 
-Historical replay requires the retained block body and parent state for transaction execution. It applies block-start system calls and replays earlier transactions once. The methods share a five-second request deadline and the existing trace response limit, normally 32 MiB. Bogota execution is currently unsupported by these methods. Use the separate [debug tracing interface](tracing.md) where applicable.
+Historical replay requires the retained block body and parent state for transaction execution. It applies block-start system calls and replays earlier transactions once. The methods share a five-second request deadline and the existing trace response limit, normally 32 MiB.
+
+## Bogota execution
+
+The nine methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. A Parity `vmTrace` cannot describe the separate frame boundaries and state gas. Requests for that component on Bogota return `-32000`.
+
+Historical replay runs the system calls at the start of the selected block and advances from the parent state through the requested transaction. `trace_call`, `trace_callMany` and `trace_rawTransaction` start at a block's post-state without running system calls again. A raw transaction traced at the head before inclusion can have a different fee debit from historical replay because the base fee or fee recipient may change in the next block.
+
+The signed [eth-rattle KEY_REQUEST](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/bin/client/tests/engine.rs) regression checks the transaction, receipt, queue storage and fee changes in both execution configurations. With the pinned checkout available locally, run the command for your build.
+
+```sh
+ETHCPP_NATIVE_BOGOTA=1 python3 tests/bogota_tracing.py build-native/eth-cpp --backend native --rattle .cache/refs/eth-rattle
+python3 tests/bogota_tracing.py build-levm/eth-cpp --backend levm --rattle .cache/refs/eth-rattle
+```
 
 ## Reproduce the upstream comparison
 
