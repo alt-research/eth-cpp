@@ -14,6 +14,13 @@ struct Chain {
     std::optional<Rules> fixed_rules;
     std::optional<Rules> later_rules;
     bool orbit_devnet_1 = false;
+    // Opt-in historical fixture schedules only. A live post-Merge chain
+    // cannot silently enable PoW imports.
+    std::vector<std::pair<uint64_t, Revision>> schedule{};
+    std::optional<uint64_t> bogota{};
+    bool legacy_queues = false;
+    void test_schedule(const Json &config);
+    Revision revision(uint64_t time, uint64_t number) const;
     Rules at(uint64_t time) const;
     static Chain network(std::string_view name);
     static Chain from_config(const Json &, bool orbit_test = false);

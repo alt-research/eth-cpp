@@ -12,6 +12,10 @@ int run(int argc, char **argv) {
     if (argc < 2)
         throw Invalid("use replay, sync, audit, orbit, fixtures or serve");
     std::string cmd = argv[1];
+    if (cmd == "rpc-fixtures") {
+        require(argc == 4, "usage: eth-cpp rpc-fixtures GENESIS CHAIN.rlp");
+        return rpc_fixtures(argv[2], argv[3]);
+    }
     if (cmd == "audit") {
         require(argc == 4, "usage: eth-cpp audit DB GENESIS");
         return audit_orbit(argv[2], argv[3]);

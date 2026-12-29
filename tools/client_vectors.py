@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Run checked-in EVM vectors from the reference clients against eth-c++."""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+OPS = dict(add=1, mul=2, sub=3, div=4, sdiv=5, mod=6, smod=7, exp=10, signext=11,
+           lt=16, gt=17, slt=18, sgt=19, eq=20, **{"and": 22, "or": 23}, xor=24,
+           byte=26, shl=27, shr=28, sar=29)
+PRE = {
+    "ecrecover": 1, "sha256": 2, "ripemd160": 3, "identity": 4, "modexp": 5, "bn256add": 6,
+    "bn256scalarmul": 7, "bn256mul": 7, "bn256pairing": 8, "pairing": 8, "blake2f": 9,
+    "pointevaluation": 10, "blsg1add": 11, "blsg1mul": 12, "blsg1multiexp": 12,
+    "blsg2add": 13, "blsg2mul": 14, "blsg2multiexp": 14, "blspairing": 15, "blsmapg1": 16,
+    "blsmapg2": 17, "p256verify": 256, "add_g1": 11, "mul_g1": 12, "multiexp_g1": 12,
+    "msm_g1": 12, "add_g2": 13, "mul_g2": 14, "multiexp_g2": 14, "msm_g2": 14,
+    "pairing_check": 15, "map_fp_to_g1": 16, "map_fp2_to_g2": 17,
+}
+SUITES = ["go-ethereum/core/vm/testdata", "erigon/execution/vm/testdata",
+          "nethermind/src/Nethermind/Nethermind.Evm.Test/PrecompileVectors/Bls",
+          "ethereumjs-monorepo/packages/evm/test/precompiles/bls",
+          "nimbus-eth1/tests/fixtures/PrecompileTests", "eth2030/pkg/core/vm/testdata"]
+
+
+def testcases(p):
+    text = p.read_text()
+    if p.name == "P256Verify.json" and p.parent.name == "eest":
+        # The Nimbus fixture has a trailing comma after the last object.
+        text = re.sub(r"}[,]\s*]", "}]", text)
+    obj = json.loads(text)
+    name = p.stem.lower()
+    if name.startswith("testcases_"):
+        opcode = OPS[name[10:]]
+        for row in obj:
+            code = "7f" + row["X"].zfill(64) + "7f" + row["Y"].zfill(64) + f"{opcode:02x}60005260206000f3"
+            yield dict(input=code, output=row["Expected"].zfill(64), address=0, fork="osaka")
+        return
+    if name.startswith("modexp") or name.startswith("fail-modexp"):
+        rev = "osaka" if "7883" in name or "7823" in name else "berlin" if "2565" in name else "byzantium"
+        name = "modexp"
+    else:
+        rev = "osaka"
+    name = name.removeprefix("fail-").split("-eip")[0].removesuffix("_bls").replace("bn254", "bn256")
+    name = name.removesuffix("_istanbul")
+    address = PRE[name]
+    if isinstance(obj, dict):
+        rev = obj["fork"].lower()
+        obj = obj["data"]
+    for row in obj:
+        vector = dict(input=row["Input"], output=None if "ExpectedError" in row else row["Expected"],
+                      address=address, fork=rev)
+        if "Gas" in row:
+            vector["gas"] = row["Gas"]
+        yield vector
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("runner", type=Path)
+    p.add_argument("--refs", type=Path, default=Path(".cache/refs"))
+    args = p.parse_args()
+    total = Counter()
+    files = Counter()
+    rows = []
+    for suite in SUITES:
+        base = args.refs / suite
+        source = suite.split("/")[0]
+        paths = sorted(base.glob("testcases_*.json")) + sorted((base / "precompiles").glob("*.json"))
+        if not paths:
+            paths = sorted(base.rglob("*.json"))
+        if not paths:
+            raise ValueError(f"missing {suite}")
+        for path in paths:
+            name = str(path.relative_to(args.refs))
+            if path.is_symlink() and source == "eth2030":
+                # ETH2030's copies link to a nested Geth checkout. Use the
+                # pinned Geth files and report the duplicated coverage.
+                path = args.refs / "go-ethereum/core/vm/testdata" / path.relative_to(base)
+            for i, row in enumerate(testcases(path)):
+                for field in ["input", "output"]:
+                    if row[field] is not None:
+                        row[field] = row[field].removeprefix("0x")
+                rows.append(json.dumps(dict(row, id=f"{name}:{i}")))
+                total[source] += 1
+            files[source] += 1
+    result = subprocess.run([args.runner.resolve()], input="\n".join(rows) + "\n", text=True,
+                            stdout=subprocess.PIPE)
+    if result.returncode not in (0, 1):
+        raise RuntimeError(f"runner exited {result.returncode}")
+    failures = result.stdout.splitlines()
+    failed = Counter(line.split("/")[0] for line in failures)
+    print(json.dumps({k: dict(files=files[k], passed=v-failed[k], failed=failed[k])
+                      for k, v in total.items()}, indent=2))
+    if failures:
+        print("\n".join(failures), file=sys.stderr)
+    return result.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

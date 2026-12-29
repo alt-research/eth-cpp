@@ -328,9 +328,6 @@ pub unsafe extern "C" fn bogota_frame(
         };
         tx.validate_static_constraints().ok()?;
         if admission != 0 {
-            if !tx.blob_versioned_hashes.is_empty() {
-                return None;
-            }
             tx.validation_prefix().ok()?;
         }
         let price = tx

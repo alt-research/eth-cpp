@@ -1,6 +1,8 @@
 #include "node.hpp"
 #include "bogota.hpp"
 #include "interpreter.hpp"
+#include <test/state/precompiles.hpp>
+#include <set>
 namespace eth {
 namespace {
 Json nodes(const std::vector<bytes> &path) {
@@ -29,33 +31,87 @@ Json Node::witness(const Hash &hash) {
     return {{"headers", std::move(headers)}, {"codes", std::move(codes)}, {"state", std::move(state)}};
 }
 Json Node::proof(const Json &args) {
-    require(args.size() == 3 && args.at(1).is_array() && args.at(1).size() <= 1024,
+    require((args.size() == 2 || args.size() == 3) && args.at(1).is_array() && args.at(1).size() <= 1024,
             "expected address, slots and block");
     auto address = field<Address>(args.at(0));
-    auto hash = resolve_tag(args.at(2));
+    auto hash = args.size() == 2 ? db.tag("latest") : resolve_tag(args.at(2));
     if (!db.has(hash))
         throw RpcError(-32001, "Unknown block");
     auto store = db.state();
     std::vector<bytes> path;
-    auto account = read_account(store, db.header(hash).state_root, address, &path).value_or(Record{});
+    auto record = read_account(store, db.header(hash).state_root, address, &path);
+    auto account = record.value_or(Record{});
     Json response = {{"address", hex_data(address)},
                      {"balance", qty(account.info.balance)},
                      {"nonce", qty(account.info.nonce)},
-                     {"storageHash", hex_data(account.storage)},
-                     {"codeHash", hex_data(account.info.code_hash)},
+                     {"storageHash", hex_data(record ? account.storage : Hash{})},
+                     {"codeHash", hex_data(record ? account.info.code_hash : Hash{})},
                      {"accountProof", nodes(path)},
                      {"storageProof", Json::array()}};
     for (auto &slot : args.at(1)) {
         path.clear();
-        auto key = intx::be::store<Bytes32>(quantity(slot));
+        auto &raw = str(slot);
+        require(raw.starts_with("0x") && raw.size() <= 66, "invalid storage key");
+        auto n = raw == "0x" ? uint256{} : quantity(slot);
+        auto key = intx::be::store<Bytes32>(n);
         auto value = read_slot(store, account.storage, key, &path);
-        response["storageProof"].push_back({{"key", hex_data(key)},
+        response["storageProof"].push_back({{"key", raw.size() >= 65 ? hex_data(key) : qty(n)},
                                             {"value", qty(intx::be::load<uint256>(value))},
                                             {"proof", nodes(path)}});
     }
     return response;
 }
-Json Node::simulate(const Json &args, bool estimate) {
+namespace {
+std::string revert_reason(View data) {
+    std::string text = "execution reverted";
+    if (data.size() >= 68 && intx::be::unsafe::load<uint32_t>(data.data()) == 0x08c379a0 &&
+        intx::be::unsafe::load<uint256>(data.data() + 4) == 32) {
+        auto size = intx::be::unsafe::load<uint256>(data.data() + 36);
+        if (size <= data.size() - 68 && size <= 4096) {
+            auto msg = data.substr(68, size_t(size));
+            if (std::all_of(msg.begin(), msg.end(), [](uint8_t c) { return c >= 32 && c < 127; }))
+                text += ": " + std::string(reinterpret_cast<const char *>(msg.data()), msg.size());
+        }
+    }
+    return text;
+}
+
+// Record reads at the state boundary, including reads from reverted frames.
+// All callbacks crossing EVMC remain noexcept.
+struct AccessRecorder final : StateView {
+    World &base;
+    mutable std::map<Address, std::set<Bytes32>> touched;
+    mutable std::exception_ptr failure;
+    explicit AccessRecorder(World &state) : base(state) {}
+    void note(const Address &a, const Bytes32 *slot = nullptr) const noexcept {
+        try {
+            auto &keys = touched[a];
+            if (slot)
+                keys.insert(*slot);
+        } catch (...) {
+            failure = std::current_exception();
+        }
+    }
+    std::optional<Account> get_account(const Address &a) const noexcept override {
+        note(a);
+        return base.get_account(a);
+    }
+    bytes get_account_code(const Address &a) const noexcept override {
+        note(a);
+        return base.get_account_code(a);
+    }
+    Bytes32 get_storage(const Address &a, const Bytes32 &k) const noexcept override {
+        note(a, &k);
+        return base.get_storage(a, k);
+    }
+};
+Address created(const Transaction &tx) {
+    auto hash = digest(rlp::encode_tuple(tx.sender, tx.nonce));
+    return fixed<Address>({hash.bytes + 12, 20});
+}
+} // namespace
+
+Json Node::simulate(const Json &args, bool estimate, bool access_list) {
     require(!args.empty() && args.size() <= 2 && args.at(0).is_object(),
             "expected call and optional block");
     const auto &call = args.at(0);
@@ -73,7 +129,9 @@ Json Node::simulate(const Json &args, bool estimate) {
 #endif
         require(k == "from" || k == "to" || k == "gas" || k == "value" || k == "input" || k == "data" ||
                     k == "nonce" || k == "chainId" || k == "gasPrice" || k == "maxFeePerGas" ||
-                    k == "maxPriorityFeePerGas" || k == "accessList",
+                    k == "maxPriorityFeePerGas" || k == "accessList" || k == "type" ||
+                    k == "maxFeePerBlobGas" || k == "blobVersionedHashes" ||
+                    k == "authorizationList",
                 "unsupported call field");
     }
     if (h.excess_blob_gas)
@@ -87,7 +145,43 @@ Json Node::simulate(const Json &args, bool estimate) {
     auto store = db.state();
     World state(store, h.state_root);
     Transaction tx{};
-    tx.type = Transaction::Type::eip1559;
+    // RPC calls infer the envelope from the supplied fields. A bare type
+    // hint alone does not introduce fees, authorizations, or blobs.
+    using T = Transaction::Type;
+    tx.type = h.rev >= Revision::LONDON ? T::eip1559 : T::legacy;
+    if (access_list && h.rev < Revision::BERLIN)
+        throw RpcError(-32000, "access lists unavailable before Berlin");
+    if (h.rev < Revision::LONDON && (call.contains("maxFeePerGas") ||
+                                      call.contains("maxPriorityFeePerGas")))
+        throw RpcError(-32000, "dynamic fees unavailable before London");
+    if (call.contains("accessList") || access_list)
+        tx.type = T::access_list;
+    if (call.contains("maxFeePerBlobGas") || call.contains("blobVersionedHashes")) {
+        if (h.rev < Revision::CANCUN || !call.contains("blobVersionedHashes") ||
+            call.at("blobVersionedHashes").empty())
+            throw RpcError(-32000, "invalid blob fields");
+        require(call.at("blobVersionedHashes").is_array(), "expected blob hashes");
+        tx.type = T::blob;
+        for (auto &entry : call.at("blobVersionedHashes"))
+            tx.blob_hashes.push_back(field<Hash>(entry));
+        tx.max_blob_gas_price = call.contains("maxFeePerBlobGas")
+                                    ? quantity(call.at("maxFeePerBlobGas")) : uint256{};
+        if (tx.max_blob_gas_price == 0)
+            h.blob_base_fee = 0;
+    }
+    if (call.contains("authorizationList")) {
+        if (h.rev < Revision::PRAGUE || tx.type == T::blob)
+            throw RpcError(-32000, "invalid authorization list");
+        tx.type = T::set_code;
+        require(call.at("authorizationList").is_array(), "expected authorizations");
+        for (auto &a : call.at("authorizationList")) {
+            auto parity = u64(a.at("yParity"));
+            require(parity <= 255, "invalid yParity");
+            tx.authorization_list.push_back({quantity(a.at("chainId")), field<Address>(a.at("address")),
+                                             u64(a.at("nonce")), uint8_t(parity),
+                                             quantity(a.at("r")), quantity(a.at("s"))});
+        }
+    }
     tx.chain_id = call.contains("chainId") ? u64(call.at("chainId")) : db.chain.id;
     if (call.contains("from"))
         tx.sender = field<Address>(call.at("from"));
@@ -95,7 +189,8 @@ Json Node::simulate(const Json &args, bool estimate) {
         tx.to = field<Address>(call.at("to"));
     auto account = state.get_account(tx.sender);
     state.check();
-    tx.nonce = call.contains("nonce") ? u64(call.at("nonce")) : (account ? account->nonce : 0);
+    // Simulations execute at the selected state, without pool nonce checks.
+    tx.nonce = account ? account->nonce : 0;
     if (call.contains("value"))
         tx.value = quantity(call.at("value"));
     if (call.contains("input"))
@@ -139,6 +234,51 @@ Json Node::simulate(const Json &args, bool estimate) {
             limit = uint64_t(affordable);
     }
     auto &[vm, context] = interpreter();
+    if (access_list) {
+        AccessRecorder trace(state);
+        auto to = tx.to.value_or(created(tx));
+        for (auto &[address, keys] : tx.access_list)
+            trace.touched[address].insert(keys.begin(), keys.end());
+        tx.gas_limit = limit;
+        for (size_t i = 0; i < 16; ++i) {
+            auto valid = validate_transaction(state, h, tx, h.rev, h.gas_limit, h.gas_limit,
+                                              max_blob_gas_per_block(rules.blob));
+            state.check();
+            if (auto e = std::get_if<std::error_code>(&valid))
+                throw RpcError(-32000, e->message());
+            auto result = transition(trace, h, history, tx, h.rev, vm, context,
+                                     std::get<TransactionProperties>(valid));
+            state.check();
+            history.check();
+            if (trace.failure)
+                std::rethrow_exception(trace.failure);
+            decltype(tx.access_list) next;
+            for (auto &[addr, keys] : trace.touched) {
+                if (keys.empty() && (addr == tx.sender || addr == to || addr == h.coinbase ||
+                                     is_precompile(h.rev, addr)))
+                    continue;
+                auto &entry = next.emplace_back();
+                entry.first = addr;
+                entry.second.assign(keys.begin(), keys.end());
+            }
+            if (next == tx.access_list) {
+                auto items = Json::array();
+                for (auto &[addr, keys] : next) {
+                    auto slots = Json::array();
+                    for (auto &key : keys)
+                        slots.push_back(hex_data(key));
+                    items.push_back({{"address", hex_data(addr)}, {"storageKeys", std::move(slots)}});
+                }
+                Json out{{"accessList", std::move(items)}, {"gasUsed", qty(result.gas_used)}};
+                if (result.status != EVMC_SUCCESS)
+                    out["error"] = result.status == EVMC_REVERT ? "execution reverted"
+                                                                : evmc_status_code_to_string(result.status);
+                return out;
+            }
+            tx.access_list = std::move(next);
+        }
+        throw RpcError(-32000, "access list did not stabilize");
+    }
     // Every trial starts at the identical root. Never apply the resulting diff.
     auto trial = [&](int64_t gas, bool mandatory) -> std::optional<bytes> {
 #ifdef ETHCPP_BOGOTA
@@ -153,7 +293,8 @@ Json Node::simulate(const Json &args, bool estimate) {
         }
 #endif
         tx.gas_limit = gas;
-        auto check = validate_transaction(state, h, tx, h.rev, h.gas_limit, h.gas_limit, 0);
+        auto check = validate_transaction(state, h, tx, h.rev, h.gas_limit, h.gas_limit,
+                                          max_blob_gas_per_block(rules.blob));
         state.check();
         if (auto e = std::get_if<std::error_code>(&check)) {
             if (mandatory)
@@ -164,12 +305,19 @@ Json Node::simulate(const Json &args, bool estimate) {
                                  std::get<TransactionProperties>(check));
         state.check();
         history.check();
-        if (result.status == EVMC_SUCCESS)
+        if (result.status == EVMC_SUCCESS) {
+            if (!tx.to && !estimate) {
+                auto addr = created(tx);
+                for (auto &entry : result.state_diff.modified_accounts)
+                    if (entry.addr == addr && entry.code)
+                        return std::move(*entry.code);
+            }
             return bytes{result.output};
+        }
         if (!mandatory)
             return {};
         if (result.status == EVMC_REVERT)
-            throw RpcError(3, "execution reverted", hex_data(result.output));
+            throw RpcError(3, revert_reason(result.output), hex_data(result.output));
         throw RpcError(-32000, evmc_status_code_to_string(result.status));
     };
     auto result = trial(limit, true);

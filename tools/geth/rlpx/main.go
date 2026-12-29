@@ -106,6 +106,24 @@ func relay(c *rlpx.Conn) error {
 		_, err := c.Write(code, payload)
 		return err
 	}
+	// Keep idle outbound gossip sessions alive even on quiet networks.
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(12 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				if send(2, []byte{0xc0}) != nil {
+					c.Close()
+					return
+				}
+			}
+		}
+	}()
 	go func() {
 		defer c.Close()
 		var hdr [5]byte

@@ -1,0 +1,128 @@
+#include "node.hpp"
+
+namespace eth {
+namespace {
+uint256 child_blob_fee(const Header &h, const BlobParams &bp) {
+    if (h.rev < Revision::CANCUN)
+        return 0;
+    auto excess = *h.excess_blob_gas;
+    auto current = compute_blob_gas_price(bp, excess);
+    auto next = calc_excess_blob_gas(h.rev, bp, *h.blob_gas_used, excess, h.base_fee, current);
+    return compute_blob_gas_price(bp, next);
+}
+
+uint256 tip(View raw, const Header &h) {
+#ifdef ETHCPP_BOGOTA
+    if (raw.front() == 6) {
+        auto info = frame_info(raw, &h);
+        return intx::be::load<uint256>(info.price) - h.base_fee;
+    }
+#endif
+    auto tx = decode_transaction(raw);
+    if (!tx || tx->max_gas_price < h.base_fee)
+        throw Missing("invalid fee in stored transaction");
+    return std::min(tx->max_priority_gas_price, tx->max_gas_price - h.base_fee);
+}
+
+// Receipt gas is the percentile weight, including on two-dimensional gas
+// forks where the header total can differ from the sum of the receipts.
+std::vector<uint256> rewards(Database &db, const Hash &id, const std::vector<double> &points) {
+    auto b = db.block(id);
+    std::vector<uint256> result(points.size());
+    if (b.txs.empty())
+        return result;
+    auto encoded = db.receipts(id);
+    auto rows = single_list(encoded);
+    std::vector<std::pair<uint256, uint64_t>> sorted;
+    sorted.reserve(b.txs.size());
+    uint64_t total = 0;
+    for (auto &tx : b.txs) {
+        auto item = take(rows);
+        auto fields = item.is_list ? item.payload : single_list(item.payload.substr(1));
+        if (tx.front() != 6)
+            take(fields);
+        uint64_t gas;
+        if (!rlp::decode(fields, gas) || gas < total || gas > INT64_MAX)
+            throw Missing("invalid receipt gas");
+        sorted.emplace_back(tip(tx, b.h), gas - total);
+        total = gas;
+    }
+    if (!rows.empty())
+        throw Missing("extra receipts");
+    std::sort(sorted.begin(), sorted.end());
+    uint64_t gas = sorted.front().second;
+    size_t j = 0;
+    for (size_t i = 0; i < points.size(); ++i) {
+        auto threshold = uint64_t(double(total) * points[i] / 100.0);
+        while (gas < threshold && j + 1 < sorted.size())
+            gas += sorted[++j].second;
+        result[i] = sorted[j].first;
+    }
+    return result;
+}
+} // namespace
+
+Json Node::fees(const std::string &method, const Json &params) {
+    if (method != "eth_feeHistory") {
+        require(params.empty(), "no parameters expected");
+        auto h = db.header(db.tag("latest"));
+        if (method == "eth_blobBaseFee")
+            return qty(child_blob_fee(h, db.chain.at(h.timestamp).blob));
+        auto base = calc_base_fee(h.gas_limit, h.gas_used, h.base_fee);
+        if (method == "eth_baseFee")
+            return qty(base);
+        // The priority fee is a local suggestion. Use the latest nonempty
+        // block's gas-weighted median within a bounded lookback.
+        uint256 premium{};
+        for (int i = 0; i < 20 && h.number > 0; ++i) {
+            if (h.tx_root != EMPTY_MPT_HASH) {
+                premium = rewards(db, h.hash, {50}).front();
+                break;
+            }
+            h = db.header(h.parent_hash);
+        }
+        return qty(method == "eth_gasPrice" ? premium + base : premium);
+    }
+    require(params.size() == 2 || params.size() == 3, "expected block count, newest and percentiles");
+    auto count = u64(params.at(0));
+    require(count > 0, "empty fee history");
+    std::vector<double> points;
+    if (params.size() == 3 && !params[2].is_null()) {
+        require(params[2].is_array() && params[2].size() <= 100, "invalid percentiles");
+        for (auto &value : params[2]) {
+            require(value.is_number(), "invalid percentile");
+            auto p = value.get<double>();
+            require(p >= 0 && p <= 100 && (points.empty() || p > points.back()),
+                    "percentiles must increase from 0 to 100");
+            points.push_back(p);
+        }
+    }
+    auto id = params[1] == "pending" ? db.tag("latest") : resolve_tag(params[1]);
+    if (!db.has(id))
+        throw RpcError(-32001, "Unknown block");
+    auto h = db.header(id);
+    require(db.canonical(h.number) == id, "noncanonical newest block");
+    count = std::min<uint64_t>({count, uint64_t(h.number) + 1, points.empty() ? 1024u : 128u});
+    auto oldest = uint64_t(h.number) + 1 - count;
+    Json out{{"oldestBlock", qty(oldest)}};
+    for (uint64_t i = 0; i < count; ++i) {
+        auto row = db.header(db.canonical(int64_t(oldest + i)));
+        auto bp = db.chain.at(row.timestamp).blob;
+        out["baseFeePerGas"].push_back(qty(row.base_fee));
+        out["gasUsedRatio"].push_back(double(row.gas_used) / double(row.gas_limit));
+        out["baseFeePerBlobGas"].push_back(qty(row.excess_blob_gas
+                ? compute_blob_gas_price(bp, *row.excess_blob_gas) : uint256{}));
+        out["blobGasUsedRatio"].push_back(row.blob_gas_used && bp.max
+                ? double(*row.blob_gas_used) / double(max_blob_gas_per_block(bp)) : 0.0);
+        if (!points.empty()) {
+            Json values = Json::array();
+            for (auto &value : rewards(db, row.hash, points))
+                values.push_back(qty(value));
+            out["reward"].push_back(std::move(values));
+        }
+    }
+    out["baseFeePerGas"].push_back(qty(calc_base_fee(h.gas_limit, h.gas_used, h.base_fee)));
+    out["baseFeePerBlobGas"].push_back(qty(child_blob_fee(h, db.chain.at(h.timestamp).blob)));
+    return out;
+}
+} // namespace eth

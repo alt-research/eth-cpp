@@ -33,6 +33,7 @@ def run(client, calls, repeat, reference):
         queries = {
             "full_block": ("eth_getBlockByNumber", "latest", True),
             "all_receipts": ("eth_getBlockReceipts", "latest"),
+            "last_transaction": ("eth_getTransactionByHash", ids[-1]),
             "last_receipt": ("eth_getTransactionReceipt", ids[-1]),
             "one_log": ("eth_getLogs", {"address": LOG_CONTRACT, "topics": [topic]}),
             "absent_log": ("eth_getLogs", {"topics": [ZERO]}),
@@ -43,6 +44,7 @@ def run(client, calls, repeat, reference):
         if (expected["full_block"]["hash"] != head or len(receipts) != len(ids) or
                 [r["transactionHash"] for r in receipts] != ids or
                 any(len(r["logs"]) != 2 or r["status"] != "0x1" for r in receipts) or
+                expected["last_transaction"] != expected["full_block"]["transactions"][-1] or
                 expected["last_receipt"] != receipts[-1] or expected["absent_log"] or
                 expected["one_log"] != [receipts[-1]["logs"][0]]):
             raise RuntimeError("unexpected receipt or event")

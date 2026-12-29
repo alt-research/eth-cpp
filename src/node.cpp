@@ -84,6 +84,7 @@ Node::Node(const std::string &path, const Json &spec, unsigned workers, bool orb
     auto first = db.start(spec, orbit);
     if (orbit)
         require(first.hash == orbit_genesis, "wrong Orbit allocation");
+    recover_pool();
     std::cerr << "chain " << db.chain.id << " genesis " << hex_data(first.hash) << " head "
               << hex_data(db.tag("latest")) << '\n';
 }
@@ -92,6 +93,11 @@ Hash Node::resolve_tag(const Json &j) {
         return db.tag(str(j));
     if (j == "earliest")
         return db.canonical(0);
+    if (j.is_object() && j.contains("blockNumber")) {
+        require(j.size() == 1, "ambiguous block number");
+        auto n = u64(j.at("blockNumber"));
+        return n <= INT64_MAX ? db.canonical(n) : Hash{};
+    }
     if (j.is_object() && j.contains("blockHash")) {
         auto hash = field<Hash>(j.at("blockHash"));
         if (!db.has(hash))
@@ -100,11 +106,16 @@ Hash Node::resolve_tag(const Json &j) {
             throw RpcError(-32000, "noncanonical block");
         return hash;
     }
+    require(j.is_string() && str(j).starts_with("0x"), "expected hex block number or hash");
+    if (str(j).size() == 66)
+        return field<Hash>(j);
     auto n = u64(j);
     return n <= INT64_MAX ? db.canonical(n) : Hash{};
 }
 Json Node::submit(const Json &params, unsigned version) {
     auto &j = params.at(0);
+    if (version < 5 && (j.contains("slotNumber") || j.contains("blockAccessList")))
+        throw RpcError(-32602, "Amsterdam fields require newPayloadV5");
     auto rev = db.chain.at(u64(j.at("timestamp"))).rev;
     if (version != payload_version(rev))
         throw RpcError(-38005, "Unsupported fork");
@@ -119,37 +130,93 @@ Json Node::submit(const Json &params, unsigned version) {
             prev = d.front();
         }
     }
-    Json latest = nullptr;
+    Block b;
     try {
-        auto b = Block::payload(params, db.chain, version);
-        if (!db.has(b.h.parent_hash))
-            return status("SYNCING");
-        auto p = db.header(b.h.parent_hash);
-        auto history = db.history(p);
-        auto store = db.state();
-        // Validate side inputs even on duplicate submissions (e.g. versioned hashes).
-        latest = hex_data(p.hash);
+        b = Block::payload(params, db.chain, version);
+    } catch (const Invalid &e) {
+        // A bad envelope can name an otherwise valid block. Only cache
+        // invalidity after the hash and the committed inputs are bound.
+        return status("INVALID", nullptr, e.what());
+    }
+    auto result = process_payload(b);
+    if (result.at("status") == "SYNCING") {
+        constexpr size_t cap = 32 * 1024 * 1024;
+        auto size = b.encode().size() + (b.expected_blobs ? b.expected_blobs->size() * 32 : 0);
+        if (size <= cap) {
+            for (auto it = waiting.begin(); it != waiting.end(); ++it)
+                if (it->block.h.hash == b.h.hash) {
+                    waiting_bytes -= it->size;
+                    waiting.erase(it);
+                    break;
+                }
+            while (waiting.size() >= 128 || waiting_bytes + size > cap) {
+                waiting_bytes -= waiting.front().size;
+                waiting.pop_front();
+            }
+            waiting.push_back({std::move(b), size});
+            waiting_bytes += size;
+        }
+    } else
+        resume_payloads();
+    return result;
+}
+
+std::optional<Hash> Node::invalid_ancestor(const Hash &id) const {
+    for (auto &[bad, ancestor] : rejected)
+        if (id == bad)
+            return ancestor;
+    return {};
+}
+Json Node::process_payload(Block &b) {
+    auto reject = [&](const Hash &ancestor, const char *message) {
+        if (rejected.size() == 1024)
+            rejected.pop_front();
+        rejected.emplace_back(b.h.hash, ancestor);
+        return status("INVALID", hex_data(ancestor), message);
+    };
+    if (auto bad = invalid_ancestor(b.h.hash))
+        return status("INVALID", hex_data(*bad), "known invalid block");
+    if (auto bad = invalid_ancestor(b.h.parent_hash))
+        return reject(*bad, "invalid ancestor");
+    if (!db.has(b.h.parent_hash))
+        return status("SYNCING");
+    auto p = db.header(b.h.parent_hash);
+    auto history = db.history(p);
+    auto store = db.state();
+    try {
         auto result = execute(store, history, p, b, db.chain, jobs);
         db.save(b, result, store);
         return status("VALID", hex_data(b.h.hash));
     } catch (const Invalid &e) {
-        if (std::string_view(e.what()) == "blob versioned hashes")
-            latest = nullptr;
-        return status("INVALID", latest, e.what());
+        // Versioned hashes come from the consensus layer separately from
+        // the block. A later submission with corrected inputs may succeed.
+        if (std::string_view(e.what()) == "blob versioned hashes" || db.has(b.h.hash))
+            return status("INVALID", nullptr, e.what());
+        return reject(p.hash, e.what());
     }
 }
-void Node::pool_remove(const Block &b) {
-    if (pool.empty())
-        return;
-    std::unordered_set<Hash> included;
-    for (auto &tx : b.txs)
-        included.insert(transaction_id(tx));
-    std::erase_if(pool, [&](auto &tx) {
-        if (!included.contains(transaction_id(tx)))
-            return false;
-        pool_bytes -= tx.size();
-        return true;
-    });
+void Node::resume_payloads() {
+    while (!waiting.empty()) {
+        auto it = std::find_if(waiting.begin(), waiting.end(), [&](auto &item) {
+            auto &h = item.block.h;
+            return db.has(h.parent_hash) || invalid_ancestor(h.parent_hash) || invalid_ancestor(h.hash);
+        });
+        if (it == waiting.end())
+            break;
+        process_payload(it->block);
+        waiting_bytes -= it->size;
+        waiting.erase(it);
+    }
+    auto target = sync_target();
+    if (target != Hash{} && (db.has(target) || invalid_ancestor(target))) {
+        try {
+            choose(Json::array({wanted, nullptr}), wanted_version);
+        } catch (const RpcError &) {
+            // An inconsistent saved FCU cannot change the submitting
+            // payload's status. A fresh fork choice will be required.
+            wanted = nullptr;
+        }
+    }
 }
 Json Node::build(const Header &p, const Json &a, unsigned version) {
     Block b;
@@ -191,7 +258,16 @@ Json Node::build(const Header &p, const Json &a, unsigned version) {
     }
     auto history = db.history(p);
     auto store = db.state();
-    b.txs.assign(pool.begin(), pool.end());
+    size_t available = rule.blob.max;
+    for (auto entry : executable(p)) {
+        auto &tx = *entry;
+        if (tx.blobs.size() > available)
+            continue;
+        if (!tx.blobs.empty() && (h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty())
+            continue;
+        b.txs.push_back(tx.raw);
+        available -= tx.blobs.size();
+    }
     // A pool entry can become invalid between admission and proposal. LEVM
     // validates an entire candidate at once. Bound retries logarithmically
     // and rebuild each smaller candidate from the unmodified parent.
@@ -211,16 +287,29 @@ Json Node::build(const Header &p, const Json &a, unsigned version) {
         }
     }
     const auto id = hex_data({h.hash.bytes, 8});
-    pending.emplace_back(id, Json::array({get_version(h.rev), payload(b, r)}));
+    auto response = payload(b, r);
+    if (h.rev >= R::CANCUN)
+        response["blobsBundle"] = blob_bundle(b);
+    pending.emplace_back(id, Json::array({get_version(h.rev), std::move(response)}));
     if (pending.size() > 8)
         pending.pop_front();
     return id;
 }
 Json Node::choose(const Json &params, unsigned version) {
     auto &f = params.at(0);
-    auto &a = params.at(1);
+    const Json empty = nullptr;
+    auto &a = params.size() > 1 ? params.at(1) : empty;
     auto head = field<Hash>(f.at("headBlockHash"));
+    require(params.size() == 1 || params.size() == 2 || (version == 4 && params.size() == 3 &&
+                                   (params.at(2).is_null() || data_of(params.at(2)).size() == 16)),
+            "invalid forkchoice parameters");
     Json response = {{"payloadStatus", status("SYNCING")}, {"payloadId", nullptr}};
+    if (auto bad = invalid_ancestor(head)) {
+        if (sync_target() == head)
+            wanted = nullptr;
+        response["payloadStatus"] = status("INVALID", hex_data(*bad), "invalid ancestor");
+        return response;
+    }
     if (!db.has(head)) {
         require(head != Hash{}, "zero head");
         if (sync_target() != head) {
@@ -241,11 +330,19 @@ Json Node::choose(const Json &params, unsigned version) {
     try {
         auto removed =
             db.choose(h, field<Hash>(f.at("safeBlockHash")), field<Hash>(f.at("finalizedBlockHash")));
+        pool_remove();
         for (auto &tx : removed) {
-            if (tx.front() == 3 || db.transaction_block(transaction_id(tx)) != Hash{})
+            auto id = transaction_id(tx);
+            if (db.transaction_block(id) != Hash{})
+                continue;
+            auto old = std::find_if(recent_blobs.begin(), recent_blobs.end(),
+                                    [&](auto &entry) { return entry.id == id; });
+            if (old != recent_blobs.end())
+                tx = old->wrapper;
+            else if (tx.front() == 3)
                 continue;
             try {
-                request("eth_sendRawTransaction", Json::array({hex_data(tx)}));
+                admit(std::move(tx));
             } catch (const Invalid &) {
             } catch (const RpcError &) {
             }
@@ -253,12 +350,12 @@ Json Node::choose(const Json &params, unsigned version) {
     } catch (const Invalid &e) {
         throw RpcError(-38002, e.what());
     }
-    if (!pool.empty())
-        pool_remove(db.block(head));
     response["payloadStatus"] = status("VALID", hex_data(head));
     if (!a.is_null()) {
         try {
             response["payloadId"] = build(h, a, version);
+        } catch (const Json::exception &) {
+            throw RpcError(-38003, "Invalid payload attributes");
         } catch (const Invalid &e) {
             throw RpcError(-38003, e.what());
         }
@@ -302,14 +399,21 @@ Json Node::bodies(const Json &params, bool range, unsigned version) {
 }
 Json Node::request(const std::string &method, const Json &params) {
     require(params.is_array(), "params must be an array");
+    if (method == "engine_getClientVersionV1") {
+        require(params.size() == 1 && params.at(0).is_object(), "expected client identity");
+        return Json::array({Json{{"code", "EC"}, {"name", "eth-c++"}, {"version", ETHCPP_VERSION},
+                                 {"commit", "0x" ETHCPP_REVISION}}});
+    }
     if (method == "engine_exchangeCapabilities") {
         auto methods = Json::array();
         for (auto [name, n] :
-             std::initializer_list<std::pair<std::string, int>>{{"newPayload", 5},
+             std::initializer_list<std::pair<std::string, int>>{{"getClientVersion", 1},
+                                                                {"newPayload", 5},
                                                                 {"forkchoiceUpdated", 4},
                                                                 {"getPayload", 6},
                                                                 {"getPayloadBodiesByHash", 2},
-                                                                {"getPayloadBodiesByRange", 2}})
+                                                                {"getPayloadBodiesByRange", 2},
+                                                                {"getBlobs", 4}})
             for (int v = 1; v <= n; ++v)
                 methods.push_back("engine_" + name + "V" + std::to_string(v));
         return methods;
@@ -320,14 +424,19 @@ Json Node::request(const std::string &method, const Json &params) {
             return unsigned(method.back() - '0');
         return 0;
     };
+    if (auto v = version("engine_getBlobsV", '4'))
+        return fetch_blobs(params, v);
     if (auto v = version("engine_getPayloadBodiesByHashV", '2'))
         return bodies(params, false, v);
     if (auto v = version("engine_getPayloadBodiesByRangeV", '2'))
         return bodies(params, true, v);
+    if (method == "eth_feeHistory" || method == "eth_baseFee" || method == "eth_blobBaseFee" ||
+        method == "eth_gasPrice" || method == "eth_maxPriorityFeePerGas")
+        return fees(method, params);
     if (method == "eth_getProof")
         return proof(params);
-    if (method == "eth_call" || method == "eth_estimateGas")
-        return simulate(params, method == "eth_estimateGas");
+    if (method == "eth_call" || method == "eth_estimateGas" || method == "eth_createAccessList")
+        return simulate(params, method == "eth_estimateGas", method == "eth_createAccessList");
     if (auto v = version("engine_newPayloadV", '5'))
         return submit(params, v);
     if (auto v = version("engine_forkchoiceUpdatedV", '4'))
@@ -342,9 +451,20 @@ Json Node::request(const std::string &method, const Json &params) {
         throw RpcError(-38001, "Unknown payload");
     }
     if (method == "web3_clientVersion")
-        return "eth-c++/0.1.0";
+        return "eth-c++/" ETHCPP_VERSION;
+    if (method == "eth_capabilities") {
+        auto head = db.header(db.tag("latest"));
+        Json out = {{"head", {{"hash", hex_data(head.hash)}, {"number", qty(head.number)}}}};
+        for (auto key : {"state", "tx", "logs", "receipts", "blocks", "stateproofs"})
+            out[key] = Json{{"disabled", false}, {"oldestBlock", "0x0"}};
+        return out;
+    }
     if (method == "eth_chainId")
         return qty(db.chain.id);
+    if (method == "net_peerCount")
+        return qty(connected);
+    if (method == "net_listening")
+        return false; // Outbound sessions only.
     if (method == "net_version")
         return std::to_string(db.chain.id);
     if (method == "eth_syncing") {
@@ -358,8 +478,39 @@ Json Node::request(const std::string &method, const Json &params) {
     }
     if (method == "eth_blockNumber")
         return qty(db.header(db.tag("latest")).number);
-    if (method == "eth_getTransactionReceipt" || method == "eth_getTransactionByHash")
-        return transaction(field<Hash>(params.at(0)), method == "eth_getTransactionReceipt");
+    if (method == "debug_getRawTransaction") {
+        require(str(params.at(0)).starts_with("0x"), "invalid hash");
+        return transaction(field<Hash>(params.at(0)), Lookup::Raw);
+    }
+    if (method == "eth_getTransactionReceipt" || method == "eth_getTransactionByHash" ||
+        method == "eth_getRawTransactionByHash") {
+        require(params.size() == 1, "need a transaction hash");
+        auto kind = method == "eth_getTransactionReceipt" ? Lookup::Receipt
+                    : method == "eth_getRawTransactionByHash" ? Lookup::Raw : Lookup::Transaction;
+        return transaction(field<Hash>(params.at(0)), kind);
+    }
+    if (method == "eth_getBlockTransactionCountByHash" ||
+        method == "eth_getBlockTransactionCountByNumber" ||
+        method == "eth_getTransactionByBlockHashAndIndex" ||
+        method == "eth_getTransactionByBlockNumberAndIndex" ||
+        method == "eth_getRawTransactionByBlockHashAndIndex" ||
+        method == "eth_getRawTransactionByBlockNumberAndIndex") {
+        bool count = method.starts_with("eth_getBlockTransactionCount");
+        require(params.size() == (count ? 1 : 2), "invalid block transaction arguments");
+        auto id = method.find("Hash") != std::string::npos ? field<Hash>(params.at(0))
+                                                         : resolve_tag(params.at(0));
+        auto index = count ? 0 : u64(params.at(1));
+        if (!db.has(id))
+            return nullptr;
+        auto b = db.block(id);
+        if (count)
+            return qty(b.txs.size());
+        if (index >= b.txs.size())
+            return nullptr;
+        if (method.starts_with("eth_getRaw"))
+            return hex_data(b.txs[index]);
+        return tx_json(b.txs[index], &b.h, index, db.senders(b));
+    }
     if (method == "eth_getBlockReceipts") {
         auto id = resolve_tag(params.at(0));
         if (!db.has(id))
@@ -370,39 +521,15 @@ Json Node::request(const std::string &method, const Json &params) {
     if (method == "eth_getLogs")
         return logs(params.at(0));
     if (method == "eth_sendRawTransaction") {
-        auto raw = data_of(params.at(0));
-        require(raw.size() <= 131072 && pool_bytes + raw.size() < 7000000 && pool.size() < 4096,
-                "pool limit");
-        auto head = db.header(db.tag("latest"));
-        auto store = db.state();
-        World state(store, head.state_root);
-        if (head.rev >= R::CANCUN)
-            head.blob_base_fee =
-                compute_blob_gas_price(db.chain.at(head.timestamp).blob, *head.excess_blob_gas);
-#ifdef ETHCPP_BOGOTA
-        if (!raw.empty() && raw.front() == 6) {
-            auto rules = db.chain.at(head.timestamp);
-            require(rules.bogota, "premature frame transaction");
-            auto history = db.history(head);
-            validate_frame(store, history, head, rules.blob, raw);
-        } else
-#endif
-        {
-            auto tx = signed_transaction(raw, head.rev);
-            require(tx.type != Transaction::Type::blob, "blob sidecars unavailable");
-            require(!tx.chain_id_protected() || tx.chain_id == db.chain.id, "wrong chain id");
-            auto check =
-                validate_transaction(state, head, tx, head.rev, head.gas_limit, head.gas_limit, 0);
-            state.check();
-            if (auto err = std::get_if<std::error_code>(&check))
-                throw RpcError(-32000, err->message());
-        }
-        auto hash = hex_data(transaction_id(raw));
-        if (std::find(pool.begin(), pool.end(), raw) == pool.end()) {
-            pool_bytes += raw.size();
-            pool.push_back(std::move(raw));
-        }
-        return hash;
+        require(params.size() == 1, "expected one transaction");
+        return hex_data(admit(data_of(params.at(0))));
+    }
+    if (method == "txpool_status" || method == "txpool_content" ||
+        method == "txpool_contentFrom" || method == "eth_pendingTransactions")
+        return pool_info(method, params);
+    if (method == "eth_getHeaderByHash" || method == "eth_getHeaderByNumber") {
+        auto id = method == "eth_getHeaderByHash" ? field<Hash>(params.at(0)) : resolve_tag(params.at(0));
+        return db.has(id) ? db.header(id).json() : Json(nullptr);
     }
     if (method == "eth_getBlockByNumber" || method == "eth_getBlockByHash" ||
         method == "debug_getRawBlock" || method == "debug_getRawHeader" ||
@@ -418,8 +545,16 @@ Json Node::request(const std::string &method, const Json &params) {
             return witness(id);
         if (method == "debug_getRawHeader")
             return hex_data(db.header(id).encode());
-        if (method == "debug_getRawReceipts")
-            return hex_data(db.receipts(id));
+        if (method == "debug_getRawReceipts") {
+            auto raw = db.receipts(id);
+            auto rows = single_list(raw);
+            Json result = Json::array();
+            while (!rows.empty()) {
+                auto item = take(rows);
+                result.push_back(hex_data(item.is_list ? item.raw : item.payload));
+            }
+            return result;
+        }
         auto b = db.block(id);
         if (method == "debug_getRawBlock")
             return hex_data(b.encode());
@@ -438,24 +573,57 @@ Json Node::request(const std::string &method, const Json &params) {
             j["withdrawals"] = withdrawals(b.h);
         return j;
     }
+    if (method == "eth_getStorageValues") {
+        require((params.size() == 1 || params.size() == 2) && params[0].is_object() &&
+                    params[0].size() <= 1024, "expected storage map and optional block");
+        auto hash = params.size() == 1 ? db.tag("latest") : resolve_tag(params.at(1));
+        if (!db.has(hash))
+            throw RpcError(-32001, "Unknown block");
+        auto store = db.state();
+        auto root = db.header(hash).state_root;
+        Json out = Json::object();
+        size_t total = 0;
+        for (auto &[name, keys] : params[0].items()) {
+            auto addr = field<Address>(name);
+            total += keys.size();
+            require(keys.is_array() && total <= 1024, "invalid slot list");
+            auto account = read_account(store, root, addr).value_or(Record{});
+            auto &values = out[hex_data(addr)] = Json::array();
+            for (auto &key : keys)
+                values.push_back(hex_data(read_slot(store, account.storage, field<Hash>(key))));
+        }
+        require(total, "empty request");
+        return out;
+    }
     if (method == "eth_getBalance" || method == "eth_getCode" || method == "eth_getStorageAt" ||
         method == "eth_getTransactionCount") {
         auto addr = field<Address>(params.at(0));
-        auto hash = resolve_tag(params.at(method == "eth_getStorageAt" ? 2 : 1));
+        size_t n = method == "eth_getStorageAt" ? 2 : 1;
+        require(params.size() == n || params.size() == n + 1, "expected optional block");
+        bool next_nonce = method == "eth_getTransactionCount" && params.size() > n && params.at(n) == "pending";
+        auto hash = params.size() == n || next_nonce ? db.tag("latest") : resolve_tag(params.at(n));
         if (!db.has(hash))
             throw RpcError(-32001, "Unknown block");
         auto store = db.state();
         auto account = read_account(store, db.header(hash).state_root, addr).value_or(Record{});
         if (method == "eth_getBalance")
             return qty(account.info.balance);
-        if (method == "eth_getTransactionCount")
-            return qty(account.info.nonce);
+        if (method == "eth_getTransactionCount") {
+            auto nonce = account.info.nonce;
+            if (next_nonce)
+                for (auto tx : executable(db.header(hash)))
+                    if (tx->sender == addr)
+                        ++nonce;
+            return qty(nonce);
+        }
         if (method == "eth_getCode")
             return account.info.code_hash == evmone::state::Account::EMPTY_CODE_HASH
                        ? "0x"
                        : hex_data(store.get(account.info.code_hash));
-        return hex_data(
-            read_slot(store, account.storage, intx::be::store<Bytes32>(quantity(params.at(1)))));
+        auto &key = str(params.at(1));
+        require(key.starts_with("0x") && key.size() <= 66, "invalid storage key");
+        return hex_data(read_slot(store, account.storage,
+                                  intx::be::store<Bytes32>(key == "0x" ? uint256{} : quantity(key))));
     }
     throw RpcError(-32601, "Method not found");
 }

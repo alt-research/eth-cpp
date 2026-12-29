@@ -105,6 +105,12 @@ def check(directory):
         rpc("eth_chainId", age=120)
         rpc("eth_chainId", forged=True)
         assert rpc("eth_chainId") == "0x7a69"
+        client = dict(code="TT", name="test", version="0", commit="0x00000000")
+        version, = rpc("engine_getClientVersionV1", client)
+        assert version["code"] == "EC" and version["name"] == "eth-c++"
+        assert len(bytes.fromhex(version["commit"][2:])) == 4
+        assert version["version"] in rpc("web3_clientVersion")
+        assert "engine_getClientVersionV1" in rpc("engine_exchangeCapabilities", [])
         reader = "0x" + "09" * 20
         reject = "0x" + "0a" * 20
         assert rpc("eth_call", {"to": reader}, "latest") == "0x" + "00" * 31 + "2a"
@@ -114,7 +120,7 @@ def check(directory):
         rpc("eth_call", {"to": reader, "gas": hex(int(gas, 16) - 1)}, error=-32000)
         rpc("eth_call", {"to": reject}, error=3)
         assert rpc("eth_getStorageAt", reject, "0x0", "latest") == ZERO
-        proof = rpc("eth_getProof", reader, ["0x0", "0x1"], "latest")
+        proof = rpc("eth_getProof", reader, [ZERO, "0x" + "00" * 31 + "01"], "latest")
         assert proof["address"] == reader and proof["accountProof"]
         assert [row["value"] for row in proof["storageProof"]] == ["0x2a", "0x0"]
         assert all(row["proof"] for row in proof["storageProof"])
@@ -154,6 +160,7 @@ def check(directory):
         attrs = original
         tx = rpc("eth_sendRawTransaction", RAW)
         assert rpc("eth_getTransactionByHash", tx)["blockHash"] is None
+        assert rpc("eth_getRawTransactionByHash", tx) == RAW
         a = build()
         assert a["transactions"] == [RAW] and a["gasUsed"] == "0x5208", a
         assert rpc("eth_blockNumber") == "0x0"
@@ -180,9 +187,23 @@ def check(directory):
         assert receipt["status"] == "0x1" and receipt["gasUsed"] == "0x5208" and receipt["from"] == SENDER
         assert receipt["transactionHash"] == tx and receipt["blockHash"] == first
         assert rpc("eth_getBlockReceipts", "latest") == [receipt]
+        history = rpc("eth_feeHistory", "0x5", "latest", [0, 25.5, 100])
+        assert history["oldestBlock"] == "0x0"
+        assert history["baseFeePerGas"] == [hex(10**9), hex(875000000), rpc("eth_baseFee")]
+        assert history["gasUsedRatio"] == [0, 21000 / 30000000]
+        assert history["baseFeePerBlobGas"] == ["0x1", "0x1", rpc("eth_blobBaseFee")]
+        assert history["blobGasUsedRatio"] == [0, 0]
+        assert history["reward"] == [["0x0"] * 3, [hex(1125000000)] * 3]
+        assert rpc("eth_maxPriorityFeePerGas") == hex(1125000000)
+        assert int(rpc("eth_gasPrice"), 16) == int(rpc("eth_baseFee"), 16) + 1125000000
+        assert "reward" not in rpc("eth_feeHistory", "0x1", "latest", [])
+        for bad in ([101], [-1], [50, 49], ["1"], [0, 0]):
+            rpc("eth_feeHistory", "0x1", "latest", bad, error=-32602)
         assert rpc("eth_getBlockByNumber", "latest", True)["transactions"] == [rpc("eth_getTransactionByHash", tx)]
         assert rpc("eth_getLogs", {"fromBlock": "earliest"}) == []
         assert rpc("eth_getBalance", TO, "latest") == hex(123456)
+        assert rpc("eth_getBalance", TO, {"blockNumber": "0x1"}) == hex(123456)
+        rpc("eth_getBalance", TO, {"blockNumber": "0x1", "blockHash": first}, error=-32602)
         assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x1"
         assert rpc("eth_getBalance", TO, "earliest") == "0x0"
         rpc("engine_forkchoiceUpdatedV3", fc(second, first), None, error=-38002)
@@ -222,6 +243,15 @@ def check_logs(folder, writer=None, reader=None):
             assert rpc("eth_getTransactionReceipt", tid) == receipts[i]
             assert rpc("eth_getTransactionByHash", tid) == full["transactions"][i]
             assert receipts[i]["from"] == LOG_CALLS[i][0]
+            assert rpc("eth_getRawTransactionByHash", tid) == LOG_CALLS[i][1]
+            for mode, arg in (("Hash", block_hash), ("Number", "latest")):
+                assert rpc("eth_getBlockTransactionCountBy" + mode, arg) == "0x2"
+                suffix = "ByBlock" + mode + "AndIndex"
+                assert rpc("eth_getTransaction" + suffix, arg, hex(i)) == full["transactions"][i]
+                assert rpc("eth_getRawTransaction" + suffix, arg, hex(i)) == LOG_CALLS[i][1]
+                assert rpc("eth_getTransaction" + suffix, arg, "0x2") is None
+        assert rpc("eth_getBlockTransactionCountByHash", ZERO) is None
+        assert rpc("eth_getRawTransactionByHash", ZERO) is None
         assert [int(r["gasUsed"], 16) for r in receipts] == [22517, 22517]
         events = rpc("eth_getLogs", {"address": LOG_CONTRACT, "fromBlock": "earliest"})
         assert events == receipts[0]["logs"] + receipts[1]["logs"]

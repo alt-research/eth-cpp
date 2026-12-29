@@ -58,7 +58,7 @@ def main():
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--batch", action="store_true")
     p.add_argument("--cpus", help="Linux CPU affinity, e.g. 2,3,4,5")
-    p.add_argument("--reference-name", default="eth-rattle", choices=["eth-rattle", "geth", "previous"])
+    p.add_argument("--reference-name", default="eth-rattle", choices=["eth-rattle", "geth", "ethrex", "previous"])
     p.add_argument("--shard-reference", action="store_true",
                    help="For batch comparisons use one reference process per CPU")
     args = p.parse_args()

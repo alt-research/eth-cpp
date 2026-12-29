@@ -266,8 +266,8 @@ void validate_frame(Store &store, History &history, const Header &h, const BlobP
                     const bytes &raw) {
     auto info = frame_info(raw, &h, true);
     require(info.chain == h.chain_id && info.gas <= uint64_t(h.gas_limit), "frame chain or gas limit");
-    // Admission is separate from consensus. The public pool has no sidecar
-    // store. Execute against a disposable view, including proof verification.
+    // Run prefix execution on a disposable view. The caller separately
+    // checks the blob wrapper against the signed versioned hashes.
     Context ctx(store, history, h.state_root);
     Block b;
     b.h = h;

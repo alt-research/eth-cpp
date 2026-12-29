@@ -22,12 +22,24 @@ find_package(ZLIB REQUIRED)
 include(cmake/Dependencies.cmake)
 add_library(execution
     src/core.cpp src/trie.cpp src/world.cpp src/block.cpp src/execute.cpp src/interpreter.cpp
-    src/replay.cpp src/orbit.cpp src/sync.cpp src/fixtures.cpp src/reorg.cpp
-    src/database.cpp src/node.cpp src/receipts.cpp src/query.cpp src/server.cpp)
+    src/replay.cpp src/orbit.cpp src/sync.cpp src/peers.cpp src/fixtures.cpp src/reorg.cpp
+    src/database.cpp src/node.cpp src/receipts.cpp src/fees.cpp src/query.cpp src/server.cpp)
 target_include_directories(execution PUBLIC include)
 target_include_directories(execution SYSTEM PUBLIC ${json_SOURCE_DIR}/single_include ${httplib_SOURCE_DIR})
 target_link_libraries(execution PUBLIC vm Threads::Threads PRIVATE ZLIB::ZLIB simd ${SQLite3_LIBRARIES} OpenSSL::Crypto)
 target_compile_options(execution PRIVATE -Wall -Wextra -Wpedantic)
+# A source archive may have no Git metadata. The zero value then signals an
+# unknown revision to the client identification API.
+set(ETHCPP_REVISION "00000000")
+if(EXISTS "${PROJECT_SOURCE_DIR}/.git")
+    execute_process(COMMAND git rev-parse --verify HEAD WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+                    OUTPUT_VARIABLE revision ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(revision MATCHES "^[0-9a-f]+$")
+        string(SUBSTRING "${revision}" 0 8 ETHCPP_REVISION)
+    endif()
+endif()
+set_property(SOURCE src/node.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+             ETHCPP_REVISION="${ETHCPP_REVISION}" ETHCPP_VERSION="${PROJECT_VERSION}")
 add_executable(eth-cpp src/main.cpp)
 target_link_libraries(eth-cpp PRIVATE execution)
 target_include_directories(execution PUBLIC ${SQLite3_INCLUDE_DIRS})
@@ -42,3 +54,10 @@ option(BOGOTA "Enable Hegota devnet 1 execution via the pinned Ethrex LEVM" OFF)
 if(BOGOTA)
     include(cmake/Bogota.cmake)
 endif()
+include(cmake/Kzg.cmake)
+add_test(NAME blobs COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/blobs.py $<TARGET_FILE:eth-cpp>)
+set_tests_properties(blobs PROPERTIES TIMEOUT 120)
+add_test(NAME peers COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/peers.py $<TARGET_FILE:eth-cpp>)
+set_tests_properties(peers PROPERTIES TIMEOUT 45)
+add_executable(el-vectors EXCLUDE_FROM_ALL tests/vectors.cpp)
+target_link_libraries(el-vectors PRIVATE execution)

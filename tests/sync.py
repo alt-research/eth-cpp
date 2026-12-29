@@ -79,15 +79,32 @@ def main():
         f = cache / (HEAD + ".rlp")
         raw = f.read_bytes()
         f.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
-        assert run(201).returncode != 0
+        bad = run(201)
+        assert bad.returncode != 0 and "block 201" in bad.stderr, bad.stderr
+        assert [int(s.split()[0]) for s in bad.stdout.splitlines()] == list(range(1, 193))
         f.write_bytes(raw)
         result = run(201)
         assert result.returncode == 0, result.stderr
+        assert [int(s.split()[0]) for s in result.stdout.splitlines()] == list(range(193, 202))
+        # A crash can leave a partially written WAL. Reopening must yield a
+        # whole number of groups and resume at the exact next block.
+        interrupted = [*base, "--height", "201", "--commit-interval", "16"]
+        crash_db = root / "interrupted.sqlite"
+        interrupted[interrupted.index("--db") + 1] = crash_db
+        with subprocess.Popen(interrupted, stdout=subprocess.PIPE, text=True) as child:
+            assert child.stdout.readline().startswith("1 ")
+            child.kill()
+            child.wait()
+        completed = subprocess.check_output(interrupted, text=True)
+        rows = [int(s.split()[0]) for s in completed.splitlines()]
+        assert rows and rows[0] > 1 and (rows[0] - 1) % 16 == 0
+        assert rows == list(range(rows[0], 202))
         again = run(201)
         assert again.returncode == 0 and "executed 0 blocks" in again.stderr
         args_audit = [args.client, "audit", root / "other.sqlite", args.genesis]
         report = json.loads(subprocess.check_output(args_audit))
         assert report["latest"]["hash"] == HEAD and report["blocksAfterGenesis"] == 201
+        assert report == json.loads(subprocess.check_output([args.client, "audit", crash_db, args.genesis]))
         with sqlite3.connect(root / "other.sqlite") as db:
             db.execute("UPDATE kv SET v=? WHERE k=?", (b"\xc0", b"r" + bytes.fromhex(HEAD[2:])))
         db.close()

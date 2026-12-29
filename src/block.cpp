@@ -9,6 +9,35 @@ Hash transaction_id(View raw) {
 #endif
     return digest(raw);
 }
+void Chain::test_schedule(const Json &cfg) {
+    R last = R::FRONTIER;
+    schedule.emplace_back(0, last);
+    for (auto [key, rev] : std::initializer_list<std::pair<const char *, R>>{
+             {"homesteadBlock", R::HOMESTEAD}, {"eip150Block", R::TANGERINE_WHISTLE},
+             {"eip158Block", R::SPURIOUS_DRAGON}, {"byzantiumBlock", R::BYZANTIUM},
+             {"constantinopleBlock", R::PETERSBURG}, {"petersburgBlock", R::PETERSBURG},
+             {"istanbulBlock", R::ISTANBUL}, {"berlinBlock", R::BERLIN},
+             {"londonBlock", R::LONDON}, {"mergeNetsplitBlock", R::PARIS}}) {
+        if (!cfg.contains(key))
+            continue;
+        auto at = u64(cfg.at(key));
+        require(at >= schedule.back().first, "out-of-order test schedule");
+        schedule.emplace_back(at, rev);
+    }
+}
+Revision Chain::revision(uint64_t time, uint64_t number) const {
+    if (!schedule.empty()) {
+        auto rev = R::FRONTIER;
+        for (auto [at, fork] : schedule) {
+            if (at > number)
+                break;
+            rev = fork;
+        }
+        if (rev < R::PARIS)
+            return rev;
+    }
+    return at(time).rev;
+}
 Rules Chain::at(uint64_t t) const {
     if (later_rules && t >= 15000)
         return *later_rules;
@@ -23,7 +52,7 @@ Rules Chain::at(uint64_t t) const {
         return {rev, {6, 9, 5007716}};
     if (t < bpo2)
         return {rev, {10, 15, 8346193}};
-    return {rev, {14, 21, 11684671}, orbit_devnet_1};
+    return {rev, {14, 21, 11684671}, orbit_devnet_1 || (bogota && t >= *bogota)};
 }
 Chain Chain::network(std::string_view name) {
     if (name == "mainnet")
@@ -135,7 +164,7 @@ Header Header::decode(View raw, const Chain &c) {
     h.gas_used = narrow(gu);
     h.gas_limit = narrow(gl);
     h.timestamp = std::bit_cast<int64_t>(t);
-    h.rev = c.at(t).rev;
+    h.rev = c.revision(t, n);
     if (h.rev >= R::LONDON)
         require(rlp::decode(v, h.base_fee), "missing base fee");
     h.chain_id = c.id;
@@ -219,6 +248,8 @@ Json Header::json() const {
               {"nonce", hex_data(nonce)},
               {"baseFeePerGas", qty(base_fee)},
               {"hash", hex_data(hash)}};
+    if (rev < R::LONDON)
+        j.erase("baseFeePerGas");
     if (rev >= R::SHANGHAI)
         j["withdrawalsRoot"] = hex_data(withdrawal_root);
     if (rev >= R::CANCUN) {
@@ -392,10 +423,15 @@ void validate_header(const Header &h, const Header &p, const Chain &c) {
     else
         require(h.difficulty == 0 && h.nonce == bytes(8, 0) && h.ommers_hash == EmptyListHash,
                 "PoS header");
+    const bool london = h.rev >= R::LONDON && p.rev < R::LONDON;
+    require(!london || p.gas_limit <= INT64_MAX / 2, "gas limit overflow");
+    auto bound = london ? p.gas_limit * 2 : p.gas_limit;
     require(p.gas_limit >= 5000 && h.gas_limit >= 5000 && h.gas_used <= h.gas_limit &&
-                std::abs(h.gas_limit - p.gas_limit) < p.gas_limit / 1024,
+                std::abs(h.gas_limit - bound) < bound / 1024,
             "gas limit");
-    if (h.rev >= R::LONDON)
+    if (london)
+        require(h.base_fee == 1'000'000'000, "initial base fee");
+    else if (h.rev >= R::LONDON)
         require(calc_base_fee(p.gas_limit, p.gas_used, p.base_fee) == h.base_fee, "wrong base fee");
     if (h.rev >= R::CANCUN) {
         auto bp = c.at(h.timestamp).blob;

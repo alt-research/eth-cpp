@@ -43,8 +43,12 @@ Address sender(const Transaction &tx, View raw, Revision rev) {
 }
 // EIP-8483 on orb-devnet-1. Execute the actual deployed queue bytecode so
 // storage reads and writes are included in the same final BAL index.
-StateDiff orbit_requests(World &world, const Header &h, History &history, std::vector<Requests> &out) {
-    constexpr std::array queues{0x8874c93c00294137fc7f76089058d1cdf40a8483_address,
+StateDiff orbit_requests(World &world, const Header &h, History &history, std::vector<Requests> &out,
+                         bool legacy) {
+    const auto queues = legacy
+        ? std::array{0x0000a087e18201adfab5f03b33cb571f7e158344_address,
+                     0x00001d225e8c1148b8f9c412a514727f9808ee20_address}
+        : std::array{0x8874c93c00294137fc7f76089058d1cdf40a8483_address,
                                 0xb02e5e352e1abbd14ebb6968110cac90270b8483_address};
     auto &[vm, ctx] = interpreter();
     State state{world};
@@ -93,7 +97,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
     if (h.rev >= Revision::CANCUN)
         h.blob_base_fee = compute_blob_gas_price(bp, *h.excess_blob_gas);
 #ifdef ETHCPP_BOGOTA
-    if (c.at(h.timestamp).bogota)
+    if (c.at(h.timestamp).bogota && !c.legacy_queues)
         return execute_bogota(store, history, parent, block, c, jobs, build);
 #endif
     // As in Ethrex's early sender recovery, prioritize the canonical prefix.
@@ -141,8 +145,9 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         require(hashes == *block.expected_blobs, "blob versioned hashes");
     }
     auto &[vm, context] = interpreter();
+    const bool bogota = c.at(h.timestamp).bogota;
     const OrbitHashes orbit{history};
-    const BlockHashes &hashes = c.orbit_devnet_1 ? static_cast<const BlockHashes &>(orbit) : history;
+    const BlockHashes &hashes = bogota ? static_cast<const BlockHashes &>(orbit) : history;
     World world(store, parent.state_root), initial(store, parent.state_root);
     BalBuilder builder;
     auto apply = [&](size_t index, const StateDiff &diff) {
@@ -182,7 +187,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
             throw Invalid("tx " + std::to_string(i) + " " + err->message());
         }
         std::optional<Vouches> vouches;
-        if (c.orbit_devnet_1)
+        if (bogota)
             vouches.emplace();
         auto r = transition(world, env, hashes, tx, h.rev, vm, context,
                             std::get<TransactionProperties>(valid));
@@ -252,13 +257,13 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         apply(end, requests.state_diff);
         for (auto &req : requests.requests)
             out.requests.push_back(std::move(req));
-        if (c.orbit_devnet_1)
-            apply(end, orbit_requests(world, h, history, out.requests));
+        if (bogota)
+            apply(end, orbit_requests(world, h, history, out.requests, c.legacy_queues));
     }
     if (amsterdam) {
         auto bal = builder.build();
         // Hegotá devnet 1 allows 12,000 extra entries for system contracts.
-        const auto extra = c.orbit_devnet_1 ? 12000 * BlockAccessList::GAS_PER_ITEM : 0;
+        const auto extra = bogota && !c.legacy_queues ? 12000 * BlockAccessList::GAS_PER_ITEM : 0;
         require(!bal.exceeds_gas_limit(uint64_t(h.gas_limit) + extra), "access list budget");
         out.bal = bal.rlp_encode();
     }

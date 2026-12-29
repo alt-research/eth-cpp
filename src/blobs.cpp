@@ -1,0 +1,376 @@
+#include "bogota.hpp"
+#include "node.hpp"
+#include <ckzg.h>
+#include <unordered_set>
+#include <openssl/sha.h>
+
+namespace eth {
+namespace {
+#include "kzg_settings.hpp"
+struct Setup {
+    KZGSettings data{};
+    Setup() {
+        if (load_trusted_setup(&data, g1_monomial, sizeof(g1_monomial), g1_lagrange,
+                               sizeof(g1_lagrange), g2_monomial, sizeof(g2_monomial), 0) != C_KZG_OK)
+            throw Missing("KZG setup unavailable");
+    }
+    ~Setup() { free_trusted_setup(&data); }
+};
+const KZGSettings *settings() {
+    static const Setup setup;
+    return &setup.data;
+}
+constexpr size_t pool_cap = 16000000;
+constexpr size_t max_hashes = 128;
+constexpr size_t proof_bytes = 48;
+static_assert(sizeof(Bytes48) == proof_bytes);
+static_assert(sizeof(Cell) == 2048 && CELLS_PER_EXT_BLOB == 128);
+void check_kzg(C_KZG_RET rc) {
+    if (rc == C_KZG_BADARGS)
+        throw Invalid("malformed blob or proof");
+    if (rc != C_KZG_OK)
+        throw Missing("KZG operation failed");
+}
+View element(View &items, size_t size) {
+    auto e = take(items);
+    require(!e.is_list && e.payload.size() == size, "invalid sidecar element");
+    return e.payload;
+}
+// The network representation prepends a nested signed envelope. Keep the
+// consensus transaction for hashing and execution. Never accept a partial blob.
+PoolTx unpack(bytes raw, Revision rev) {
+    require(!raw.empty() && raw.size() <= 4 * 1024 * 1024, "transaction size");
+    PoolTx result;
+    if (raw.front() == 3 || raw.front() == 6) {
+        auto body = single_list(View{raw}.substr(1));
+        auto signed_tx = take(body);
+        if (signed_tx.is_list) {
+            require(rev >= Revision::CANCUN, "premature sidecar");
+            if (rev >= Revision::OSAKA) {
+                uint64_t version;
+                require(rlp::decode(body, version) && version == 1, "require cell proof wrapper v1");
+            }
+            result.raw.push_back(raw.front());
+            result.raw += signed_tx.raw;
+            result.wrapper = std::move(raw);
+        }
+    }
+    if (result.wrapper.empty())
+        result.raw = std::move(raw);
+    require(result.raw.size() <= 131072, "oversized transaction");
+    return result;
+}
+void verify_sidecar(PoolTx &tx, const std::vector<Hash> &hashes, Revision rev) {
+    if (hashes.empty()) {
+        require(tx.wrapper.empty(), "unexpected blob sidecar");
+        return;
+    }
+    require(!tx.wrapper.empty(), "missing blob sidecar");
+    auto body = single_list(View{tx.wrapper}.substr(1));
+    take(body);
+    const bool cells = rev >= Revision::OSAKA;
+    if (cells)
+        take(body);
+    auto blobs = sublist(body), commitments = sublist(body), proofs = sublist(body);
+    require(body.empty(), "trailing sidecar fields");
+    auto blob = std::make_unique<Blob>();
+    for (auto hash : hashes) {
+        auto raw = element(blobs, sizeof(Blob));
+        auto c = element(commitments, proof_bytes);
+        Hash expected{};
+        SHA256(c.data(), c.size(), expected.bytes);
+        expected.bytes[0] = 1;
+        require(hash == expected, "commitment does not match transaction");
+        Bytes48 commitment;
+        std::copy(c.begin(), c.end(), commitment.bytes);
+        std::copy(raw.begin(), raw.end(), blob->bytes);
+        bool ok = false;
+        auto &out = tx.blobs.emplace_back();
+        out.hash = hash;
+        out.blob = bytes{raw};
+        out.commitment = bytes{c};
+        if (!cells) {
+            auto p = element(proofs, proof_bytes);
+            Bytes48 proof;
+            std::copy(p.begin(), p.end(), proof.bytes);
+            check_kzg(verify_blob_kzg_proof(&ok, blob.get(), &commitment, &proof, settings()));
+            out.proofs = bytes{p};
+        } else {
+            constexpr size_t count = CELLS_PER_EXT_BLOB;
+            auto data = std::make_unique<Cell[]>(count);
+            std::array<Bytes48, count> cs, ps;
+            std::array<uint64_t, count> indices;
+            cs.fill(commitment);
+            for (size_t i = 0; i < count; ++i) {
+                auto p = element(proofs, proof_bytes);
+                std::copy(p.begin(), p.end(), ps[i].bytes);
+                indices[i] = i;
+            }
+            check_kzg(compute_cells_and_kzg_proofs(data.get(), nullptr, blob.get(), settings()));
+            check_kzg(verify_cell_kzg_proof_batch(&ok, cs.data(), indices.data(), data.get(), ps.data(),
+                                                  count, settings()));
+            out.proofs.assign(reinterpret_cast<const uint8_t *>(ps.data()), count * sizeof(Bytes48));
+            out.cells.assign(reinterpret_cast<const uint8_t *>(data.get()), count * sizeof(Cell));
+        }
+        require(ok, "invalid blob proof");
+    }
+    require(blobs.empty() && commitments.empty() && proofs.empty(), "extra sidecar elements");
+}
+void append_proofs(Json &proofs, const BlobData &item) {
+    for (size_t pos = 0; pos < item.proofs.size(); pos += proof_bytes)
+        proofs.push_back(hex_data(View{item.proofs}.substr(pos, proof_bytes)));
+}
+} // namespace
+Hash Node::admit(bytes wire, bool restore, const Hash *expected) {
+    auto head = db.header(db.tag("latest"));
+    auto rules = db.chain.at(head.timestamp);
+    auto tx = unpack(std::move(wire), head.rev);
+    tx.id = transaction_id(tx.raw);
+    require(!expected || tx.id == *expected, "wrong pooled transaction hash");
+    auto store = db.state();
+    if (head.rev >= Revision::CANCUN)
+        head.blob_base_fee = compute_blob_gas_price(rules.blob, *head.excess_blob_gas);
+    std::vector<Hash> hashes;
+#ifdef ETHCPP_BOGOTA
+    if (tx.raw.front() == 6) {
+        require(rules.bogota, "premature frame transaction");
+        auto history = db.history(head);
+        validate_frame(store, history, head, rules.blob, tx.raw);
+        auto fields = single_list(View{tx.raw}.substr(1));
+        for (unsigned i = 0; i < 6; ++i)
+            take(fields);
+        require(rlp::decode(fields, hashes) && fields.empty(), "invalid frame blob hashes");
+    } else
+#endif
+    {
+        auto signed_tx = signed_transaction(tx.raw, head.rev);
+        require(!signed_tx.chain_id_protected() || signed_tx.chain_id == db.chain.id, "wrong chain id");
+        World state(store, head.state_root);
+        tx.sender = signed_tx.sender;
+        tx.nonce = signed_tx.nonce;
+        tx.fee_cap = signed_tx.max_gas_price;
+        tx.tip_cap = signed_tx.max_priority_gas_price;
+        auto nonce = state.get_account(signed_tx.sender).value_or(StateView::Account{}).nonce;
+        state.check();
+        if (tx.nonce < nonce || tx.nonce == UINT64_MAX || tx.nonce - nonce > 1024)
+            throw RpcError(-32000, "nonce outside pool window");
+        // Check the remaining admission rules even for a future nonce. The
+        // original envelope is untouched and will be validated at execution.
+        signed_tx.nonce = nonce;
+        auto checked = validate_transaction(state, head, signed_tx, head.rev, head.gas_limit,
+                                            head.gas_limit, max_blob_gas_per_block(rules.blob));
+        state.check();
+        if (auto err = std::get_if<std::error_code>(&checked))
+            throw RpcError(-32000, err->message());
+        hashes.assign(signed_tx.blob_hashes.begin(), signed_tx.blob_hashes.end());
+    }
+    require(hashes.size() <= rules.blob.max, "too many blobs");
+    verify_sidecar(tx, hashes, head.rev);
+    auto replaced = pool.end();
+    for (auto it = pool.begin(); it != pool.end(); ++it) {
+        if (it->id == tx.id)
+            return tx.id;
+        if (tx.sender && it->sender == tx.sender && it->nonce == tx.nonce)
+            replaced = it;
+    }
+    if (replaced != pool.end()) {
+        auto raised = [](uint256 now, uint256 old) {
+            return now > old && now - old >= old / 10;
+        };
+        if (!raised(tx.fee_cap, replaced->fee_cap) || !raised(tx.tip_cap, replaced->tip_cap) ||
+            tx.blobs.empty() != replaced->blobs.empty())
+            throw RpcError(-32000, "replacement transaction underpriced");
+    }
+    auto removed = replaced != pool.end() ? replaced->network().size() : 0;
+    require(pool_bytes - removed + tx.network().size() <= pool_cap &&
+                (replaced != pool.end() || pool.size() < 4096), "pool limit");
+    if (replaced != pool.end()) {
+        db.import_group([&] {
+            db.save_pending(replaced->id, {});
+            if (!restore)
+                db.save_pending(tx.id, tx.network());
+        });
+        pool_bytes -= removed;
+        pool.erase(replaced);
+    } else if (!restore)
+        db.save_pending(tx.id, tx.network());
+    pool_bytes += tx.network().size();
+    pool.push_back(std::move(tx));
+    return pool.back().id;
+}
+void Node::recover_pool() {
+    for (auto &[id, wire] : db.pending_txs()) {
+        try {
+            if (db.transaction_block(id) == Hash{}) {
+                if (admit(std::move(wire), true) != id)
+                    throw Missing("pool journal id mismatch");
+                continue;
+            }
+        } catch (const Invalid &) {
+        } catch (const RpcError &) {
+        }
+        db.save_pending(id, {});
+    }
+}
+std::vector<const PoolTx *> Node::executable(const Header &parent) {
+    std::vector<const PoolTx *> out;
+    if (pool.empty())
+        return out;
+    auto store = db.state();
+    // Preserve the relative arrival slots of different senders. Within
+    // each sender's slots, issue only a contiguous nonce prefix.
+    struct Lane {
+        std::vector<const PoolTx *> txs;
+        size_t at = 0;
+        uint64_t nonce = 0;
+    };
+    std::unordered_map<Address, Lane> lanes;
+    for (auto &tx : pool)
+        if (tx.sender)
+            lanes[*tx.sender].txs.push_back(&tx);
+    for (auto &[sender, lane] : lanes) {
+        lane.nonce = read_account(store, parent.state_root, sender).value_or(Record{}).info.nonce;
+        std::sort(lane.txs.begin(), lane.txs.end(),
+                  [](auto x, auto y) { return x->nonce < y->nonce; });
+    }
+    for (auto &tx : pool) {
+        if (!tx.sender) {
+            out.push_back(&tx);
+            continue;
+        }
+        auto &lane = lanes.at(*tx.sender);
+        auto next = lane.txs[lane.at++];
+        if (next->nonce == lane.nonce) {
+            ++lane.nonce;
+            out.push_back(next);
+        }
+    }
+    return out;
+}
+Json Node::pool_info(const std::string &method, const Json &params) {
+    auto ready = executable(db.header(db.tag("latest")));
+    if (method == "txpool_status")
+        return Json{{"pending", qty(ready.size())}, {"queued", qty(pool.size() - ready.size())}};
+    if (method == "eth_pendingTransactions") {
+        auto rows = Json::array();
+        for (auto *tx : ready)
+            rows.push_back(tx_json(tx->raw));
+        return rows;
+    }
+    const bool single = method == "txpool_contentFrom";
+    auto addr = single ? field<Address>(params.at(0)) : Address{};
+    Json out{{"pending", Json::object()}, {"queued", Json::object()}};
+    std::unordered_set<Hash> pending_ids;
+    for (auto *tx : ready)
+        pending_ids.insert(tx->id);
+    for (auto &tx : pool) {
+        auto row = tx_json(tx.raw);
+        auto sender = field<Address>(row.at("from"));
+        if (single && addr != sender)
+            continue;
+        auto &bucket = out[pending_ids.contains(tx.id) ? "pending" : "queued"];
+        auto &by_nonce = single ? bucket : bucket[hex_data(sender)];
+        auto nonce = std::to_string(u64(row.at("nonce")));
+        by_nonce[nonce] = std::move(row);
+    }
+    return out;
+}
+void Node::pool_remove() {
+    for (auto it = pool.begin(); it != pool.end();) {
+        if (db.transaction_block(it->id) == Hash{}) {
+            ++it;
+            continue;
+        }
+        db.save_pending(it->id, {});
+        pool_bytes -= it->network().size();
+        if (!it->blobs.empty()) {
+            recent_count += it->blobs.size();
+            recent_blobs.push_back(std::move(*it));
+            while (recent_count > 64) {
+                recent_count -= recent_blobs.front().blobs.size();
+                recent_blobs.pop_front();
+            }
+        }
+        it = pool.erase(it);
+    }
+}
+Json Node::blob_bundle(const Block &block) const {
+    Json commitments = Json::array(), proofs = Json::array(), blobs = Json::array();
+    std::unordered_map<Hash, const PoolTx *> by_id;
+    for (auto &tx : pool)
+        if (!tx.blobs.empty())
+            by_id.emplace(tx.id, &tx);
+    if (!by_id.empty())
+        for (auto &raw : block.txs) {
+            if (raw.front() != 3 && raw.front() != 6)
+                continue;
+            auto it = by_id.find(transaction_id(raw));
+            if (it == by_id.end())
+                continue;
+            for (auto &entry : it->second->blobs) {
+                commitments.push_back(hex_data(entry.commitment));
+                blobs.push_back(hex_data(entry.blob));
+                append_proofs(proofs, entry);
+            }
+        }
+    if (block.h.blob_gas_used != blobs.size() * 131072)
+        throw Missing("incomplete proposal sidecars");
+    return {{"blobs", std::move(blobs)},
+            {"commitments", std::move(commitments)},
+            {"proofs", std::move(proofs)}};
+}
+Json Node::fetch_blobs(const Json &args, unsigned version) {
+    require(args.size() == (version == 4 ? 2 : 1) && args.at(0).is_array(), "invalid blob arguments");
+    if (args.at(0).size() > max_hashes)
+        throw RpcError(-38004, "Too large request");
+    std::vector<Hash> requested;
+    for (auto &id : args.at(0))
+        requested.push_back(field<Hash>(id));
+    bytes indices;
+    if (version == 4) {
+        indices = data_of(args.at(1));
+        require(indices.size() == 16, "bad cell indices");
+    }
+    auto rev = db.header(db.tag("latest")).rev;
+    if (version == 1 && (rev < Revision::CANCUN || rev >= Revision::OSAKA))
+        throw RpcError(-38005, "Unsupported fork");
+    if (version >= 2 && (rev < Revision::OSAKA || !wanted.is_null()))
+        return nullptr;
+    std::unordered_map<Hash, const BlobData *> items;
+    if (wanted.is_null())
+        for (auto *entries : {&pool, &recent_blobs}) {
+            for (auto &tx : *entries)
+                for (auto &item : tx.blobs)
+                    if ((version == 1) == item.cells.empty())
+                        items.try_emplace(item.hash, &item);
+        }
+    Json out = Json::array();
+    for (auto hash : requested) {
+        auto it = items.find(hash);
+        if (it == items.end()) {
+            if (version == 2)
+                return nullptr;
+            out.push_back(nullptr);
+            continue;
+        }
+        const auto &item = *it->second;
+        if (version == 1)
+            out.push_back({{"blob", hex_data(item.blob)}, {"proof", hex_data(item.proofs)}});
+        else if (version == 4) {
+            auto cells = Json::array(), proofs = Json::array();
+            for (size_t i = 0; i < CELLS_PER_EXT_BLOB; ++i) {
+                if ((indices[i / 8] & (1u << (i % 8))) == 0)
+                    continue;
+                cells.push_back(hex_data(View{item.cells}.substr(i * sizeof(Cell), sizeof(Cell))));
+                proofs.push_back(hex_data(View{item.proofs}.substr(i * proof_bytes, proof_bytes)));
+            }
+            out.push_back({{"blob_cells", std::move(cells)}, {"proofs", std::move(proofs)}});
+        } else {
+            auto proofs = Json::array();
+            append_proofs(proofs, item);
+            out.push_back({{"blob", hex_data(item.blob)}, {"proofs", std::move(proofs)}});
+        }
+    }
+    return out;
+}
+} // namespace eth

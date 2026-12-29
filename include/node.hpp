@@ -27,7 +27,7 @@ class Database {
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;
     Chain chain;
-    Header start(const Json &spec, bool orbit_test = false);
+    Header start(const Json &spec, bool orbit_test = false, bool historical = false);
     Store state();
     bool has(const Hash &id);
     Header header(const Hash &id);
@@ -36,10 +36,14 @@ class Database {
     bytes senders(const Block &b);
     std::optional<bytes> access_list(const Hash &id);
     History history(const Header &parent);
+    // One durable boundary per verified group during bulk sync.
+    void import_group(const std::function<void()> &);
     void save(const Block &b, const Result &result, const Store &s, Hash config = {});
+    void save_pending(const Hash &, View);
+    std::vector<std::pair<Hash, bytes>> pending_txs();
     Hash tag(const std::string &name);
     Hash canonical(int64_t n);
-    Hash transaction_block(const Hash &tx);
+    Hash transaction_block(const Hash &tx, std::optional<size_t> *index = nullptr);
     std::vector<bytes> choose(const Header &head, const Hash &safe, const Hash &finalized);
 };
 struct RpcError : std::runtime_error {
@@ -47,6 +51,19 @@ struct RpcError : std::runtime_error {
     Json data;
     RpcError(int c, const std::string &text, Json value = nullptr)
         : std::runtime_error(text), code(c), data(std::move(value)) {}
+};
+struct BlobData {
+    Hash hash;
+    bytes blob, commitment, proofs, cells;
+};
+struct PoolTx {
+    Hash id;
+    bytes raw, wrapper;
+    std::optional<Address> sender;
+    uint64_t nonce = 0;
+    uint256 fee_cap{}, tip_cap{};
+    std::vector<BlobData> blobs;
+    View network() const { return wrapper.empty() ? View(raw) : View(wrapper); }
 };
 class Node {
     Database db;
@@ -58,28 +75,53 @@ class Node {
     std::optional<int64_t> sync_height;
     void import_peer_block(Block &);
     void finish_sync(const Hash &);
+    struct Waiting {
+        Block block;
+        size_t size;
+    };
+    std::deque<Waiting> waiting;
+    size_t waiting_bytes = 0;
+    std::deque<std::pair<Hash, Hash>> rejected;
+    std::optional<Hash> invalid_ancestor(const Hash &) const;
+    Json process_payload(Block &);
+    void resume_payloads();
     std::deque<std::pair<std::string, Json>> pending;
-    std::deque<bytes> pool;
-    size_t pool_bytes = 0;
-    Json transaction(const Hash &, bool);
+    std::deque<PoolTx> pool, recent_blobs;
+    size_t pool_bytes = 0, recent_count = 0;
+    Hash admit(bytes, bool restore = false, const Hash *expected = nullptr);
+    void recover_pool();
+    unsigned connected = 0;
+    bytes serve_query(uint8_t code, View args);
+    void peer_session(const std::string &binary, const std::string &url, std::mutex &,
+                      std::stop_token);
+    Json fetch_blobs(const Json &, unsigned);
+    Json blob_bundle(const Block &) const;
+    enum class Lookup { Transaction, Receipt, Raw };
+    Json transaction(const Hash &, Lookup);
+    Json fees(const std::string &, const Json &);
     Json proof(const Json &);
     Json witness(const Hash &);
-    Json simulate(const Json &, bool);
+    Json simulate(const Json &, bool, bool access_list = false);
     Json bodies(const Json &, bool, unsigned);
     Json logs(const Json &);
     Json submit(const Json &, unsigned);
     Json choose(const Json &, unsigned);
     Json build(const Header &, const Json &, unsigned);
-    void pool_remove(const Block &);
+    void pool_remove();
+    std::vector<const PoolTx *> executable(const Header &);
+    Json pool_info(const std::string &, const Json &);
     Hash resolve_tag(const Json &);
 
   public:
     explicit Node(const Json &fixture);
+    Node(const Json &spec, View chain_rlp, unsigned jobs);
     Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);
     Hash sync_target() const;
+    void run_peers(const std::string &binary, const std::vector<std::string> &, unsigned,
+                   std::mutex &, std::stop_token);
     void sync_from(const std::function<Block(const Hash &, const Chain &)> &);
     void sync_network(const std::string &cache, const std::string &peers, const std::string &transport,
-                      std::mutex &, std::stop_token);
+                      std::mutex &, std::stop_token, unsigned connections);
     Json request(const std::string &method, const Json &params);
 };
 Json tx_json(View raw, const Header *header = nullptr, size_t index = 0, View senders = {});
@@ -90,4 +132,5 @@ inline constexpr auto orbit_genesis =
 int sync_chain(int argc, char **argv);
 int audit_orbit(const std::string &path, const std::string &genesis);
 int serve(int argc, char **argv);
+int rpc_fixtures(const std::string &spec, const std::string &blocks);
 } // namespace eth

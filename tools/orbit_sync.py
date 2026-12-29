@@ -121,6 +121,8 @@ def main():
     p.add_argument("--data", type=Path, default=Path(".cache/orbit-node"))
     p.add_argument("--cache", type=Path, help="hash-indexed raw blocks, defaults to DATA/blocks")
     p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--connections", type=int, default=3, help="concurrent peer limit (1 to 8)")
+    p.add_argument("--commit-interval", type=int, default=32, help="blocks per durable commit (1 to 256)")
     sources = p.add_mutually_exclusive_group()
     sources.add_argument("--discv4", action="store_true",
                          help="query published UDP bootnodes before trying Dora listeners")
@@ -131,6 +133,8 @@ def main():
     args = p.parse_args()
     if not 1 <= args.jobs <= 64 or args.rounds < 1:
         p.error("expected positive rounds and 1 to 64 jobs")
+    if not 1 <= args.connections <= 8 or not 1 <= args.commit_interval <= 256:
+        p.error("expected 1 to 8 connections and 1 to 256 blocks per commit")
     spec = prepare(args)
     for attempt in range(args.rounds):
         snap = snapshot()
@@ -139,6 +143,7 @@ def main():
         print(f"{snap['observed']} targeting {number} {tip['hash']}", file=sys.stderr)
         cmd = [args.client.resolve(), "sync", "--genesis", spec, "--cache", args.cache or args.data / "blocks",
                "--db", args.data / "chain.sqlite", "--transport", args.transport, "--peers", args.peers,
+               "--connections", str(args.connections), "--commit-interval", str(args.commit_interval),
                "--jobs", str(args.jobs), "--height", str(number), "--hash", tip["hash"],
                "--safe", snap["safe"]["hash"], "--finalized", snap["finalized"]["hash"]]
         subprocess.run(cmd, check=True)

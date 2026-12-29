@@ -150,6 +150,7 @@ Json frame_json(View raw, const Header *h, size_t index) {
     if (h) {
         out["blockHash"] = hex_data(h->hash);
         out["blockNumber"] = qty(h->number);
+        out["blockTimestamp"] = qty(uint64_t(h->timestamp));
         out["transactionIndex"] = qty(index);
     }
     return out;
@@ -180,6 +181,7 @@ Json tx_json(View raw, const Header *header, size_t index, View senders) {
     if (header) {
         out["blockHash"] = hex_data(header->hash);
         out["blockNumber"] = qty(header->number);
+        out["blockTimestamp"] = qty(uint64_t(header->timestamp));
         out["transactionIndex"] = qty(index);
     }
     if (tx.chain_id_protected())
@@ -225,7 +227,8 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
                                   : !next.payload.empty() && next.payload.front() == b.txs[i].front()),
                 "wrong receipt type");
         auto v = next.is_list ? next.payload : single_list(next.payload.substr(1));
-        uint64_t ok, gas;
+        std::optional<Hash> post_state;
+        uint64_t ok = 0, gas;
         BloomFilter bloom;
         View events;
 #ifdef ETHCPP_BOGOTA
@@ -268,7 +271,11 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
         } else
 #endif
         {
-            require(rlp::decode_multi(v, ok, gas, bloom.bytes), "bad receipt fields");
+            if (b.h.rev < Revision::BYZANTIUM)
+                require(rlp::decode(v, post_state.emplace()), "bad receipt root");
+            else
+                require(rlp::decode(v, ok), "bad receipt status");
+            require(rlp::decode_multi(v, gas, bloom.bytes), "bad receipt fields");
             events = sublist(v);
         }
         require(gas >= previous, "decreasing cumulative gas");
@@ -298,7 +305,8 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
             if (filter && !filter->matches(a, topics))
                 continue;
             Json log = row;
-            log.update({{"logIndex", qty(position)},
+            log.update({{"blockTimestamp", qty(uint64_t(b.h.timestamp))},
+                        {"logIndex", qty(position)},
                         {"address", hex_data(a)},
                         {"topics", hashes(topics)},
                         {"data", hex_data(data)},
@@ -312,8 +320,11 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
         }
         if (filter)
             continue;
-        row.update({{"status", qty(ok)},
-                    {"gasUsed", qty(gas - previous)},
+        if (post_state)
+            row["root"] = hex_data(*post_state);
+        else
+            row["status"] = qty(ok);
+        row.update({{"gasUsed", qty(gas - previous)},
                     {"cumulativeGasUsed", qty(gas)},
                     {"logsBloom", hex_data(bloom)},
                     {"contractAddress", nullptr}});
@@ -372,22 +383,28 @@ Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> 
     decode_receipts(out, b, raw, senders, index, nullptr);
     return out;
 }
-Json Node::transaction(const Hash &id, bool receipt) {
-    auto owner = db.transaction_block(id);
+Json Node::transaction(const Hash &id, Lookup kind) {
+    std::optional<size_t> index;
+    auto owner = db.transaction_block(id, &index);
     if (owner != Hash{}) {
         auto b = db.block(owner);
-        for (size_t i = 0; i < b.txs.size(); ++i)
-            if (transaction_id(b.txs[i]) == id) {
-                if (receipt)
-                    return receipt_list(b, db.receipts(owner), db.senders(b), i);
-                return tx_json(b.txs[i], &b.h, i, db.senders(b));
-            }
-        throw Missing("inconsistent transaction index");
+        auto i = index.value_or(0);
+        if (!index) {
+            while (i < b.txs.size() && transaction_id(b.txs[i]) != id)
+                ++i;
+        }
+        if (b.h.hash != owner || i >= b.txs.size() || (index && transaction_id(b.txs[i]) != id))
+            throw Missing("inconsistent transaction index");
+        if (kind == Lookup::Receipt)
+            return receipt_list(b, db.receipts(owner), db.senders(b), i);
+        if (kind == Lookup::Raw)
+            return hex_data(b.txs[i]);
+        return tx_json(b.txs[i], &b.h, i, db.senders(b));
     }
-    if (!receipt)
-        for (auto &raw : pool)
-            if (transaction_id(raw) == id)
-                return tx_json(raw);
+    if (kind != Lookup::Receipt)
+        for (auto &tx : pool)
+            if (tx.id == id)
+                return kind == Lookup::Raw ? Json(hex_data(tx.raw)) : tx_json(tx.raw);
     return nullptr;
 }
 Json Node::logs(const Json &filter) {
@@ -410,7 +427,7 @@ Json Node::logs(const Json &filter) {
         auto height = [&](const char *k) {
             auto h = resolve_tag(filter.value(k, "latest"));
             if (h == Hash{})
-                throw RpcError(-32001, "Unknown block");
+                throw RpcError(-32602, "block range extends beyond current head");
             return db.header(h).number;
         };
         auto from = height("fromBlock"), to = height("toBlock");

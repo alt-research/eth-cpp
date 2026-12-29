@@ -1,4 +1,4 @@
-#include "node.hpp"
+#include "peer.hpp"
 #include <httplib.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
@@ -126,7 +126,7 @@ bool authenticated(const bytes &key, std::string token) try {
 } catch (...) {
     return false;
 }
-Json dispatch(Node &node, const Json &req) {
+Json dispatch(Node &node, const Json &req, bool authenticated_api = true) {
     Json response = {{"jsonrpc", "2.0"}, {"id", nullptr}};
     auto error = [&](int code, const char *msg) {
         response["error"] = {{"code", code}, {"message", msg}};
@@ -137,7 +137,13 @@ Json dispatch(Node &node, const Json &req) {
             throw RpcError(-32600, "Invalid request");
         if (req.contains("id"))
             response["id"] = req.at("id");
-        response["result"] = node.request(str(req.at("method")),
+        auto &method = str(req.at("method"));
+        if (!authenticated_api && method != "debug_getRawHeader" && method != "debug_getRawBlock" &&
+            method != "debug_getRawReceipts" && method != "debug_getRawTransaction" &&
+            !method.starts_with("eth_") && !method.starts_with("net_") &&
+            !method.starts_with("web3_") && !method.starts_with("txpool_"))
+            throw RpcError(-32601, "Method not found");
+        response["result"] = node.request(method,
                                           req.contains("params") ? req.at("params") : Json::array());
     } catch (const RpcError &e) {
         error(e.code, e.what());
@@ -154,13 +160,49 @@ Json dispatch(Node &node, const Json &req) {
     return response;
 }
 } // namespace
+// Isolated conformance input. The fixture supplies the historical PoW chain
+// and merge boundary. Execute every transition and check every commitment.
+// This entry point never opens a network listener or a persistent database.
+Node::Node(const Json &spec, View chain_rlp, unsigned workers) : db(":memory:"), jobs(workers) {
+    auto parent = db.start(spec, false, true);
+    uint256 total = uint64_t(parent.difficulty);
+    while (!chain_rlp.empty()) {
+        try {
+            auto b = Block::decode(take(chain_rlp).raw, db.chain);
+            require(b.h.parent_hash == parent.hash, "disconnected test chain");
+            if (parent.rev < Revision::PARIS && spec.at("config").contains("terminalTotalDifficulty")) {
+                auto threshold = quantity(spec.at("config").at("terminalTotalDifficulty"));
+                require((total >= threshold) == (b.h.rev >= Revision::PARIS), "merge threshold");
+            }
+            import_peer_block(b);
+            total += uint64_t(b.h.difficulty);
+            parent = b.h;
+        } catch (const std::exception &e) {
+            throw Invalid("fixture block " + std::to_string(parent.number + 1) + ": " + e.what());
+        }
+    }
+    db.choose(parent, {}, {});
+    std::cerr << "fixture head " << parent.number << " " << hex_data(parent.hash) << "\n";
+}
+int rpc_fixtures(const std::string &spec, const std::string &blocks) {
+    auto raw = read_file(blocks);
+    Node node(Json::parse(read_file(spec)), {reinterpret_cast<const uint8_t *>(raw.data()), raw.size()}, 2);
+    std::string line;
+    while (std::getline(std::cin, line))
+        std::cout << dispatch(node, Json::parse(line)).dump() << std::endl;
+    return 0;
+}
 int serve(int argc, char **argv) {
     std::string data, genesis, secret, transport, peers;
-    bool orbit = false;
-    unsigned jobs = 1;
-    int port = 8551;
+    bool orbit = false, gossip = false;
+    unsigned jobs = 1, connections = 3;
+    int port = 8551, public_port = -1;
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
+        if (arg == "--gossip") {
+            gossip = true;
+            continue;
+        }
         if (arg == "--orbit") {
 #ifdef ETHCPP_BOGOTA
             orbit = true;
@@ -181,9 +223,16 @@ int serve(int argc, char **argv) {
             transport = value;
         else if (arg == "--jwt")
             secret = value;
-        else if (arg == "--port")
+        else if (arg == "--rpc-port") {
+            public_port = std::stoi(value);
+            require(public_port > 0 && public_port <= 65535, "invalid loopback RPC port");
+        } else if (arg == "--port")
             port = std::stoi(value);
-        else if (arg == "--jobs")
+        else if (arg == "--connections") {
+            auto n = std::stoul(value);
+            require(n >= 1 && n <= 8, "connections must be 1..8");
+            connections = unsigned(n);
+        } else if (arg == "--jobs")
             jobs = std::stoul(value);
         else
             throw Invalid("unknown option " + arg);
@@ -192,8 +241,16 @@ int serve(int argc, char **argv) {
             "usage: eth-cpp serve --data DIR --genesis FILE [--port PORT] [--jwt FILE] [--jobs N]");
     auto spec = Json::parse(read_file(genesis));
     std::filesystem::create_directories(data);
-    require((peers.empty() && transport.empty()) || (orbit && !peers.empty() && !transport.empty()),
-            "peer sync requires --orbit, --peers FILE and --transport PATH");
+    require((!gossip && peers.empty() && transport.empty()) ||
+                ((orbit || gossip) && !peers.empty() && !transport.empty()),
+            "peer mode requires --orbit or --gossip, --peers FILE and --transport PATH");
+    if (gossip || !peers.empty()) {
+        // Peer::status advertises a fixed fork ID. Do not advertise that
+        // identifier on a chain with scheduled fork transitions.
+        for (auto &[name, value] : spec.at("config").items())
+            if ((name.ends_with("Time") || name.ends_with("Block")) && !value.is_null())
+                require(u64(value) == 0, "peer mode requires genesis-active forks");
+    }
     Node node(data + "/chain.sqlite", spec, jobs, orbit);
     auto key = secret_file(secret.empty() ? data + "/jwt.hex" : secret, secret.empty());
     httplib::Server server;
@@ -203,18 +260,24 @@ int serve(int argc, char **argv) {
     server.set_write_timeout(10, 0);
     std::mutex lock;
     std::condition_variable_any ready;
-    std::jthread sync;
+    std::jthread sync, sessions;
     if (!peers.empty()) {
         require(std::filesystem::is_regular_file(peers) && std::filesystem::is_regular_file(transport),
                 "missing peer list or transport");
         std::signal(SIGPIPE, SIG_IGN);
+        if (gossip)
+            sessions = std::jthread([&, urls = wire::peer_list(peers)](std::stop_token stop) {
+                node.run_peers(transport, urls, connections, lock, stop);
+            });
+    }
+    if (orbit && !peers.empty()) {
         sync = std::jthread([&](std::stop_token stop) {
             std::unique_lock guard(lock);
             while (ready.wait(guard, stop, [&] { return node.sync_target() != Hash{}; })) {
                 guard.unlock();
                 bool retry = false;
                 try {
-                    node.sync_network(data + "/blocks", peers, transport, lock, stop);
+                    node.sync_network(data + "/blocks", peers, transport, lock, stop, connections);
                 } catch (const std::exception &e) {
                     std::cerr << "peer sync: " << e.what() << "\n";
                     retry = true;
@@ -227,8 +290,8 @@ int serve(int argc, char **argv) {
             }
         });
     }
-    server.Post("/", [&](const httplib::Request &req, httplib::Response &res) {
-        if (!authenticated(key, req.get_header_value("Authorization"))) {
+    auto handle = [&](const httplib::Request &req, httplib::Response &res, bool engine) {
+        if (engine && !authenticated(key, req.get_header_value("Authorization"))) {
             res.status = 401;
             return;
         }
@@ -243,12 +306,15 @@ int serve(int argc, char **argv) {
             if (request.is_array() && !request.empty() && request.size() <= 32) {
                 out = Json::array();
                 for (auto &item : request)
-                    out.push_back(dispatch(node, item));
+                    out.push_back(dispatch(node, item, engine));
             } else
-                out = dispatch(node, request);
+                out = dispatch(node, request, engine);
         }
         ready.notify_all();
         res.set_content(out.dump(), "application/json");
+    };
+    server.Post("/", [&](const httplib::Request &req, httplib::Response &res) {
+        handle(req, res, true);
     });
     if (port == 0)
         port = server.bind_to_any_port("127.0.0.1");
@@ -256,7 +322,32 @@ int serve(int argc, char **argv) {
         throw Missing("port unavailable");
     if (port <= 0)
         throw Missing("cannot bind");
+    httplib::Server rpc;
+    std::jthread listener;
+    if (public_port != -1) {
+        rpc.new_task_queue = [] { return new RpcQueue; };
+        rpc.set_payload_max_length(8 * 1024 * 1024);
+        rpc.set_read_timeout(10, 0);
+        rpc.set_write_timeout(10, 0);
+        rpc.Post("/", [&](const httplib::Request &req, httplib::Response &res) {
+            auto host = req.get_header_value("Host");
+            auto port_suffix = ":" + std::to_string(public_port);
+            if (req.has_header("Origin") || (host != "127.0.0.1" + port_suffix &&
+                 host != "localhost" + port_suffix) ||
+                !req.get_header_value("Content-Type").starts_with("application/json")) {
+                res.status = 403;
+                return;
+            }
+            handle(req, res, false);
+        });
+        if (!rpc.bind_to_port("127.0.0.1", public_port))
+            throw Missing("RPC port unavailable");
+        listener = std::jthread([&] { rpc.listen_after_bind(); });
+    }
     std::cout << "listening 127.0.0.1:" << port << std::endl;
-    return server.listen_after_bind() ? 0 : 1;
+    auto ok = server.listen_after_bind();
+    if (listener.joinable())
+        rpc.stop();
+    return ok ? 0 : 1;
 }
 } // namespace eth

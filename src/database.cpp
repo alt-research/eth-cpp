@@ -23,8 +23,14 @@ Chain Chain::from_config(const Json &cfg, bool orbit_test) {
                     field<Address>(cfg.at("depositContractAddress")) == DEPOSIT_CONTRACT_ADDRESS,
                 "expected orb-devnet-1 configuration");
         c.orbit_devnet_1 = true;
-    } else
-        require(!cfg.contains("bogotaTime"), "Bogota not supported");
+    } else if (cfg.contains("bogotaTime")) {
+#ifdef ETHCPP_BOGOTA
+        c.bogota = u64(cfg.at("bogotaTime"));
+        require(c.id != 708091751, "use --orbit to verify the Orbit allocation");
+#else
+        throw Missing("Bogota requires -DBOGOTA=ON");
+#endif
+    }
     c.shanghai = number(cfg, "shanghaiTime", UINT64_MAX);
     c.cancun = number(cfg, "cancunTime", UINT64_MAX);
     c.prague = number(cfg, "pragueTime", UINT64_MAX);
@@ -35,6 +41,8 @@ Chain Chain::from_config(const Json &cfg, bool orbit_test) {
     require(c.shanghai <= c.cancun && c.cancun <= c.prague && c.prague <= c.osaka &&
                 c.osaka <= c.amsterdam && c.osaka <= c.bpo1 && c.bpo1 <= c.bpo2,
             "bad fork order");
+    if (c.bogota)
+        require(*c.bogota >= c.amsterdam && *c.bogota >= c.bpo2, "bad Bogota fork order");
     if (cfg.contains("blobSchedule")) {
         for (auto &[name, b] : cfg.at("blobSchedule").items()) {
             auto t = number(cfg, (name + "Time").c_str(), UINT64_MAX);
@@ -57,7 +65,7 @@ Header genesis(const Json &j, Store &s, const Chain &c) {
     Header h;
     h.chain_id = c.id;
     h.timestamp = std::bit_cast<int64_t>(number(j, "timestamp"));
-    h.rev = c.at(h.timestamp).rev;
+    h.rev = c.revision(h.timestamp, 0);
     h.state_root = allocate(s, j.at("alloc"));
     h.tx_root = h.receipt_root = h.withdrawal_root = EMPTY_MPT_HASH;
     if (j.contains("coinbase"))
@@ -75,7 +83,7 @@ Header genesis(const Json &j, Store &s, const Chain &c) {
     h.difficulty = number(j, "difficulty");
     require(h.gas_limit >= 5000 && h.gas_used >= 0 && h.gas_used <= h.gas_limit && h.difficulty >= 0,
             "genesis fields");
-    h.base_fee = number(j, "baseFeePerGas", 1000000000);
+    h.base_fee = h.rev < Revision::LONDON ? 0 : number(j, "baseFeePerGas", 1000000000);
     auto nonce = number(j, "nonce");
     intx::be::unsafe::store(h.nonce.data(), nonce);
     if (h.rev >= Revision::CANCUN) {
@@ -109,7 +117,9 @@ Database::Database(const std::string &path, bool read_only) {
             sql("BEGIN");
         else
             sql("PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;"
-                "CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;");
+                "CREATE TABLE IF NOT EXISTS kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;"
+                "CREATE TABLE IF NOT EXISTS pending_tx(seq INTEGER PRIMARY KEY,id BLOB UNIQUE NOT "
+                "NULL,raw BLOB NOT NULL);");
         check(sqlite3_prepare_v2(db, "SELECT v FROM kv WHERE k=?", -1, &query, nullptr));
         if (!read_only)
             check(sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv VALUES(?,?)", -1, &write, nullptr));
@@ -158,6 +168,41 @@ void Database::put(const std::string &k, View v) {
     if (rc != SQLITE_DONE)
         check(rc);
 }
+void Database::save_pending(const Hash &id, View raw) {
+    sqlite3_stmt *stmt = nullptr;
+    const char *q = raw.empty() ? "DELETE FROM pending_tx WHERE id=?"
+                                : "INSERT OR REPLACE INTO pending_tx(id,raw) VALUES(?,?)";
+    check(sqlite3_prepare_v2(db, q, -1, &stmt, nullptr));
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owner(stmt, sqlite3_finalize);
+    check(sqlite3_bind_blob(stmt, 1, id.bytes, 32, SQLITE_STATIC));
+    if (!raw.empty())
+        check(sqlite3_bind_blob(stmt, 2, raw.data(), int(raw.size()), SQLITE_STATIC));
+    if (sqlite3_step(stmt) != SQLITE_DONE)
+        throw Missing(sqlite3_errmsg(db));
+}
+std::vector<std::pair<Hash, bytes>> Database::pending_txs() {
+    sqlite3_stmt *stmt = nullptr;
+    check(sqlite3_prepare_v2(db, "SELECT id,raw FROM pending_tx ORDER BY seq", -1, &stmt, nullptr));
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owner(stmt, sqlite3_finalize);
+    std::vector<std::pair<Hash, bytes>> entries;
+    size_t total = 0;
+    for (;;) {
+        int rc = sqlite3_step(stmt);
+        if (rc == SQLITE_DONE)
+            break;
+        if (rc != SQLITE_ROW)
+            throw Missing(sqlite3_errmsg(db));
+        auto length = size_t(sqlite3_column_bytes(stmt, 1));
+        total += length;
+        if (sqlite3_column_bytes(stmt, 0) != 32 || !length || total > 16000000 ||
+            entries.size() >= 4096)
+            throw Missing("invalid pool journal");
+        entries.emplace_back(
+            fixed<Hash>({static_cast<const uint8_t *>(sqlite3_column_blob(stmt, 0)), 32}),
+            bytes{static_cast<const uint8_t *>(sqlite3_column_blob(stmt, 1)), length});
+    }
+    return entries;
+}
 void Database::mark(const std::string &k, const Hash &h) {
     put(k, {h.bytes, 32});
 }
@@ -165,10 +210,39 @@ Hash Database::tag(const std::string &name) {
     auto v = get(name);
     return v ? fixed<Hash>(*v) : Hash{};
 }
-Header Database::start(const Json &spec, bool orbit_test) {
-    chain = Chain::from_config(spec.at("config"), orbit_test);
+Header Database::start(const Json &spec, bool orbit_test, bool historical) {
+    if (historical) {
+        auto cfg = spec.at("config");
+        cfg.erase("terminalTotalDifficulty");
+        cfg.erase("londonBlock");
+        chain = Chain::from_config(cfg);
+        chain.test_schedule(spec.at("config"));
+    } else
+        chain = Chain::from_config(spec.at("config"), orbit_test);
     if (orbit_test)
-        sql("PRAGMA cache_size=-262144; PRAGMA mmap_size=536870912;");
+        sql("PRAGMA cache_size=-262144; PRAGMA mmap_size=536870912; PRAGMA wal_autocheckpoint=8192;");
+    if (chain.bogota && !orbit_test) {
+        // Older Hegota testnets used a different pair of registration
+        // contracts. An explicit schedule overrides genesis detection.
+        auto &cfg = spec.at("config");
+        if (cfg.contains("hegotaDevnet")) {
+            auto version = u64(cfg.at("hegotaDevnet"));
+            require(version <= 1, "unknown Hegota devnet");
+            chain.legacy_queues = version == 0;
+        } else {
+            bool old = false, current = false;
+            for (auto &[key, alloc] : spec.at("alloc").items()) {
+                if (!alloc.contains("code") || alloc.at("code") == "0x")
+                    continue;
+                auto a = field<Address>(key);
+                old |= a == 0x0000a087e18201adfab5f03b33cb571f7e158344_address ||
+                       a == 0x00001d225e8c1148b8f9c412a514727f9808ee20_address;
+                current |= a == 0x8874c93c00294137fc7f76089058d1cdf40a8483_address ||
+                           a == 0xb02e5e352e1abbd14ebb6968110cac90270b8483_address;
+            }
+            chain.legacy_queues = old && !current;
+        }
+    }
     auto text = spec.dump();
     auto fingerprint = keccak256({reinterpret_cast<const uint8_t *>(text.data()), text.size()});
     if (auto old = get("config")) {
@@ -241,12 +315,26 @@ Hash Database::canonical(int64_t n) {
     auto tip = header(tag("latest"));
     return n < 0 || n > tip.number ? Hash{} : tag(height(n));
 }
-void Database::save(const Block &b, const Result &result, const Store &s, Hash config) {
-    const auto &h = b.h;
+void Database::import_group(const std::function<void()> &write_blocks) {
     if (!write)
         throw Missing("read-only database");
     sql("BEGIN IMMEDIATE");
     try {
+        write_blocks();
+        sql("COMMIT");
+    } catch (...) {
+        // A historical lookup in this group can have cached a header that
+        // will no longer exist after rollback.
+        for (auto &h : headers)
+            h.reset();
+        if (!sqlite3_get_autocommit(db))
+            sql("ROLLBACK");
+        throw;
+    }
+}
+void Database::save(const Block &b, const Result &result, const Store &s, Hash config) {
+    const auto &h = b.h;
+    auto persist = [&] {
         for (auto &[hash, value] : s.writes)
             put(key('s', hash), value);
         put(key('h', h.hash), h.encode());
@@ -269,14 +357,26 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
             for (auto k : {"latest", "safe", "finalized"})
                 mark(k, h.hash);
         }
-        sql("COMMIT");
-    } catch (...) {
-        sql("ROLLBACK");
-        throw;
-    }
+    };
+    if (sqlite3_get_autocommit(db))
+        import_group(persist);
+    else
+        persist();
 }
-Hash Database::transaction_block(const Hash &id) {
-    auto hash = tag(key('t', id));
+Hash Database::transaction_block(const Hash &id, std::optional<size_t> *index) {
+    auto value = get(key('t', id));
+    if (!value)
+        return {};
+    // Older databases stored only the owner block hash. Those rows continue
+    // to use the linear search until the block is attached again.
+    if (value->size() != 32 && value->size() != 36)
+        throw Missing("damaged transaction index");
+    if (index) {
+        index->reset();
+        if (value->size() == 36)
+            *index = intx::be::unsafe::load<uint32_t>(value->data() + 32);
+    }
+    auto hash = fixed<Hash>(View{*value}.substr(0, 32));
     if (hash == Hash{} || canonical(header(hash).number) != hash)
         return {};
     return hash;
@@ -324,8 +424,12 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
         for (auto &h : path) {
             mark(height(h.number), h.hash);
             auto attached = block(h.hash);
-            for (auto &tx : attached.txs)
-                mark(key('t', transaction_id(tx)), h.hash);
+            uint8_t location[36];
+            std::copy_n(h.hash.bytes, 32, location);
+            for (size_t i = 0; i < attached.txs.size(); ++i) {
+                intx::be::unsafe::store(location + 32, uint32_t(i));
+                put(key('t', transaction_id(attached.txs[i])), {location, sizeof(location)});
+            }
         }
         mark("latest", head.hash);
         mark("safe", a.hash);

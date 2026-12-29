@@ -1,160 +1,13 @@
-#include "node.hpp"
-#include <array>
-#include <cerrno>
+#include "peer.hpp"
+#include <atomic>
 #include <charconv>
-#include <chrono>
-#include <csignal>
 #include <filesystem>
-#include <fstream>
-#include <iostream>
-#include <poll.h>
-#include <spawn.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#include <zlib.h>
-
-extern char **environ;
+#include <span>
+#include <sstream>
 namespace eth {
 namespace {
 namespace fs = std::filesystem;
-using Clock = std::chrono::steady_clock;
-constexpr size_t max_message = 10 << 20;
-constexpr auto timeout = std::chrono::seconds(20);
-
-// A separate, replaceable RLPx transport handles key management, Snappy,
-// encryption and the base protocol. It has no access to the database API.
-class Transport {
-    int fd = -1;
-    pid_t pid = -1;
-
-    void transfer(uint8_t *data, size_t size, bool sending, Clock::time_point until) {
-        while (size) {
-            auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
-            pollfd p{fd, short(sending ? POLLOUT : POLLIN), 0};
-            require(left.count() > 0, "peer deadline");
-            auto ready = poll(&p, 1, int(left.count()));
-            if (ready < 0 && errno == EINTR)
-                continue;
-            require(ready > 0, "peer timeout");
-            auto n = sending ? write(fd, data, size) : read(fd, data, size);
-            if (n < 0 && errno == EINTR)
-                continue;
-            require(n > 0, "peer closed");
-            size -= n;
-            data += n;
-        }
-    }
-
-  public:
-    Transport(const std::string &binary, const std::string &node) {
-        int sockets[2];
-        require(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "socketpair");
-        posix_spawn_file_actions_t actions;
-        auto e = posix_spawn_file_actions_init(&actions);
-        if (!e) {
-            char *args[]{const_cast<char *>(binary.c_str()), const_cast<char *>(node.c_str()), nullptr};
-            e = posix_spawn_file_actions_addclose(&actions, sockets[0]) ||
-                posix_spawn_file_actions_adddup2(&actions, sockets[1], STDIN_FILENO) ||
-                posix_spawn_file_actions_adddup2(&actions, sockets[1], STDOUT_FILENO) ||
-                posix_spawn_file_actions_addclose(&actions, sockets[1]) ||
-                posix_spawn(&pid, binary.c_str(), &actions, nullptr, args, environ);
-            posix_spawn_file_actions_destroy(&actions);
-        }
-        close(sockets[1]);
-        if (e) {
-            close(sockets[0]);
-            throw Missing("cannot start RLPx transport " + binary);
-        }
-        fd = sockets[0];
-    }
-    Transport(const Transport &) = delete;
-    ~Transport() {
-        close(fd);
-        kill(pid, SIGTERM);
-        while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
-        }
-    }
-    void send(uint8_t code, bytes data) {
-        auto until = Clock::now() + timeout;
-        uint8_t frame[5]{code};
-        intx::be::unsafe::store(frame + 1, uint32_t(data.size()));
-        transfer(frame, 5, true, until);
-        transfer(data.data(), data.size(), true, until);
-    }
-    bytes receive(uint8_t expected) {
-        auto until = Clock::now() + timeout;
-        for (int packets = 0; packets < 256; ++packets) {
-            uint8_t frame[5];
-            transfer(frame, 5, false, until);
-            auto length = intx::be::unsafe::load<uint32_t>(frame + 1);
-            require(length > 0 && length <= max_message, "oversized eth packet");
-            bytes data(length, 0);
-            transfer(data.data(), length, false, until);
-            if (frame[0] == expected)
-                return data;
-            require(expected != 0, "expected status first");
-            switch (frame[0]) {
-            case 2:
-            case 8:
-            case 17: // Transaction and block range announcements.
-                break;
-            case 3:
-            case 5:
-            case 9:
-            case 15: {
-                // A downloader doesn't serve data. Send a well-formed empty reply.
-                auto v = single_list(data);
-                uint64_t id;
-                require(rlp::decode(v, id), "malformed remote request");
-                send(frame[0] + 1, list(rlp::encode(id) + list({})));
-                break;
-            }
-            default:
-                throw Invalid("unexpected eth message");
-            }
-        }
-        throw Invalid("peer flooded unsolicited messages");
-    }
-};
-
-struct Peer {
-    Transport transport;
-    uint64_t request = 0;
-    Peer(const std::string &binary, const std::string &url, const Header &genesis, uint64_t network)
-        : transport(binary, url) {
-        // Every Orbit fork is active at genesis. EIP-2124 skips those forks.
-        bytes sum(4, 0);
-        intx::be::unsafe::store(sum.data(), uint32_t(crc32(0, genesis.hash.bytes, 32)));
-        auto fork = rlp::encode_tuple(sum, uint64_t{0});
-        auto status = rlp::encode(uint64_t{69}) + rlp::encode(network) + rlp::encode(genesis.hash) +
-                      fork + rlp::encode(uint64_t{0}) + rlp::encode(uint64_t{0}) +
-                      rlp::encode(genesis.hash);
-        transport.send(0, list(status));
-        auto raw = transport.receive(0);
-        auto body = single_list(raw);
-        uint64_t version, id, first, last;
-        Hash chain{}, head{};
-        require(rlp::decode_multi(body, version, id, chain) && version == 69 && id == network &&
-                    chain == genesis.hash && take(body).raw == View(fork),
-                "incompatible peer chain or fork");
-        require(rlp::decode_multi(body, first, last, head) && body.empty() && first <= last &&
-                    head != Hash{},
-                "invalid peer range");
-        std::cerr << "eth/69 peer " << url.substr(0, 20) << "... range " << first << "-" << last
-                  << "\n";
-    }
-    bytes query(uint8_t code, bytes request_body) {
-        transport.send(code, list(rlp::encode(++request) + request_body));
-        auto raw = transport.receive(code + 1);
-        auto body = single_list(raw);
-        uint64_t reply;
-        require(rlp::decode(body, reply) && reply == request, "wrong eth request ID");
-        auto items = single_list(body);
-        require(!items.empty(), "peer lacks requested data");
-        return bytes{items};
-    }
-};
+using wire::Peer;
 
 struct Download {
     Database &db;
@@ -179,18 +32,6 @@ struct Download {
         if (!db.has(id))
             return {};
         return db.header(id);
-    }
-    void load_peers(const std::string &file) {
-        if (file.empty())
-            return;
-        std::ifstream in(file);
-        std::string url;
-        while (in >> url) {
-            require((url.starts_with("enode://") || url.starts_with("enr:")) && url.size() <= 1024,
-                    "need one TCP enode or ENR per line");
-            peers.push_back(url);
-        }
-        require(!peers.empty(), "no enodes in peers file");
     }
     template <class F> void attempt(F action) {
         while (current || next < peers.size()) {
@@ -278,7 +119,7 @@ struct Download {
         }
         return path;
     }
-    void bodies(const std::vector<Header> &path) {
+    void fetch(std::span<const Header> path) {
         size_t i = 0;
         while (i < path.size()) {
             if (fs::exists(file(path[i].hash))) {
@@ -309,7 +150,51 @@ struct Download {
                 std::cerr << "downloaded through " << path[i - 1].number << "\n";
             });
         }
-        current.reset();
+    }
+
+    // Headers already bind each body to a unique position on the requested
+    // branch. Sessions write disjoint cache files. Only the importer writes DB
+    // state, in chain order, after each body has passed the root checks.
+    void bodies(std::span<const Header> path, size_t connections) {
+        constexpr size_t chunk = 64;
+        auto first = current ? next - 1 : next;
+        auto workers = std::min({connections, peers.size() - first,
+                                 (path.size() + chunk - 1) / chunk});
+        if (workers < 2) {
+            fetch(path);
+            current.reset();
+            return;
+        }
+        std::atomic_size_t cursor{};
+        std::atomic_bool incomplete{};
+        parallel_for(workers, unsigned(workers), [&](size_t t) {
+            Download worker{db, genesis, cache, binary, {}, 0, {}, db_lock, stop};
+            for (auto i = first + t; i < peers.size(); i += workers)
+                worker.peers.push_back(peers[i]);
+            if (!t && current) {
+                worker.current = std::move(current);
+                worker.next = 1;
+            }
+            try {
+                while (!stop.stop_requested()) {
+                    auto pos = cursor.fetch_add(chunk);
+                    if (pos >= path.size())
+                        return;
+                    worker.fetch(path.subspan(pos, std::min(chunk, path.size() - pos)));
+                }
+            } catch (const Missing &) {
+                // A peer group can be exhausted even if other peers can serve
+                // this range. Reassign gaps only after every writer has joined.
+                incomplete = true;
+            }
+        });
+        if (stop.stop_requested())
+            throw Missing("sync stopped");
+        if (incomplete) {
+            next = first;
+            fetch(path);
+            current.reset();
+        }
     }
 };
 
@@ -357,7 +242,7 @@ void Node::sync_from(const std::function<Block(const Hash &, const Chain &)> &so
     finish_sync(target);
 }
 void Node::sync_network(const std::string &cache, const std::string &peers, const std::string &binary,
-                        std::mutex &lock, std::stop_token stop) {
+                        std::mutex &lock, std::stop_token stop, unsigned connections) {
     std::unique_lock guard(lock);
     auto target = sync_target();
     if (target == Hash{})
@@ -365,28 +250,33 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     Download dl{db, db.header(db.canonical(0)), cache, binary, {}, 0, {}, &lock, stop};
     guard.unlock();
     fs::create_directories(cache);
-    dl.load_peers(peers);
+    dl.peers = wire::peer_list(peers);
     auto path = dl.headers(-1, target);
     {
         std::lock_guard read(lock);
-        if (sync_target() != target)
+        if (sync_target() == Hash{})
             return;
-        if (!path.empty()) {
+        // A consensus client can advance the target every slot. Finish
+        // verifying the already requested ancestors so a changing target
+        // cannot keep us stuck in header retrieval. Only the current FCU
+        // can make a branch canonical in finish_sync().
+        if (sync_target() == target && !path.empty()) {
             sync_height = path.back().number;
             sync_current = path.front().number - 1;
         }
     }
-    dl.bodies(path);
+    dl.bodies(path, connections);
     for (auto &h : path) {
         if (stop.stop_requested())
             return;
         auto b = Block::decode(dl.read_block(h.hash), db.chain);
         require(b.h.hash == h.hash, "cached block hash");
         std::lock_guard write(lock);
-        if (sync_target() != target)
+        if (sync_target() == Hash{})
             return;
         import_peer_block(b);
-        sync_current = h.number;
+        if (sync_target() == target)
+            sync_current = h.number;
     }
     guard.lock();
     finish_sync(target);
@@ -466,6 +356,7 @@ int sync_chain(int argc, char **argv) {
     int64_t height = -1;
     Hash target{}, safe{}, finalized{};
     unsigned jobs = 1;
+    size_t interval = 32, connections = 3;
     for (int i = 2; i < argc; ++i) {
         std::string key = argv[i];
         require(i + 1 < argc, "missing sync option value");
@@ -488,7 +379,15 @@ int sync_chain(int argc, char **argv) {
             safe = fixed<Hash>(unhex(value));
         else if (key == "--finalized")
             finalized = fixed<Hash>(unhex(value));
-        else if (key == "--jobs") {
+        else if (key == "--connections") {
+            auto n = decimal(value);
+            require(n >= 1 && n <= 8, "connections must be 1..8");
+            connections = size_t(n);
+        } else if (key == "--commit-interval") {
+            auto n = decimal(value);
+            require(n > 0 && n <= 256, "commit interval must be 1..256");
+            interval = size_t(n);
+        } else if (key == "--jobs") {
             auto n = decimal(value);
             require(n > 0 && n <= 64, "jobs must be 1..64");
             jobs = unsigned(n);
@@ -498,38 +397,46 @@ int sync_chain(int argc, char **argv) {
     require(!spec.empty() && !cache.empty() && !db_path.empty() && height >= 0 && target != Hash{} &&
                 binary.empty() == peers.empty(),
             "usage: eth-cpp sync --genesis FILE --db DB --cache DIR --height N --hash HASH "
-            "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N]");
+            "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N] "
+            "[--connections N] [--commit-interval N]");
     fs::create_directories(cache);
     Database db(db_path);
     auto genesis = db.start(Json::parse(read_file(spec)), true);
     require(genesis.hash == orbit_genesis, "orb-devnet-1 genesis allocation mismatch");
     Download dl{db, genesis, cache, binary, {}, 0, {}};
-    dl.load_peers(peers);
+    dl.peers = wire::peer_list(peers);
     auto path = dl.headers(height, target);
     std::cerr << "verified " << path.size() << " headers to " << height << " " << hex_data(target)
               << "\n";
-    dl.bodies(path);
+    dl.bodies(path, connections);
     uint64_t gas = 0, txs = 0;
     auto parent = db.header(path.empty() ? target : path.front().parent_hash);
-    for (auto &h : path) {
-        try {
-            auto raw = dl.read_block(h.hash);
-            auto b = Block::decode(raw, db.chain);
-            require(b.h.hash == h.hash, "cached block hash");
-            auto history = db.history(parent);
-            auto state = db.state();
-            auto result = execute(state, history, parent, b, db.chain, jobs);
-            db.save(b, result, state);
-            txs += b.txs.size();
-            gas += h.gas_used;
-            parent = b.h;
-            std::cout << h.number << " " << hex_data(h.hash) << " " << b.txs.size() << " " << h.gas_used
-                      << " " << hex_data(h.state_root) << "\n";
-            if (h.number % 100 == 0)
-                std::cout.flush();
-        } catch (const std::exception &e) {
-            throw Invalid("block " + std::to_string(h.number) + ": " + e.what());
-        }
+    for (size_t first = 0; first < path.size(); first += interval) {
+        const auto end = std::min(path.size(), first + interval);
+        std::ostringstream report;
+        db.import_group([&] {
+            for (size_t i = first; i < end; ++i) {
+                auto &h = path[i];
+                try {
+                    auto raw = dl.read_block(h.hash);
+                    auto b = Block::decode(raw, db.chain);
+                    require(b.h.hash == h.hash, "cached block hash");
+                    auto history = db.history(parent);
+                    auto state = db.state();
+                    auto result = execute(state, history, parent, b, db.chain, jobs);
+                    db.save(b, result, state);
+                    txs += b.txs.size();
+                    gas += h.gas_used;
+                    parent = b.h;
+                    report << h.number << " " << hex_data(h.hash) << " " << b.txs.size() << " "
+                           << h.gas_used << " " << hex_data(h.state_root) << "\n";
+                } catch (const Invalid &e) {
+                    throw Invalid("block " + std::to_string(h.number) + ": " + e.what());
+                }
+            }
+        });
+        // A stopped sync may replay an incomplete group, never a reported row.
+        std::cout << report.str() << std::flush;
     }
     require(parent.hash == target && parent.number == height, "target mismatch");
     db.choose(parent, safe, finalized);

@@ -24,7 +24,7 @@ type proof struct {
 	CodeHash     common.Hash
 	AccountProof []hexutil.Bytes
 	StorageProof []struct {
-		Key   common.Hash
+		Key   string
 		Value hexutil.Big
 		Proof []hexutil.Bytes
 	}
@@ -55,12 +55,26 @@ func check(root common.Hash, p proof) error {
 			return err
 		}
 	}
+	if raw == nil {
+		if p.CodeHash != (common.Hash{}) || p.StorageHash != (common.Hash{}) {
+			return fmt.Errorf("nonzero roots in absent account")
+		}
+		p.CodeHash, p.StorageHash = types.EmptyCodeHash, types.EmptyRootHash
+	}
 	if account.Nonce != uint64(p.Nonce) || account.Balance.ToBig().Cmp(p.Balance.ToInt()) != 0 ||
 		account.Root != p.StorageHash || common.BytesToHash(account.CodeHash) != p.CodeHash {
 		return fmt.Errorf("account differs from proof")
 	}
 	for _, slot := range p.StorageProof {
-		raw, err = lookup(account.Root, slot.Key[:], slot.Proof)
+		if len(slot.Key) < 3 || len(slot.Key) > 66 || slot.Key[:2] != "0x" {
+			return fmt.Errorf("invalid slot key")
+		}
+		n, ok := new(big.Int).SetString(slot.Key[2:], 16)
+		if !ok || n.Sign() < 0 {
+			return fmt.Errorf("invalid slot key")
+		}
+		key := common.BigToHash(n)
+		raw, err = lookup(account.Root, key[:], slot.Proof)
 		if err != nil {
 			return err
 		}
