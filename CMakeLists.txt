@@ -28,6 +28,10 @@ target_include_directories(execution PUBLIC include)
 target_include_directories(execution SYSTEM PUBLIC ${json_SOURCE_DIR}/single_include ${httplib_SOURCE_DIR})
 target_link_libraries(execution PUBLIC vm Threads::Threads PRIVATE ZLIB::ZLIB simd ${SQLite3_LIBRARIES} OpenSSL::Crypto)
 target_compile_options(execution PRIVATE -Wall -Wextra -Wpedantic)
+option(ETHCPP_PCH "Precompile stable dependency headers for local development" OFF)
+if(ETHCPP_PCH)
+    target_precompile_headers(execution PRIVATE <nlohmann/json.hpp> <test/state/state.hpp>)
+endif()
 # A source archive may have no Git metadata. The zero value then signals an
 # unknown revision to the client identification API.
 set(ETHCPP_REVISION "00000000")
@@ -48,6 +52,7 @@ add_executable(core-tests tests/core.cpp)
 target_link_libraries(core-tests PRIVATE execution)
 add_test(NAME core COMMAND core-tests)
 find_package(Python3 3.9 COMPONENTS Interpreter REQUIRED)
+add_test(NAME eest-runner COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/eest_runner.py)
 add_test(NAME orbit-compare COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/orbit_compare.py)
 add_test(NAME tracing COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/tracing.py $<TARGET_FILE:eth-cpp>)
 add_test(NAME engine COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/engine.py $<TARGET_FILE:eth-cpp>)
@@ -73,3 +78,16 @@ target_link_libraries(trace-vectors PRIVATE execution)
 target_sources(execution PRIVATE src/rpc_extra.cpp src/filters.cpp src/discovery.cpp)
 add_test(NAME rpc-extra COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/rpc_extra.py $<TARGET_FILE:eth-cpp>)
 set_tests_properties(rpc-extra PROPERTIES TIMEOUT 30)
+
+# Keep the edit loop local. All tests stay registered for unfiltered CTest runs.
+set_tests_properties(blobs peers PROPERTIES LABELS integration)
+set(ETHCPP_TEST_JOBS 4 CACHE STRING "Parallel CTest processes for the check targets")
+function(ethcpp_check target)
+    add_custom_target(${target}
+        COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${CMAKE_CURRENT_BINARY_DIR}"
+                --build-config "$<CONFIG>" --parallel "${ETHCPP_TEST_JOBS}"
+                --output-on-failure --no-tests=error ${ARGN}
+        DEPENDS core-tests eth-cpp USES_TERMINAL VERBATIM)
+endfunction()
+ethcpp_check(check-fast -LE integration)
+ethcpp_check(check)

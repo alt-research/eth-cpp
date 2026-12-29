@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the seven execution fixture suites and enforce release-specific counts."""
+"""Run all seven execution fixture suites or a selection with release-specific counts."""
 import argparse
 from pathlib import Path
 import re
@@ -28,16 +28,33 @@ HEGOTA = {
 }
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("client", type=Path)
-    parser.add_argument("fixtures", type=Path)
+    parser.add_argument("client", type=Path, nargs="?")
+    parser.add_argument("fixtures", type=Path, nargs="?")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--hegota", action="store_true", help="tests-hegota-devnet@v1.0.0")
-    args = parser.parse_args()
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--suite", metavar="NAME", action="append", choices=tuple(CASES),
+                       help="run only this suite, repeat for more (see --list-suites)")
+    group.add_argument("--list-suites", action="store_true",
+                       help="list suite names and expected case counts without running the client")
+    args = parser.parse_intermixed_args(argv)
     cases = HEGOTA if args.hegota else CASES
+    if args.list_suites:
+        for name, count in cases.items():
+            print(f"{name}\t{count}")
+        return
+    if args.client is None or args.fixtures is None:
+        parser.error("client and fixtures are required to run tests")
+
+    selected = {name: cases[name] for name in args.suite} if args.suite else cases
+    partial = len(selected) < len(cases)
+    if partial:
+        print(f"Running {len(selected)} of {len(cases)} suites "
+              f"({sum(selected.values())} of {sum(cases.values())} cases).", flush=True)
     failed = []
-    for suite, count in cases.items():
+    for suite, count in selected.items():
         print(suite, flush=True)
         run = subprocess.run([str(args.client.resolve()), "fixtures", "--jobs", str(args.jobs),
                               str(args.fixtures / suite)], stdout=subprocess.PIPE, text=True)
@@ -47,7 +64,11 @@ def main():
             failed.append(suite)
     if failed:
         sys.exit("Coverage or execution failure in " + ", ".join(failed))
-    print(f"All {sum(cases.values())} cases passed.")
+    if partial:
+        print(f"All {sum(selected.values())} selected cases passed "
+              f"({len(selected)} of {len(cases)} suites).")
+    else:
+        print(f"All {sum(cases.values())} cases passed.")
 
 
 if __name__ == "__main__":
