@@ -33,12 +33,10 @@ uint256 tip(View raw, const Header &h) {
 
 // Receipt gas is the percentile weight, including on two-dimensional gas
 // forks where the header total can differ from the sum of the receipts.
-std::vector<uint256> rewards(Database &db, const Hash &id, const std::vector<double> &points) {
-    auto b = db.block(id);
+std::vector<uint256> rewards(const Block &b, View encoded, const std::vector<double> &points) {
     std::vector<uint256> result(points.size());
     if (b.txs.empty())
         return result;
-    auto encoded = db.receipts(id);
     auto rows = single_list(encoded);
     std::vector<std::pair<uint256, uint64_t>> sorted;
     sorted.reserve(b.txs.size());
@@ -66,6 +64,11 @@ std::vector<uint256> rewards(Database &db, const Hash &id, const std::vector<dou
         result[i] = sorted[j].first;
     }
     return result;
+}
+
+std::vector<uint256> rewards(Database &db, const Hash &id, const std::vector<double> &points) {
+    auto b = db.block(id);
+    return rewards(b, b.txs.empty() ? bytes{} : db.receipts(id), points);
 }
 } // namespace
 
@@ -111,6 +114,10 @@ Json Node::fees(const std::string &method, const Json &params) {
         throw RpcError(-32001, "Unknown block");
     auto h = db.header(id);
     require(db.canonical(h.number) == id, "noncanonical newest block");
+    // Archive-only nodes have no pool. Preserve their latest-header fallback.
+    std::optional<PendingBlock> sample;
+    if (params[1] == "pending" && !db.historical_archive && h.rev >= Revision::PARIS)
+        h = sample.emplace(pending_block()).block.h;
     if (!points.empty()) {
         if (h.number < reward_floor)
             throw RpcError(4444, "Pruned history unavailable");
@@ -120,7 +127,8 @@ Json Node::fees(const std::string &method, const Json &params) {
     auto oldest = uint64_t(h.number) + 1 - count;
     Json out{{"oldestBlock", qty(oldest)}};
     for (uint64_t i = 0; i < count; ++i) {
-        auto row = db.header(db.canonical(int64_t(oldest + i)));
+        const bool pending = sample && i + 1 == count;
+        auto row = pending ? h : db.header(db.canonical(int64_t(oldest + i)));
         auto bp = db.chain.at(row.timestamp).blob;
         out["baseFeePerGas"].push_back(qty(row.base_fee));
         out["gasUsedRatio"].push_back(double(row.gas_used) / double(row.gas_limit));
@@ -130,7 +138,9 @@ Json Node::fees(const std::string &method, const Json &params) {
                 ? double(*row.blob_gas_used) / double(max_blob_gas_per_block(bp)) : 0.0);
         if (!points.empty()) {
             Json values = Json::array();
-            for (auto &value : rewards(db, row.hash, points))
+            auto tips = pending ? rewards(sample->block, sample->result.encoded_receipts(), points)
+                                : rewards(db, row.hash, points);
+            for (auto &value : tips)
                 values.push_back(qty(value));
             out["reward"].push_back(std::move(values));
         }

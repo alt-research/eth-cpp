@@ -155,6 +155,11 @@ empty objects or `null` to use defaults.
 * `eth_simulateV1` starts after the selected block. Omitting the second
   argument or passing `null` selects `latest`, as in
   [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L922-L926).
+* With `pending`, the node executes a [temporary child](rpc.md#reading-the-pending-block)
+  first. The simulation starts from that child's post-state. The first
+  simulated block can read both the pending block hash and earlier
+  canonical hashes with `BLOCKHASH`. Neither the child nor the simulation
+  enters the block database.
 * With `validation: true`, ordinary calls still allow a contract sender.
   The EVM sees its code. Nonces, funds and gas remain subject to validation.
   A nonce below or above the current simulated nonce gives `-38010` or

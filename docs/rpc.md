@@ -146,11 +146,13 @@ with the pinned source trees and their Go modules available locally.
 python3 tools/pending_rpc.py build/eth-cpp --geth .cache/refs/go-ethereum
 ```
 
-On the fixed-time Shanghai fixture both C++ builds passed 86 request and
+On the fixed-time Shanghai fixture both C++ builds passed 92 request and
 response checks. Geth's builder produced identical header, block and receipt
 bytes. Geth also verified the account and three storage proofs against its
-own state root. Of 22 pending calls, 14 returned identical RPC replies.
-Eight differed across the two block responses, raw access list availability,
+own state root. Of 25 pending calls, 14 returned identical RPC replies.
+Three fee history calls agreed on every value but serialized zero ratios
+as `0.0` and `0`. Eight others differed across the two block responses,
+raw access list availability,
 raw header, block and receipts, proof availability and gas estimation.
 The C++ estimate was 23,150 gas and Geth returned 23,487. Add
 `--strict-geth` to fail on any RPC difference. The [Engine regression](../tests/rpc_extra.py)
@@ -179,6 +181,7 @@ Each entry adds the pooled `raw` bytes, including any blob sidecar, to the pendi
 
 * `eth_baseFee` matches the last entry of `baseFeePerGas` for `latest`. The first London block has a base fee of 1 gwei per gas regardless of parent utilization, following [Geth's height check](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasprice/feehistory.go#L92).
 * `eth_blobBaseFee` matches the last entry of `baseFeePerBlobGas` for `latest`. The [execution API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/fee_market.yaml#L29-L38) projects using the newest requested block's timestamp. When the blob schedule changes at the child, its actual fee can differ. A historical query ending at the parent still returns the original projection.
+* With `pending` on a post-Merge node the newest entry covers the [temporary child](#reading-the-pending-block), as in [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasprice/feehistory.go#L184-L195). Reward percentiles use the child's receipts. The historical archive and pre-Merge heads keep the latest canonical header as their upper bound.
 * After Snap sync, rewards start at the earliest retained block with both a body and receipts. Check `oldestBlock` for a shortened result. If the entire range predates available receipts, the RPC returns error `4444`, consistent with [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/fee_market.rs#L722-L742). Pass `[]` for the percentiles to request just header data across the pivot.
 
 `eth_maxPriorityFeePerGas` uses the gas-weighted median tip of the most recent nonempty block with receipts in the last 20 blocks, or zero when none qualifies. `eth_gasPrice` adds this suggestion to `eth_baseFee`.

@@ -63,6 +63,9 @@ def queries(tag):
         ("eth_call", call, tag),
         ("eth_estimateGas", call, tag),
         ("eth_createAccessList", call, tag),
+        ("eth_feeHistory", "0x1", tag, [0, 50, 100]),
+        ("eth_feeHistory", "0x2", tag, [0, 50, 100]),
+        ("eth_feeHistory", "0x1", tag, []),
     ]
 
 
@@ -260,6 +263,16 @@ def differential(root, sample):
         elif method == "debug_getRawReceipts":
             same(method, theirs["result"], [])
             differences.append(f"{method} Geth empty")
+        elif method == "eth_feeHistory":
+            # Keep the wire difference visible. Only normalize the two
+            # numeric ratio arrays, never quantities or percentile rewards.
+            result = theirs["result"]
+            ratios = {}
+            for key in ("gasUsedRatio", "blobGasUsedRatio"):
+                require(all(type(x) in (int, float) for x in result[key]), f"non-numeric {key}")
+                ratios[key] = [float(x) for x in result[key]]
+            same(method, ours, dict(theirs, result=dict(result, **ratios)))
+            differences.append(f"{method} {q['params']} equal values, ratio number formatting differs")
         elif method == "eth_estimateGas":
             differences.append(f"{method} C++ {ours['result']} Geth {theirs['result']}")
         else:

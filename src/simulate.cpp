@@ -289,12 +289,22 @@ Json Node::simulate_blocks(const Json &args) {
     const bool full = options.value("returnFullTransactions", false);
     const bool trace_transfers = options.value("traceTransfers", false);
     const bool trie_log = options.value("returnTrieLog", false);
-    auto id = args.size() == 1 || args.at(1).is_null() ? db.tag("latest") : resolve_tag(args.at(1));
+    const bool pending = args.size() > 1 && args[1] == "pending";
+    auto id = pending || args.size() == 1 || args.at(1).is_null() ? db.tag("latest")
+                                                                  : resolve_tag(args.at(1));
     if (!db.has(id))
         throw RpcError(-32000, "header not found");
     auto parent = db.header(id);
     auto history = db.history(parent);
     auto store = db.state();
+    if (pending) {
+        auto sample = pending_block();
+        parent = std::move(sample.block.h);
+        store = std::move(sample.store);
+        // The sample is outside the database. Keep lazy ancestry rooted at
+        // the persisted head and supply the child hash directly.
+        history.hashes.emplace(parent.number, parent.hash);
+    }
     auto &[vm, context] = interpreter();
     uint64_t budget = rpc_gas_budget();
     auto start = uint64_t(parent.number);

@@ -958,6 +958,14 @@ def test_frame(root, binary, source, backend):
                     assert raw == constant("KEY_REQUEST")
                     pending, = rpc("eth_getBlockReceipts", "pending")
                     assert pending["transactionHash"] == tx_id and pending["status"] == "0x1"
+                    fees = rpc("eth_feeHistory", "0x1", "pending", [0, 50, 100])
+                    assert fees["oldestBlock"] == "0x4"
+                    assert fees["reward"][0] == [fees["reward"][0][0]] * 3
+                    assert fees["baseFeePerGas"][0] == sample["baseFeePerGas"]
+                    # Simulating on the sample starts one height beyond the queued frame.
+                    plan = {"blockStateCalls": [{"calls": []}]}
+                    simulated, = rpc("eth_simulateV1", plan, "pending")
+                    assert simulated["number"] == "0x5"
                     assert rpc("eth_getTransactionReceipt", tx_id) is None
                     assert rpc("eth_blockNumber") == "0x3"
                 block = install(rpc, parent, a)
@@ -966,6 +974,7 @@ def test_frame(root, binary, source, backend):
         assert block["transactions"] == [tx_id]
         receipt = rpc("eth_getTransactionReceipt", tx_id)
         assert receipt["gasUsed"] == pending["gasUsed"]
+        assert rpc("eth_feeHistory", "0x1", "latest", [0, 50, 100])["reward"] == fees["reward"]
         tx = rpc("eth_getTransactionByHash", tx_id)
         call = {key: tx[key] for key in
                 ["type", "nonce", "from", "gas", "frames", "maxFee", "maxPriorityFeePerGas"]}

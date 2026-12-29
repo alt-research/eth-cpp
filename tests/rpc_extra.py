@@ -180,6 +180,9 @@ def fee_retention(directory):
         assert rpc("eth_capabilities")["receipts"]["oldestBlock"] == "0x2"
         assert rpc("eth_feeHistory", "0x3", "latest", []) == headers
         assert rpc("eth_feeHistory", "0x3", "latest", [50]) == newest
+        pending = rpc("eth_feeHistory", "0x4", "pending", [50])
+        assert pending["oldestBlock"] == "0x2" and pending["reward"] == [["0x0"], ["0x0"]]
+        assert rpc("eth_feeHistory", "0x4", "pending", [])["oldestBlock"] == "0x0"
         rpc("eth_feeHistory", "0x1", "0x1", [50], error=4444)
         # Missing receipt history takes precedence over a negative bloom,
         # even when a later block in the requested range is available.
@@ -232,6 +235,22 @@ def pending_sample(directory):
         assert proof["storageProof"][0]["value"] == "0x2"
         assert rpc("eth_getMultiProof", [[LOG_CONTRACT, [ZERO]]], tag) == [proof]
         assert rpc("eth_call", call, tag) == word(3)
+        fee_args = ("0x2", tag, [0, 50, 100])
+        fees = rpc("eth_feeHistory", *fee_args)
+        assert len(fees["reward"]) == 2 and int(fees["reward"][1][0], 16) > 0
+        assert fees["baseFeePerGas"][1] == block["baseFeePerGas"]
+        assert rpc("eth_feeHistory", "0x1", tag, [])["oldestBlock"] == block["number"]
+        # A simulated grandchild must read both the pending hash and its
+        # canonical parent, even though only one header exists on disk.
+        block_hash = lambda n: {"to": HASH_CONTRACT, "input": word(n)}
+        calls = [call, block_hash(0), block_hash(1)]
+        plan = {"blockStateCalls": [{"calls": calls}, {"calls": [call]}]}
+        simulated = rpc("eth_simulateV1", plan, tag)
+        assert simulated[0]["number"] == "0x2" and simulated[0]["parentHash"] == block["hash"]
+        assert [c["returnData"] for c in simulated[0]["calls"]] == [word(3), origin, block["hash"]]
+        assert simulated[1]["calls"][0]["returnData"] == word(4)
+        for i, expected in enumerate([origin, block["hash"]]):
+            assert rpc("eth_call", block_hash(i), tag, {}, {"number": "0x2"}) == expected
         assert rpc("eth_call", call, tag, {LOG_CONTRACT: {"stateDiff": {ZERO: word(5)}}}) == word(6)
         for index in (0, 1):
             trace = rpc("debug_traceCall", call, tag, {"txIndex": hex(index)})
@@ -252,12 +271,16 @@ def pending_sample(directory):
         assert proposal["blockHash"] == block["hash"]
         set_head(rpc, submit(rpc, proposal))
         assert rpc("eth_getBlockByNumber", "latest", True) == block
+        assert rpc("eth_simulateV1", plan, "latest") == simulated
+        assert rpc("eth_feeHistory", "0x2", "latest", [0, 50, 100]) == fees
         for method, args, expected in observed:
             assert rpc(method, *args, "latest") == expected, method
         assert rpc("eth_getBlockTransactionCountByNumber", tag) == "0x0"
         assert rpc("eth_getBlockByNumber", tag, False)["parentHash"] == block["hash"]
         set_head(rpc, origin)
         assert rpc("eth_getBlockByNumber", tag, True) == block
+        assert rpc("eth_feeHistory", *fee_args) == fees
+        assert rpc("eth_simulateV1", plan, tag) == simulated
         assert rpc("eth_getTransactionReceipt", ids[0]) is None
     print("Pending block, prefix traces, state, raw encodings and rollback matched Engine execution")
 

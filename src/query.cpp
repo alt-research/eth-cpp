@@ -529,7 +529,10 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             if (overrides.contains("number") && u64(overrides.at("number")) == uint64_t(h.number) + 1) {
                 // Simulating the next block makes the selected block available
                 // to BLOCKHASH, even when the selected block is genesis.
-                history = db.history(h);
+                if (candidate)
+                    history.hashes.emplace(h.number, h.hash);
+                else
+                    history = db.history(h);
                 h.parent_hash = h.hash;
                 h.parent_timestamp = h.timestamp;
             }
