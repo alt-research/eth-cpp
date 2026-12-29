@@ -24,7 +24,7 @@ def checkout(refs, name, path="."):
     return repo
 
 
-def build(geth, work):
+def build(geth, work, *, timeout=None):
     # Compile the helper at Geth's own cmd/era path to access internal/era.
     # The temporary overlay leaves every file in the checkout untouched.
     virtual = geth / "cmd/era"
@@ -34,11 +34,11 @@ def build(geth, work):
     overlay.write_text(json.dumps({"Replace": files}))
     binary = work / "ethcpp-era1"
     subprocess.run(["go", "build", "-mod=readonly", f"-overlay={overlay}", "-o", binary,
-                    "./cmd/era"], cwd=geth, check=True)
+                    "./cmd/era"], cwd=geth, check=True, timeout=timeout)
     return binary
 
 
-def export(args, binary, *, stderr=None):
+def export(args, binary, *, stderr=None, timeout=None):
     refs = args.refs.resolve()
     archives = [path.resolve(strict=True) for path in args.eras]
     if args.chain and not archives:
@@ -56,7 +56,7 @@ def export(args, binary, *, stderr=None):
             work = stack.enter_context(tempfile.TemporaryDirectory(dir=path.parent))
             outputs[path.resolve()] = Path(work) / path.name
         if args.genesis:
-            genesis = json.loads(subprocess.check_output([binary, "-genesis"]))
+            genesis = json.loads(subprocess.check_output([binary, "-genesis"], timeout=timeout))
             cfg = genesis["config"]
             # Keep the TTD exact in JSON readers with 64-bit integer limits.
             cfg["terminalTotalDifficulty"] = hex(cfg["terminalTotalDifficulty"])
@@ -66,7 +66,7 @@ def export(args, binary, *, stderr=None):
                 command = [binary, "-start", str(args.start), "-end", str(args.end)]
                 if args.allow_no_receipts:
                     command.append("-allow-no-receipts")
-                subprocess.run([*command, *archives], stdout=out, stderr=stderr, check=True)
+                subprocess.run([*command, *archives], stdout=out, stderr=stderr, check=True, timeout=timeout)
         # Publish only after checking every input, including the last accumulator.
         for dest, temp in outputs.items():
             temp.replace(dest)

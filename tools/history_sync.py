@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Resume mainnet PoW execution from Era1 files pinned by go-ethereum."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+
+import era1
+
+SOURCE = "https://data.ethpandaops.io/era1/mainnet/"
+SPAN = 8192
+TERMINAL = 15_537_393
+GIB = 1024**3
+
+
+def manifest(geth):
+    result = []
+    for line in (geth / "internal/era/eradl/checksums_mainnet.txt").read_text().splitlines():
+        digest, name = line.split()
+        if not (re.fullmatch(r"[0-9a-f]{64}", digest) and
+                re.fullmatch(rf"mainnet-{len(result):05d}-[0-9a-f]{{8}}\.era1", name)):
+            raise ValueError("invalid or nonconsecutive pinned Era1 manifest")
+        result.append((digest, name))
+    if len(result) != TERMINAL // SPAN + 1:
+        raise ValueError("incomplete pinned Era1 manifest")
+    return result
+
+
+def verified_file(entry, folder, offline, timeout):
+    digest, name = entry
+    path = (offline or folder) / name
+    if not offline:
+        subprocess.run(["curl", "-q", "-fsSL", "--proto", "=https", "--retry", "3",
+                        "--connect-timeout", "20", "--max-time", "600", "--max-filesize",
+                        str(2 * GIB), "-o", path, SOURCE + name], check=True, timeout=timeout())
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    if hasher.hexdigest() != digest:
+        raise ValueError(f"SHA-256 mismatch in {name}")
+    return path
+
+
+def sync(args):
+    deadline = time.monotonic() + args.max_seconds if args.max_seconds else None
+
+    def remaining():
+        if deadline is None:
+            return None
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("history sync time limit reached")
+        return left
+
+    def space():
+        if shutil.disk_usage(args.data).free < args.min_free_gib * GIB:
+            raise OSError(f"less than {args.min_free_gib} GiB free on history volume")
+
+    def run(*options):
+        return json.loads(subprocess.check_output(
+            [args.client, "history", "--genesis", genesis, "--data", args.data, *options],
+            timeout=remaining()))
+
+    args.data.mkdir(parents=True, exist_ok=True)
+    with (args.data / "history.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=args.data) as work:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        work = Path(work).resolve()
+        geth = era1.checkout(args.refs.resolve(), "ethereum/go-ethereum")
+        entries = manifest(geth)
+        helper = era1.build(geth, work, timeout=remaining())
+        genesis = work / "genesis.json"
+        era1.export(era1.parse_args(["--genesis", str(genesis)]), helper, timeout=remaining())
+        head = 0
+        if (args.data / "chain.sqlite").exists():
+            status = run("--status")
+            head = status["number"]
+            print(json.dumps(dict(status, resumed=True)), flush=True)
+        while head < args.through:
+            first = (head + 1) // SPAN
+            end = min(args.through, (first + args.batch_eras) * SPAN - 1)
+            files = entries[first:end // SPAN + 1]
+            space()
+            start_time = time.monotonic()
+            with tempfile.TemporaryDirectory(dir=work) as batch:
+                batch = Path(batch)
+                with ThreadPoolExecutor(min(4, len(files))) as pool:
+                    paths = list(pool.map(lambda e: verified_file(e, batch, args.offline, remaining), files))
+                space()
+                chain = batch / "chain.rlp"
+                export = era1.parse_args(["--chain", str(chain), "--start", str(head + 1), "--end",
+                                          str(end), *map(str, paths)])
+                era1.export(export, helper, timeout=remaining())
+                space()
+                result = run("--chain", chain, "--jobs", str(args.jobs))
+                if (result["number"] != end or result["imported"] != end - head
+                        or result["alreadyPresent"] != 0):
+                    raise ValueError(f"unexpected import result {result}")
+                status = run("--status")
+                if any(status[k] != result[k] for k in ("number", "hash", "stateRoot", "totalDifficulty")):
+                    raise ValueError(f"reopened archive disagrees at {end}")
+                print(json.dumps(dict(result, first=head + 1, seconds=round(time.monotonic() - start_time, 3))),
+                      flush=True)
+                head = end
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("client", type=Path)
+    p.add_argument("--data", type=Path, required=True)
+    p.add_argument("--refs", type=Path, default=era1.ROOT / ".cache/refs")
+    p.add_argument("--through", type=int, required=True, help="last block to verify, inclusive")
+    p.add_argument("--offline", type=Path, help="read existing .era1 files from this directory only")
+    p.add_argument("--batch-eras", type=int, default=1, help="combine up to 16 eras per import")
+    p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--min-free-gib", type=int, default=20, help="free-space check before each stage")
+    p.add_argument("--max-seconds", type=int, default=0, help="limit child processes, 0 for unlimited")
+    args = p.parse_args()
+    if not 1 <= args.through <= TERMINAL:
+        p.error(f"--through must be in 1..{TERMINAL}")
+    if not 1 <= args.batch_eras <= 16 or not 1 <= args.jobs <= 64:
+        p.error("use 1..16 eras and 1..64 jobs")
+    if args.min_free_gib < 0 or args.max_seconds < 0:
+        p.error("negative disk or time limit")
+    return args
+
+
+if __name__ == "__main__":
+    try:
+        sync(parse_args())
+    except subprocess.TimeoutExpired:
+        raise SystemExit("history sync time limit reached, rerun to resume") from None
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"history sync failed: {exc}") from None

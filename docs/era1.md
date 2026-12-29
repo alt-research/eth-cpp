@@ -34,6 +34,54 @@ It covers 24,575 blocks and 2,547 ommers, totaling 27,122 Ethash seals. These
 blocks predate the first transaction. Repeating the import against the same
 database checks the stored prefix and reports already present blocks.
 
+## Resume from a checked mainnet head
+
+```sh
+python3 tools/history_sync.py build/eth-cpp --data .cache/history/db \
+    --through 401407 --jobs 6 --batch-eras 4 --min-free-gib 20 --max-seconds 7200
+build/eth-cpp history --genesis .cache/history/genesis.json \
+    --data .cache/history/db --status
+```
+
+The [sync tool](../tools/history_sync.py) downloads temporary Era1 files
+from [ethPandaOps](https://data.ethpandaops.io/era1/mainnet/). It takes both
+the names and SHA-256 digests from the
+[pinned Geth manifest](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/era/eradl/checksums_mainnet.txt).
+Pass `--offline DIR` to use existing files with the same checks. The
+converter validates the whole archive even when the requested range
+starts or ends partway through it. The last supported target for automated
+downloads is the terminal PoW block, 15,537,393. See below for ERE import.
+
+Run the same command again to continue. The importer takes an exclusive
+lock. Close the archive server before using it. The tool reads the durable
+head, imports the next range and reopens the database to check the hash,
+state root, height and total difficulty. Standard output contains one JSON
+record per completed range and a resume record when reopening existing
+data. `--status` checks an existing archive against its genesis and needs
+no network or archive input. It does not re-execute historical blocks.
+
+The free-space floor is checked between stages. Allow extra room for
+database growth, the downloaded files and their decoded RLP. The time
+limit bounds child processes, so a timeout may interrupt an import. SQLite
+keeps committed batches. Each batch publishes the blocks and canonical
+index together with full synchronization enabled. For a regular file and
+multiple workers, one batch of PoW checks can overlap execution. The
+importer requests a 64 MiB page cache and a WAL checkpoint every 16,384
+pages. Keep the data directory on a filesystem supporting SQLite locking.
+
+### Local import timings
+
+Three alternating runs on isolated copies of each mainnet database used
+six workers on macOS. Median wall time compares the previous C++ importer
+with the pipelined version. Hashes, state roots, total difficulty, counters
+and database sizes matched. Peak memory in the first range increased from
+about 58 MiB to 114 MiB. These figures measure import alone.
+
+| Blocks | Transactions | Previous | Pipelined | Speedup |
+| --- | ---: | ---: | ---: | ---: |
+| 24,576–32,767 | 0 | 9.988 s | 6.269 s | 1.59× |
+| 65,536–73,727 | 5,821 | 21.548 s | 15.859 s | 1.36× |
+
 ## Replay through block 204,799
 
 The macOS run continued with Era1 files 00003 through 00024 from the
@@ -135,6 +183,7 @@ restart it to see the new head. Engine API, wallet signing, transaction
 submission, P2P, pruning, filters, simulation and tracing are disabled in this
 mode. No JWT or node key is generated.
 
-Run `python3 tests/history.py build/eth-cpp` to check interrupted imports,
+Run `python3 tests/history.py build/eth-cpp` and
+`python3 tests/history_sync.py build/eth-cpp` to check interrupted imports,
 restart, historical queries and the read-only restrictions on a disposable
 130-block database.
