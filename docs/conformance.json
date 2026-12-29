@@ -781,7 +781,9 @@
         "test": "waits_for_missing_blocks",
         "status": "passed"
       }
-    ]
+    ],
+    "retestedAt": "aa3726951ea7c56b8fbe93da25c807d4821ba89d",
+    "retestBinarySHA256": "31075d5a341fe5ec14f6ab310ee55fe2782d2a9fb9664291f28df568698e2b89"
   },
   "ethereumTests": {
     "transaction": {
@@ -1169,12 +1171,12 @@
     }
   },
   "mainnetHistory": {
-    "number": 827391,
-    "hash": "0x0bbf015fdc8bdc35b350bd3c30d31749287007e5d7726f1615b5418f6abb0ddb",
-    "stateRoot": "0x870a2a7b131fa4f79fcc685bc20c5d32f38830d5cada40235526d5d1ede60573",
-    "totalDifficulty": "0x4a4cb2d04deb1046",
-    "transactions": 1167042,
-    "ommers": 68481,
+    "number": 860159,
+    "hash": "0xe5227ffda2dd569f0602455e0635e0f9bea1ad9ea9f1c7fedde5da14517bd4ce",
+    "stateRoot": "0x8202d49772ff7a3860990027217c876755847704593d958e4d94d87fa2d09931",
+    "totalDifficulty": "0x4e50d3e79c412a0c",
+    "transactions": 1242345,
+    "ommers": 70889,
     "linuxAndMacMatched": true,
     "linuxAlreadyPresentOnRestart": 98304,
     "linuxRestartTestHeight": 204799
@@ -1399,6 +1401,55 @@
       "engine-cancun": {
         "passed": 216,
         "failed": 0
+      }
+    }
+  },
+  "besuEngineAcceptance": {
+    "source": "aa3726951ea7c56b8fbe93da25c807d4821ba89d",
+    "platform": "macOS arm64",
+    "binarySHA256": {
+      "levm": "31075d5a341fe5ec14f6ab310ee55fe2782d2a9fb9664291f28df568698e2b89",
+      "native": "4a1826f83c156bdad5ab7d80e734dce3ca0571632c79efca2093d83f341d2745"
+    },
+    "runs": [
+      {
+        "bindPayloadIds": false,
+        "builderGasLimit": null,
+        "passed": 43,
+        "failed": 38,
+        "genesisChecks": 7,
+        "payloadControls": 10
+      },
+      {
+        "bindPayloadIds": true,
+        "builderGasLimit": null,
+        "passed": 56,
+        "failed": 25,
+        "genesisChecks": 7,
+        "payloadControls": 10
+      },
+      {
+        "bindPayloadIds": true,
+        "builderGasLimit": 60000000,
+        "passed": 67,
+        "failed": 14,
+        "genesisChecks": 7,
+        "payloadControls": 10
+      }
+    ],
+    "pin": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+    "matchedSettings": {
+      "successfulGetPayloadResponsesByVersion": {
+        "V1": 2,
+        "V2": 1,
+        "V3": 2,
+        "V4": 4,
+        "V5": 2
+      },
+      "remainingDifferences": {
+        "errorMessageOrData": 12,
+        "blobRejectionCode": 1,
+        "poolSizeLimit": 1
       }
     }
   }

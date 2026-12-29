@@ -65,6 +65,7 @@ creation gas and the minimum replacement fee.
 | [Besu](../tools/besu_tests.py) | 377 / 377 | Every debug-geth response on its supplied 41-block chain. 40 selector, 90 call, 47 flat call and 200 prestate traces |
 | Besu eth/simulateV1 | 8 / 17 | 17 / 17 with the call gas cap set to 150 million |
 | Besu testing_buildBlockV1 | 11 / 11 | Historical headers and seeded pool as described below |
+| [Besu Engine acceptance](upstream-vectors.md#besu-engine-acceptance) | 43 / 81 | 56 / 81 binding opaque payload IDs. With the same 60 million gas target, 67 / 81 including all 11 successful payload builds. Both builds accepted all 10 valid submissions and rejected 10 altered hashes. |
 | [Geth native tracers](../tools/trace_vectors.py) | 65 / 81 | 81 / 81 through the original Go types |
 | [Erigon native tracers](../tools/trace_vectors.py) | 63 / 77 | 77 / 77 through the original Go types, with some overlap with Geth |
 | Reth rpc-compat | 20 / 24 | 24 / 24 with legacy log output |
@@ -81,7 +82,9 @@ The [direct runtime comparison](../tools/native_trace_vectors.py) also reproduce
 
 All four Reth failures report an extra `blockTimestamp` in `eth_getLogs`. The [pinned execution API schema](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/receipt.yaml#L29) includes that field. A [separate diagnostic](../tools/reth_logs.py) checked the block hash and timestamp of every returned log against the corresponding canonical block. After removing only that key in the diagnostic, all four responses matched the archived expectations, covering 25 log entries. The strict results above retain the failures.
 
-The eth-rattle Engine target at client checkpoint `99888f3` drives real HTTP clients with a [CLI translator](../tools/rattle_client.py). It selects the earlier Engine dialect and metrics prefix, and leaves RPC responses unchanged. Passing cases include peer catch-up, Snap range proofs, invalid ancestry, reorgs, subscriptions, inclusion lists, [synchronous transaction receipts](https://eips.ethereum.org/EIPS/eip-7966) and blob exchange. The four remaining failures have distinct causes.
+The eth-rattle Engine target drives real HTTP clients with a [CLI translator](../tools/rattle_client.py). It selects the earlier Engine dialect and metrics prefix, and leaves RPC responses unchanged. Passing cases include peer catch-up, Snap range proofs, invalid ancestry, reorgs, subscriptions, inclusion lists, [synchronous transaction receipts](https://eips.ethereum.org/EIPS/eip-7966) and blob exchange.
+
+A macOS rerun at [aa37269](https://github.com/jiayaoqijia/eth-cpp/commit/aa3726951ea7c56b8fbe93da25c807d4821ba89d) repeated all 42 outcomes from `99888f3`. Four differences remain.
 
 * `finds_other_nodes` expects every connected client name to start with `eth-rattle/`. The C++ peer advertises its own name.
 * `snap::gets_rid_of_old_states` expects unauthenticated pruning and checks eth-rattle's files. The C++ node requires explicit retention settings and an authenticated call. [Pruning tests](../tests/prune.py) inspect SQLite retention independently.
@@ -141,7 +144,7 @@ build/eth-cpp fixtures .cache/refs/ethrex/tooling/ef_tests/runners/tests/fixture
 ETHCPP_RLPX="$PWD/.cache/rpc-spec/eth-rlpx" bash tools/rattle_tests.sh build/eth-cpp --all
 ```
 
-Run the following checks individually. The strict Reth, raw trace, cross-client vector, default Besu simulation, full eth-rattle, evmone and legacy blockchain commands exit nonzero on the differences described above.
+Run the following checks individually. The strict Reth, raw trace, cross-client vector, default Besu simulation, Besu Engine, full eth-rattle, evmone and legacy blockchain commands exit nonzero on the differences described above.
 
 ```sh
 refs=.cache/refs
@@ -154,6 +157,8 @@ python3 tools/typed_trace_vectors.py build/trace-vectors
 python3 tools/besu_tests.py build/eth-cpp --suite eth/simulateV1
 ETHCPP_RPC_GAS_CAP=150000000 python3 tools/besu_tests.py build/eth-cpp --suite eth/simulateV1
 python3 tools/besu_tests.py build/eth-cpp --suite testing_buildBlockV1
+python3 tools/besu_engine.py build/eth-cpp
+python3 tools/besu_engine.py build/eth-cpp --bind-payload-ids --builder-gas-limit 60000000
 build/eth-cpp fixtures --jobs 4 "$refs/tests/TransactionTests"
 mkdir -p .cache/legacy
 tar xzf "$refs/tests/fixtures_general_state_tests.tgz" -C .cache/legacy
