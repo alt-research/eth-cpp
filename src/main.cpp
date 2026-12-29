@@ -2,6 +2,11 @@
 #include "node.hpp"
 #include <iostream>
 #include <chrono>
+#include <filesystem>
+#include <atomic>
+#include <future>
+#include <thread>
+#include <condition_variable>
 namespace eth {
 int run(int argc, char **argv) {
     if (argc < 2)
@@ -40,17 +45,76 @@ int run(int argc, char **argv) {
         bool invalid = false;
     };
     std::vector<Outcome> results(paths.size());
-    parallel_for(paths.size(), batch ? jobs : 1, [&](size_t i) {
+    // Start the largest witnesses first. Workers claim the next file as soon
+    // as they finish, while results stay indexed by the original argument order.
+    std::vector<std::pair<uintmax_t, size_t>> order;
+    if (batch && jobs > 1) {
+        for (size_t i = 0; i < paths.size(); ++i) {
+            std::error_code err;
+            auto size = std::filesystem::file_size(paths[i], err);
+            order.emplace_back(err ? 0 : size, i);
+        }
+        std::stable_sort(order.begin(), order.end(), [](auto a, auto b) { return a.first > b.first; });
+    }
+    std::atomic<size_t> next = 0;
+    auto process = [&](size_t i, auto &&work) {
         auto &r = results[i];
         try {
-            r.result = replay(paths[i], c, batch ? 1 : jobs);
+            r.result = work();
         } catch (const Invalid &e) {
             r.error = e.what();
             r.invalid = true;
         } catch (const std::exception &e) {
             r.error = e.what();
         }
-    });
+    };
+    if (!batch && jobs > 1 && paths.size() > 1) {
+        // One reader prepares the following witness while the caller executes
+        // the current block. There is never more than one prefetched witness.
+        std::mutex lock;
+        std::condition_variable_any ready;
+        std::optional<std::future<ReplayInput>> slot;
+        std::jthread reader([&](std::stop_token stop) {
+            for (size_t i = 0; i < paths.size(); ++i) {
+                std::packaged_task<ReplayInput()> task(
+                    [&, i] { return read_witness(paths[i], c, i == 0 ? jobs : 1); });
+                {
+                    std::unique_lock guard(lock);
+                    if (!ready.wait(guard, stop, [&] { return !slot; }))
+                        return;
+                    slot.emplace(task.get_future());
+                }
+                ready.notify_one();
+                task();
+            }
+        });
+        for (size_t i = 0; i < paths.size(); ++i) {
+            std::unique_lock guard(lock);
+            ready.wait(guard, [&] { return slot.has_value(); });
+            auto next_block = std::move(*slot);
+            guard.unlock();
+            next_block.wait();
+            guard.lock();
+            slot.reset();
+            guard.unlock();
+            ready.notify_one();
+            process(i, [&] { return next_block.get().run(c, jobs - 1); });
+        }
+    } else if (order.empty()) {
+        for (size_t i = 0; i < paths.size(); ++i)
+            process(i, [&] { return read_witness(paths[i], c, jobs).run(c, jobs); });
+    } else {
+        auto workers = std::min<size_t>(jobs, order.size());
+        parallel_for(workers, jobs, [&](size_t) {
+            for (;;) {
+                auto i = next.fetch_add(1, std::memory_order_relaxed);
+                if (i >= order.size())
+                    return;
+                auto index = order[i].second;
+                process(index, [&] { return read_witness(paths[index], c, 1).run(c, 1); });
+            }
+        });
+    }
     for (size_t i = 0; i < paths.size(); ++i) {
         auto &v = results[i];
         if (!v.result) {

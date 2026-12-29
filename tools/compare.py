@@ -25,13 +25,22 @@ def invoke(cmd, files):
 def run(cmd, files, cpus):
     start = time.perf_counter()
     if cpus:
-        # Mirror the client's round-robin scheduling with a process per core.
+        # Give single-file CLIs balanced shards. Assign large witnesses first,
+        # keeping the input index so the final comparison is in caller order.
         rows = [None] * len(files)
+        sizes = [Path(path).stat().st_size for path in files]
+        loads = [0] * len(cpus)
+        shards = [[] for _ in cpus]
+        for i in sorted(range(len(files)), key=sizes.__getitem__, reverse=True):
+            worker = min(range(len(cpus)), key=loads.__getitem__)
+            shards[worker].append(i)
+            loads[worker] += sizes[i]
         with ThreadPoolExecutor(len(cpus)) as executor:
-            futures = [executor.submit(invoke, ["taskset", "-c", cpu] + cmd, files[i::len(cpus)])
-                       for i, cpu in enumerate(cpus)]
-            for i, future in enumerate(futures):
-                rows[i::len(cpus)] = future.result()
+            futures = [executor.submit(invoke, ["taskset", "-c", cpu] + cmd, [files[i] for i in shard])
+                       for cpu, shard in zip(cpus, shards)]
+            for shard, future in zip(shards, futures):
+                for index, row in zip(shard, future.result()):
+                    rows[index] = row
     else:
         rows = invoke(cmd, files)
     elapsed = time.perf_counter() - start
@@ -79,7 +88,7 @@ def main():
     medians = {k: statistics.median(v) for k, v in times.items()}
     print(json.dumps(dict(first=expected[0][0], last=expected[-1][0], count=len(expected), gas=gas,
         jobs=args.jobs, batch=args.batch, cpus=args.cpus, rounds=args.rounds, seconds=times,
-        sharded_reference=args.shard_reference,
+        sharded_reference=args.shard_reference, reference_assignment="size" if args.shard_reference else "ordered",
         inputs_sha256=hashlib.sha256(b"".join(hashlib.sha256(Path(f).read_bytes()).digest() for f in args.files)).hexdigest(),
         binary_sha256={k: hashlib.sha256(Path(v[0]).read_bytes()).hexdigest() for k, v in commands.items()},
         median_mgas_s={k: gas / 1e6 / v for k, v in medians.items()},

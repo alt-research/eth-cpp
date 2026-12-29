@@ -7,8 +7,9 @@ struct Record {
     StateView::Account info{0, {}, evmone::state::Account::EMPTY_CODE_HASH, false};
     Hash storage = EMPTY_MPT_HASH;
 };
-std::optional<Record> read_account(Store &, const Hash &, const Address &);
-Bytes32 read_slot(Store &, const Hash &, const Bytes32 &);
+std::optional<Record> read_account(Store &, const Hash &, const Address &,
+                                   std::vector<bytes> *proof = nullptr);
+Bytes32 read_slot(Store &, const Hash &, const Bytes32 &, std::vector<bytes> *proof = nullptr);
 Hash allocate(Store &, const Json &alloc);
 
 // EVM callbacks are noexcept. Preserve the first storage failure and surface it

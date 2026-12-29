@@ -11,8 +11,9 @@ bytes slot_value(const Bytes32 &value) {
     return rlp::encode(rlp::trim(value.bytes));
 }
 } // namespace
-std::optional<Record> read_account(Store &s, const Hash &root, const Address &address) {
-    auto raw = lookup(s, root, path_of(address));
+std::optional<Record> read_account(Store &s, const Hash &root, const Address &address,
+                                   std::vector<bytes> *proof) {
+    auto raw = lookup(s, root, path_of(address), proof);
     if (raw.empty())
         return {};
     Record r;
@@ -23,10 +24,10 @@ std::optional<Record> read_account(Store &s, const Hash &root, const Address &ad
     r.info.has_storage = r.storage != EMPTY_MPT_HASH;
     return r;
 }
-Bytes32 read_slot(Store &s, const Hash &root, const Bytes32 &k) {
+Bytes32 read_slot(Store &s, const Hash &root, const Bytes32 &k, std::vector<bytes> *proof) {
     if (root == EMPTY_MPT_HASH)
         return {};
-    auto raw = lookup(s, root, slot_path(k));
+    auto raw = lookup(s, root, slot_path(k), proof);
     if (raw.empty())
         return {};
     View v = raw;

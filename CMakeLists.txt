@@ -23,7 +23,7 @@ include(cmake/Dependencies.cmake)
 add_library(execution
     src/core.cpp src/trie.cpp src/world.cpp src/block.cpp src/execute.cpp
     src/replay.cpp src/fixtures.cpp src/reorg.cpp
-    src/database.cpp src/node.cpp src/receipts.cpp src/server.cpp)
+    src/database.cpp src/node.cpp src/receipts.cpp src/query.cpp src/server.cpp)
 target_include_directories(execution PUBLIC include)
 target_include_directories(execution SYSTEM PUBLIC ${json_SOURCE_DIR}/single_include ${httplib_SOURCE_DIR})
 target_link_libraries(execution PUBLIC vm Threads::Threads PRIVATE ZLIB::ZLIB simd ${SQLite3_LIBRARIES} OpenSSL::Crypto)

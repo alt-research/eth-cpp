@@ -235,12 +235,51 @@ Json Node::choose(const Json &params, unsigned version) {
     }
     return response;
 }
+Json Node::bodies(const Json &params, bool range, unsigned version) {
+    constexpr size_t limit = 32;
+    auto out = Json::array();
+    auto append = [&](const Hash &hash) {
+        if (!db.has(hash)) {
+            out.push_back(nullptr);
+            return;
+        }
+        auto b = db.block(hash);
+        Json body = {{"transactions", transactions(b, true)},
+                     {"withdrawals", b.h.rev >= R::SHANGHAI ? withdrawals(b.h) : Json(nullptr)}};
+        if (version == 2) {
+            auto bal = db.access_list(hash);
+            body["blockAccessList"] = bal ? Json(hex_data(*bal)) : Json(nullptr);
+        }
+        out.push_back(std::move(body));
+    };
+    if (range) {
+        require(params.size() == 2, "expected start and count");
+        auto start = u64(params.at(0)), count = u64(params.at(1));
+        require(start && count, "invalid range");
+        if (count > limit)
+            throw RpcError(-38004, "Too large request");
+        auto tip = uint64_t(db.header(db.tag("latest")).number);
+        for (uint64_t i = 0; i < count && start <= tip && i <= tip - start; ++i)
+            append(db.canonical(start + i));
+    } else {
+        require(params.size() == 1 && params.at(0).is_array(), "expected hashes");
+        if (params.at(0).size() > limit)
+            throw RpcError(-38004, "Too large request");
+        for (auto &hash : params.at(0))
+            append(field<Hash>(hash));
+    }
+    return out;
+}
 Json Node::request(const std::string &method, const Json &params) {
     require(params.is_array(), "params must be an array");
     if (method == "engine_exchangeCapabilities") {
         auto methods = Json::array();
-        for (auto [name, n] : std::initializer_list<std::pair<std::string, int>>{
-                 {"newPayload", 5}, {"forkchoiceUpdated", 4}, {"getPayload", 6}})
+        for (auto [name, n] :
+             std::initializer_list<std::pair<std::string, int>>{{"newPayload", 5},
+                                                                {"forkchoiceUpdated", 4},
+                                                                {"getPayload", 6},
+                                                                {"getPayloadBodiesByHash", 2},
+                                                                {"getPayloadBodiesByRange", 2}})
             for (int v = 1; v <= n; ++v)
                 methods.push_back("engine_" + name + "V" + std::to_string(v));
         return methods;
@@ -251,6 +290,14 @@ Json Node::request(const std::string &method, const Json &params) {
             return unsigned(method.back() - '0');
         return 0;
     };
+    if (auto v = version("engine_getPayloadBodiesByHashV", '2'))
+        return bodies(params, false, v);
+    if (auto v = version("engine_getPayloadBodiesByRangeV", '2'))
+        return bodies(params, true, v);
+    if (method == "eth_getProof")
+        return proof(params);
+    if (method == "eth_call" || method == "eth_estimateGas")
+        return simulate(params, method == "eth_estimateGas");
     if (auto v = version("engine_newPayloadV", '5'))
         return submit(params, v);
     if (auto v = version("engine_forkchoiceUpdatedV", '4'))

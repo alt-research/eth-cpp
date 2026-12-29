@@ -181,11 +181,16 @@ bytes change(Store &s, View ref, std::span<const Edit> edits, size_t depth) {
     return link(s, list(body));
 }
 } // namespace
-bytes lookup(Store &s, const Hash &root, View path) {
+bytes lookup(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
     if (root == EMPTY_MPT_HASH)
         return {};
     View raw = s.get(root);
+    bool first = true;
     for (;;) {
+        // Embedded children are already contained in their parent's RLP.
+        if (proof && (first || raw.size() >= 32))
+            proof->emplace_back(raw);
+        first = false;
         // A full branch of 16 hashed children occupies 529 payload bytes.
         // Most high-level lookups traverse several. Check the fixed layout before indexing.
         if (raw.size() == 532 && raw[0] == 0xf9 && raw[1] == 2 && raw[2] == 17 && raw.back() == 0x80) {

@@ -183,6 +183,9 @@ Block Database::block(const Hash &id) {
         b.h.blob_base_fee = compute_blob_gas_price(chain.at(b.h.timestamp).blob, *b.h.excess_blob_gas);
     return b;
 }
+std::optional<bytes> Database::access_list(const Hash &id) {
+    return get(key('a', id));
+}
 bytes Database::receipts(const Hash &id) {
     return object(key('r', id));
 }
@@ -217,6 +220,8 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
                 data += r;
         }
         put(key('r', h.hash), list(data));
+        if (!result.bal.empty())
+            put(key('a', h.hash), result.bal);
         if (h.number == 0) {
             mark("config", config);
             mark(height(0), h.hash);

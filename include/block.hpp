@@ -59,6 +59,13 @@ struct Report {
     int64_t gas;
     size_t txs;
 };
-Report replay(const std::string &, const Chain &, unsigned jobs);
+struct ReplayInput {
+    Block block;
+    Header parent;
+    History history;
+    Store store;
+    Report run(const Chain &, unsigned jobs);
+};
+ReplayInput read_witness(const std::string &, const Chain &, unsigned jobs);
 int fixtures(const std::string &, unsigned jobs);
 } // namespace eth

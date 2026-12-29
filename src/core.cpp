@@ -2,7 +2,32 @@
 #include <zlib.h>
 #include <array>
 #include <memory>
+#if defined(__SSSE3__)
+#include <tmmintrin.h>
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 namespace eth {
+Worker::Worker(std::function<void()> fn) : task(std::move(fn)) {
+    pthread_attr_t attr;
+    if (auto e = pthread_attr_init(&attr))
+        throw std::system_error(e, std::generic_category());
+    auto error = pthread_attr_setstacksize(&attr, 32 * 1024 * 1024);
+    if (!error)
+        error = pthread_create(
+            &thread, &attr,
+            [](void *p) -> void * {
+                static_cast<Worker *>(p)->task();
+                return nullptr;
+            },
+            this);
+    pthread_attr_destroy(&attr);
+    if (error)
+        throw std::system_error(error, std::generic_category(), "cannot start worker");
+}
+Worker::~Worker() {
+    pthread_join(thread, nullptr);
+}
 std::string read_file(const std::string &path) {
     std::unique_ptr<gzFile_s, decltype(&gzclose)> f(gzopen(path.c_str(), "rb"), gzclose);
     if (!f)
@@ -40,7 +65,45 @@ bytes unhex(std::string_view s) {
     require(s.size() % 2 == 0, "odd hex data");
     bytes b(s.size() / 2, 0);
     unsigned bad = 0;
-    for (size_t i = 0; i < b.size(); ++i) {
+    size_t i = 0;
+    // Check both ranges before combining the nibbles. All loads are within
+    // the supplied view, including for unpadded strings in the JSON DOM.
+#if defined(__SSSE3__)
+    auto invalid = _mm_setzero_si128();
+    for (; i + 16 <= b.size(); i += 16) {
+        auto decode = [&](const char *p) {
+            auto x = _mm_loadu_si128(reinterpret_cast<const __m128i *>(p));
+            auto digit = _mm_sub_epi8(x, _mm_set1_epi8('0'));
+            auto letter = _mm_sub_epi8(_mm_or_si128(x, _mm_set1_epi8(32)), _mm_set1_epi8('a'));
+            auto alpha = _mm_subs_epu8(letter, _mm_set1_epi8(5));
+            auto decimal = _mm_subs_epu8(digit, _mm_set1_epi8(9));
+            invalid = _mm_or_si128(invalid, _mm_min_epu8(decimal, alpha));
+            auto value = _mm_min_epu8(digit, _mm_add_epi8(letter, _mm_set1_epi8(10)));
+            return _mm_maddubs_epi16(value, _mm_set1_epi16(0x0110));
+        };
+        auto lo = decode(s.data() + 2 * i);
+        auto hi = decode(s.data() + 2 * i + 16);
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(b.data() + i), _mm_packus_epi16(lo, hi));
+    }
+    require(_mm_movemask_epi8(_mm_cmpeq_epi8(invalid, _mm_setzero_si128())) == 65535, "bad hex data");
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    auto invalid = vdupq_n_u8(0);
+    for (; i + 16 <= b.size(); i += 16) {
+        auto pair = vld2q_u8(reinterpret_cast<const uint8_t *>(s.data() + 2 * i));
+        auto decode = [&](uint8x16_t x) {
+            auto d = vsubq_u8(x, vdupq_n_u8('0'));
+            auto a = vsubq_u8(vorrq_u8(x, vdupq_n_u8(32)), vdupq_n_u8('a'));
+            invalid =
+                vorrq_u8(invalid, vandq_u8(vcgtq_u8(d, vdupq_n_u8(9)), vcgtq_u8(a, vdupq_n_u8(5))));
+            return vminq_u8(d, vaddq_u8(a, vdupq_n_u8(10)));
+        };
+        auto hi = decode(pair.val[0]);
+        auto lo = decode(pair.val[1]);
+        vst1q_u8(b.data() + i, vorrq_u8(vshlq_n_u8(hi, 4), lo));
+    }
+    require(!vmaxvq_u8(invalid), "bad hex data");
+#endif
+    for (; i < b.size(); ++i) {
         unsigned a = digits[uint8_t(s[2 * i])], c = digits[uint8_t(s[2 * i + 1])];
         bad |= a | c;
         b[i] = static_cast<uint8_t>((a << 4) | c);

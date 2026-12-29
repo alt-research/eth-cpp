@@ -7,9 +7,57 @@
 #include <filesystem>
 #include <iostream>
 #include <ctime>
+#include <condition_variable>
 
 namespace eth {
 namespace {
+class RpcQueue final : public httplib::TaskQueue {
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::deque<std::function<void()>> tasks;
+    bool stopped = false;
+    std::deque<Worker> workers;
+    void run() {
+        for (;;) {
+            std::unique_lock guard(mutex);
+            ready.wait(guard, [this] { return stopped || !tasks.empty(); });
+            if (tasks.empty())
+                return;
+            auto job = std::move(tasks.front());
+            tasks.pop_front();
+            guard.unlock();
+            job();
+        }
+    }
+
+  public:
+    RpcQueue() {
+        try {
+            for (int i = 0; i < 2; ++i)
+                workers.emplace_back([this] { run(); });
+        } catch (...) {
+            shutdown();
+            throw;
+        }
+    }
+    ~RpcQueue() override { shutdown(); }
+    bool enqueue(std::function<void()> fn) override {
+        std::lock_guard guard(mutex);
+        if (stopped || tasks.size() >= 16)
+            return false;
+        tasks.push_back(std::move(fn));
+        ready.notify_one();
+        return true;
+    }
+    void shutdown() override {
+        {
+            std::lock_guard guard(mutex);
+            stopped = true;
+        }
+        ready.notify_all();
+        workers.clear();
+    }
+};
 bytes secret_file(const std::string &path, bool create) {
     if (create && !std::filesystem::exists(path)) {
         bytes b(32, 0);
@@ -91,6 +139,8 @@ Json dispatch(Node &node, const Json &req) {
                                           req.contains("params") ? req.at("params") : Json::array());
     } catch (const RpcError &e) {
         error(e.code, e.what());
+        if (!e.data.is_null())
+            response["error"]["data"] = e.data;
     } catch (const Invalid &e) {
         error(-32602, e.what());
     } catch (const Json::exception &) {
@@ -130,7 +180,7 @@ int serve(int argc, char **argv) {
     Node node(data + "/chain.sqlite", spec, jobs);
     auto key = secret_file(secret.empty() ? data + "/jwt.hex" : secret, secret.empty());
     httplib::Server server;
-    server.new_task_queue = [] { return new httplib::ThreadPool(2, 16); };
+    server.new_task_queue = [] { return new RpcQueue; };
     server.set_payload_max_length(32 * 1024 * 1024);
     server.set_read_timeout(10, 0);
     server.set_write_timeout(10, 0);

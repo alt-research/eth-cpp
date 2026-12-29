@@ -63,6 +63,33 @@ void trie_tests() {
         require(h == update(rebuilt, EMPTY_MPT_HASH, all), "batch root");
     }
 }
+void hex_tests() {
+    std::mt19937 rng(221);
+    for (size_t len = 0; len < 130; ++len) {
+        bytes d(len, 0);
+        for (auto &byte : d)
+            byte = uint8_t(rng());
+        auto text = hex_data(d);
+        for (size_t i = 2; i < text.size(); ++i)
+            if (text[i] >= 'a' && (rng() & 1))
+                text[i] -= 32;
+        require(unhex(text) == d, "mixed-case hex roundtrip");
+    }
+    for (int c = 0; c < 256; ++c) {
+        bool valid = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        for (int offset : {0, 17, 31, 32, 63, 65}) {
+            std::string text(66, 'a');
+            text[offset] = char(c);
+            bool accepted = true;
+            try {
+                unhex(text);
+            } catch (const Invalid &) {
+                accepted = false;
+            }
+            require(accepted == valid, "hex classification");
+        }
+    }
+}
 void invalid_encodings() {
     for (auto input : {"0x8101", "0xb800", "0xf80180", "0x8301", "0xff0000000000000000"}) {
         auto raw = unhex(input);
@@ -79,6 +106,7 @@ void invalid_encodings() {
 int main() try {
     eth::trie_tests();
     eth::invalid_encodings();
+    eth::hex_tests();
     std::cout << "ok\n";
 } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

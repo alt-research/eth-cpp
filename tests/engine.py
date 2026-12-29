@@ -73,6 +73,20 @@ def check(directory):
         rpc("eth_chainId", age=120)
         rpc("eth_chainId", forged=True)
         assert rpc("eth_chainId") == "0x7a69"
+        reader = "0x" + "09" * 20
+        reject = "0x" + "0a" * 20
+        assert rpc("eth_call", {"to": reader}, "latest") == "0x" + "00" * 31 + "2a"
+        gas = rpc("eth_estimateGas", {"to": reader})
+        assert int(gas, 16) > 21000
+        assert rpc("eth_call", {"to": reader, "gas": gas}) == "0x" + "00" * 31 + "2a"
+        rpc("eth_call", {"to": reader, "gas": hex(int(gas, 16) - 1)}, error=-32000)
+        rpc("eth_call", {"to": reject}, error=3)
+        assert rpc("eth_getStorageAt", reject, "0x0", "latest") == ZERO
+        proof = rpc("eth_getProof", reader, ["0x0", "0x1"], "latest")
+        assert proof["address"] == reader and proof["accountProof"]
+        assert [row["value"] for row in proof["storageProof"]] == ["0x2a", "0x0"]
+        assert all(row["proof"] for row in proof["storageProof"])
+        assert rpc("eth_estimateGas", {"from": SENDER, "to": TO, "value": "0x1"}) == "0x5208"
         genesis = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
         assert rpc("engine_forkchoiceUpdatedV3", fc("0x" + "aa" * 32), None)["payloadStatus"]["status"] == "SYNCING"
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient="0x" + "11" * 20,
@@ -100,6 +114,11 @@ def check(directory):
         assert rpc("eth_blockNumber") == "0x0"
         first = a["blockHash"]
         assert rpc("engine_forkchoiceUpdatedV3", fc(first), None)["payloadStatus"]["status"] == "VALID"
+        body = {"transactions": [RAW], "withdrawals": []}
+        assert rpc("engine_getPayloadBodiesByHashV1", [ZERO, first]) == [None, body]
+        assert rpc("engine_getPayloadBodiesByRangeV2", "0x1", "0x2") == [dict(body, blockAccessList=None)]
+        rpc("engine_getPayloadBodiesByRangeV1", "0x0", "0x1", error=-32602)
+        rpc("engine_getPayloadBodiesByHashV1", [ZERO] * 33, error=-38004)
         assert rpc("eth_getBlockByHash", first, False)["transactions"] == [tx]
         receipt = rpc("eth_getTransactionReceipt", tx)
         assert receipt["status"] == "0x1" and receipt["gasUsed"] == "0x5208" and receipt["from"] == SENDER

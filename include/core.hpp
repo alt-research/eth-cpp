@@ -9,7 +9,8 @@
 #include <functional>
 #include <stdexcept>
 #include <string>
-#include <thread>
+#include <pthread.h>
+#include <deque>
 #include <unordered_map>
 
 namespace eth {
@@ -79,6 +80,18 @@ inline View single_list(View v) {
     require(v.empty(), "trailing RLP");
     return body;
 }
+// EVM call frames use native recursion. The default pthread stack on Darwin
+// is too small to run the full 1024 call levels on a background thread.
+class Worker {
+    std::function<void()> task;
+    pthread_t thread{};
+
+  public:
+    explicit Worker(std::function<void()> fn);
+    ~Worker();
+    Worker(const Worker &) = delete;
+    Worker &operator=(const Worker &) = delete;
+};
 template <typename F> void parallel_for(size_t size, unsigned jobs, F work) {
     if (jobs <= 1 || size < 2) {
         for (size_t i = 0; i < size; ++i)
@@ -95,9 +108,9 @@ template <typename F> void parallel_for(size_t size, unsigned jobs, F work) {
             errors[t] = std::current_exception();
         }
     };
-    std::vector<std::jthread> workers;
+    std::deque<Worker> workers;
     for (size_t t = 1; t < jobs; t++)
-        workers.emplace_back(run, t);
+        workers.emplace_back([&, t] { run(t); });
     run(0);
     workers.clear();
     for (auto &ex : errors)

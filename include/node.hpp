@@ -26,6 +26,7 @@ class Database {
     Header header(const Hash &id);
     Block block(const Hash &id);
     bytes receipts(const Hash &id);
+    std::optional<bytes> access_list(const Hash &id);
     History history(const Header &parent);
     void save(const Block &b, const Result &result, const Store &s, Hash config = {});
     Hash tag(const std::string &name);
@@ -35,7 +36,9 @@ class Database {
 };
 struct RpcError : std::runtime_error {
     int code;
-    RpcError(int c, const std::string &text) : std::runtime_error(text), code(c) {}
+    Json data;
+    RpcError(int c, const std::string &text, Json value = nullptr)
+        : std::runtime_error(text), code(c), data(std::move(value)) {}
 };
 class Node {
     Database db;
@@ -44,6 +47,9 @@ class Node {
     std::deque<bytes> pool;
     size_t pool_bytes = 0;
     Json transaction(const Hash &, bool);
+    Json proof(const Json &);
+    Json simulate(const Json &, bool);
+    Json bodies(const Json &, bool, unsigned);
     Json logs(const Json &);
     Json submit(const Json &, unsigned);
     Json choose(const Json &, unsigned);

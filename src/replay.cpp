@@ -1,7 +1,7 @@
 #include "block.hpp"
 #include <simdjson.h>
 namespace eth {
-Report replay(const std::string &path, const Chain &chain, unsigned jobs) {
+ReplayInput read_witness(const std::string &path, const Chain &chain, unsigned jobs) {
     // Reuse the DOM and the padded read buffer across witnesses on this worker.
     thread_local simdjson::dom::parser parser(512 * 1024 * 1024);
     simdjson::dom::element doc;
@@ -43,7 +43,10 @@ Report replay(const std::string &path, const Chain &chain, unsigned jobs) {
     store.known.reserve(rows.size());
     for (auto &[hash, data] : rows)
         store.known.try_emplace(hash, std::move(data));
-    execute(store, history, *parent, b, chain, jobs);
-    return {b.h.number, b.h.hash, b.h.gas_used, b.txs.size()};
+    return {std::move(b), std::move(*parent), std::move(history), std::move(store)};
+}
+Report ReplayInput::run(const Chain &chain, unsigned jobs) {
+    execute(store, history, parent, block, chain, jobs);
+    return {block.h.number, block.h.hash, block.h.gas_used, block.txs.size()};
 }
 } // namespace eth
