@@ -39,6 +39,15 @@ HIVE_ENGINE_CASE='^Blob Transaction Ordering, Multiple Clients' \
     bash tools/hive/run.sh .cache/refs/hive build/eth-cpp build/eth-rlpx engine-cancun
 ```
 
+The two-client Cancun ordering case reproduced a regression on Linux
+at `24d7f8e`. The builder received five of six expected blobs in the first
+payload. Both nodes negotiated ETH/72, whose [cell protocol](https://eips.ethereum.org/EIPS/eip-8070)
+needs proofs unavailable on the Cancun network. At `ee6a2ff` the nodes
+negotiated ETH/71 with Snap/2 and the original Hive case passed. The
+filtered report lists two tests including its loader. The [loopback
+regression](../tests/cells.py) checks all five payloads, the ten pool
+entries and the proof formats independently.
+
 The fixture entry point verifies execution commitments but accepts simulated
 proof of work. It does not populate a persistent archive. Use the [mainnet
 history importer](era1.md) to check real PoW seals. For the exact GraphQL
