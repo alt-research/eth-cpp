@@ -69,7 +69,13 @@ for suite in "$@"; do
             args+=(--sim.limit "^$suite$") ;;
         engine-api|engine-auth|engine-exchange-capabilities|engine-withdrawals|engine-cancun)
             sim=engine
-            args+=(--sim.limit "^$suite$") ;;
+            pattern="^$suite$"
+            if [[ -n ${HIVE_ENGINE_CASE:-} ]]; then
+                pattern+="/$HIVE_ENGINE_CASE"
+                printf 'Filtered %s tests matching %s\n' "$suite" "$HIVE_ENGINE_CASE"
+                printf '%s\n' "$pattern" >"$suite.pattern"
+            fi
+            args+=(--sim.limit "$pattern") ;;
         *) echo "Unknown suite $suite" >&2; exit 2 ;;
     esac
     flock 9
@@ -91,6 +97,10 @@ for ((i=0; i<${#pids[@]}; ++i)); do
     suite=${suites[i]}
     echo "$suite"
     tail -n 2 "$suite.log"
+    if [[ -f $suite.pattern ]] && ! grep -Eq 'finished suites=1 tests=[1-9][0-9]* failed=0' "$suite.log"; then
+        echo "Filtered $suite did not report a nonempty passing suite" >&2
+        status=1
+    fi
     if [[ $suite == sync || $suite == snapsync ]]; then
         python3 "$repo/tools/hive/check_sync.py" "$out/results-$suite" "$suite" "${suite_clients[i]}" || status=1
     fi

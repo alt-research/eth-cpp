@@ -29,6 +29,16 @@ runs in order because mutations affect subsequent requests. Any failing
 suite produces a nonzero exit status. Check the case names as Hive also
 counts launcher and loader tests.
 
+For a targeted Engine rerun, set `HIVE_ENGINE_CASE` to a case-insensitive
+Go regular expression matching the test name. The runner records the
+filter in the result directory and fails if the simulator ran zero cases.
+Omit the variable for a complete run.
+
+```sh
+HIVE_ENGINE_CASE='^Blob Transaction Ordering, Multiple Clients' \
+    bash tools/hive/run.sh .cache/refs/hive build/eth-cpp build/eth-rlpx engine-cancun
+```
+
 The fixture entry point verifies execution commitments but accepts simulated
 proof of work. It does not populate a persistent archive. Use the [mainnet
 history importer](era1.md) to check real PoW seals. For the exact GraphQL
