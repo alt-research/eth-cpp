@@ -75,12 +75,11 @@ def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False):
         if keep_alive:
             shared = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
 
-        def call(method, *params, age=0, forged=False, error=None):
+        def post(body, age=0, forged=False):
             claims = json.dumps({"iat": int(time.time()) - age}).encode()
             msg = enc(b'{"alg":"HS256","typ":"JWT"}') + b"." + enc(claims)
             tag = hmac.digest(b"wrong" if forged else key, msg, "sha256")
             conn = shared or http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-            body = json.dumps(dict(jsonrpc="2.0", id=5, method=method, params=params))
             conn.request("POST", "/", body, {"Authorization": "Bearer " + (msg + b"." + enc(tag)).decode(),
                                            "Content-Type": "application/json"})
             resp = conn.getresponse()
@@ -91,7 +90,13 @@ def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False):
                 assert resp.status == 401
                 return
             assert resp.status == 200, data
-            reply = json.loads(data)
+            return json.loads(data)
+
+        def call(method, *params, age=0, forged=False, error=None):
+            body = json.dumps(dict(jsonrpc="2.0", id=5, method=method, params=params))
+            reply = post(body, age, forged)
+            if age or forged:
+                return
             assert reply["id"] == 5
             if error is not None:
                 assert reply["error"]["code"] == error, reply
@@ -99,6 +104,7 @@ def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False):
             assert "result" in reply, reply
             return reply["result"]
 
+        call.post = post
         yield call
     finally:
         if shared is not None:
@@ -416,6 +422,47 @@ def check_stateless_bogota(directory):
         assert rpc("txpool_status")["pending"] == "0x1"
 
 
+def check_later_envelopes(rpc, early):
+    # Ethrex checks common fields and execution requests before the fork,
+    # then the presence and RLP of the BAL. An inclusion is opaque DATA.
+    for version in (4, 5, 6):
+        block = dict(early)
+        if version >= 5:
+            block.update(slotNumber="0x1", blockAccessList="0xc0")
+        tail = [[]] if version == 6 else []
+        prefixes = ["newPayload", "newPayloadWithWitness"]
+        if version < 6:
+            prefixes.append("executeStatelessPayload")
+        for prefix in prefixes:
+            method = f"engine_{prefix}V{version}"
+            witness = ["0xc0"] if prefix == "executeStatelessPayload" else []
+
+            def check(body, code, requests=None, suffix=tail):
+                rpc(method, body, [], ZERO, [] if requests is None else requests,
+                    *suffix, *witness, error=code)
+
+            check(block, -38005)
+            for key in block:
+                expected = -38005 if key == "blockAccessList" else -32602
+                check({k: value for k, value in block.items() if k != key}, expected)
+                check(dict(block, **{key: None}), expected)
+            for malformed in ("02", "0x0x02", "0x0x", "0xgg", "0x0", "0xacb", 1):
+                check(dict(block, transactions=[malformed]), -32602)
+            for changes in (dict(transactions=["0x02"]), dict(transactions=["0x"]),
+                            dict(gasLimit=hex(2**63)), dict(baseFeePerGas=hex(2**255)),
+                            dict(blockHash=ZERO)):
+                check(dict(block, **changes), -38005)
+            for reqs in (["0x00"], ["0x"], ["0x0102", "0x0103"],
+                         ["0x0203", "0x0102"], ["0011"], [32]):
+                check(block, -32602, requests=reqs)
+            if version >= 5:
+                check(dict(block, blockAccessList="0x01"), -38005)
+            if version == 6:
+                for items in ([True], None, ["0x0"], ["0g"], {}, ["0x0x"]):
+                    check(block, -32602, suffix=[items])
+                check(block, -38005, suffix=[["0x", "0x01", "0x9999"]])
+
+
 def check_engine_transitions(directory):
     # V2 accepts either pre- or post-Shanghai payloads depending on timestamp.
     # In V3 structural errors must take precedence over unsupported forks.
@@ -472,6 +519,7 @@ def check_engine_transitions(directory):
         rpc(new2, dict(shanghai, gasUsed="0x00"), error=-32602)
         assert rpc(new2, shanghai)["status"] == "VALID"
         early = dict(shanghai, blobGasUsed="0x0", excessBlobGas="0x0")
+        check_later_envelopes(rpc, early)
         rpc(new3, early, [], ZERO, error=-38005)
         rpc("engine_executeStatelessPayloadV3", early, [], ZERO, witness, error=-38005)
         rpc("engine_executeStatelessPayloadV3", early, [], ZERO[2:], witness, error=-32602)
@@ -612,8 +660,48 @@ def check_forkchoice_envelope(directory):
             assert rpc(by_hash, [head]) == rpc(by_range, "0x1", "0x1")
 
 
+def check_repeated_fields(rpc, block, rest):
+    # Build the wire request directly. A Python dict would drop duplicate keys.
+    def body(row, method="engine_newPayloadV5", trailer=rest):
+        return ('{"jsonrpc":"2.0","id":7,"method":"' + method + '","params":[' +
+                row + ',' + json.dumps(trailer)[1:] + '}')
+
+    def rejected(text):
+        answer = rpc.post(text)
+        assert answer["id"] == 7 and answer.get("error", {}).get("code") == -32602, answer
+
+    base = json.dumps(block)
+    for timestamp in (block["timestamp"], "0x0"):
+        raw = json.dumps(dict(block, timestamp=timestamp))
+        for key, value in block.items():
+            rejected(body('{' + json.dumps(key) + ':' + json.dumps(value) + ',' + raw[1:]))
+        # Escaped JSON member names denote the same key after decoding.
+        rejected(body(r'{"transac\u0074ions":["02"],' + raw[1:]))
+        rejected(body(raw[:-1] + ',"transactions":["0x0x"]}'))
+    both = '{"timestamp":"0x0",' + base[1:]
+    rejected(body(both, "engine_newPayloadWithWitnessV5"))
+    rejected(body(both, "engine_executeStatelessPayloadV5", (*rest, "0xc0")))
+    rejected(body(both, "engine_newPayloadV6", (*rest, [])))
+    repeated = body(base.replace('"withdrawals": [{', '"withdrawals": [{"amount":"0x2",'))
+    rejected(repeated)
+    # A malformed item must leave its neighbours, IDs and ordering intact.
+    get = '{"jsonrpc":"2.0","id":8,"method":"eth_blockNumber","params":[]}'
+    batch = rpc.post("[" + ",".join([get, repeated, get, body(both)]) + "]")
+    assert [x["id"] for x in batch] == [8, 7, 8, 7]
+    assert batch[0]["result"] == batch[2]["result"] == "0x0"
+    assert batch[1]["error"]["code"] == batch[3]["error"]["code"] == -32602
+    last = rpc.post("[" + ",".join([get] * 31 + [repeated]) + "]")
+    assert len(last) == 32 and all(item.get("result") == "0x0" for item in last[:31])
+    assert last[-1]["error"]["code"] == -32602
+    assert rpc.post("[" + ",".join([get] * 32 + [repeated]) + "]")["error"]["code"] == -32600
+    assert rpc.post(body(both)[:-1])["error"]["code"] == -32700
+    assert rpc("eth_getBlockByHash", block["blockHash"], False) is None
+    assert rpc("debug_getBadBlocks") == []
+
+
 def check_payload_envelope(directory):
     spec = amsterdam_genesis()
+    spec["config"]["amsterdamTime"] = 12
     method = "engine_newPayloadV5"
     with start(directory, genesis=spec, keep_alive=True) as rpc:
         head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
@@ -626,6 +714,7 @@ def check_payload_envelope(directory):
         block = built["executionPayload"]
         rest = ([], ZERO, built["executionRequests"])
 
+        check_repeated_fields(rpc, block, rest)
         # JSON type, width and encoding failures occur before block verification.
         for key, value in (("blockHash", "0xzz"), ("blockHash", "0x" + "zz" * 32),
                            ("parentHash", head[2:]), ("stateRoot", None), ("feeRecipient", ZERO),

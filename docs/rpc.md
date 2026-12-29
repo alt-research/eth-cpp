@@ -30,6 +30,18 @@ and the timestamp ordering matches
 
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
+V4 through V6 also check the common payload fields, execution requests,
+and any required slot and inclusion list fields before returning
+`-38005`. This checks their encoding without running the transactions.
+As in [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L7707-L7752),
+the fork check precedes the Amsterdam block access list check.
+[Engine requests](../src/rpc_input.hpp) reject duplicate JSON members
+on payload import and stateless execution with `-32602`. The parser
+compares decoded names, including escaped spellings, and handles each
+member of a batch independently. See the
+[eth-rattle request checks](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/engine/src/lib.rs#L219-L337)
+and [Engine regression tests](../tests/engine.py).
+
 For [Amsterdam `engine_newPayloadV5`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#L124-L126)
 and Bogota V6, a malformed RLP block access list returns `INVALID` with
 a null `latestValidHash`, even if the parent is missing. This check also

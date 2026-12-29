@@ -6,8 +6,9 @@ namespace eth {
 // unprefixed bytes or decimal numbers. Engine DATA and QUANTITY are stricter.
 struct PayloadReader {
     bool rpc;
-    // A V3 request outside Cancun still has to match ExecutionPayloadV3.
+    // V3 and later versions share the Cancun payload fields.
     static void check_v3_fields(const Json &payload);
+    std::vector<Requests> execution_requests(const Json &items) const;
 
     bytes data(const Json &j, size_t width = 0) const {
         if (!rpc)

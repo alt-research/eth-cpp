@@ -210,8 +210,9 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
         throw RpcError(-32602, "Expected execution requests");
     if (version != (rule.bogota ? 6u : payload_version(rule.rev)) &&
         !(allow_bogota_v5 && rule.bogota && version == 5)) {
-        // V3 requires structural errors before unsupported-fork errors.
-        // On a supported fork, decode these values once in Block::payload.
+        // Check the wire shape before reporting an unsupported fork. Keep
+        // the normal path single-pass. The Amsterdam fork check precedes
+        // the BAL presence and RLP checks, as in Ethrex's V5 handler.
         if (version >= 3) {
             const PayloadReader read{true};
             read.field<Hash>(params.at(2));
@@ -219,8 +220,17 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
             read.number(j.at("excessBlobGas"));
             for (const auto &hash : params.at(1))
                 read.field<Hash>(hash);
-            if (version == 3)
-                PayloadReader::check_v3_fields(j);
+            PayloadReader::check_v3_fields(j);
+            if (version >= 4)
+                read.execution_requests(params.at(3));
+            if (version >= 5)
+                read.number(j.at("slotNumber"));
+            if (version == 6) {
+                require(params.at(4).is_array(), "expected inclusion list");
+                for (const auto &item : params.at(4))
+                    if (!allow_bogota_v5 || item != "")
+                        read.data(item);
+            }
         }
         throw RpcError(-38005, "Unsupported fork");
     }

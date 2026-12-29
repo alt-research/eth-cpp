@@ -270,6 +270,17 @@ void PayloadReader::check_v3_fields(const Json &j) {
         read.data(tx);
     read.withdrawals(j.at("withdrawals"));
 }
+std::vector<Requests> PayloadReader::execution_requests(const Json &items) const {
+    require(items.is_array(), "requests array");
+    std::vector<Requests> requests;
+    for (const auto &item : items) {
+        auto d = data(item);
+        if (d.size() < 2 || (!requests.empty() && d.front() <= requests.back().raw_data.front()))
+            throw PayloadFormatError("Invalid request sequence");
+        requests.emplace_back(static_cast<Requests::Type>(d.front()), View(d).substr(1));
+    }
+    return requests;
+}
 static Header common(const Json &j, const Chain &c, bool engine, bool rpc = false) {
     const PayloadReader read{rpc};
     Header h;
@@ -492,17 +503,8 @@ static Block decode_payload(const Json &params, const Chain &c, unsigned version
         for (auto &x : params.at(1))
             b.expected_blobs->push_back(read.field<Hash>(x));
     }
-    if (want >= 4) {
-        require(params.at(3).is_array(), "requests array");
-        std::vector<Requests> reqs;
-        for (auto &e : params.at(3)) {
-            auto d = read.data(e);
-            if (d.size() < 2 || (!reqs.empty() && d.front() <= reqs.back().raw_data.front()))
-                throw PayloadFormatError("Invalid request sequence");
-            reqs.emplace_back(static_cast<Requests::Type>(d.front()), View(d).substr(1));
-        }
-        h.requests = calculate_requests_hash(reqs);
-    }
+    if (want >= 4)
+        h.requests = calculate_requests_hash(read.execution_requests(params.at(3)));
     if (want >= 5)
         h.bal = digest(read.data(j.at("blockAccessList")));
     require(std::none_of(b.txs.begin(), b.txs.end(), [](auto &tx) { return tx.empty(); }), "empty tx");

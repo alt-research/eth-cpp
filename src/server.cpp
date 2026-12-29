@@ -1,4 +1,5 @@
 #include "peer.hpp"
+#include "rpc_input.hpp"
 #include "filters.hpp"
 #include "parity.hpp"
 #include "wallet.hpp"
@@ -225,7 +226,7 @@ bool archive_method(std::string_view method) {
                                                  "debug_getRawBlockAccessList"};
     return std::find(std::begin(reads), std::end(reads), method) != std::end(reads);
 }
-Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
+Json dispatch(Node &node, const Json &req, bool repeated = false, bool authenticated_api = true,
               const ReceiptWait *wait = nullptr, FilterSet *subscriptions = nullptr,
               bool loopback_admin = false, const Wallet *wallet = nullptr, bool rpc_trace = false,
               bool archive = false) {
@@ -256,16 +257,20 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
             !method.starts_with("web3_") && !method.starts_with("txpool_") &&
             method != "testing_buildBlockV1" && method != "testing_commitBlockV1")
             throw RpcError(-32601, "Method not found");
+        if (repeated && (method.starts_with("engine_newPayload") ||
+                         method.starts_with("engine_executeStatelessPayload")))
+            throw RpcError(-32602, "Duplicate payload member");
+        static const Json empty = Json::array();
+        auto args = req.find("params");
+        const auto &params = args == req.end() ? empty : *args;
         if (authenticated_api && wallet && Wallet::handles(method))
-            response["result"] = wallet->request(
-                node, method, req.contains("params") ? req.at("params") : Json::array());
+            response["result"] = wallet->request(node, method, params);
         else if (subscriptions && (method == "eth_subscribe" || method == "eth_unsubscribe"))
             response["result"] = node.filter_request(method, req.at("params"), subscriptions);
         else if (wait && method == "eth_sendRawTransactionSync")
             response["result"] = wait->submit(node, req.at("params"));
         else
-            response["result"] =
-                node.request(method, req.contains("params") ? req.at("params") : Json::array());
+            response["result"] = node.request(method, params);
     } catch (const RpcError &e) {
         error(e.code, e.what());
         if (!e.data.is_null())
@@ -380,12 +385,13 @@ int rpc_fixtures(int argc, char **argv) {
     std::string line;
     while (std::getline(std::cin, line)) {
         std::lock_guard guard(lock);
-        auto request = Json::parse(line);
+        RpcInput input(line, true);
+        auto &request = input.request;
         if (request.contains("query") && !request.contains("jsonrpc")) {
             auto result = graphql(node, request, graph_legacy);
             std::cout << Json{{"status", result.status}, {"body", result.body}}.dump() << std::endl;
         } else
-            std::cout << dispatch(node, request).dump() << std::endl;
+            std::cout << dispatch(node, request, input.repeated[0]).dump() << std::endl;
     }
     return 0;
 }
@@ -659,7 +665,8 @@ int serve(int argc, char **argv) {
     }
     std::mutex engine_waiter, public_waiter;
     auto respond = [&](const std::string &body, bool engine, FilterSet *subscriptions = nullptr) {
-        auto request = Json::parse(body, nullptr, false);
+        RpcInput input(body, engine);
+        auto &request = input.request;
         Json out;
         if (request.is_discarded())
             out = {{"jsonrpc", "2.0"},
@@ -668,14 +675,16 @@ int serve(int argc, char **argv) {
         else {
             std::unique_lock guard(lock);
             ReceiptWait wait{guard, ready, engine ? engine_waiter : public_waiter};
-            if (request.is_array() && !request.empty() && request.size() <= 32) {
+            auto handle = [&](const Json &item, size_t i) {
+                return dispatch(node, item, input.repeated[i], engine, &wait, subscriptions,
+                                loopback_admin, engine ? wallet.get() : nullptr, rpc_trace, archive);
+            };
+            if (request.is_array() && !request.empty() && request.size() <= RpcInput::batch_limit) {
                 out = Json::array();
-                for (auto &item : request)
-                    out.push_back(dispatch(node, item, engine, &wait, subscriptions, loopback_admin,
-                                           engine ? wallet.get() : nullptr, rpc_trace, archive));
+                for (size_t i = 0; i < request.size(); ++i)
+                    out.push_back(handle(request[i], i));
             } else
-                out = dispatch(node, request, engine, &wait, subscriptions, loopback_admin,
-                               engine ? wallet.get() : nullptr, rpc_trace, archive);
+                out = handle(request, 0);
         }
         ready.notify_all();
         return out.dump();
