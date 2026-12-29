@@ -39,6 +39,31 @@ The later run ended at block
 state root `0x5415ac1b7d5acfc2af2d25d3e83c64b0ce3ec33d506320d1c46688af418e4940`
 and total difficulty `0x145655cd4ba2f91`.
 
+## Importing blocks 172,032–180,223
+
+After the [receipt root update](performance.md#pre-byzantium-receipt-roots)
+at `12ae4e1`, the same harness ran five alternating rounds with six jobs on
+arm64 macOS. **Geth was faster on this segment.** Both clients independently
+imported the first 172,031 blocks, then started each timed run from a fresh
+copy of their own archive. The measured segment contained 8,192 blocks,
+12,025 transactions and 316 ommers.
+
+| Client | Median wall time | Blocks per second |
+| --- | ---: | ---: |
+| eth-cpp | 6.018 s | 1,361 |
+| Geth + external seals | 4.722 s | 1,735 |
+
+The [per-run results](history-172032.json) include hashes of both programs,
+the input stream and the matching header and receipt lists. The two clients
+also agreed on the state root, block hash and total difficulty after the
+prefix and after each timed import. SQLite used synchronous WAL commits.
+Geth used LevelDB with unsynchronized WAL writes. Other local jobs were
+active, so compare the two clients within this run.
+
+To repeat the test, give the harness consecutive mainnet block RLP from
+height 1 through at least 180,223 and use `--start 172032 --blocks 8192
+--jobs 6 --runs 5` with the [reproduction steps](#reproduction).
+
 ## Archive layout
 
 The [history importer](../src/history.cpp) now creates an ordinary SQLite
