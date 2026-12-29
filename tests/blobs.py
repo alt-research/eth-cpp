@@ -157,6 +157,71 @@ def check_selection(root, client, fixture, genesis, blob, wire, large):
     print(f"Cancun nonce-aware blob selection and restart passed with {used} journal bytes")
 
 
+def check_sidecars(root, client, fixture, genesis, modern, raw, proofs):
+    # The public dev account signs the same canonical transaction with and
+    # without side data. Geth supplies independent commitments and both proof sets.
+    key = root / "dev.wallet"
+    key.touch(mode=0o600)
+    key.write_text(DEV_FILE)
+    commitment = fixture["commitment"]
+    hashes = [fixture["blobHash"]]
+    fields = dict(blobs=[raw], commitments=[commitment], proofs=proofs)
+    tx = dict(DYNAMIC, nonce="0x0", maxFeePerBlobGas="0x3e8")
+    bare = dict(tx, blobVersionedHashes=hashes)
+    supplied = dict(bare, **fields)
+    with start(root, client, genesis, extra=("--wallet-key", key)) as rpc:
+        for method in ("eth_fillTransaction", "eth_signTransaction"):
+            canonical = rpc(method, bare)
+            generated = rpc(method, dict(tx, blobs=[raw]))
+            assert generated == rpc(method, supplied)
+            assert generated["tx"] == dict(canonical["tx"], **fields)
+            wrapper = group(data(canonical["raw"])[1:], b"\x01" if modern else b"",
+                            group(encode(data(raw))), group(encode(data(commitment))),
+                            group(*(encode(data(p)) for p in proofs)))
+            assert generated["raw"] == "0x03" + wrapper.hex()
+            if method == "eth_signTransaction":
+                signed = generated
+        method = "eth_fillTransaction"
+        default = rpc(method, {"from": tx["from"], "to": tx["to"], "blobs": [raw]})
+        assert default["tx"]["blobVersionedHashes"] == hashes
+        assert int(default["tx"]["gas"], 16) and int(default["tx"]["maxFeePerBlobGas"], 16)
+        if modern:
+            upgraded = rpc(method, dict(supplied, proofs=[fixture["proof"]]))
+            assert upgraded == rpc(method, supplied)
+            rpc(method, dict(supplied, proofs=["0x" + "00" * 48]), error=-32602)
+
+        # Check flattening and exact order for two distinct nonempty sidecar rows.
+        zero = "0x" + "00" * 131072
+        infinity = "0xc0" + "00" * 47
+        multi = rpc(method, dict(tx, blobs=[zero, raw]))
+        assert multi["tx"]["commitments"] == [infinity, commitment]
+        assert multi["tx"]["proofs"] == [infinity] * len(proofs) + proofs
+        assert multi["tx"]["blobVersionedHashes"][1:] == hashes
+        assert multi == rpc(method, dict(tx, **{k: multi["tx"][k] for k in fields}))
+        for change in ({"blobs": [raw, zero]}, {"type": "0x2"}, {"to": None}, {"blobs": "0x"},
+                       {"blobs": [raw[:-2]]}, {"blobs": [raw[2:]]}, {"commitments": [ZERO]},
+                       {"commitments": []}, {"proofs": proofs[1:]}, {"proofs": proofs + proofs},
+                       {"blobVersionedHashes": []}, {"blobVersionedHashes": [ZERO]},
+                       {"commitments": [infinity], "blobVersionedHashes": [
+                           "0x01" + digest(infinity)[2:]]},
+                       {"proofs": proofs[:-1] + [infinity]}, {"blobs": [zero]}):
+            rpc(method, dict(supplied, **change), error=-32602)
+        for field in fields:
+            rpc(method, {k: v for k, v in supplied.items() if k != field}, error=-32602)
+        rpc(method, dict(tx, blobs=["0x" + "ff" * 131072]), error=-32602)
+        rpc(method, dict(tx, blobs=["0x"] * 7), error=-32000)
+        rpc("eth_signTransaction", dict(supplied, blobs=[zero]), error=-32602)
+        rpc("eth_sendTransaction", supplied, error=-32602)
+        assert rpc("txpool_status")["pending"] == "0x0"
+        assert rpc("eth_sendRawTransaction", signed["raw"]) == signed["tx"]["hash"]
+        assert rpc("eth_getRawTransactionByHash", signed["tx"]["hash"]) == canonical["raw"]
+    with start(root, client, genesis) as rpc:
+        assert rpc("eth_getTransactionByHash", signed["tx"]["hash"])["blobVersionedHashes"] == hashes
+        result = rpc("engine_getBlobsV2" if modern else "engine_getBlobsV1", hashes)
+        assert result == [dict(blob=raw, proofs=proofs) if modern else dict(blob=raw, proof=proofs[0])]
+    print("Generated, signed and reloaded Geth-compatible sidecar v" + str(int(modern)))
+
+
 def check(root, client, fixture, fork):
     modern = fork != "cancun"
     amsterdam = fork == "amsterdam"
@@ -187,6 +252,9 @@ def check(root, client, fixture, fork):
 
     wire = wrap(modern)
     assert digest(wire) == fixture["wrappers"][int(modern)]
+    if not amsterdam:
+        with tempfile.TemporaryDirectory() as d:
+            check_sidecars(Path(d), client, fixture, genesis, modern, raw, proofs)
     if not modern:
         with tempfile.TemporaryDirectory() as d:
             check_parallel(Path(d), client, fixture, genesis, wire)

@@ -97,13 +97,15 @@ void validate_input(const Json &input, bool send) {
                 check_quantity(auth.at(name));
         }
     }
-    if (input.contains("blobVersionedHashes") ||
+    if (input.contains("blobs") || input.contains("blobVersionedHashes") ||
         (input.contains("type") && u64(input.at("type")) == 3)) {
         require(!send, "blob submission requires eth_sendRawTransaction with a verified sidecar");
-        require(input.contains("maxFeePerBlobGas") && input.at("blobVersionedHashes").is_array(),
-                "expected blob fee and versioned hashes");
-        for (const auto &hash : input.at("blobVersionedHashes"))
-            require(str(hash).starts_with("0x"), "invalid blob versioned hash");
+        require(input.contains("maxFeePerBlobGas"), "expected blob fee");
+        if (input.contains("blobVersionedHashes")) {
+            require(input.at("blobVersionedHashes").is_array(), "expected versioned hashes");
+            for (const auto &hash : input.at("blobVersionedHashes"))
+                require(str(hash).starts_with("0x"), "invalid blob versioned hash");
+        }
     }
     if (!send)
         require(input.contains("gas") && input.contains("nonce") &&
@@ -209,7 +211,8 @@ Json Wallet::request(Node &node, std::string_view method, const Json &params) co
     require(params.size() == 1 && params[0].is_object(), "expected one transaction");
     signer->check_sender(params[0].at("from"));
     validate_input(params[0], send);
-    auto tx = node.prepare_transaction(params);
+    TransactionSidecar sidecar;
+    auto tx = node.prepare_transaction(params, sidecar);
     require(tx.sender == signer->account && tx.nonce != UINT64_MAX && tx.gas_limit > 0,
             "invalid signing transaction");
     for (const auto &auth : tx.authorization_list)
@@ -229,6 +232,6 @@ Json Wallet::request(Node &node, std::string_view method, const Json &params) co
             "signed transaction failed recovery");
     if (send)
         return node.request("eth_sendRawTransaction", Json::array({hex_data(raw)}));
-    return {{"raw", hex_data(raw)}, {"tx", transaction_json(raw, checked)}};
+    return sidecar.result(raw, checked);
 }
 } // namespace eth

@@ -83,6 +83,20 @@ These rules follow the [Geth transaction feed](https://github.com/ethereum/go-et
 
 `eth_fillTransaction` returns an unsigned envelope and transaction object for types 0 through 4. Blob transactions must fit the current block's blob schedule even when the caller supplies `gas`. On mainnet that permits six blobs in Cancun and nine in Prague. From Osaka, [EIP-7594](https://eips.ethereum.org/EIPS/eip-7594) caps individual transactions at six even as block limits increase. Sign in your wallet before submission.
 
+For type 3, supply either `blobVersionedHashes` or an array of 131,072-byte
+hex strings in `blobs`. When you provide blobs, the client derives any
+missing hashes and generates KZG commitments and proofs. If you already
+have `commitments` and `proofs`, provide both. The client verifies them
+and checks any supplied hashes before returning the transaction.
+
+The [execution API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/transaction.yaml#L158-L187)
+uses one proof per blob through Prague and 128 consecutive cell proofs per
+blob from Osaka. As in [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/transaction_args.go#L300-L405),
+the client upgrades legacy input to cell proofs on Osaka. It also checks
+the original proof before upgrading. With blobs, `raw` carries the network
+wrapper and `tx` includes the three sidecar arrays. The hash still identifies
+the canonical transaction without the wrapper.
+
 `txpool_inspect` groups descriptions by pending or queued status, sender and nonce.
 
 By default `eth_accounts` returns an empty array. [Development wallet mode](wallet.md) adds `eth_sign`, `eth_signTransaction` and `eth_sendTransaction` to the JWT-authenticated Engine port only. For externally signed transactions use `eth_sendRawTransaction`. The fee recipient comes from the consensus client per proposal, so `eth_coinbase` returns the zero address. The block's `miner` field identifies the actual recipient.

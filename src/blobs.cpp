@@ -65,6 +65,60 @@ PoolTx unpack(bytes raw, Revision rev) {
     require(result.raw.size() <= 131072, "oversized transaction");
     return result;
 }
+Hash versioned_hash(View commitment) {
+    Hash hash{};
+    SHA256(commitment.data(), commitment.size(), hash.bytes);
+    hash.bytes[0] = 1;
+    return hash;
+}
+
+// Raw pool admission and RPC preparation verify the same proof formats.
+// Only pool entries need to retain the cells for later Engine and ETH requests.
+void verify_proofs(BlobData &out, const Blob &blob, const Bytes48 &commitment, bool cells, auto next,
+                   bool retain_cells) {
+    bool ok = false;
+    if (!cells) {
+        const Bytes48 proof = next();
+        check_kzg(verify_blob_kzg_proof(&ok, &blob, &commitment, &proof, settings()));
+        out.proofs.assign(proof.bytes, proof_bytes);
+    } else {
+        constexpr size_t count = CELLS_PER_EXT_BLOB;
+        auto data = std::make_unique<Cell[]>(count);
+        std::array<Bytes48, count> cs, ps;
+        std::array<uint64_t, count> indices;
+        cs.fill(commitment);
+        for (size_t i = 0; i < count; ++i) {
+            ps[i] = next();
+            indices[i] = i;
+        }
+        check_kzg(compute_cells_and_kzg_proofs(data.get(), nullptr, &blob, settings()));
+        check_kzg(verify_cell_kzg_proof_batch(&ok, cs.data(), indices.data(), data.get(), ps.data(),
+                                              count, settings()));
+        out.proofs.assign(reinterpret_cast<const uint8_t *>(ps.data()), count * sizeof(Bytes48));
+        if (retain_cells)
+            out.cells.assign(reinterpret_cast<const uint8_t *>(data.get()), count * sizeof(Cell));
+    }
+    require(ok, "invalid blob proof");
+}
+
+void generate_proofs(BlobData &out, const Blob &blob, const Bytes48 &commitment, bool cells) {
+    if (cells) {
+        std::array<Bytes48, CELLS_PER_EXT_BLOB> proofs;
+        check_kzg(compute_cells_and_kzg_proofs(nullptr, proofs.data(), &blob, settings()));
+        out.proofs.assign(reinterpret_cast<const uint8_t *>(proofs.data()),
+                          proofs.size() * sizeof(Bytes48));
+    } else {
+        Bytes48 proof;
+        check_kzg(compute_blob_kzg_proof(&proof, &blob, &commitment, settings()));
+        out.proofs.assign(proof.bytes, proof_bytes);
+    }
+}
+
+bytes sidecar_data(const Json &value, size_t size) {
+    require(value.is_string() && str(value).size() == 2 + size * 2 && str(value).starts_with("0x"),
+            "invalid sidecar data");
+    return data_of(value);
+}
 void verify_sidecar(PoolTx &tx, const std::vector<Hash> &hashes, Revision rev) {
     if (hashes.empty()) {
         require(tx.wrapper.empty(), "unexpected blob sidecar");
@@ -82,42 +136,14 @@ void verify_sidecar(PoolTx &tx, const std::vector<Hash> &hashes, Revision rev) {
     for (auto hash : hashes) {
         auto raw = element(blobs, sizeof(Blob));
         auto c = element(commitments, proof_bytes);
-        Hash expected{};
-        SHA256(c.data(), c.size(), expected.bytes);
-        expected.bytes[0] = 1;
-        require(hash == expected, "commitment does not match transaction");
-        Bytes48 commitment;
-        std::copy(c.begin(), c.end(), commitment.bytes);
+        require(hash == versioned_hash(c), "commitment does not match transaction");
         std::copy(raw.begin(), raw.end(), blob->bytes);
-        bool ok = false;
         auto &out = tx.blobs.emplace_back();
         out.hash = hash;
         out.blob = bytes{raw};
         out.commitment = bytes{c};
-        if (!cells) {
-            auto p = element(proofs, proof_bytes);
-            Bytes48 proof;
-            std::copy(p.begin(), p.end(), proof.bytes);
-            check_kzg(verify_blob_kzg_proof(&ok, blob.get(), &commitment, &proof, settings()));
-            out.proofs = bytes{p};
-        } else {
-            constexpr size_t count = CELLS_PER_EXT_BLOB;
-            auto data = std::make_unique<Cell[]>(count);
-            std::array<Bytes48, count> cs, ps;
-            std::array<uint64_t, count> indices;
-            cs.fill(commitment);
-            for (size_t i = 0; i < count; ++i) {
-                auto p = element(proofs, proof_bytes);
-                std::copy(p.begin(), p.end(), ps[i].bytes);
-                indices[i] = i;
-            }
-            check_kzg(compute_cells_and_kzg_proofs(data.get(), nullptr, blob.get(), settings()));
-            check_kzg(verify_cell_kzg_proof_batch(&ok, cs.data(), indices.data(), data.get(), ps.data(),
-                                                  count, settings()));
-            out.proofs.assign(reinterpret_cast<const uint8_t *>(ps.data()), count * sizeof(Bytes48));
-            out.cells.assign(reinterpret_cast<const uint8_t *>(data.get()), count * sizeof(Cell));
-        }
-        require(ok, "invalid blob proof");
+        auto next = [&] { return fixed<Bytes48>(element(proofs, proof_bytes)); };
+        verify_proofs(out, *blob, fixed<Bytes48>(c), cells, next, true);
     }
     require(blobs.empty() && commitments.empty() && proofs.empty(), "extra sidecar elements");
 }
@@ -126,6 +152,92 @@ void append_proofs(Json &proofs, const BlobData &item) {
         proofs.push_back(hex_data(View{item.proofs}.substr(pos, proof_bytes)));
 }
 } // namespace
+
+Json TransactionSidecar::prepare(const Json &input, Revision rev) {
+    const auto &raw = input.at("blobs");
+    const size_t count = raw.size();
+    const bool cells = rev >= Revision::OSAKA;
+    const bool supplied = input.contains("commitments");
+    const bool hashes = input.contains("blobVersionedHashes");
+    require(supplied == input.contains("proofs"), "expected both commitments and proofs");
+    auto matching = [&](const char *name, size_t n) {
+        const auto &items = input.at(name);
+        return items.is_array() && items.size() == n;
+    };
+    if (hashes)
+        require(matching("blobVersionedHashes", count), "blob hash count mismatch");
+    bool legacy = false;
+    if (supplied) {
+        require(matching("commitments", count), "commitment count mismatch");
+        legacy = cells && matching("proofs", count);
+        require(legacy || matching("proofs", cells ? count * CELLS_PER_EXT_BLOB : count),
+                "proof count mismatch");
+    }
+
+    auto result = Json::array();
+    auto blob = std::make_unique<Blob>();
+    blobs.reserve(count);
+    size_t proof = 0;
+    for (size_t i = 0; i < count; ++i) {
+        auto &out = blobs.emplace_back();
+        out.blob = sidecar_data(raw[i], sizeof(Blob));
+        std::copy(out.blob.begin(), out.blob.end(), blob->bytes);
+        Bytes48 commitment;
+        if (supplied) {
+            out.commitment = sidecar_data(input.at("commitments")[i], proof_bytes);
+            commitment = fixed<Bytes48>(out.commitment);
+        } else {
+            check_kzg(blob_to_kzg_commitment(&commitment, blob.get(), settings()));
+            out.commitment.assign(commitment.bytes, proof_bytes);
+        }
+        out.hash = versioned_hash(out.commitment);
+        if (hashes)
+            require(out.hash == fixed<Hash>(sidecar_data(input.at("blobVersionedHashes")[i], 32)),
+                    "commitment does not match transaction");
+        if (supplied) {
+            auto next = [&] {
+                return fixed<Bytes48>(sidecar_data(input.at("proofs")[proof++], proof_bytes));
+            };
+            verify_proofs(out, *blob, commitment, cells && !legacy, next, false);
+        }
+        // Upgrade legacy proofs after Osaka only after validating the original.
+        if (!supplied || legacy)
+            generate_proofs(out, *blob, commitment, cells);
+        result.push_back(hex_data(out.hash));
+    }
+    return result;
+}
+
+Json TransactionSidecar::result(View raw, const Transaction &tx) const {
+    auto shown = transaction_json(raw, tx);
+    if (blobs.empty())
+        return {{"raw", hex_data(raw)}, {"tx", std::move(shown)}};
+
+    // The network wrapper nests the canonical RLP list, without its type byte.
+    // Neither the transaction hash nor the signing preimage covers the wrapper.
+    bytes data, commitments, proofs;
+    auto &shown_blobs = shown["blobs"];
+    auto &shown_commitments = shown["commitments"];
+    auto &shown_proofs = shown["proofs"];
+    for (const auto &item : blobs) {
+        data += rlp::encode(item.blob);
+        commitments += rlp::encode(item.commitment);
+        for (size_t pos = 0; pos < item.proofs.size(); pos += proof_bytes)
+            proofs += rlp::encode(item.proofs.substr(pos, proof_bytes));
+        shown_blobs.push_back(hex_data(item.blob));
+        shown_commitments.push_back(hex_data(item.commitment));
+        append_proofs(shown_proofs, item);
+    }
+    bytes fields{raw.substr(1)};
+    if (blobs.front().proofs.size() > proof_bytes)
+        fields += rlp::encode(uint64_t{1});
+    fields += list(data);
+    fields += list(commitments);
+    fields += list(proofs);
+    auto wrapper = bytes{raw.front()} + list(fields);
+    return {{"raw", hex_data(wrapper)}, {"tx", std::move(shown)}};
+}
+
 // Check every selected cell in the batch before any partial state is shared.
 // The signed transaction already bound each commitment to a versioned hash.
 void wire::verify_columns(View envelope, const Custody &mask, const std::vector<Columns> &columns) {
@@ -219,7 +331,8 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
         auto budget = sublist(fields);
         uint256 max_fee;
         require(rlp::decode_multi(budget, max_fee, tx.tip_cap) && budget.empty() &&
-                    rlp::decode(fields, hashes) && fields.empty(), "invalid frame fee or blob fields");
+                    rlp::decode(fields, hashes) && fields.empty(),
+                "invalid frame fee or blob fields");
         // The public validation prefix requires the sender to pay. Keep
         // nonces and replacement prices comparable to ordinary pool entries.
         tx.sender = frame->sender;
@@ -305,7 +418,8 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
     }
     auto removed = replaced != pool.end() ? replaced->network().size() : 0;
     require(pool_bytes - removed + tx.network().size() <= max_pool_bytes &&
-                (replaced != pool.end() || pool.size() < max_pool_entries), "pool limit");
+                (replaced != pool.end() || pool.size() < max_pool_entries),
+            "pool limit");
     if (replaced != pool.end()) {
         db.import_group([&] {
             db.save_pending(replaced->id, {});
@@ -426,12 +540,10 @@ Json Node::pool_info(const std::string &method, const Json &params) {
         method == "txpool_besuTransactions")
         require(params.empty(), "no parameters expected");
     if (method == "txpool_besuStatistics") {
-        const auto local = size_t(std::count_if(pool.begin(), pool.end(), [](const PoolTx &tx) {
-            return tx.origin == PoolOrigin::Local;
-        }));
-        return Json{{"maxSize", max_pool_entries},
-                    {"localCount", local},
-                    {"remoteCount", pool.size() - local}};
+        const auto local = size_t(std::count_if(
+            pool.begin(), pool.end(), [](const PoolTx &tx) { return tx.origin == PoolOrigin::Local; }));
+        return Json{
+            {"maxSize", max_pool_entries}, {"localCount", local}, {"remoteCount", pool.size() - local}};
     }
     if (method == "txpool_besuTransactions") {
         auto rows = Json::array();
@@ -512,9 +624,8 @@ void Node::pool_remove(std::vector<bytes> detached) {
     // The signed hash excludes the proof format. A stale wrapper would
     // otherwise shadow a valid resubmission under exactly the same hash.
     const auto usable_sidecar = [&](const PoolTx &tx) {
-        return tx.blobs.empty() ||
-               (head.rev >= Revision::CANCUN &&
-                (head.rev >= Revision::OSAKA) == !tx.blobs.front().cells.empty());
+        return tx.blobs.empty() || (head.rev >= Revision::CANCUN &&
+                                    (head.rev >= Revision::OSAKA) == !tx.blobs.front().cells.empty());
     };
     std::unordered_map<Hash, bool> removed;
     for (const auto &tx : pool) {

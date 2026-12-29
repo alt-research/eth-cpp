@@ -126,6 +126,13 @@ struct BlobData {
     Hash hash;
     bytes blob, commitment, proofs, cells;
 };
+// The signed or unsigned transaction contains only versioned hashes.
+// Attach optional EIP-4844 or EIP-7594 data after hashing and signing.
+struct TransactionSidecar {
+    std::vector<BlobData> blobs;
+    Json prepare(const Json &input, Revision rev);
+    Json result(View raw, const Transaction &tx) const;
+};
 struct PoolTx {
     Hash id;
     bytes raw, wrapper;
@@ -346,7 +353,7 @@ class Node {
     std::optional<uint256> graph_historical_price();
     size_t graph_pool_size() const { return pool.size(); }
     Json graph_pool_tx(size_t index) const;
-    Transaction prepare_transaction(const Json &params);
+    Transaction prepare_transaction(const Json &params, TransactionSidecar &);
     Json request(const std::string &method, const Json &params);
     Json filter_request(const std::string &, const Json &, FilterSet *connection = nullptr);
     std::vector<std::string> notifications(FilterSet &connection);

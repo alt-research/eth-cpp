@@ -33,7 +33,14 @@ Send a JSON-RPC request to `http://127.0.0.1:8551/` with the Engine bearer token
 - `eth_signTransaction(transaction)` returns `{raw, tx}` without submitting. Specify `from`, `gas`, `nonce` and either `gasPrice` or both `maxFeePerGas` and `maxPriorityFeePerGas`. The client signs for its own chain ID and rejects a conflicting one.
 - `eth_sendTransaction(transaction)` fills missing gas, fee and pending nonce fields using the same path as `eth_fillTransaction`, signs and submits to the normal transaction pool. It returns the transaction hash.
 
-Legacy transactions use EIP-155 replay protection. Types 1 and 2 support access lists and dynamic fees. Type 3 signing requires `blobVersionedHashes` and `maxFeePerBlobGas` and returns only the signed envelope. Use `eth_sendRawTransaction` with the network sidecar for submission. Type 4 requires existing signed EIP-7702 authorizations with valid recovery and a matching or zero chain ID. The wallet does not create authorizations, sign frame transactions or accept sidecar fields. Signatures use the linked libsecp256k1 implementation. The client decodes each signed transaction and checks its recovered sender before returning or submitting it.
+Legacy transactions use EIP-155 replay protection. Types 1 and 2 support access lists and dynamic fees. Type 4 requires existing signed EIP-7702 authorizations with valid recovery and a matching or zero chain ID. The wallet does not create authorizations or sign frame transactions. Signatures use the linked libsecp256k1 implementation. The client decodes each signed transaction and checks its recovered sender before returning or submitting it.
+
+Type 3 signing requires `maxFeePerBlobGas` and either `blobVersionedHashes`
+or [raw blobs](rpc.md). Hashes alone return a signed envelope. Supplying
+blobs returns a signed network wrapper ready for `eth_sendRawTransaction`.
+The wallet checks supplied hashes and proofs before signing. As in
+[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L1720-L1740),
+`eth_sendTransaction` rejects blob transactions.
 
 ## Offline verification
 

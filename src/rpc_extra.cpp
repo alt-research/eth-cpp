@@ -259,10 +259,13 @@ Json besu_pending_transactions(const std::deque<PoolTx> &pool, const Json &param
     return rows;
 }
 
-Transaction Node::prepare_transaction(const Json &params) {
+Transaction Node::prepare_transaction(const Json &params, TransactionSidecar &sidecar) {
     require(params.size() == 1 && params[0].is_object(), "expected one transaction");
-    auto call = params[0];
-    for (auto &[name, value] : call.items())
+    const auto &input = params[0];
+    auto call = Json::object();
+    for (const auto &[name, value] : input.items()) {
+        if (name == "blobs" || name == "commitments" || name == "proofs")
+            continue;
         require(name == "type" || name == "chainId" || name == "from" || name == "to" ||
                     name == "gas" || name == "value" || name == "nonce" || name == "data" ||
                     name == "input" || name == "gasPrice" || name == "maxFeePerGas" ||
@@ -270,13 +273,19 @@ Transaction Node::prepare_transaction(const Json &params) {
                     name == "maxFeePerBlobGas" || name == "blobVersionedHashes" ||
                     name == "authorizationList",
                 "unsupported transaction field");
+        call[name] = value;
+    }
+    const bool blobs = input.contains("blobs");
+    require(blobs || (!input.contains("commitments") && !input.contains("proofs")),
+            "sidecar fields require blobs");
+    const bool blob_tx = blobs || call.contains("blobVersionedHashes");
     auto header = db.header(db.tag("latest"));
     const bool legacy_price = call.contains("gasPrice") || header.rev < Revision::LONDON;
-    auto kind = call.contains("authorizationList")     ? 4u
-                : call.contains("blobVersionedHashes") ? 3u
-                : !legacy_price                        ? 2u
-                : call.contains("accessList")          ? 1u
-                                                       : 0u;
+    auto kind = call.contains("authorizationList") ? 4u
+                : blob_tx                          ? 3u
+                : !legacy_price                    ? 2u
+                : call.contains("accessList")      ? 1u
+                                                   : 0u;
     if (call.contains("type")) {
         auto requested = u64(call.at("type"));
         require(requested <= 4, "unsupported transaction type");
@@ -285,11 +294,25 @@ Transaction Node::prepare_transaction(const Json &params) {
     require(!call.contains("chainId") || u64(call.at("chainId")) == db.chain.id, "incorrect chain ID");
     require((kind != 0 || !call.contains("accessList")) &&
                 (kind < 1 || header.rev >= Revision::BERLIN) &&
-                (kind < 2 || header.rev >= Revision::LONDON) &&
-                (kind == 3) == call.contains("blobVersionedHashes") &&
+                (kind < 2 || header.rev >= Revision::LONDON) && (kind == 3) == blob_tx &&
                 (kind == 3 || !call.contains("maxFeePerBlobGas")) &&
                 (kind == 4) == call.contains("authorizationList"),
             "transaction fields do not match type or fork");
+    if (blob_tx) {
+        // Even with explicit gas, apply the block and per-transaction limits
+        // before decoding blobs or doing any KZG work.
+        const auto &items = input.at(blobs ? "blobs" : "blobVersionedHashes");
+        require(items.is_array(), "expected blob array");
+        if (header.rev < Revision::CANCUN || items.empty())
+            throw RpcError(-32000, "invalid blob fields");
+        if (items.size() > db.chain.at(header.timestamp).blob.max ||
+            (header.rev >= Revision::OSAKA && items.size() > MAX_TX_BLOB_COUNT))
+            throw RpcError(-32000, make_error_code(BLOB_GAS_LIMIT_EXCEEDED).message());
+        require(call.contains("to") && !call.at("to").is_null(), "transaction requires destination");
+        require(!call.contains("gasPrice"), "unexpected gasPrice");
+        if (blobs)
+            call["blobVersionedHashes"] = sidecar.prepare(input, header.rev);
+    }
     if (kind < 2) {
         require(!call.contains("maxFeePerGas") && !call.contains("maxPriorityFeePerGas"),
                 "unexpected dynamic fees");
@@ -312,12 +335,6 @@ Transaction Node::prepare_transaction(const Json &params) {
     require(tx.to || !tx.data.empty(), "contract creation requires input");
     require(kind < 3 || tx.to.has_value(), "transaction requires destination");
     if (kind == 3) {
-        // A caller-supplied gas limit bypasses estimation. Check the same
-        // schedule as execution, including Osaka's independent per-tx cap.
-        const auto limit = db.chain.at(header.timestamp).blob.max;
-        if (tx.blob_hashes.size() > limit ||
-            (header.rev >= Revision::OSAKA && tx.blob_hashes.size() > MAX_TX_BLOB_COUNT))
-            throw RpcError(-32000, make_error_code(BLOB_GAS_LIMIT_EXCEEDED).message());
         for (const auto &hash : tx.blob_hashes)
             require(hash.bytes[0] == 1, "unsupported blob hash version");
         require(tx.max_blob_gas_price != 0, "zero blob fee cap");
@@ -334,12 +351,10 @@ Transaction Node::prepare_transaction(const Json &params) {
 }
 
 Json Node::fill_transaction(const Json &params) {
-    auto tx = prepare_transaction(params);
-    // Render directly from the transaction. The signed decoder correctly
-    // rejects a legacy envelope whose v, r and s are all zero.
-    auto raw = rlp_encode(tx);
-    auto shown = transaction_json(raw, tx);
-    return {{"raw", hex_data(raw)}, {"tx", std::move(shown)}};
+    TransactionSidecar sidecar;
+    auto tx = prepare_transaction(params, sidecar);
+    // The signed decoder correctly rejects a legacy envelope with zero v, r and s.
+    return sidecar.result(rlp_encode(tx), tx);
 }
 
 std::string Node::encode_witness(const Store &store, const History &history,
