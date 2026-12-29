@@ -2,6 +2,7 @@
 #include "difficulty.hpp"
 #include "payload_reader.hpp"
 #include "stateless.hpp"
+#include <bit>
 #include <charconv>
 #include <limits>
 namespace eth {
@@ -418,6 +419,38 @@ bytes Block::encode() const {
         body += rlp::encode(h.withdrawals);
     return list(body);
 }
+// The transaction body follows the same envelope rules as Block::encode.
+// Counting it avoids materializing a second full RLP block for a size check.
+static size_t block_size(const Block &block, size_t header_size) {
+    const auto width = [](auto n) { return (std::bit_width(n) + 7) / 8; };
+    const auto framed = [&](size_t n) { return 1 + n + (n > rlp::SHORT_LENGTH_LIMIT ? width(n) : 0); };
+    size_t txs = 0, ommers = 0;
+    for (const auto &tx : block.txs) {
+        require(!tx.empty(), "empty transaction");
+        // Legacy lists already have their prefix. A single byte below 0x80
+        // is its own RLP string, even if execution will reject the envelope.
+        const bool bare = tx.front() >= rlp::SHORT_LIST_BASE ||
+                          (tx.size() == 1 && tx.front() < rlp::SHORT_STRING_BASE);
+        txs += bare ? tx.size() : framed(tx.size());
+    }
+    for (const auto &uncle : block.uncles)
+        ommers += uncle.encode().size();
+    auto body = header_size + framed(txs) + framed(ommers);
+    if (block.h.rev >= R::SHANGHAI) {
+        const auto integer = [&](uint64_t n) { return n < 0x80 ? 1 : 1 + width(n); };
+        size_t withdrawals = 0;
+        for (const auto &w : block.h.withdrawals) {
+            const auto recipient = 1 + sizeof(w.recipient.bytes);
+            withdrawals += framed(integer(w.index) + integer(w.validator_index) + recipient +
+                                  integer(w.amount_in_gwei));
+        }
+        body += framed(withdrawals);
+    }
+    return framed(body);
+}
+size_t Block::encoded_size() const {
+    return block_size(*this, h.encode().size());
+}
 template <bool Stateless>
 static Block decode_payload(const Json &params, const Chain &c, unsigned version, bool rpc) {
     const PayloadReader read{rpc};
@@ -474,11 +507,12 @@ static Block decode_payload(const Json &params, const Chain &c, unsigned version
         h.bal = digest(read.data(j.at("blockAccessList")));
     require(std::none_of(b.txs.begin(), b.txs.end(), [](auto &tx) { return tx.empty(); }), "empty tx");
     h.tx_root = ordered_root(b.txs);
-    h.hash = digest(h.encode());
+    const auto header = h.encode();
+    h.hash = digest(header);
     if constexpr (!Stateless)
         require(h.hash == expected_hash, "payload hash mismatch");
     if (h.rev >= R::OSAKA)
-        require(b.encode().size() <= 8388608, "block too large");
+        require(block_size(b, header.size()) <= 8388608, "block too large");
     return b;
 }
 Block Block::payload(const Json &params, const Chain &c, unsigned version, bool rpc) {

@@ -727,7 +727,7 @@ Result execute_bogota(Store &s, History &history, const Header &parent, Block &b
         h.bal = bal;
         h.hash = digest(h.encode());
         validate_header(h, parent, c);
-        require(b.encode().size() <= 8388608, "block too large");
+        require(b.encoded_size() <= 8388608, "block too large");
     } else {
         require(ctx.gas == uint64_t(h.gas_used), "gas used mismatch");
         require(blob_gas == h.blob_gas_used, "blob gas mismatch");

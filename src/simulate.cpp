@@ -413,7 +413,7 @@ Json Node::simulate_blocks(const Json &args) {
             if (trie_log)
                 response["trieLog"] = hex_data(bonsai_log(store, parent, h, reads));
             response["uncles"] = Json::array();
-            response["size"] = qty(block.encode().size());
+            response["size"] = qty(block.encoded_size());
             if (h.rev >= R::SHANGHAI) {
                 auto values = Json::array();
                 for (auto &w : h.withdrawals)

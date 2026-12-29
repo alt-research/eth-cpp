@@ -437,3 +437,24 @@ These loopback HTTP results include JSON processing and scheduling noise.
 The [Geth test chain](../tools/geth_chain.py) also checks all 612 transaction
 and receipt lookups after separate RLP and Engine imports on both builds,
 including a block whose receipts exceed the cache limit.
+
+## Computing block size
+
+The client counts the encoded transaction and withdrawal fields and their
+RLP prefixes directly. The [core tests](../tests/core.cpp) compare the count
+with serialization across length boundaries and check acceptance at
+8,388,607 and 8,388,608 bytes and rejection at 8,388,609. A separate check
+matched the actual encodings of all 600 Geth and 256 Orbit blocks.
+
+For 256 consecutive `eth_getBlockByHash(hash, false)` calls on the
+39,245-transaction [Orbit prefix](#first-submissions), median process CPU
+time fell from 35.70 to 31.35 ms on arm64 macOS. The candidate won 15 of
+16 paired passes. The in-memory measurement includes response construction
+and checks each block hash, size and transaction count. It excludes JSON
+transport. Results for the smaller Geth blocks and ordinary new Engine
+submissions were within host noise.
+
+On 18 near-limit EIP-7934 sync fixtures from v21, a single worker used
+3.48 seconds of CPU before and 3.31 seconds after the change by medians.
+All 18 cases passed in each of eight alternating pairs, with a median
+paired throughput gain of 2.58%.

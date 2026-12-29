@@ -282,7 +282,7 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
     if (result.at("status") == "SYNCING") {
         const auto &b = decoded->block();
         constexpr size_t cap = 32 * 1024 * 1024;
-        auto size = b.encode().size() + (b.expected_blobs ? b.expected_blobs->size() * 32 : 0);
+        auto size = b.encoded_size() + (b.expected_blobs ? b.expected_blobs->size() * 32 : 0);
         if (listed)
             for (auto &raw : *listed)
                 size += raw.size() + sizeof(bytes);
@@ -1252,7 +1252,7 @@ Json Node::request(const std::string &method, const Json &params) {
         auto b = db.block(id);
         if (method == "debug_getRawBlock")
             return hex_data(b.encode());
-        return db.block_json(b, b.encode().size(), params.at(1).get<bool>());
+        return db.block_json(b, b.encoded_size(), params.at(1).get<bool>());
     }
     if (method == "eth_getStorageValues") {
         require((params.size() == 1 || params.size() == 2) && params[0].is_object() &&

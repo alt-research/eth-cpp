@@ -57,6 +57,7 @@ struct Block {
     static Block decode(View, const Chain &);
     static Block payload(const Json &params, const Chain &, unsigned version, bool rpc = false);
     bytes encode() const;
+    size_t encoded_size() const;
 };
 struct History : BlockHashes {
     mutable std::unordered_map<int64_t, Hash> hashes;

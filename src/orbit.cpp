@@ -109,7 +109,7 @@ Block rpc_block(const Json &j, const Chain &chain) {
     for (auto &w : j.at("withdrawals"))
         b.h.withdrawals.push_back({u64(w.at("index")), u64(w.at("validatorIndex")),
                                    field<Address>(w.at("address")), u64(w.at("amount"))});
-    require(b.encode().size() <= 8388608, "oversized RPC block");
+    require(b.encoded_size() <= 8388608, "oversized RPC block");
     return b;
 }
 } // namespace

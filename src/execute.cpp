@@ -429,7 +429,7 @@ static Result execute_block(Store &store, History &history, const Header &parent
         h.hash = digest(h.encode());
         validate_header(h, parent, c);
         if (h.rev >= Revision::OSAKA)
-            require(block.encode().size() <= 8388608, "block too large");
+            require(block.encoded_size() <= 8388608, "block too large");
     } else {
         require(h.gas_used == used, "gas used mismatch");
         require(h.blob_gas_used.value_or(0) == blob_used, "blob gas mismatch");

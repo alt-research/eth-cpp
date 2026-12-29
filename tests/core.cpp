@@ -424,6 +424,81 @@ void analysis_tests() {
     require(first->check_jumpdest(2) && first->code()[1] == 0, "evicted live caller was overwritten");
     require(cache.get(first->code()) != first, "least recently used entry was not evicted");
 }
+void block_size_tests() {
+    // As in Geth TestBlockSize, compare the counter to actual RLP bytes,
+    // including prefix transitions for the transaction and the nested lists.
+    Block b{};
+    auto check = [&] { require(b.encoded_size() == b.encode().size(), "block size differs from RLP"); };
+    check();
+    b.h.rev = Revision::FRONTIER;
+    b.uncles.resize(2);
+    b.uncles[0].rev = Revision::FRONTIER;
+    b.uncles[1].extra_data.resize(32);
+    check();
+    b.uncles.clear();
+    b.h.rev = Revision::SHANGHAI;
+    check();
+    for (uint64_t x : {uint64_t{0}, uint64_t{127}, uint64_t{128}, uint64_t{256}, UINT64_MAX}) {
+        b.h.withdrawals.push_back({x, x, {}, x});
+        check();
+    }
+    b.h.rev = Revision::AMSTERDAM;
+    b.h.slot_number = b.h.blob_gas_used = b.h.excess_blob_gas = 0;
+    for (size_t len : {1, 2, 53, 54, 55, 56, 57, 253, 254, 255, 256, 257, 65532, 65535, 65536}) {
+        b.txs = {bytes(len, 2)};
+        check();
+        b.txs.push_back(list(bytes(len, 0x80)));
+        check();
+    }
+    b.h.pre_slot_header = true;
+    b.txs = {{0x00}, {0x7f}, {0x80}, {0xbf}, {0xc0}};
+    check();
+    b.txs = {{}};
+    try {
+        b.encoded_size();
+        throw Invalid("empty envelope counted");
+    } catch (const Invalid &e) {
+        require(std::string_view(e.what()) == "empty transaction", "empty envelope check");
+    }
+}
+
+void osaka_size_limit_tests() {
+    // Probe the Engine decoder on both sides of the inclusive EIP-7934
+    // limit. The synthetic envelope only tests sizing, before execution.
+    Chain chain;
+    chain.shanghai = chain.cancun = chain.prague = chain.osaka = 0;
+    Block b{};
+    auto &h = b.h;
+    h.rev = Revision::OSAKA;
+    h.blob_gas_used = h.excess_blob_gas = 0;
+    h.withdrawal_root = EMPTY_MPT_HASH;
+    h.requests = calculate_requests_hash({});
+    constexpr size_t limit = 8 * 1024 * 1024;
+    auto &tx = b.txs.emplace_back(limit - 4096, 2);
+    const auto overhead = b.encode().size() - tx.size();
+    for (const auto size : {limit - 1, limit, limit + 1}) {
+        tx.resize(size - overhead);
+        h.tx_root = ordered_root(b.txs);
+        h.hash = digest(h.encode());
+        require(b.encode().size() == size && b.encoded_size() == size, "Osaka RLP length");
+        auto input = h.json();
+        input["blockHash"] = input.at("hash");
+        input["blockNumber"] = input.at("number");
+        input["prevRandao"] = input.at("mixHash");
+        input["feeRecipient"] = input.at("miner");
+        input["withdrawals"] = Json::array();
+        auto params = Json::array({input, Json::array(), hex_data(Hash{}), Json::array()});
+        params[0]["transactions"] = Json::array();
+        params[0]["transactions"].push_back(hex_data(tx));
+        try {
+            Block::payload(params, chain, 4, true);
+            require(size <= limit, "oversized block accepted");
+        } catch (const Invalid &e) {
+            require(size > limit && std::string_view(e.what()) == "block too large",
+                    "wrong Osaka rejection");
+        }
+    }
+}
 void ordered_tests() {
     std::mt19937 rng(2929);
     for (size_t size : {0, 1, 2, 15, 16, 17, 63, 127, 128, 129, 130, 255, 256, 257, 1024, 4097}) {
@@ -726,6 +801,8 @@ int main() try {
     eth::payload_root_tests();
     eth::history_tests();
     eth::analysis_tests();
+    eth::block_size_tests();
+    eth::osaka_size_limit_tests();
     eth::ordered_tests();
     eth::raw_trie_tests();
     eth::raw_neighbor_tests();
