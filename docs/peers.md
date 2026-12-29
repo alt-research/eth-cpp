@@ -109,6 +109,14 @@ canonical block. At target 8,849 the node verified the new pivot at
 lists and 64 receipt lists matched the full node byte for byte after
 the final offline restart.
 
+A [Linux x86-64 run](orbit-snap-linux.json) on `029b53e` stopped at
+9,054 and 9,056. At 9,058 it verified 36 access lists through pivot 8,994
+and executed 19,556 transactions in 64 blocks. An offline restart
+reproduced the canonical head, safe and finalized hashes. All 100 access
+lists and 64 receipt lists matched the corresponding rows copied from
+the macOS full node. The pivot and every subsequent block agreed with
+both full executions through that height.
+
 ## Reorgs below the Snap pivot
 
 On a short post-Merge chain, the running peer sync service can recover a fork choice whose branch joins the canonical chain before the installed pivot. It requires a pivot at or below block 8,192, the complete body history from genesis and no prior pruning. This limit bounds replay on local chains. Larger pivots, trimmed histories and pruned state still require an independent resync. The previous finalized checkpoint remains binding.

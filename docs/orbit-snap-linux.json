@@ -1,0 +1,23 @@
+{
+  "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+  "initialTarget": 9054,
+  "head": 9058,
+  "headHash": "0x3a9fda355cb9baaffeb7e0c8777ead8b358f74c9320088879322c9cb954adf8c",
+  "pivot": 8994,
+  "pivotStateRoot": "0x23391f08b21eda54d84accf87c1a105aa1d2b73d0430f7824bd98cb9b103f968",
+  "retainedAccessLists": 36,
+  "interruptedTargets": [
+    9054,
+    9056
+  ],
+  "executedBlocks": 64,
+  "transactions": 19556,
+  "gasUsed": 1151376283,
+  "pivotThroughHeadSha256": "a4d6c7c5261d2d671a532f287a7f790310db3855962c7dc2bb0ad9fd01503309",
+  "verifiedRowsSha256": "5110ffbcd7788b7d1711b8cfebaef30f6b8a427b2911be2f55a7e9f1cb36be7d",
+  "clientSha256": "2e8ecf3e2d160aecc63e0eb57611237fd5f8af796f93d2949c0c6730d9425864",
+  "transportSha256": "e834fa31eb3be081e20e13b605fd0f996fc5aff85cd7d69bf88c5d554fcf9d0d",
+  "source": "029b53ee3a4118af59d8ddd39a53dc1cadfc41d6",
+  "platform": "Linux x86-64",
+  "backend": "LEVM"
+}
