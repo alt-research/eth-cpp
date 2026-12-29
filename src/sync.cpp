@@ -760,6 +760,20 @@ int sync_chain(int argc, char **argv) {
         const auto end = std::min(path.size(), first + interval);
         std::ostringstream report;
         db.import_group([&] {
+            // Immutable trie and code objects are keyed by verified hash. Share
+            // only objects from fully checked blocks in this transaction. The
+            // entire cache dies with the group, including on rollback.
+            Store verified;
+            size_t remaining = 16 << 20;
+            auto retain = [&](Data &objects) {
+                for (auto &[hash, raw] : objects) {
+                    if (verified.known.size() >= 32768)
+                        break;
+                    const auto bytes = raw.capacity();
+                    if (bytes <= remaining && verified.known.try_emplace(hash, std::move(raw)).second)
+                        remaining -= bytes;
+                }
+            };
             for (size_t i = first; i < end; ++i) {
                 auto &h = path[i];
                 try {
@@ -768,8 +782,13 @@ int sync_chain(int argc, char **argv) {
                     require(b.h.hash == h.hash, "cached block hash");
                     auto history = db.history(parent);
                     auto state = db.state();
+                    state.base = &verified;
                     auto result = execute(state, history, parent, b, db.chain, jobs);
                     db.save(b, result, state);
+                    if (i + 1 < end) {
+                        retain(state.writes);
+                        retain(state.known);
+                    }
                     txs += b.txs.size();
                     gas += h.gas_used;
                     parent = b.h;
