@@ -1,0 +1,9 @@
+.cache/
+build*/
+*.log
+*.jwt
+*.sqlite*
+*.hex
+data/
+.DS_Store
+__pycache__/

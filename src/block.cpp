@@ -1,0 +1,338 @@
+#include "block.hpp"
+#include <limits>
+namespace eth {
+using R = Revision;
+Rules Chain::at(uint64_t t) const {
+    if (later_rules && t >= 15000)
+        return *later_rules;
+    if (fixed_rules)
+        return *fixed_rules;
+    if (t < cancun)
+        return {t < shanghai ? R::PARIS : R::SHANGHAI, {0, 0, 1}};
+    if (t < prague)
+        return {R::CANCUN, {3, 6, 3338477}};
+    auto rev = t < osaka ? R::PRAGUE : (t < amsterdam ? R::OSAKA : R::AMSTERDAM);
+    if (t < bpo1)
+        return {rev, {6, 9, 5007716}};
+    if (t < bpo2)
+        return {rev, {10, 15, 8346193}};
+    return {rev, {14, 21, 11684671}};
+}
+Chain Chain::network(std::string_view name) {
+    if (name == "mainnet")
+        return {};
+    if (name == "hoodi")
+        return {560048, 0, 0, 1742999832, 1761677592, 1762365720, 1762955544, 1797361944, {}, {}};
+    if (name == "sepolia")
+        return {11155111,   1677557088, 1706655072, 1741159776, 1760427360,
+                1761017184, 1761607008, 1791294816, {},         {}};
+    throw Invalid("network must be mainnet, hoodi or sepolia");
+}
+Chain Chain::fixture(const Json &test) {
+    auto &cfg = test.at("config");
+    Chain c;
+    c.id = u64(cfg.at("chainid"));
+    auto parse = [&](std::string name) {
+        if (name == "BPOIncrease" || name == "BPODecrease")
+            name = "Amsterdam" + name;
+        R rev;
+        if (name == "Paris")
+            rev = R::PARIS;
+        else if (name == "Shanghai")
+            rev = R::SHANGHAI;
+        else if (name == "Cancun")
+            rev = R::CANCUN;
+        else if (name == "Prague")
+            rev = R::PRAGUE;
+        else if (name == "Osaka" || name == "BPO1" || name == "BPO2")
+            rev = R::OSAKA;
+        else if (name == "Amsterdam" || name == "AmsterdamBPOIncrease" ||
+                 name == "AmsterdamBPODecrease")
+            rev = R::AMSTERDAM;
+        else
+            throw Missing("unsupported fork " + name);
+        BlobParams b{0, 0, 1};
+        if (rev >= R::CANCUN) {
+            auto &sc = cfg.at("blobSchedule");
+            if (!sc.contains(name) && rev == R::AMSTERDAM)
+                name = "BPO2";
+            auto &row = sc.at(name);
+            auto target = u64(row.at("target")), max = u64(row.at("max")),
+                 fraction = u64(row.at("baseFeeUpdateFraction"));
+            require(target <= max && max && max <= UINT16_MAX && fraction && fraction <= UINT32_MAX,
+                    "bad blob params");
+            b = {uint16_t(target), uint16_t(max), uint32_t(fraction)};
+        }
+        return Rules{rev, b};
+    };
+    auto name = str(test.at("network"));
+    auto cut = name.find("To");
+    c.fixed_rules = parse(name.substr(0, cut));
+    if (cut != std::string::npos) {
+        require(name.ends_with("AtTime15k"), "unknown transition time");
+        c.later_rules = parse(name.substr(cut + 2, name.size() - cut - 2 - 9));
+    }
+    return c;
+}
+bytes Header::encode() const {
+    bytes b;
+    auto append = [&](const auto &...x) { ((b += rlp::encode(x)), ...); };
+    append(parent_hash, ommers_hash, coinbase, state_root, tx_root, receipt_root, View(bloom),
+           difficulty, number, gas_limit, gas_used, timestamp, extra_data, prev_randao, nonce,
+           base_fee);
+    if (rev >= R::SHANGHAI)
+        append(withdrawal_root);
+    if (rev >= R::CANCUN)
+        append(blob_gas_used.value(), excess_blob_gas.value(), parent_beacon_block_root);
+    if (rev >= R::PRAGUE)
+        append(requests);
+    if (rev >= R::AMSTERDAM)
+        append(bal, slot_number.value());
+    return list(b);
+}
+static int64_t narrow(uint64_t x) {
+    require(x <= INT64_MAX, "header integer exceeds int64");
+    return static_cast<int64_t>(x);
+}
+Header Header::decode(View raw, const Chain &c) {
+    auto v = single_list(raw);
+    Header h;
+    uint64_t diff, n, gl, gu, t;
+    require(rlp::decode_multi(v, h.parent_hash, h.ommers_hash, h.coinbase, h.state_root, h.tx_root,
+                              h.receipt_root, h.bloom.bytes, diff, n, gl, gu, t, h.extra_data,
+                              h.prev_randao, h.nonce, h.base_fee),
+            "malformed header");
+    h.difficulty = narrow(diff);
+    h.number = narrow(n);
+    h.gas_used = narrow(gu);
+    h.gas_limit = narrow(gl);
+    h.timestamp = std::bit_cast<int64_t>(t);
+    h.rev = c.at(t).rev;
+    h.chain_id = c.id;
+    if (h.rev >= R::SHANGHAI)
+        require(rlp::decode(v, h.withdrawal_root), "withdrawals root");
+    if (h.rev >= R::CANCUN)
+        require(rlp::decode_multi(v, h.blob_gas_used.emplace(), h.excess_blob_gas.emplace(),
+                                  h.parent_beacon_block_root),
+                "blob header");
+    if (h.rev >= R::PRAGUE)
+        require(rlp::decode(v, h.requests), "requests hash");
+    if (h.rev >= R::AMSTERDAM)
+        require(rlp::decode_multi(v, h.bal, h.slot_number.emplace()), "Amsterdam header");
+    require(v.empty() && h.nonce.size() == 8, "malformed header tail");
+    h.hash = digest(raw);
+    return h;
+}
+static Header common(const Json &j, const Chain &c, bool engine) {
+    Header h;
+    h.parent_hash = field<Hash>(j.at("parentHash"));
+    h.coinbase =
+        field<Address>(j.at(engine ? "feeRecipient" : (j.contains("miner") ? "miner" : "coinbase")));
+    h.state_root = field<Hash>(j.at("stateRoot"));
+    h.receipt_root = field<Hash>(j.at(j.contains("receiptTrie") ? "receiptTrie" : "receiptsRoot"));
+    h.bloom = field<BloomFilter>(j.at(j.contains("bloom") ? "bloom" : "logsBloom"));
+    h.number = narrow(u64(j.at(engine ? "blockNumber" : "number")));
+    h.gas_limit = narrow(u64(j.at("gasLimit")));
+    h.gas_used = narrow(u64(j.at("gasUsed")));
+    h.timestamp = std::bit_cast<int64_t>(u64(j.at("timestamp")));
+    h.extra_data = data_of(j.at("extraData"));
+    h.prev_randao = field<Bytes32>(j.at(engine ? "prevRandao" : "mixHash"));
+    h.base_fee = u64(j.at("baseFeePerGas"));
+    h.rev = c.at(h.timestamp).rev;
+    h.chain_id = c.id;
+    if (h.rev >= R::CANCUN) {
+        h.blob_gas_used = u64(j.at("blobGasUsed"));
+        h.excess_blob_gas = u64(j.at("excessBlobGas"));
+    }
+    if (h.rev >= R::AMSTERDAM)
+        h.slot_number = u64(j.at("slotNumber"));
+    return h;
+}
+Header Header::from_json(const Json &j, const Chain &c) {
+    if (j.is_string())
+        return decode(data_of(j), c);
+    auto h = common(j, c, false);
+    h.ommers_hash = field<Hash>(j.at(j.contains("uncleHash") ? "uncleHash" : "sha3Uncles"));
+    h.tx_root =
+        field<Hash>(j.at(j.contains("transactionsTrie") ? "transactionsTrie" : "transactionsRoot"));
+    h.difficulty = narrow(u64(j.at("difficulty")));
+    h.nonce = data_of(j.at("nonce"));
+    if (h.rev >= R::SHANGHAI)
+        h.withdrawal_root = field<Hash>(j.at("withdrawalsRoot"));
+    if (h.rev >= R::CANCUN)
+        h.parent_beacon_block_root = field<Hash>(j.at("parentBeaconBlockRoot"));
+    if (h.rev >= R::PRAGUE)
+        h.requests = field<Hash>(j.at("requestsHash"));
+    if (h.rev >= R::AMSTERDAM)
+        h.bal = field<Hash>(j.at("blockAccessListHash"));
+    h.hash = digest(h.encode());
+    if (j.contains("hash"))
+        require(h.hash == field<Hash>(j.at("hash")), "header hash mismatch");
+    return h;
+}
+Json Header::json() const {
+    Json j = {{"parentHash", hex_data(parent_hash)},
+              {"sha3Uncles", hex_data(ommers_hash)},
+              {"miner", hex_data(coinbase)},
+              {"stateRoot", hex_data(state_root)},
+              {"transactionsRoot", hex_data(tx_root)},
+              {"receiptsRoot", hex_data(receipt_root)},
+              {"logsBloom", hex_data(bloom)},
+              {"difficulty", qty(difficulty)},
+              {"number", qty(number)},
+              {"gasLimit", qty(gas_limit)},
+              {"gasUsed", qty(gas_used)},
+              {"timestamp", qty(uint64_t(timestamp))},
+              {"extraData", hex_data(extra_data)},
+              {"mixHash", hex_data(prev_randao)},
+              {"nonce", hex_data(nonce)},
+              {"baseFeePerGas", qty(base_fee)},
+              {"hash", hex_data(hash)}};
+    if (rev >= R::SHANGHAI)
+        j["withdrawalsRoot"] = hex_data(withdrawal_root);
+    if (rev >= R::CANCUN) {
+        j["blobGasUsed"] = qty(*blob_gas_used);
+        j["excessBlobGas"] = qty(*excess_blob_gas);
+        j["parentBeaconBlockRoot"] = hex_data(parent_beacon_block_root);
+    }
+    if (rev >= R::PRAGUE)
+        j["requestsHash"] = hex_data(requests);
+    if (rev >= R::AMSTERDAM) {
+        j["blockAccessListHash"] = hex_data(bal);
+        j["slotNumber"] = qty(*slot_number);
+    }
+    return j;
+}
+Hash withdrawal_root(const std::vector<Withdrawal> &rows) {
+    std::vector<bytes> encoded;
+    encoded.reserve(rows.size());
+    for (auto &w : rows)
+        encoded.push_back(rlp_encode(w));
+    return ordered_root(encoded);
+}
+Block Block::decode(View raw, const Chain &c) {
+    auto body = single_list(raw);
+    Block b;
+    b.h = Header::decode(take(body).raw, c);
+    if (b.h.rev >= R::OSAKA)
+        require(raw.size() <= 8388608, "block too large");
+    auto txs = sublist(body);
+    while (!txs.empty()) {
+        auto tx = take(txs);
+        require(tx.is_list || (!tx.payload.empty() && tx.payload.front() < 0x80),
+                "bad transaction envelope");
+        b.txs.emplace_back(tx.is_list ? tx.raw : tx.payload);
+    }
+    require(sublist(body).empty(), "post-merge ommers");
+    if (b.h.rev >= R::SHANGHAI) {
+        auto ws = sublist(body);
+        while (!ws.empty()) {
+            auto v = sublist(ws);
+            auto &w = b.h.withdrawals.emplace_back();
+            require(rlp::decode_multi(v, w.index, w.validator_index, w.recipient, w.amount_in_gwei) &&
+                        v.empty(),
+                    "bad withdrawal");
+        }
+    }
+    require(body.empty(), "block tail");
+    return b;
+}
+bytes Block::encode() const {
+    bytes body = h.encode(), t;
+    for (auto &tx : txs) {
+        require(!tx.empty(), "empty transaction");
+        if (tx.front() >= 0xc0)
+            t += tx;
+        else
+            t += rlp::encode(tx);
+    }
+    body += list(t);
+    body += uint8_t(0xc0);
+    if (h.rev >= R::SHANGHAI)
+        body += rlp::encode(h.withdrawals);
+    return list(body);
+}
+Block Block::payload(const Json &params, const Chain &c, unsigned version) {
+    auto &j = params.at(0);
+    Block b;
+    auto &h = b.h;
+    h = common(j, c, true);
+    unsigned want = h.rev >= R::AMSTERDAM  ? 5
+                    : h.rev >= R::PRAGUE   ? 4
+                    : h.rev >= R::CANCUN   ? 3
+                    : h.rev >= R::SHANGHAI ? 2
+                                           : 1;
+    require(version == want && params.size() == (want >= 4   ? 4
+                                                 : want == 3 ? 3
+                                                             : 1),
+            "wrong payload version or arity");
+    require(j.at("transactions").is_array(), "transactions array");
+    for (auto &tx : j.at("transactions")) {
+        b.txs.push_back(data_of(tx));
+        require(!b.txs.back().empty(), "empty tx");
+    }
+    h.tx_root = ordered_root(b.txs);
+    if (want >= 2) {
+        require(j.at("withdrawals").is_array(), "withdrawals array");
+        for (auto &w : j.at("withdrawals"))
+            h.withdrawals.push_back({u64(w.at("index")), u64(w.at("validatorIndex")),
+                                     field<Address>(w.at("address")), u64(w.at("amount"))});
+        h.withdrawal_root = withdrawal_root(h.withdrawals);
+    }
+    if (want >= 3) {
+        h.parent_beacon_block_root = field<Hash>(params.at(2));
+        require(params.at(1).is_array(), "blob hashes array");
+        b.expected_blobs.emplace();
+        for (auto &x : params.at(1))
+            b.expected_blobs->push_back(field<Hash>(x));
+    }
+    if (want >= 4) {
+        require(params.at(3).is_array(), "requests array");
+        std::vector<Requests> reqs;
+        for (auto &e : params.at(3)) {
+            auto d = data_of(e);
+            require(d.size() > 1 && (reqs.empty() || d.front() > reqs.back().raw_data.front()),
+                    "bad requests order or length");
+            reqs.emplace_back(static_cast<Requests::Type>(d.front()), View(d).substr(1));
+        }
+        h.requests = calculate_requests_hash(reqs);
+    }
+    if (want >= 5)
+        h.bal = digest(data_of(j.at("blockAccessList")));
+    h.hash = digest(h.encode());
+    require(h.hash == field<Hash>(j.at("blockHash")), "payload hash mismatch");
+    if (h.rev >= R::OSAKA)
+        require(b.encode().size() <= 8388608, "block too large");
+    return b;
+}
+void validate_header(const Header &h, const Header &p, const Chain &c) {
+    require(h.parent_hash == p.hash && h.number > 0 && h.number - 1 == p.number, "wrong parent");
+    require(uint64_t(h.timestamp) > uint64_t(p.timestamp), "timestamp");
+    require(h.extra_data.size() <= 32 && h.difficulty == 0 && h.nonce == bytes(8, 0) &&
+                h.ommers_hash == EmptyListHash,
+            "PoS header");
+    require(p.gas_limit >= 5000 && h.gas_limit >= 5000 && h.gas_used <= h.gas_limit &&
+                std::abs(h.gas_limit - p.gas_limit) < p.gas_limit / 1024,
+            "gas limit");
+    require(calc_base_fee(p.gas_limit, p.gas_used, p.base_fee) == h.base_fee, "wrong base fee");
+    if (h.rev >= R::CANCUN) {
+        auto bp = c.at(h.timestamp).blob;
+        auto prev = p.excess_blob_gas.value_or(0);
+        auto price = compute_blob_gas_price(bp, prev);
+        require(*h.excess_blob_gas == calc_excess_blob_gas(h.rev, bp, p.blob_gas_used.value_or(0), prev,
+                                                           p.base_fee, price),
+                "excess blob gas");
+        require(*h.blob_gas_used <= max_blob_gas_per_block(bp), "blob limit");
+    }
+}
+Hash History::get_block_hash(int64_t n) const noexcept {
+    if (auto it = hashes.find(n); it != hashes.end())
+        return it->second;
+    missing = n;
+    return {};
+}
+void History::check() const {
+    if (missing)
+        throw Missing("missing ancestor " + std::to_string(*missing));
+}
+} // namespace eth

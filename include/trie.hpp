@@ -1,0 +1,29 @@
+#pragma once
+#include "core.hpp"
+namespace eth {
+// Only content-addressed bytes enter the store. A new block owns its writes until validated.
+struct Store {
+    Data known;
+    Data writes;
+    std::function<bytes(const Hash &)> load;
+    const bytes &get(const Hash &key);
+    Hash save(bytes value);
+};
+struct Edit {
+    bytes path;  // unpacked nibbles
+    bytes value; // empty means erase
+};
+bytes nibbles(View k);
+inline bytes path_of(const Hash &h) {
+    return nibbles({h.bytes, 32});
+}
+inline bytes path_of(const Address &a) {
+    return path_of(keccak256(a.bytes));
+}
+inline bytes slot_path(const Bytes32 &k) {
+    return path_of(keccak256(k.bytes));
+}
+bytes lookup(Store &store, const Hash &root, View path);
+Hash update(Store &store, const Hash &root, std::vector<Edit> &entries);
+Hash ordered_root(const std::vector<bytes> &values);
+} // namespace eth

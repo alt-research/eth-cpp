@@ -1,0 +1,61 @@
+#pragma once
+#include "world.hpp"
+#include <test/state/requests.hpp>
+namespace eth {
+struct Rules {
+    Revision rev;
+    BlobParams blob;
+};
+struct Chain {
+    uint64_t id = 1;
+    uint64_t shanghai = 1681338455, cancun = 1710338135, prague = 1746612311, osaka = 1764798551,
+             bpo1 = 1765290071, bpo2 = 1767747671, amsterdam = 1800974423;
+    std::optional<Rules> fixed_rules;
+    std::optional<Rules> later_rules;
+    Rules at(uint64_t time) const;
+    static Chain network(std::string_view name);
+    static Chain fixture(const Json &test);
+};
+struct Header : BlockInfo {
+    Hash state_root{}, tx_root{}, receipt_root{}, withdrawal_root{}, requests{}, bal{};
+    Hash ommers_hash = EmptyListHash;
+    BloomFilter bloom{};
+    bytes nonce = bytes(8, 0);
+    Revision rev = Revision::PARIS;
+    bytes encode() const;
+    static Header decode(View, const Chain &);
+    static Header from_json(const Json &, const Chain &);
+    Json json() const;
+};
+struct Block {
+    Header h;
+    std::vector<bytes> txs;
+    std::optional<std::vector<Hash>> expected_blobs;
+    static Block decode(View, const Chain &);
+    static Block payload(const Json &params, const Chain &, unsigned version);
+    bytes encode() const;
+};
+struct History : BlockHashes {
+    std::unordered_map<int64_t, Hash> hashes;
+    mutable std::optional<int64_t> missing;
+    Hash get_block_hash(int64_t n) const noexcept override;
+    void check() const;
+};
+struct Result {
+    std::vector<bytes> receipts;
+    std::vector<Requests> requests;
+    bytes bal;
+};
+Hash withdrawal_root(const std::vector<Withdrawal> &rows);
+void validate_header(const Header &, const Header &, const Chain &);
+Result execute(Store &, History &, const Header &parent, Block &, const Chain &, unsigned jobs,
+               bool build = false);
+struct Report {
+    int64_t number;
+    Hash hash;
+    int64_t gas;
+    size_t txs;
+};
+Report replay(const std::string &, const Chain &, unsigned jobs);
+int fixtures(const std::string &, unsigned jobs);
+} // namespace eth

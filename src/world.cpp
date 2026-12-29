@@ -1,0 +1,141 @@
+#include "world.hpp"
+
+namespace eth {
+namespace {
+bytes encode_record(const Record &rec) {
+    return rlp::encode_tuple(rec.info.nonce, rec.info.balance, rec.storage, rec.info.code_hash);
+}
+bytes slot_value(const Bytes32 &value) {
+    if (value == Bytes32{})
+        return {};
+    return rlp::encode(rlp::trim(value.bytes));
+}
+} // namespace
+std::optional<Record> read_account(Store &s, const Hash &root, const Address &address) {
+    auto raw = lookup(s, root, path_of(address));
+    if (raw.empty())
+        return {};
+    Record r;
+    auto body = single_list(raw);
+    require(rlp::decode_multi(body, r.info.nonce, r.info.balance, r.storage, r.info.code_hash) &&
+                body.empty(),
+            "bad account");
+    r.info.has_storage = r.storage != EMPTY_MPT_HASH;
+    return r;
+}
+Bytes32 read_slot(Store &s, const Hash &root, const Bytes32 &k) {
+    if (root == EMPTY_MPT_HASH)
+        return {};
+    auto raw = lookup(s, root, slot_path(k));
+    if (raw.empty())
+        return {};
+    View v = raw;
+    uint256 n;
+    require(rlp::decode(v, n) && v.empty() && n != 0, "bad storage");
+    return intx::be::store<Bytes32>(n);
+}
+Hash allocate(Store &s, const Json &alloc) {
+    require(alloc.is_object(), "expected allocation");
+    std::vector<Edit> rows;
+    rows.reserve(alloc.size());
+    for (auto &[address, a] : alloc.items()) {
+        Record rec;
+        if (a.contains("balance"))
+            rec.info.balance = quantity(a.at("balance"));
+        if (a.contains("nonce"))
+            rec.info.nonce = u64(a.at("nonce"));
+        if (a.contains("code"))
+            rec.info.code_hash = s.save(data_of(a.at("code")));
+        if (a.contains("storage")) {
+            std::vector<Edit> slots;
+            for (auto &[slot, val] : a.at("storage").items()) {
+                auto n = quantity(val);
+                if (n != 0)
+                    slots.push_back(
+                        {slot_path(intx::be::store<Bytes32>(quantity(slot))), rlp::encode(n)});
+            }
+            rec.storage = update(s, EMPTY_MPT_HASH, slots);
+        }
+        rows.push_back({path_of(fixed<Address>(unhex(address))), encode_record(rec)});
+    }
+    return update(s, EMPTY_MPT_HASH, rows);
+}
+World::Cached &World::access(const Address &a) const {
+    auto [it, added] = accounts.try_emplace(a);
+    if (added)
+        it->second.record = read_account(store, root, a);
+    return it->second;
+}
+std::optional<StateView::Account> World::get_account(const Address &a) const noexcept {
+    return checked([&]() -> std::optional<Account> {
+        auto &r = access(a).record;
+        if (!r)
+            return {};
+        return r->info;
+    });
+}
+bytes World::get_account_code(const Address &a) const noexcept {
+    return checked([&]() -> bytes {
+        auto &r = access(a).record;
+        if (!r || r->info.code_hash == evmone::state::Account::EMPTY_CODE_HASH)
+            return {};
+        return store.get(r->info.code_hash);
+    });
+}
+Bytes32 World::get_storage(const Address &a, const Bytes32 &k) const noexcept {
+    return checked([&]() -> Bytes32 {
+        auto &c = access(a);
+        if (!c.record)
+            return {};
+        if (auto it = c.dirty.find(k); it != c.dirty.end())
+            return it->second;
+        auto [it, added] = c.slots.try_emplace(k);
+        if (added)
+            it->second = read_slot(store, c.record->storage, k);
+        return it->second;
+    });
+}
+void World::apply(const StateDiff &d) {
+    check();
+    for (auto &a : d.deleted_accounts) {
+        auto &c = accounts[a];
+        c = {};
+        c.changed = true;
+    }
+    for (auto &m : d.modified_accounts) {
+        auto &c = access(m.addr);
+        if (!c.record)
+            c.record.emplace();
+        auto &info = c.record->info;
+        info.nonce = m.nonce;
+        info.balance = m.balance;
+        if (m.code)
+            info.code_hash = store.save(*m.code);
+        for (auto &[k, v] : m.modified_storage) {
+            c.dirty[k] = v;
+            if (v != Bytes32{})
+                info.has_storage = true;
+        }
+        c.changed = true;
+    }
+}
+Hash World::commit() {
+    check();
+    std::vector<Edit> edits;
+    for (auto &[addr, c] : accounts) {
+        if (!c.changed)
+            continue;
+        auto &edit = edits.emplace_back(Edit{path_of(addr), {}});
+        if (!c.record)
+            continue;
+        auto &r = *c.record;
+        std::vector<Edit> slots;
+        slots.reserve(c.dirty.size());
+        for (auto &[k, v] : c.dirty)
+            slots.push_back({slot_path(k), slot_value(v)});
+        r.storage = update(store, r.storage, slots);
+        edit.value = encode_record(r);
+    }
+    return update(store, root, edits);
+}
+} // namespace eth
