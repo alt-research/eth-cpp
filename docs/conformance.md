@@ -18,7 +18,7 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-Both Linux builds at [681ff9f](https://github.com/jiayaoqijia/eth-cpp/commit/681ff9f3a9378a90e74dd421c542913b2482d94e) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 19 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
+Both Linux builds at [9f8422d](https://github.com/jiayaoqijia/eth-cpp/commit/9f8422dcfe76b37abce916fca060e389d4319280) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 19 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
 
 [The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are outside this replay path, as described in the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
 
@@ -26,15 +26,18 @@ Reorg tests use RPC dispatch and check permitted results. The dedicated sync fix
 
 ## Docker Hive
 
-The [Linux Docker runner](hive.md) exercises real HTTP, authenticated Engine calls and ETH traffic on a private bridge. The full-sync and Snap clients each reached the simulator's block 3,000. The Snap receiver verified the state root at block 2,935 before executing the last 65 blocks. The two processes in each run used the same client binary. This checks interoperability with the Hive simulator and the C++ peer.
+The [Linux Docker runner](hive.md) exercises HTTP, authenticated Engine calls
+and peer traffic on a private bridge. At [681ff9f](https://github.com/jiayaoqijia/eth-cpp/commit/681ff9f3a9378a90e74dd421c542913b2482d94e),
+Hive passed **973 of 978 entries** across all nine suites. All 20 peer
+pairings involving eth-cpp reached the target head at block 3,000. Of its
+nine Snap-mode pairings, seven transferred snapshots and two used full
+execution. Geth and Nethermind timed out receiving from Besu in Snap mode.
+The [receiver logs](hive.md#receiver-paths-at-681ff9f) document each path.
 
-The table records the Linux binary at `55e9c45` across two launcher runs.
-Later changes to ETH/72 exposed a Cancun blob relay regression. The
-[Hive report](hive.md) records the failing case and the ETH/71 retest.
-Four Docker image builds conflicted in the first run. The launcher now
-serializes image setup and the affected suites were rerun. Counts in this
-table include each simulator's loader or source test. The [results file](conformance.json)
-records the client digest and per-suite totals.
+The table includes simulator setup. Removing 18 setup entries leaves 955 of
+960 passing cases. The [results file](conformance.json) records the client and
+transport digests in `dockerHivePeerMatrix`. Earlier entries preserve the
+self-sync runs and the [Cancun relay regression and retest](hive.md#engine-reruns).
 
 | Suite | Passed / attempted |
 | --- | ---: |
@@ -44,8 +47,8 @@ records the client digest and per-suite totals.
 | Withdrawals | 35 / 35 |
 | Cancun | 216 / 216 |
 | RPC compatibility | 471 / 471 |
-| Full sync | 2 / 2 |
-| Snap sync | 2 / 2 |
+| Full sync | 42 / 42 |
+| Snap sync | 28 / 30 |
 | [GraphQL](graphql.md) | 49 / 52 |
 
 The five Engine loaders bring the total to 383 entries for 378 test cases.

@@ -84,24 +84,24 @@ checkpoint interval, its disk cost and timings against another client.
 | 24,576–32,767 | 0 | 9.988 s | 6.269 s | 1.59× |
 | 65,536–73,727 | 5,821 | 21.548 s | 15.859 s | 1.36× |
 
-## Replay through block 729,087
+## Replay through block 761,855
 
-The macOS run continued with Era1 files 00003 through 00088 from the
+The macOS run continued with Era1 files 00003 through 00092 from the
 [ethPandaOps archive](https://data.ethpandaops.io/era1/mainnet/), checked against
 the published SHA-256 list and Geth’s manifest. A fresh Linux run imported through 106,495 and
 then continued from that database. Reopening the Linux database and feeding
 the last 98,304 blocks at height 204,799 again reported every block already present. Both
 machines agreed on the block hash, state root and total difficulty.
 
-The range covers 729,087 descendants, 892,465 transactions
-and 59,046 ommers. It ends before Homestead. The DAO and later fork
+The range covers 761,855 descendants, 998,451 transactions
+and 61,864 ommers. It ends before Homestead. The DAO and later fork
 tests are separate checks.
 
-| Field | Value at 729,087 |
+| Field | Value at 761,855 |
 | --- | --- |
-| Hash | `0x54194f85def78378ab9fd598cf2ed37a22711dc9ed717d58e670392514faf80a` |
-| State root | `0xae259112fb3a0e9840435212b186b657124b39d76692b3483dbda0c914a1e6b8` |
-| Total difficulty | `0x3ec7657be8d500b2` |
+| Hash | `0xd5a10a455209d3e1761f3c7154fc39b426736e18d3ebcafa80227abce3e9ab37` |
+| State root | `0x8778847c286c586453d480aec85fb24eb5913989efa4d7c4f823f84432fd0697` |
+| Total difficulty | `0x42ab36c8b60ebb69` |
 
 ## Use other archives
 

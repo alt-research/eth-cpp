@@ -29,6 +29,36 @@ runs in order because mutations affect subsequent requests. Any failing
 suite produces a nonzero exit status. Check the case names as Hive also
 counts launcher and loader tests.
 
+## Nine-suite Linux run at `681ff9f`
+
+On 29 December 2026 UTC, Hive reported **973/978** passing entries in one
+unfiltered run with up to three workers per suite. Removing the five Engine loaders, two
+application launchers and eleven sync server checks leaves **955/960**
+passing cases. Five failures made the run exit nonzero. The figures below
+come from the nine completed suite reports for client
+`eth-cpp-03a6e325a213a232`, which reported version `eth-cpp/e29f18285914`.
+
+| Suite | Passed / attempted | Cases excluding setup |
+| --- | ---: | ---: |
+| Engine API | 119 / 119 | 118 / 118 |
+| Engine authentication | 8 / 8 | 7 / 7 |
+| Capability exchange | 5 / 5 | 4 / 4 |
+| Withdrawals | 35 / 35 | 34 / 34 |
+| Cancun | 216 / 216 | 215 / 215 |
+| RPC compatibility | 471 / 471 | 470 / 470 |
+| GraphQL | 49 / 52 | 48 / 51 |
+| Full sync | 42 / 42 | 36 / 36 |
+| Snap sync | 28 / 30 | 23 / 25 |
+
+The [GraphQL failures](graphql.md) were `07_eth_gasPrice`,
+`35_graphql_pending` and `38_eth_sendRawTransaction_transferEther` (Hive
+IDs 8, 36 and 39). Snap cases 27 and 29, `sync go-ethereum from besu`
+and `sync nethermind from besu`, each timed out after 60 seconds at
+head zero. [The receiver logs](#receiver-paths-at-681ff9f) distinguish
+state transfer from full execution in the successful cases.
+
+## Engine reruns
+
 For a targeted Engine rerun, set `HIVE_ENGINE_CASE` to a case-insensitive
 Go regular expression matching the test name. The runner records the
 filter in the result directory and fails if the simulator ran only its loader.
@@ -52,6 +82,8 @@ The unfiltered Linux rerun at `ee6a2ff` passed **216/216 Cancun** and
 **35/35 withdrawals** entries, including one loader per suite. This
 covers 249 cases. The [results file](conformance.json) records the
 client and RLPx transport digests in `dockerHiveCancunRetest`.
+In the later nine-suite run, Cancun case 7 again passed with both nodes
+logging ETH/71 and Snap/2.
 
 The fixture entry point verifies execution commitments but accepts simulated
 proof of work. It does not populate a persistent archive. Use the [mainnet
@@ -111,10 +143,47 @@ adapter omits the `eth1_snap` role. To use different lists, set
 for Snap. The default uses the full-sync list.
 
 ```sh
+HIVE_WORKERS=3 HIVE_TIMEOUT=40m \
 HIVE_SYNC_CLIENTS=go-ethereum,ethrex,reth,nethermind,besu \
 HIVE_SNAP_CLIENTS=go-ethereum,ethrex,nethermind,besu \
 bash tools/hive/run.sh .cache/refs/hive build/eth-cpp build/eth-rlpx sync snapsync
 ```
+
+### Receiver paths at 681ff9f
+
+The two reports contain every ordered pairing exactly once, including
+self-sync. All **11/11 full-sync** and **9/9 Snap-mode** pairings involving
+eth-cpp reached the expected block 3,000. Seven of those nine Snap-mode
+pairings used snapshot transfer. Full sync from Nethermind into Ethrex
+also passed in this run.
+
+Of the 25 Snap-mode pairings, 17 receivers logged snapshot verification
+or completion. Six used full execution and two timed out. The table
+classifies each case by the receiver's client log. All receivers that used
+full execution reached the target head.
+
+| Source ↓ / receiver → | eth-cpp | Geth | Ethrex | Nethermind | Besu |
+| --- | --- | --- | --- | --- | --- |
+| eth-cpp | Snap | Snap | Full | Snap | Snap |
+| Geth | Snap | Snap | Full | Snap | Snap |
+| Ethrex | Snap | Snap | Full | Snap | Snap |
+| Nethermind | Snap | Snap | Full | Snap | Snap |
+| Besu | Full | Timeout | Full | Timeout | Snap |
+
+The C++ receiver verified the state root at block 2,935 shown above via
+Snap/2 from eth-cpp, Geth and Ethrex, and via Snap/1 from Nethermind.
+With Besu it negotiated Snap/1 and logged
+`snapshot pivot unavailable, executing from genesis`. All five Ethrex
+receivers chose full sync because the fixture head was below their
+`MIN_FULL_BLOCKS` threshold of 10,000.
+
+With eth-cpp serving, Geth committed pivot 2,936, Nethermind logged
+`Snap sync completed.`, and Besu completed world state sync at pivot 3,000.
+The peer versions reported by Hive were Geth `1.17.13-unstable-1f7f30ac`,
+Ethrex `35.0.0-main-bf296277`, Nethermind `2.4.0-preview+0b703958`,
+Besu `26.12-develop-7c0b305` and Reth `2.12.1+749867fe` (full sync only).
+
+### Earlier peer runs
 
 The first six-client run passed 41/42 full-sync cases, including every
 eth-cpp pairing. Ethrex timed out with Nethermind as the source. Among
@@ -132,10 +201,9 @@ explicitly reported unavailability and execute from genesis. The retry
 from Besu passed via this full execution path. An invalid proof alone
 never selects this path. Besu also successfully synced from eth-cpp.
 
-
 At `825e564` the full matrix passed 41/42 full-sync and 28/30 Snap cases.
-Every pairing involving eth-c++ passed. Ethrex timed out in full sync
+Every pairing involving eth-cpp passed. Ethrex timed out in full sync
 from Nethermind. Geth and Nethermind timed out in Snap mode from Besu.
-The eth-c++ receiver log again confirmed the full execution fallback
+The eth-cpp receiver log again confirmed the full execution fallback
 for the unavailable Besu pivot. This counts as successful convergence
 in the Hive simulator. It does not establish Snap state transfer from Besu.
