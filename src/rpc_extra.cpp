@@ -1,5 +1,6 @@
 #include "node.hpp"
 #include "trace.hpp"
+#include <test/state/errors.hpp>
 #include <filesystem>
 #include <fcntl.h>
 #include <iostream>
@@ -176,6 +177,12 @@ Transaction Node::prepare_transaction(const Json &params) {
     require(tx.to || !tx.data.empty(), "contract creation requires input");
     require(kind < 3 || tx.to.has_value(), "transaction requires destination");
     if (kind == 3) {
+        // A caller-supplied gas limit bypasses estimation. Check the same
+        // schedule as execution, including Osaka's independent per-tx cap.
+        const auto limit = db.chain.at(header.timestamp).blob.max;
+        if (tx.blob_hashes.size() > limit ||
+            (header.rev >= Revision::OSAKA && tx.blob_hashes.size() > MAX_TX_BLOB_COUNT))
+            throw RpcError(-32000, make_error_code(BLOB_GAS_LIMIT_EXCEEDED).message());
         for (const auto &hash : tx.blob_hashes)
             require(hash.bytes[0] == 1, "unsupported blob hash version");
         require(tx.max_blob_gas_price != 0, "zero blob fee cap");

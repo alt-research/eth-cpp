@@ -19,6 +19,41 @@ from inclusion import genesis as fork_genesis
 from prune import head as set_head, proposal, submit
 
 
+def blob_fill_limits(directory):
+    # Explicit gas skips estimation but cannot make an oversized transaction
+    # valid. Prague allows nine before Osaka caps each transaction at six.
+    directory.mkdir()
+    genesis, blocks = directory / "genesis.json", directory / "empty.rlp"
+    blocks.write_bytes(b"")
+    config = dict(chainId=1, terminalTotalDifficulty=0, shanghaiTime=0)
+    for fork, maximum in (("cancun", 6), ("prague", 9), ("osaka", 6),
+                          ("bpo1", 6), ("bpo2", 6), ("amsterdam", 3)):
+        config[fork + "Time"] = 0
+        if fork == "amsterdam":
+            # The chain's block limit can be lower than the per-tx cap.
+            config["blobSchedule"] = {fork: dict(target=2, max=3, baseFeeUpdateFraction=5007716)}
+        spec = dict(config=config, gasLimit=60000000, alloc={SENDER: {"balance": hex(10**24)}})
+        genesis.write_text(json.dumps(spec))
+        calls = []
+        for count in (maximum, maximum + 1):
+            hashes = ["0x01" + f"{i:062x}" for i in range(count)]
+            tx = {"from": SENDER, "to": TO, "blobVersionedHashes": hashes, "maxFeePerBlobGas": "0x4"}
+            calls.extend([("eth_estimateGas", tx), ("eth_fillTransaction", tx),
+                          ("eth_fillTransaction", dict(tx, gas="0x186a0"))])
+        query = "".join(json.dumps(dict(jsonrpc="2.0", id=i, method=method, params=[tx])) + "\n"
+                        for i, (method, tx) in enumerate(calls))
+        output = subprocess.check_output([sys.argv[1], "rpc-fixtures", genesis, blocks],
+                                         input=query, text=True, timeout=10)
+        gas, estimated, explicit, limit, over, explicit_over = map(json.loads, output.splitlines())
+        for valid in (estimated, explicit):
+            assert valid["result"]["tx"]["blobVersionedHashes"] == calls[0][1]["blobVersionedHashes"], fork
+        assert estimated["result"]["tx"]["gas"] == gas["result"]
+        assert explicit["result"]["tx"]["gas"] == "0x186a0"
+        assert limit["error"]["code"] == -32000, fork
+        assert explicit_over.get("error") == over.get("error") == limit["error"], fork
+    print("Fork-specific blob limits with and without explicit gas passed")
+
+
 def fee_forks(directory):
     directory.mkdir()
     genesis, blocks = directory / "genesis.json", directory / "empty.rlp"
@@ -547,6 +582,7 @@ def historical(chain):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
+        blob_fill_limits(Path(folder) / "blob-fill")
         fee_forks(Path(folder) / "fees")
         fee_retention(Path(folder) / "fee-retention")
         log_reorg(Path(folder) / "log-reorg")

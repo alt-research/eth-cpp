@@ -46,7 +46,9 @@ Both pending APIs return hashes when the flag is omitted, `false` or `null`. Ful
 
 These rules follow the [Geth transaction feed](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L1257) and its [subscription API](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/filters/api.go#L181). The [comparison script](../tools/geth_pending.py) uses a temporary Go overlay on the pinned checkout. It runs Geth's own pool and filter tests, captures the pool feed for legacy and EIP-1559 transactions, and checks both polling and WebSocket results. The reference test uses Geth's in-memory test chain with a simulated nonce change. The C++ test executes the signed transaction in a local block and rolls it back.
 
-`eth_fillTransaction` returns an unsigned envelope and transaction object for types 0 through 4. Sign in your wallet before submission. `txpool_inspect` groups descriptions by pending or queued status, sender and nonce.
+`eth_fillTransaction` returns an unsigned envelope and transaction object for types 0 through 4. Blob transactions must fit the current block's blob schedule even when the caller supplies `gas`. On mainnet that permits six blobs in Cancun and nine in Prague. From Osaka, [EIP-7594](https://eips.ethereum.org/EIPS/eip-7594) caps individual transactions at six even as block limits increase. Sign in your wallet before submission.
+
+`txpool_inspect` groups descriptions by pending or queued status, sender and nonce.
 
 By default `eth_accounts` returns an empty array. [Development wallet mode](wallet.md) adds `eth_sign`, `eth_signTransaction` and `eth_sendTransaction` to the JWT-authenticated Engine port only. For externally signed transactions use `eth_sendRawTransaction`. The fee recipient comes from the consensus client per proposal, so `eth_coinbase` returns the zero address. The block's `miner` field identifies the actual recipient.
 
