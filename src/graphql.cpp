@@ -149,7 +149,7 @@ class Parser {
                 v = v.dump();
             if (v.is_string() && str(v).starts_with('-')) {
                 const auto &n = str(v);
-                int64_t number;
+                int64_t number{};
                 auto [end, error] = std::from_chars(n.data(), n.data() + n.size(), number);
                 require(allow_negative && error == std::errc{} && end == n.data() + n.size(),
                         "invalid block number");

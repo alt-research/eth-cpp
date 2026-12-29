@@ -34,9 +34,10 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         changed = Path(folder) / "changed.json"
 
-        def reject(field, value, expected, transaction=False):
+        def reject(field, value, expected, transaction=False, **overrides):
             block = json.loads(blocks[-1].read_text())
             target = block["transactions"][-1] if transaction else block
+            target.update(overrides)
             target[field] = value
             changed.write_text(json.dumps(block))
             result = replay(blocks[:-1] + [changed])
@@ -47,6 +48,12 @@ def main():
         reject("input", "0xdeadbeef", "signed transaction hash mismatch", True)
         reject("from", "0x" + "00" * 20, "recovered sender mismatch", True)
         reject("type", "0x7f", "unsupported Orbit transaction type", True)
+        reject("accessList", {}, "invalid transaction access list", True)
+        reject("accessList", [{"address": "0x" + "01" * 20, "storageKeys": None}],
+               "invalid access list storage keys", True)
+        reject("accessList", [{"address": "0x" + "01" * 20, "storageKeys": ["0x" + "bb" * 32]}],
+               "signed transaction hash mismatch", True)
+        reject("nonceKeys", ["0x1"], "nonempty or malformed frame nonce keys", True, type="0x6")
         gap = replay(blocks[:3] + blocks[4:5])
         if gap.returncode != 1 or "wrong parent" not in gap.stderr:
             raise RuntimeError("missing parent accepted")
@@ -60,7 +67,7 @@ def main():
         errors = {"use --orbit to verify the Orbit allocation", "Bogota requires -DBOGOTA=ON"}
         if node.returncode != 2 or node.stderr.strip() not in errors:
             raise RuntimeError(("expected Orbit guard", node.returncode, node.stderr))
-    print("Orbit serial/parallel comparison and seven rejection checks passed")
+    print("Orbit serial/parallel comparison and eleven rejection checks passed")
 
 
 if __name__ == "__main__":

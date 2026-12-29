@@ -8,6 +8,11 @@ namespace {
 bytes envelope(const Json &tx) {
     auto type = u64(tx.at("type"));
     if (type == 6) {
+        // EIP-8141 reserves an empty nonce-key list. Never silently drop
+        // keys advertised by an RPC provider when reconstructing the RLP.
+        require(!tx.contains("nonceKeys") || tx.at("nonceKeys") == Json::array(),
+                "nonempty or malformed frame nonce keys");
+        require(tx.at("frames").is_array(), "invalid frame list");
         bytes frames, blobs;
         for (auto &f : tx.at("frames")) {
             bytes target;
@@ -51,12 +56,16 @@ bytes envelope(const Json &tx) {
     number("value");
     body += rlp::encode(data_of(tx.at("input")));
     if (type) {
+        require(tx.at("accessList").is_array(), "invalid transaction access list");
         bytes access;
         for (auto &entry : tx.at("accessList")) {
+            require(entry.at("storageKeys").is_array(), "invalid access list storage keys");
             bytes slots;
             for (auto &key : entry.at("storageKeys"))
                 slots += rlp::encode(field<Hash>(key));
-            access += list(rlp::encode(field<Address>(entry.at("address"))) + list(slots));
+            auto pair = rlp::encode(field<Address>(entry.at("address")));
+            pair += list(slots);
+            access += list(pair);
         }
         body += list(access);
     }

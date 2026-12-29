@@ -398,8 +398,9 @@ class Trace final : public Tracer {
         if (s[-2] > (32u << 20) || (s[-2] && s[-1] > (32u << 20)))
             return;
         auto size = size_t(s[-2]), offset = size ? size_t(s[-1]) : 0;
-        if (st.rev >= Revision::SHANGHAI &&
-            size > (st.rev >= Revision::AMSTERDAM ? MAX_INITCODE_SIZE_AMSTERDAM : MAX_INITCODE_SIZE))
+        const size_t max_initcode =
+            st.rev >= Revision::AMSTERDAM ? MAX_INITCODE_SIZE_AMSTERDAM : MAX_INITCODE_SIZE;
+        if (st.rev >= Revision::SHANGHAI && size > max_initcode)
             return;
         auto mem_cost = [](size_t size) -> int64_t {
             auto words = (size + 31) / 32;
