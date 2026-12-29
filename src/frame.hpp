@@ -9,13 +9,35 @@ std::array<Address, 6> bogota_requests(const Chain &);
 bytes frame_envelope(const Json &, Header &, World &, bool strict);
 #ifndef ETHCPP_BOGOTA
 struct Interpreter;
+inline constexpr auto frame_entry_point = 0xaa_address;
 // Trace only this transaction using the request's private interpreter.
 // The log journal is checkpointed at the start of each atomic batch.
 struct FrameTrace {
     Interpreter &engine;
     std::function<void(bool rollback)> logs;
     std::function<void(size_t index, bool precompile)> enter;
-    std::function<void(size_t index, int64_t grant, int64_t used)> settle;
+    // Inputs are resolved by the transaction decoder. These views are valid
+    // only during the callback. Final charges include rollback and refills.
+    struct Receipt {
+        const Address &from, &to;
+        bool is_static;
+        View input;
+        const uint256 &value;
+        uint64_t gas, state_gas;
+        int64_t gas_used, state_used;
+        uint64_t status;
+    };
+    std::function<void(size_t index, const Receipt &)> settle;
+    // A pre-execution rejection has no EVM output, even if it reverts.
+    std::function<void(size_t index, evmc_status_code, std::optional<View>)> returned{};
+    void result(size_t index, const evmc::Result &r) const {
+        if (returned)
+            returned(index, r.status_code, View{r.output_data, r.output_size});
+    }
+    void revert(size_t index) const {
+        if (returned)
+            returned(index, EVMC_REVERT, std::nullopt);
+    }
 };
 TransactionReceipt bogota_transition(const StateView &, const Header &, History &, const Transaction &,
                                      Interpreter &, TransactionProperties, bool lift_cap = false);

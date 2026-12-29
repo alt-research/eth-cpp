@@ -761,6 +761,129 @@ def test_parity(binary, backend):
                 assert rpc("eth_blockNumber") == "0x2"
 
 
+def check_flat_frames(rpc, tx_id, call, receipt, rows):
+    # Erigon frame_tracing_test.go tracks the synthetic entry point even
+    # though the transaction executes no bytecode at that address.
+    entry = "0x" + "00" * 19 + "aa"
+    frames = call["frames"]
+    root, *children = rows
+    assert root["traceAddress"] == [] and root["subtraces"] == len(frames) == len(children)
+    assert root["action"]["to"] == entry and root["action"]["from"] == call["from"]
+    assert root["action"]["gas"] == call["gas"] and root["result"]["gasUsed"] == receipt["gasUsed"]
+    assert int(root["action"]["stateGasReservoir"], 16) == sum(int(f["stateGas"], 16) for f in frames)
+    paid = receipt["frameReceipts"]
+    assert int(root["result"]["stateGasUsed"], 16) == sum(int(f["stateGasUsed"], 16) for f in paid)
+    assert rpc("trace_filter", dict(blockHash=receipt["blockHash"], toAddress=[entry])) == [root]
+    for i, (frame, child, charge) in enumerate(zip(frames, children, paid)):
+        assert rpc("trace_get", tx_id, [hex(i)]) == child
+        assert child["traceAddress"] == [i] and child["subtraces"] == 0
+        action = child["action"]
+        sender = frame["mode"] == "0x2"
+        assert action["callType"] == ("call" if sender else "staticcall")
+        assert action["from"] == (call["from"] if sender else entry)
+        assert action["to"] == (frame.get("target") or call["from"])
+        assert action["gas"] == frame["executionGas"] and action["value"] == frame["value"]
+        assert action["stateGasReservoir"] == frame["stateGas"]
+        data = frame["data"]
+        if i == 0:
+            # The signed proof uses the all-zero message shorthand. The
+            # verifier receives the resolved transaction signing hash.
+            assert data[70:134] == "00" * 32
+            data = data[:70] + tx_id[2:] + data[134:]
+        assert action["input"] == data
+        if charge["status"] == "0x2":
+            assert child["error"] == "frame skipped" and child["result"] is None
+        else:
+            assert child["result"]["gasUsed"] == charge["executionGasUsed"]
+            assert child["result"]["stateGasUsed"] == charge["stateGasUsed"]
+
+    cfg = dict(convertParityErrors=True)
+    flat = rpc("debug_traceTransaction", tx_id, dict(tracer="flatCallTracer", tracerConfig=cfg))
+    assert [dict(row, result=row.get("result")) for row in flat] == rows
+    opts = dict(tracer="muxTracer", tracerConfig=dict(flatCallTracer=cfg, callTracer=dict(withLog=True)))
+    mux = rpc("debug_traceTransaction", tx_id, opts)
+    assert mux["flatCallTracer"] == flat
+    assert mux["callTracer"] == rpc("debug_traceTransaction", tx_id,
+                                     dict(tracer="callTracer", tracerConfig=dict(withLog=True)))
+    assert rpc("debug_traceBlockByHash", receipt["blockHash"], opts) == [
+        {"txHash": tx_id, "result": mux}]
+    simulated = rpc("debug_traceCall", call, receipt["blockNumber"], dict(opts, txIndex="0x0"))
+    assert simulated["callTracer"] == mux["callTracer"]
+    assert simulated["flatCallTracer"] == [
+        dict(row, transactionHash=None, blockHash=None, blockNumber=0) for row in flat]
+
+
+def check_frame_failures(rpc, sender, verify, action, invalid, revert_data, identity, nested, proxy):
+    # The receipt survives an unsuccessful child. Only a REVERT that
+    # actually executed has return data. Exhausting the access budget
+    # and rejecting value transfer at that same budget are distinct.
+    for changes, error, output in [
+            (dict(target=invalid), "Bad instruction", None),
+            (dict(target=revert_data), "Reverted", "0xdeadbeef"),
+            (dict(executionGas=hex(2999)), "Out of gas", None),
+            (dict(executionGas=hex(3000), value=hex(10_000_001)), "Reverted", None)]:
+        tx = {"type": "0x6", "from": sender, "frames": [verify, dict(action, **changes)]}
+        result = rpc("trace_call", tx, ["trace", "vmTrace"])
+        root, _, child = result["trace"]
+        assert root["error"] == child["error"] == error
+        assert int(root["result"]["gasUsed"], 16) > 0
+        assert len(result["vmTrace"]["ops"]) == (2 if "target" in changes else 1)
+        if output is None:
+            assert child["result"] is None
+        else:
+            assert child["result"]["output"] == output
+
+    # Direct precompile frames keep their original indices. Filtering
+    # controls only the precompile nested inside the final frame.
+    tx = {"type": "0x6", "from": sender, "frames": [
+        verify, dict(action, target=identity), dict(action, target=nested)]}
+    rows = rpc("trace_call", tx, ["trace"])["trace"]
+    assert [row["traceAddress"] for row in rows] == [[], [0], [1], [2]]
+    assert rows[2]["result"]["output"] == action["data"]
+    cfg = dict(includePrecompiles=True)
+    opts = dict(tracer="flatCallTracer", tracerConfig=cfg)
+    shown = rpc("debug_traceCall", tx, "latest", opts)
+    assert shown[-1]["traceAddress"] == [2, 0] and shown[-1]["action"]["to"] == identity
+
+    # A nested call writes a slot. The next frame clears it. Both
+    # receipts then have zero net state gas despite the earlier charge.
+    write = dict(action, target=proxy)
+    tx["frames"] = [verify, write, dict(write, data="0x", stateGas="0x0")]
+    rows = rpc("trace_call", tx, ["trace"])["trace"]
+    assert [r["traceAddress"] for r in rows] == [[], [0], [1], [1, 0], [2], [2, 0]]
+    assert rows[2]["result"]["stateGasUsed"] == rows[4]["result"]["stateGasUsed"] == "0x0"
+    assert rows[3]["result"]["stateGasUsed"] == hex(97920)
+    mux = rpc("debug_traceCall", tx, "latest", dict(
+        tracer="muxTracer", tracerConfig=dict(flatCallTracer={}, callTracer={})))
+    assert mux["callTracer"] == rpc("debug_traceCall", tx, "latest", dict(tracer="callTracer"))
+    assert mux["flatCallTracer"] == rpc("debug_traceCall", tx, "latest", dict(tracer="flatCallTracer"))
+    assert "stateGasUsed" not in mux["flatCallTracer"][3]["result"]
+
+
+def check_signed_rollback(rpc):
+    from frame import signed
+    raw, tx_id = signed(0)
+    flags = ["trace", "vmTrace", "stateDiff"]
+    before = rpc("trace_rawTransaction", raw, flags)
+    assert rpc("eth_sendRawTransaction", raw) == tx_id
+    parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+    block = install(rpc, parent, attrs(2, []))
+    assert block["transactions"] == [tx_id]
+    receipt = rpc("eth_getTransactionReceipt", tx_id)
+    tx = rpc("eth_getTransactionByHash", tx_id)
+    call = {k: tx[k] for k in ("from", "type", "gas", "nonce", "frames", "maxFee",
+                                "maxPriorityFeePerGas")}
+    assert rpc("trace_call", call, flags, "0x1") == before
+    replay = rpc("trace_replayTransaction", tx_id, flags)
+    assert replay["trace"] == before["trace"] and replay["vmTrace"] == before["vmTrace"]
+    assert rpc("trace_replayBlockTransactions", "latest", flags) == [replay]
+    rows = rpc("trace_transaction", tx_id)
+    assert rows[0]["error"] == rows[4]["error"] == "Reverted"
+    assert rows[3]["result"]["stateGasUsed"] == "0x0"
+    assert rows[5]["error"] == "frame skipped" and int(rows[6]["result"]["stateGasUsed"], 16)
+    check_flat_frames(rpc, tx_id, call, receipt, rows)
+
+
 def test_frame_vm(binary):
     # Erigon frame_tracing_test.go's two-frame setup and stack/memory cases.
     sender, target = ("0x" + "00" * 18 + suffix for suffix in ("1000", "2000"))
@@ -770,8 +893,13 @@ def test_frame_vm(binary):
                   stateGas=hex(97920), data="0xaabbcc")
     storage, revert, nested, spin = ("0x" + byte * 20 for byte in ("22", "33", "44", "55"))
     identity = "0x" + "00" * 19 + "04"
+    invalid, revert_data, proxy, proof_target = ("0x" + byte * 20 for byte in ("66", "77", "88", "99"))
     g = genesis()
     g["alloc"].update({
+        invalid: {"balance": "0x0", "code": "0xfe"},
+        proof_target: {"balance": "0x0", "code": "0x602a5f5360015ff3"},
+        revert_data: {"balance": "0x0", "code": "0x63deadbeef5f526004601cfd"},
+        proxy: {"balance": "0x0", "code": "0x60205f5f375f5f60205f5f73" + storage[2:] + "5af100"},
         sender: {"balance": hex(10_000_000), "code": "0x60035f5faa"},
         target: {"balance": "0x0", "code": "0x6009b05f6001b35f5f5fb460016001b16001600460016020b200"},
         storage: {"balance": "0x0", "code": "0x5f355f5500"},
@@ -844,6 +972,11 @@ def test_frame_vm(binary):
             assert proved["pc"] == 0 and proved["ex"]["used"] == 0
             assert proved["sub"]["ops"][-1]["ex"]["used"] > 0
             assert approved == dict(first, pc=1)
+            tx["frames"][0] = dict(proof, target=proof_target)
+            _, proof_call, _ = rpc("trace_call", tx, ["trace"])["trace"]
+            assert proof_call["action"]["callType"] == "staticcall"
+            assert proof_call["result"]["gasUsed"] == proof["executionGas"]
+            assert proof_call["result"]["output"] == "0x2a"
 
             # Neither run exceeds 100k instructions on its own.
             loop = dict(action, executionGas=hex(220000), target=spin)
@@ -851,6 +984,9 @@ def test_frame_vm(binary):
             err = rpc("trace_call", tx, ["vmTrace"], error=-32000)
             assert "step budget" in err["message"]
             assert trace(action) == [first, second]
+            check_frame_failures(rpc, sender, verify, action, invalid, revert_data, identity,
+                                 nested, proxy)
+            check_signed_rollback(rpc)
 
 
 def check_parity_frame(rpc, tx_id, call, raw, receipt, parent, backend, raw_vm):
@@ -894,6 +1030,8 @@ def check_parity_frame(rpc, tx_id, call, raw, receipt, parent, backend, raw_vm):
     assert rows == rpc("debug_traceTransaction", tx_id, {"tracer": "flatCallTracer"})
     assert rows == rpc("trace_block", "latest") == rpc("trace_filter", {"blockHash": parent})
     assert rpc("trace_get", tx_id, []) == rows[0]
+    if backend == "native":
+        check_flat_frames(rpc, tx_id, call, receipt, rows)
     assert rows[0]["action"]["gas"] == call["gas"]
     assert rows[0]["result"]["gasUsed"] == receipt["gasUsed"]
     queue = "0x8874c93c00294137fc7f76089058d1cdf40a8483"
@@ -1061,7 +1199,7 @@ if __name__ == "__main__":
         print("Bogota trace timeouts, step limits, response sizes and recovery passed")
     if args.backend == "native":
         test_frame_vm(args.binary)
-        print("Bogota Parity frame opcodes, siblings, rollback, refills and step limit passed")
+        print("Bogota Parity frame opcodes, flat calls, signed rollback, refills and step limit passed")
         test_vm_gas(args.binary)
         print("Bogota Parity opcode costs, child calls and state gas spill and refill passed")
     test_parity(args.binary, args.backend)

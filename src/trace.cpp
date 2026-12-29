@@ -322,6 +322,30 @@ class Trace final : public Tracer {
     std::optional<PendingCall> pending;
     bool parity = false;
     std::optional<ParityVM> parity_vm;
+#ifndef ETHCPP_BOGOTA
+    // The ordinary call tracer records nested calls consecutively on its
+    // aggregate root. Keep one boundary per host return so a flat trace can
+    // group them by EIP-8141 frame after all gas charges have settled.
+    struct FrameCalls {
+        Json rows = Json::array();
+        std::vector<size_t> ends;
+        uint64_t state_limit = 0;
+        std::string error;
+        void group(Json &root, int64_t state_used) {
+            size_t next = 0;
+            for (size_t i = 0; i < ends.size(); ++i)
+                while (next < ends[i])
+                    rows[i]["calls"].push_back(std::move(root.at("calls").at(next++)));
+            root["calls"] = std::move(rows);
+            root["to"] = hex_data(frame_entry_point);
+            root["stateGasReservoir"] = qty(state_limit);
+            root["stateGasUsed"] = qty(state_used);
+            if (!error.empty())
+                root["error"] = error;
+        }
+    };
+    std::optional<FrameCalls> frame_calls;
+#endif
     std::optional<int64_t> root_gas_left;
     std::vector<Op> ops;
     std::vector<Call> frames;
@@ -728,6 +752,17 @@ class Trace final : public Tracer {
                 child.value["error"] = "invalid input length";
         }
         finish(child.value, m.gas - r.gas_left, r.status_code, output);
+#ifndef ETHCPP_BOGOTA
+        if (frame_calls) {
+            child.value["stateGasReservoir"] = qty(m.state_gas);
+            // Parity reports signed subcall usage. The debug flat tracer
+            // reserves net state usage for settled transaction frames.
+            if (parity) {
+                const auto used = m.state_gas - r.state_gas.left + r.state_gas.spilled;
+                child.value["stateGasUsed"] = used < 0 ? "-" + qty(-used) : qty(used);
+            }
+        }
+#endif
         frames.back().value["calls"].push_back(std::move(child.value));
     }
     static evmc_result call(evmc_host_context *ctx, const evmc_message *m) noexcept {
@@ -909,16 +944,60 @@ class Trace final : public Tracer {
     }
     Json take_vm_trace() { return parity_vm->take(); }
 #ifndef ETHCPP_BOGOTA
-    FrameTrace frame_observer(Interpreter &exec) {
+    FrameTrace frame_observer(Interpreter &exec, bool flat) {
         FrameTrace observer{exec, [this](bool rollback) { frame_logs(rollback); }, {}, {}};
         if (parity_vm) {
             observer.enter = [this](size_t i, bool precompile) {
                 check();
                 parity_vm->enter_frame(i, precompile);
             };
-            observer.settle = [this](size_t i, int64_t grant, int64_t used) {
+        }
+        if (flat) {
+            frame_calls.emplace();
+            observer.returned = [this](size_t i, evmc_status_code status, std::optional<View> output) {
                 check();
-                parity_vm->settle_frame(i, grant, used);
+                auto &calls = *frame_calls;
+                auto &row = calls.rows[i];
+                if (output) {
+                    charge(2 * output->size());
+                    row["output"] = hex_data(*output);
+                }
+                if (status != EVMC_SUCCESS)
+                    row["error"] = describe(status);
+                const auto &root = frames.front().value;
+                calls.ends.resize(i + 1);
+                calls.ends[i] = root.contains("calls") ? root.at("calls").size() : 0;
+            };
+        }
+        if (flat || parity_vm) {
+            observer.settle = [this](size_t i, const FrameTrace::Receipt &f) {
+                check();
+                if (parity_vm)
+                    parity_vm->settle_frame(i, int64_t(f.gas + f.state_gas), f.gas_used + f.state_used);
+                if (!frame_calls)
+                    return;
+                charge(512 + 2 * f.input.size());
+                auto &calls = *frame_calls;
+                auto &row = calls.rows[i];
+                row["type"] = f.is_static ? "STATICCALL" : "CALL";
+                row["from"] = hex_data(f.from);
+                row["to"] = hex_data(f.to);
+                row["input"] = hex_data(f.input);
+                row["value"] = qty(f.value);
+                row["gas"] = qty(f.gas);
+                row["gasUsed"] = qty(f.gas_used);
+                row["stateGasReservoir"] = qty(f.state_gas);
+                row["stateGasUsed"] = qty(f.state_used);
+                calls.state_limit += f.state_gas;
+                if (f.status == 2)
+                    row["error"] = "frame skipped";
+                else if (!f.status) {
+                    // Gas checks can fail before entering the host. Reverts
+                    // and EVM failures already supplied their exact status.
+                    if (!row.contains("error"))
+                        row["error"] = "out of gas";
+                    calls.error = str(row.at("error"));
+                }
             };
         }
         return observer;
@@ -978,7 +1057,7 @@ class Trace final : public Tracer {
             trace_interrupted = false;
         }
     }
-    Json result(const TransactionReceipt &r) {
+    Json result(const TransactionReceipt &r, [[maybe_unused]] Json *flat_copy = nullptr) {
         if (failure)
             std::rethrow_exception(failure);
         if (noop)
@@ -1005,6 +1084,23 @@ class Trace final : public Tracer {
             // The aggregate call wrapper itself neither reverts nor returns data.
             creation_error(root, r.status);
             finish(root.value, r.gas_used, frame_tx ? EVMC_SUCCESS : r.status, output);
+#ifndef ETHCPP_BOGOTA
+            if (frame_calls) {
+                // A mux may request the existing aggregate callTracer as well.
+                if (flat_copy) {
+                    *flat_copy = root.value;
+                    frame_calls->group(*flat_copy, r.state_gas_used);
+                    auto clear = [](auto &self, Json &node) -> void {
+                        node.erase("stateGasReservoir");
+                        if (node.contains("calls"))
+                            for (auto &child : node.at("calls"))
+                                self(self, child);
+                    };
+                    clear(clear, root.value);
+                } else
+                    frame_calls->group(root.value, r.state_gas_used);
+            }
+#endif
             return std::move(root.value);
         }
         return Json{{"gas", r.gas_used},
@@ -1074,7 +1170,10 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     TransactionReceipt r;
 #ifndef ETHCPP_BOGOTA
     if (!execution.frame.empty()) {
-        auto observer = trace.frame_observer(exec);
+        const bool flat = execution.parity
+                              ? execution.parity->trace
+                              : name == "flatCallTracer" || children.contains("flatCallTracer");
+        auto observer = trace.frame_observer(exec, flat);
         const StateView &view = prestate ? static_cast<const StateView &>(reads) : world;
         try {
             r = execute_frame(view, h, OrbitHashes{history}, execution.frame, h.gas_limit, h.gas_limit,
@@ -1131,9 +1230,11 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     if (children.contains("keccak256PreimageTracer"))
         out["keccak256PreimageTracer"] = trace.take_preimages();
     if (children.contains("callTracer") || children.contains("flatCallTracer")) {
-        auto tree = trace.result(r);
+        Json flat;
+        auto tree = trace.result(r, children.contains("callTracer") ? &flat : nullptr);
         if (children.contains("flatCallTracer"))
-            out["flatCallTracer"] = flat_trace(h, id, index, tree, children.at("flatCallTracer"));
+            out["flatCallTracer"] =
+                flat_trace(h, id, index, flat.is_null() ? tree : flat, children.at("flatCallTracer"));
         if (children.contains("callTracer")) {
             if (execution.bogota)
                 bogota_calls(tree, h.rev, children.at("callTracer"));

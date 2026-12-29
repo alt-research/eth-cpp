@@ -234,6 +234,14 @@ For opcode and call traces the adapter runs an additional isolated execution
 through the last requested frame transaction to obtain its actual gas spent
 and execution status. This adds work on blocks containing frame transactions.
 
+Native `flatCallTracer` uses the [Parity transaction frame paths](parity.md#bogota-execution).
+Filtering precompiles preserves direct frame indices and can hide nested
+precompile calls. Each direct frame reports the settled state gas. Nested
+debug calls omit net state gas because another frame can return it to the
+original payer. This follows [Erigon’s nested call test](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/frame_tracing_test.go#L364-L388).
+The native `callTracer` and LEVM retain their aggregate call and log layout.
+A native `muxTracer` requesting both views shares one execution.
+
 The [native simulator](../src/simulate.cpp) and
 [LEVM adapter](../bogota/src/simulate.rs) handle `eth_simulateV1` one block
 at a time. They execute the start-of-block system calls, assign nonces

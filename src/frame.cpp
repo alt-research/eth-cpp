@@ -16,7 +16,6 @@ constexpr auto secp = 0x81a1_address;
 constexpr auto sphincs = 0x81a3_address;
 constexpr auto expiry = 0x81413f0cf12e9b6a49b1d0439e081c577d57ffff_address;
 constexpr auto default_account = 0x8141_address;
-constexpr auto entry = 0xaa_address;
 constexpr auto rev = Revision::AMSTERDAM;
 constexpr unsigned verify = 1, sender_mode = 2, proof_mode = 3;
 constexpr unsigned approve_pay = 1, approve_exec = 2, approve_both = 3, atomic = 4;
@@ -266,6 +265,8 @@ class Execution final : public FrameContext {
         int64_t gas = msg.gas;
         auto &left = vm.state_gas.left;
         auto fail = [&]() -> FrameReceipt {
+            if (trace)
+                trace->revert(receipts.size());
             return {.gas = int64_t(f.gas) - std::max(gas, int64_t{0})};
         };
         auto out = [&]() -> FrameReceipt { return {.gas = int64_t(f.gas)}; };
@@ -617,11 +618,11 @@ class Execution final : public FrameContext {
                     !(code.size() == 23 && code[0] == 0xef && code[1] == 1 && code[2] <= 1),
                 "empty or delegated proof verifier");
         auto &[vm, ctx] = trace ? trace->engine : interpreter();
-        context.sender = entry;
+        context.sender = frame_entry_point;
         Host host{rev, vm, ctx, state, block, hashes, context};
         evmc_message msg{};
         msg.kind = EVMC_CALL;
-        msg.sender = to_evmc_address(entry);
+        msg.sender = to_evmc_address(frame_entry_point);
         msg.recipient = msg.code_address = to_evmc_address(f.target);
         msg.gas = int64_t(f.gas) - 3000;
         msg.flags = EVMC_STATIC;
@@ -634,6 +635,8 @@ class Execution final : public FrameContext {
         auto result = host.call(msg);
         pure = false;
         rollback(before);
+        if (trace)
+            trace->result(receipts.size(), result);
         require(result.status_code == EVMC_SUCCESS, "proof contract rejected claim");
     }
 
@@ -654,7 +657,7 @@ class Execution final : public FrameContext {
         }
         require(f.mode != sender_mode || approval.execution, "sender frame without authorization");
         auto &[vm, ctx] = trace ? trace->engine : interpreter();
-        context.sender = f.mode == sender_mode ? tx.info.sender : entry;
+        context.sender = f.mode == sender_mode ? tx.info.sender : frame_entry_point;
         Host host{rev, vm, ctx, state, block, hashes, context};
         const auto recipient = to_evmc_address(f.target);
         const auto access = host.access_account(recipient) == EVMC_ACCESS_WARM ? 100 : 3000;
@@ -674,8 +677,11 @@ class Execution final : public FrameContext {
             !native_verifier && is_precompile(rev, precompile_target(hashes, f.target));
         const bool reserved = native_verifier || precompile;
         const bool defaults = (code.empty() || keyed) && !reserved;
-        if (f.value && state.get(context.sender).balance < f.value)
+        if (f.value && state.get(context.sender).balance < f.value) {
+            if (trace)
+                trace->revert(receipts.size());
             return {.gas = access};
+        }
         if (defaults && (f.mode == verify || (f.mode == sender_mode && f.target == tx.info.sender &&
                                               !f.data.empty() && f.data[0] <= 2)))
             return default_code(f, host, keyed, access);
@@ -722,6 +728,8 @@ class Execution final : public FrameContext {
         validating = pool && f.mode == verify && f.flags == approve_both;
         auto result = host.call(msg);
         validating = false;
+        if (trace)
+            trace->result(receipts.size(), result);
         if (result.state_gas.spilled || result.state_gas.left > left)
             throw Missing("inconsistent frame state gas");
         r.gas -= result.gas_left;
@@ -807,8 +815,13 @@ class Execution final : public FrameContext {
         r.status = EVMC_SUCCESS;
         for (size_t i = 0; i < receipts.size(); ++i) {
             const auto &f = receipts[i];
-            if (trace && trace->settle)
-                trace->settle(i, int64_t(tx.frames[i].gas + tx.frames[i].state), f.gas + f.state);
+            if (trace && trace->settle) {
+                const auto &call = tx.frames[i];
+                trace->settle(i,
+                              {call.mode == sender_mode ? tx.info.sender : frame_entry_point,
+                               call.target, call.mode == verify || call.mode == proof_mode, call.data,
+                               call.value, call.gas, call.state, f.gas, f.state, f.status});
+            }
             gas += f.gas;
             r.state_gas_used += f.state;
             if (f.status != 1)

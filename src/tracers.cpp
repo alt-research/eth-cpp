@@ -170,6 +170,8 @@ Json trace_state(AccessRecorder &reads, const StateDiff &changes, const Json &cf
 Json flat_trace(const Header &h, const Hash &id, size_t index, const Json &root, const Json &cfg) {
     auto out = Json::array();
     auto include = cfg.value("includePrecompiles", false);
+    // The native frame observer supplies this grant on its synthetic root.
+    const bool frame_tx = root.contains("stateGasReservoir");
     auto walk = [&](auto &self, const Json &f, const Json &path) -> void {
         TraceBudget::check();
         auto kind = str(f.at("type"));
@@ -177,6 +179,11 @@ Json flat_trace(const Header &h, const Hash &id, size_t index, const Json &root,
         Json action = {
             {"from", f.at("from")}, {"gas", f.at("gas")}, {"value", f.value("value", "0x0")}};
         Json result = {{"gasUsed", f.at("gasUsed")}};
+        if (f.contains("stateGasReservoir")) {
+            action["stateGasReservoir"] = f.at("stateGasReservoir");
+            if (f.contains("stateGasUsed"))
+                result["stateGasUsed"] = f.at("stateGasUsed");
+        }
         if (create) {
             action["creationMethod"] = kind == "CREATE2" ? "create2" : "create";
             action["init"] = f.at("input");
@@ -217,30 +224,39 @@ Json flat_trace(const Header &h, const Hash &id, size_t index, const Json &root,
                          error == "contract creation code storage out of gas" ||
                          error == "gas uint64 overflow" || error == "max code size exceeded")
                     error = "Out of gas";
-                else if (error == "invalid input length" || error == "precompiled failed")
+                else if (error == "invalid input length" || error == "precompiled failed" ||
+                         (frame_tx && error == "precompile failure"))
                     error = "Built-in failed";
-                else if (error == "return data out of bounds")
+                else if (error == "return data out of bounds" ||
+                         (frame_tx && error == "invalid memory access"))
                     error = "Out of bounds";
-                else if (error == "stack limit reached 1024 (1023)")
+                else if (error == "stack limit reached 1024 (1023)" ||
+                         (frame_tx && error == "stack overflow"))
                     error = "Out of stack";
                 else if (error == "invalid jump destination")
                     error = "Bad jump destination";
-                else if (error.starts_with("invalid opcode"))
+                else if (error.starts_with("invalid opcode") ||
+                         (frame_tx && error == "undefined instruction"))
                     error = "Bad instruction";
                 else if (error.starts_with("stack underflow"))
                     error = "Stack underflow";
             }
             row["error"] = error;
         }
-        if (!suicide && (!row.contains("error") ||
-                         (row["error"] == "Reverted" || row["error"] == "execution reverted")))
+        // The synthetic transaction root always has a receipt. A frame
+        // rejected before execution has no return value, even on revert.
+        const bool unexecuted = frame_tx && path.size() == 1 && !f.contains("output");
+        if (!suicide &&
+            (!row.contains("error") || (frame_tx && path.empty()) ||
+             (!unexecuted && (row["error"] == "Reverted" || row["error"] == "execution reverted"))))
             row["result"] = std::move(result);
         auto parent = out.size();
         out.push_back(std::move(row));
         size_t count = 0;
         if (f.contains("calls"))
             for (auto &child : f.at("calls")) {
-                if (!include && (child.at("type") == "CALL" || child.at("type") == "STATICCALL") &&
+                if (!include && !(frame_tx && path.empty()) &&
+                    (child.at("type") == "CALL" || child.at("type") == "STATICCALL") &&
                     is_precompile(h.rev, field<Address>(child.at("to"))))
                     continue;
                 auto next = path;
