@@ -1,9 +1,70 @@
 #include "block.hpp"
 #include "interpreter.hpp"
+#include "orbit_evm.hpp"
+#include <test/state/host.hpp>
 #include <iostream>
 #include <map>
 #include <random>
 namespace eth {
+void orbit_precompile_tests() {
+    // geth core/vm/testdata/precompiles/ecRecover.json, ValidKey.
+    auto input = unhex("18c547e4f7b0f325ad1e56f57e26c745b09a3e503d86e00e5255ff7f715d3d1c"
+                       "000000000000000000000000000000000000000000000000000000000000001c"
+                       "73b1693892219d736caba55bdb67216e485557ea6b6af75f37096c9aa6a5a75f"
+                       "eeb940b1d03b21e36b0e47e79769f095fe2ab855bd91e3a38756b7d75a9c4549");
+    const auto expected = unhex("000000000000000000000000a94f5374fce5edbc8e2a8697c15331677e6ebf0b");
+    const auto addr = fixed<Address>(View{expected}.substr(12));
+    Store store;
+    World world(store, EMPTY_MPT_HASH);
+    Header header;
+    header.rev = Revision::AMSTERDAM;
+    header.chain_id = 708091751; // Chain ID alone must not enable new rules.
+    Transaction tx{};
+    History regular;
+    OrbitHashes orbit(regular);
+    auto &[vm, ctx] = interpreter();
+    auto invoke = [&](State &state, const BlockHashes &history, int64_t gas, View data) {
+        Host host{header.rev, vm, ctx, state, header, history, tx};
+        evmc_message msg{};
+        msg.kind = EVMC_CALL;
+        msg.code_address.bytes[19] = 1;
+        msg.recipient = msg.code_address;
+        msg.gas = gas;
+        msg.input_data = data.data();
+        msg.input_size = data.size();
+        return host.call(msg);
+    };
+    auto succeeds = [&](const evmc::Result &r, int64_t left, View result) {
+        require(r.status_code == EVMC_SUCCESS && r.gas_left == left &&
+                    View{r.output_data, r.output_size} == result,
+                "ecRecover output or gas");
+    };
+    State state{world};
+    succeeds(invoke(state, regular, 3000, input), 0, expected);
+    require(invoke(state, orbit, 2799, {}).status_code == EVMC_OUT_OF_GAS, "base undercharge");
+    succeeds(invoke(state, orbit, 2800, {}), 0, {});
+    require(invoke(state, orbit, 5899, input).status_code == EVMC_OUT_OF_GAS, "cold undercharge");
+    require(!state.access(addr).loaded, "out-of-gas recovery recorded a BAL read");
+    auto checkpoint = state.checkpoint();
+    succeeds(invoke(state, orbit, 5900, input), 0, expected);
+    succeeds(invoke(state, orbit, 3001, input), 1, expected);
+    state.rollback(checkpoint);
+    require(state.access(addr).loaded && state.access(addr).access_status == EVMC_ACCESS_COLD,
+            "rollback lost the read or retained warmth");
+    // Only an exact 23-byte delegation indicator is exempt from the raw-code check.
+    bytes code(23, 0);
+    code[0] = 0xef;
+    code[1] = 1;
+    for (size_t len : {22, 23, 24}) {
+        code.resize(len);
+        StateDiff d;
+        d.modified_accounts.push_back({addr, 1, 0, code, {}});
+        world.apply(d);
+        State fresh{world};
+        succeeds(invoke(fresh, orbit, 5901, input), 1, len == 23 ? View{expected} : View{});
+    }
+    world.check();
+}
 void writeback_tests() {
     Store store;
     StateDiff diff;
@@ -219,6 +280,7 @@ void invalid_encodings() {
 }
 } // namespace eth
 int main() try {
+    eth::orbit_precompile_tests();
     eth::writeback_tests();
     eth::history_tests();
     eth::analysis_tests();

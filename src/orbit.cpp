@@ -62,6 +62,7 @@ bytes envelope(const Json &tx) {
 }
 Block rpc_block(const Json &j, const Chain &chain) {
     Block b;
+    require(j.contains("hash"), "missing RPC header hash");
     b.h = Header::from_json(j, chain);
     require(j.at("transactions").is_array() && j.at("withdrawals").is_array() &&
                 j.at("uncles") == Json::array(),

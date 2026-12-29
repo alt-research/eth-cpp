@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Capture a finalized orb-devnet-1 prefix from public RPC and replay it locally."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+RPC = "https://rpc.orb-devnet-1.ethpandaops.io/"
+GENESIS = ("https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/"
+           "e6e9b85df258ad1d7903bd76199bbf8cf2eba274/networks/orb/devnet-1/config/network-config/genesis.json")
+SPEC_SHA256 = "87995aeb28021a00f8024a15edd565eb08cf026892ea474b8912b3939cf1965a"
+ANCHOR = "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6"
+
+
+def download(url, data=None):
+    request = urllib.request.Request(url, data, {"Content-Type": "application/json",
+                                               "User-Agent": "eth-cpp-orbit-check/1"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+def batch(calls):
+    payload = [dict(jsonrpc="2.0", id=i, method=m, params=p) for i, (m, p) in enumerate(calls)]
+    replies = json.loads(download(RPC, json.dumps(payload).encode()))
+    if (not isinstance(replies, list) or len(replies) != len(calls) or
+            {r["id"] for r in replies} != set(range(len(calls)))):
+        raise ValueError("incomplete or duplicate RPC responses")
+    result = []
+    for row in sorted(replies, key=lambda r: r["id"]):
+        if row.get("result") is None or "error" in row:
+            raise ValueError(f"RPC {calls[row['id']]} failed: {str(row.get('error'))[:200]}")
+        result.append(row["result"])
+    return result
+
+
+def save(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        f.write(data)
+    Path(f.name).replace(path)
+
+
+def capture(folder, last, offline):
+    root = folder / "blocks"
+    root.mkdir(parents=True, exist_ok=True)
+    spec = folder / "genesis-spec.json"
+    source = spec.read_bytes() if spec.exists() or offline else download(GENESIS)
+    if hashlib.sha256(source).hexdigest() != SPEC_SHA256:
+        raise ValueError("genesis file differs from pinned orb-devnet-1 config")
+    if not spec.exists():
+        save(spec, source)
+    paths = [root / f"{i:06d}.json" for i in range(last + 1)]
+    if not offline:
+        method = "eth_getBlockByNumber"
+        chain, origin, finalized, end = batch([("eth_chainId", []), (method, ["0x0", False]),
+                                               (method, ["finalized", False]), (method, [hex(last), False])])
+        if int(chain, 16) != 708091751 or origin["hash"] != ANCHOR:
+            raise ValueError("RPC network identity mismatch")
+        if int(finalized["number"], 16) < last or int(end["number"], 16) != last:
+            raise ValueError("requested range is beyond the RPC's finalized height")
+        print(f"orb-devnet-1 RPC finalized height {int(finalized['number'], 16)}, "
+              f"target {last} {end['hash']}", file=sys.stderr)
+        needed = [i for i, p in enumerate(paths) if not p.exists()]
+        for i in range(0, len(needed), 4):
+            heights = needed[i:i + 4]
+            rows = batch([(method, [hex(n), True]) for n in heights])
+            for height, block in zip(heights, rows):
+                if int(block["number"], 16) != height:
+                    raise ValueError(f"RPC returned wrong height for {height}")
+                save(paths[height], json.dumps(block, separators=(",", ":")).encode())
+            time.sleep(0.35)
+        if json.loads(paths[-1].read_bytes())["hash"] != end["hash"]:
+            raise ValueError("cached tip differs from public RPC")
+    return spec, paths
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("client", type=Path)
+    p.add_argument("--cache", type=Path, default=Path(".cache/orbit"))
+    p.add_argument("--to", type=int, default=128, help="last height, inclusive")
+    p.add_argument("--offline", action="store_true", help="require local inputs, no RPC comparison")
+    p.add_argument("--jobs", type=int, default=4)
+    args = p.parse_args()
+    if args.to < 1 or not 1 <= args.jobs <= 64:
+        p.error("need a positive last height and 1 to 64 jobs")
+    spec, paths = capture(args.cache, args.to, args.offline)
+    cmd = [str(args.client.resolve()), "orbit", "--jobs", str(args.jobs), "--genesis", str(spec)]
+    return subprocess.run(cmd + list(map(str, paths))).returncode
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        sys.exit(str(exc))
