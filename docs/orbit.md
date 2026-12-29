@@ -101,10 +101,10 @@ A separate x86-64 Linux dev VM started with a fresh database and an empty block 
 
 A second Linux sync used the standalone C++ build at `2ae4356`, with an empty cache and database. It independently downloaded and executed 8,433 blocks and 2,553,616 transactions over ETH/72. Every audited row matched the two local histories. The [Linux report](conformance.json) includes this run under `linuxNativePeerSync`.
 
-At [`d05252a`](https://github.com/jiayaoqijia/eth-cpp/commit/d05252a3816f1ed20a147511885d3fa4115915ae), a Linux VM
+At [`59cf09d`](https://github.com/jiayaoqijia/eth-cpp/commit/59cf09d4feb4e3c04bfd5d8cd1fde6311f80b593), a Linux VM
 downloaded Orbit from genesis again with an empty block cache. LEVM and
-the standalone C++ backend independently executed 8,902 blocks containing
-2,693,597 transactions and 163,165,632,442 gas. Both canonical audit
+the standalone C++ backend independently executed 9,472 blocks containing
+2,868,320 transactions and 173,347,260,028 gas. Both canonical audit
 logs matched the macOS prefix byte for byte. The public RPC comparison
 also checked every ordered transaction hash. See `linuxDualPeerSync` in
 the [Linux results](conformance.json) for the checkpoints and binary hashes.
