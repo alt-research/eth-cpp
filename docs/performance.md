@@ -465,6 +465,58 @@ The paired elapsed ratios for repeated submissions were 1.008× and
 0.994× respectively. These runs show no consistent gain on retries.
 The comparison measures two C++ revisions on the same inputs.
 
+### Reading new parent state on consecutive Engine imports
+
+The [database reader](../src/database.cpp) can fetch nearby state rows in
+one SQLite scan when the previous block wrote 64–4,096 rows. It reads
+at most 1 MiB of values before execution. Each requested value still has
+to match its content hash. A moved receipt, a missing candidate or an
+older table without row IDs leaves the original lookup path available.
+The scan uses the same eligibility checks as the verified read cache.
+[Regression tests](../tests/engine.py) cover corrupted roots, reordered
+rows, old tables and witness generation.
+
+The [paired measurements](engine-parent-reads.json) compare
+[7e02472](https://github.com/jiayaoqijia/eth-cpp/commit/7e02472f429c064799ee9c8fb3a470624391b9d2)
+with that revision plus the range scan. Each native macOS arm64 process
+started at genesis in a fresh SQLite WAL database with full synchronous
+writes. The timer covered payload submission, selecting each block as
+head, safe and finalized, and closing the database. It excluded parsing,
+genesis setup and the final integrity and content comparisons. The table
+shows independent medians after one warmup pair.
+
+| Fixture | Workers | Pairs | Elapsed before / after | CPU before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Orbit 1–256 | 3 | 7 | 7.564 / 7.041 s | 6.783 / 6.430 s |
+| Orbit 1–256 | 1 | 5 | 12.012 / 12.085 s | 6.455 / 6.300 s |
+| Geth 1–600 | 3 | 7 | 0.530 / 0.548 s | 0.421 / 0.422 s |
+
+With three workers the scan reduced elapsed time on Orbit in all seven
+pairs. All 236,890 database rows matched. The single-worker run had a
+slightly higher elapsed median under heavier load. None of the 600 Geth
+blocks triggered a scan. That control had 16,961 matching rows.
+
+### Comparing persistent block imports with Geth
+
+```sh
+cmake --build build --target geth-import-bench
+python3 tools/geth_import_bench.py build/geth-import-bench --pairs 7 --jobs 3
+```
+
+The [offline comparison](../tools/geth_import_bench.py) alternates which
+program runs first, omits one warmup pair, then checks every canonical
+hash, state and receipt root, receipt count and historical state after
+reopening. The pinned Geth code uses typed inputs and Pebble in archive
+mode. C++ uses parsed JSON and SQLite WAL. The two clients use different
+indexes, caches and write policies. Timings exclude HTTP and restart
+checks.
+
+In this separate seven-pair run on the 600-block Geth fixture, Geth had
+lower median elapsed time (0.519 s versus 0.665 s). Choosing each new
+head took 0.025 s in aggregate for Geth and 0.196 s for C++. The C++
+process used less CPU time in all seven pairs (median 0.434 s versus
+0.566 s). These results cover 612 transactions on a synthetic chain.
+
 ### Recovering senders during Engine import
 
 For Engine blocks with at least 48 transactions and at least three workers,

@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Compare persistent, in-process execution of the pinned Geth devp2p chain.
+
+Run 'cmake --build build --target geth-import-bench' followed by
+'python3 tools/geth_import_bench.py build/geth-import-bench'. Requires a clean
+pinned Geth checkout, Go and its module cache, and macOS or Linux. No network.
+Use a disk-backed --work-dir for meaningful storage timings.
+
+Each sample starts from a new genesis and times payload submission, one
+forkchoice per payload and shutdown. Every block is checked after reopening.
+Geth uses core APIs with typed inputs and hash archive Pebble. C++ uses
+Node::request with JSON objects and SQLite WAL. Language runtimes, indexes,
+fsync behavior and cache policy differ. No extra sync calls are inserted.
+This synthetic corpus includes a very large receipt and cannot rank clients
+for general workloads. HTTP, startup and post-run checks are outside timing.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+from statistics import median
+import subprocess
+import tempfile
+
+from geth_chain import SOURCE, check
+from upstream_vectors import read_blob, reference_pins
+
+
+def build_geth(repo, pin, target):
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GOPROXY="off",
+               GOWORK="off", GOTOOLCHAIN="local")
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=repo, env=env, text=True).strip()
+
+    check("Geth checkout", git("rev-parse", "HEAD"), pin)
+    check("Geth changes", git("status", "--porcelain"), "")
+    source = Path(__file__).resolve().parent / "geth" / "import_bench" / "main.go"
+    subprocess.run(["go", "build", "-mod=readonly", "-o", target, source],
+                   cwd=repo, env=env, check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("helper", type=Path)
+    parser.add_argument("--geth", type=Path, default=Path(".cache/refs/go-ethereum"))
+    parser.add_argument("--work-dir", type=Path, default=Path.cwd())
+    parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--pairs", type=int, default=5)
+    args = parser.parse_args()
+    if not 1 <= args.jobs <= 64 or args.pairs < 1:
+        parser.error("expected 1..64 workers and at least one pair")
+    pin = reference_pins()["ethereum/go-ethereum"]
+    with tempfile.TemporaryDirectory(dir=args.work_dir.resolve()) as work:
+        root = Path(work)
+        commands = {"cpp": args.helper.resolve(), "geth": root / "reference"}
+        build_geth(args.geth, pin, commands["geth"])
+        genesis, payloads = root / "genesis.json", root / "newpayload.json"
+        for file in (genesis, payloads):
+            file.write_bytes(read_blob(args.geth, pin, f"{SOURCE}/{file.name}", text=False))
+        calls = json.loads(payloads.read_bytes())
+        check("genesis and payload count", len(calls), 601)
+        expected = dict(blocks=len(calls) - 1, head=calls[-1]["params"][0]["blockHash"],
+                        transactions=sum(len(m["params"][0]["transactions"]) for m in calls[1:]))
+        samples = []
+        for i in range(-1, args.pairs):
+            pair = {}
+            for name in list(commands)[::1 if i % 2 == 0 else -1]:
+                with tempfile.TemporaryDirectory(dir=root) as trial:
+                    cmd = [commands[name], genesis, payloads, Path(trial) / "db", str(args.jobs)]
+                    result = json.loads(subprocess.check_output(cmd))
+                for key, value in expected.items():
+                    check(f"{name} {key}", result.pop(key), value)
+                pair[name] = result
+            if i >= 0:  # Discard one warmup pair.
+                samples.append(pair)
+    medians = {
+        name: {phase: {k: median(sample[name][phase][k] for sample in samples)
+                       for k in ("cpu", "wall")}
+               for phase in ("submit", "choose", "close", "total")} for name in commands}
+    print(json.dumps(dict(geth=pin, jobs=args.jobs, pairs=args.pairs, **expected,
+                          medianSeconds=medians, samplesSeconds=samples), indent=2))
+
+
+if __name__ == "__main__":
+    main()
