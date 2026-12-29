@@ -21,7 +21,7 @@ The [Ethrex adapter](../tools/ethrex_vectors.py) reads [guest-program v2 inputs]
 | `evm/tests/data/executed.json` | 36 / 36 | Amsterdam transaction acceptance, post-state root and log hash |
 | `evm/tests/data/state-tests.json` | 2 / 2 | Rejection, unchanged state root and log hash |
 | `evm/tests/data/post-states.json` | 2 / 2 | Already applied transactions rejected against the supplied post-state |
-| `trie/tests/data/roots.json` | 71 / 71 | Raw-key mutations, lookups, proof replay and batch roots |
+| `trie/tests/data/roots.json` | 71 / 71 | Raw-key mutations, lookups, strict neighbors, proof replay and batch roots |
 | `fixtures/cache/rpc_prover/cache_hoodi_1265656.json` | 1 / 1 | Stateless execution of 11 signed transactions and 16 withdrawals |
 
 The opcode inputs include 5,319 distinct programs. The pinned Geth and Erigon opcode rows in [client_vectors.py](../tools/client_vectors.py) contain 475 of those programs. The other 4,844 are additional inputs relative to that comparison. The [EVMT state inputs](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/guest-program-v2/crates/evm/tests/fixture_vectors.rs) derive from Ethereum execution-spec tests. The adapter decodes their original signed transactions, allocations, block environments and 66-byte expected results. The client runs them through `fixtures` with zero skips.
@@ -34,9 +34,25 @@ Four negative controls require the client to reject an incorrect arithmetic resu
 
 The [vector runner](../tests/vectors.cpp) applies each write or deletion in order and immediately looks up the affected key. At the final root it checks every distinct key again, including deleted keys, and repeats each lookup with only its proof nodes. It also builds a fresh trie in one batch from the final values and compares the root. All 71 Ethrex cases run by default. They cover 3,867 operations, including repeated writes and empty keys.
 
+The runner also checks the largest live key strictly below each probe and
+the smallest live key strictly above it. An independent ordered map supplies
+the expected keys after each edit and for each distinct key at the final
+root. Three more probes cover the empty key, a single zero byte and the
+largest 32-byte key. These checks passed all 7,777 probe pairs in the Ethrex
+histories. A pair exercises both directions.
+
 The previous raw-key run failed 43 cases where one key was a prefix of another. Such tries need a branch that can hold a value and children together. The [raw-key implementation](../src/trie.cpp) supports keys of up to 32 bytes. The separate path for hashed account and storage keys and RLP-encoded transaction and receipt indices keeps its prefix-free checks.
 
-With `--ethereum` the adapter also reads [ethereum/tests TrieTests](https://github.com/ethereum/tests/tree/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TrieTests). All five ordered cases in `trietest.json` passed, including the branch value update. All seven maps in `trieanyorder.json` passed every insertion permutation. This gives 48 runs across 12 fixtures. The existing 68 Ethereum RLP and secure trie adapter cases still pass. The separate predecessor and successor queries in `trietestnextprev.json` remain outside the root and lookup checks.
+With `--ethereum` the adapter also reads [ethereum/tests TrieTests](https://github.com/ethereum/tests/tree/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TrieTests).
+All five ordered cases in `trietest.json` passed, including the branch value
+update. All seven maps in `trieanyorder.json` passed every insertion
+permutation. This gives 48 root checks across 12 fixtures. A thirteenth
+fixture, [`trietestnextprev.json`](https://github.com/ethereum/tests/blob/c67e485ff8b5be9abc8ad15345ec21aa22e290d9/TrieTests/trietestnextprev.json),
+passed all 12 predecessor and successor pairs. It supplies three keys
+without values, so the runner assigns them the same nonempty value.
+An empty string in an expected result means no neighbor. An empty query
+string probes the zero-length key. The existing 68 Ethereum RLP and secure
+trie adapter cases still pass.
 
 ### Generated comparisons with Geth
 
@@ -49,10 +65,13 @@ python3 tools/geth_trie.py build/el-vectors --case chain-000-step2
 
 [The generator](../tools/geth_trie.py) uses seed `0xcea59d28312` for 2,048
 histories with 61,789 edits. The [Go helper](../tools/geth/trie/main.go)
-computes each root with Geth's trie and checks a sorted rebuild. The runner
-first verifies that C++ rejects an altered root. With `--checkpoints` it
-compares another 1,714 intermediate states across 64 histories. All 3,762
-roots matched over 87,870 replayed edits. These generated comparisons are
+computes each root with Geth's trie and checks a sorted rebuild. Before
+comparing histories, the runner verifies that C++ rejects an altered root
+and distinguishes an empty neighbor key (`"0x"`) from absence (`null`) in
+both positive and negative controls. With `--checkpoints` it compares
+another 1,714 intermediate states across 64 histories. All 3,762 roots
+matched over 87,870 replayed edits. The independent map checks passed all
+151,365 neighbor pairs on those histories. These generated comparisons are
 counted separately from the upstream fixtures. Use `--case` to rerun an
 individual history or checkpoint and `--geth PATH` to select the checkout.
 

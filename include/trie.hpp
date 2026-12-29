@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include <optional>
 #include <unordered_set>
 namespace eth {
 // Only content-addressed bytes enter the store. A new block owns its writes until validated.
@@ -43,5 +44,9 @@ Hash update(Store &store, const Hash &root, std::vector<Edit> &entries, unsigned
 // Paths use up to 64 unpacked nibbles. State and storage use the strict API above.
 bytes lookup_raw(Store &store, const Hash &root, View path, std::vector<bytes> *proof = nullptr);
 Hash update_raw(Store &store, const Hash &root, std::vector<Edit> &entries);
+// Strict lexicographic neighbors, also as unpacked nibbles. An empty key is
+// distinct from std::nullopt, which denotes the end of the trie.
+std::optional<bytes> previous_raw(Store &store, const Hash &root, View path);
+std::optional<bytes> next_raw(Store &store, const Hash &root, View path);
 Hash ordered_root(const std::vector<bytes> &values);
 } // namespace eth

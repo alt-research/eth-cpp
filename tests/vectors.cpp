@@ -4,7 +4,9 @@
 #include <test/state/host.hpp>
 #include <test/state/precompiles.hpp>
 #include <iostream>
+#include <iterator>
 #include <map>
+#include <set>
 
 namespace eth {
 namespace {
@@ -34,6 +36,13 @@ bytes encode_value(const Json &value) {
         body += encode_value(child);
     return list(body);
 }
+
+void check_neighbors(Store &store, const Hash &root, View path, const std::optional<bytes> &previous,
+                     const std::optional<bytes> &next) {
+    require(previous_raw(store, root, path) == previous, "raw previous");
+    require(next_raw(store, root, path) == next, "raw next");
+}
+
 void check(const Json &test) {
     if (test.contains("rlp")) {
         auto raw = data_of(test.at("rlp"));
@@ -53,32 +62,70 @@ void check(const Json &test) {
         require(encode_value(decoded) == raw, "noncanonical encoding");
         return;
     }
+    if (test.contains("probe")) {
+        // The Ethereum ordering fixture supplies keys but no values or root.
+        Store store;
+        std::vector<Edit> entries;
+        for (const auto &key : test.at("keys"))
+            entries.push_back({nibbles(data_of(key)), bytes{1}});
+        auto root = update_raw(store, EMPTY_MPT_HASH, entries);
+        auto expected = [](const Json &key) -> std::optional<bytes> {
+            if (key.is_null())
+                return std::nullopt;
+            return nibbles(data_of(key)); // "0x" is an engaged optional.
+        };
+        check_neighbors(store, root, nibbles(data_of(test.at("probe"))), expected(test.at("previous")),
+                        expected(test.at("next")));
+        return;
+    }
     if (test.contains("trie")) {
         Store store;
         auto root = EMPTY_MPT_HASH;
         if (!test.value("secure", true)) {
+            std::set<bytes> touched;
             std::map<bytes, bytes> latest;
+            auto neighbors = [&](const bytes &path) {
+                // Strict order on live keys only, including when the probe is
+                // absent or is itself the empty key.
+                std::optional<bytes> previous, next;
+                if (auto it = latest.lower_bound(path); it != latest.begin())
+                    previous = std::prev(it)->first;
+                if (auto it = latest.upper_bound(path); it != latest.end())
+                    next = it->first;
+                check_neighbors(store, root, path, previous, next);
+            };
             for (const auto &entry : test.at("trie")) {
                 auto path = nibbles(data_of(entry.at(0)));
                 auto value = data_of(entry.at(1));
                 std::vector<Edit> changes{{path, value}};
                 root = update_raw(store, root, changes);
                 require(lookup_raw(store, root, path) == value, "raw lookup");
-                latest.insert_or_assign(std::move(path), std::move(value));
+                touched.insert(path);
+                if (value.empty())
+                    latest.erase(path);
+                else
+                    latest.insert_or_assign(path, std::move(value));
+                neighbors(path);
             }
             require(root == field<Hash>(test.at("root")), "raw trie root");
+            neighbors({});
+            neighbors(bytes{0, 0});
+            neighbors(bytes(64, 15));
             // Recheck all keys after later edits, including deletions and
             // overwritten branch values. Build the same final map in one batch.
             std::vector<Edit> batch;
-            for (const auto &[path, value] : latest) {
+            for (const auto &path : touched) {
+                neighbors(path);
+                auto it = latest.find(path);
+                auto value = it == latest.end() ? View{} : View{it->second};
                 std::vector<bytes> proof;
                 require(lookup_raw(store, root, path, &proof) == value, "final raw lookup");
                 Store witness;
                 for (auto &node : proof)
                     witness.save(std::move(node));
                 require(lookup_raw(witness, root, path) == value, "raw proof lookup");
-                if (!value.empty())
-                    batch.push_back({path, value});
+                if (it != latest.end())
+                    batch.push_back({path, it->second});
             }
             Store fresh;
             require(update_raw(fresh, EMPTY_MPT_HASH, batch) == root, "raw batch root");

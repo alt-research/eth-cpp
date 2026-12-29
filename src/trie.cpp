@@ -284,6 +284,58 @@ void check_raw_path(View path) {
     require(path.size() <= 64 && std::all_of(path.begin(), path.end(), [](auto n) { return n < 16; }),
             "invalid raw trie path");
 }
+// A bound is the still-unmatched suffix of the search key. Once we diverge
+// on the requested side, take the first (or last) key of that subtree.
+bool seek_raw(Store &s, View ref, std::optional<View> bound, bool forward, bytes &key) {
+    if (!forward && bound && bound->empty())
+        return false; // No descendant precedes its own prefix. No witness needed.
+    mpt::ParsedNode<true> node(resolve(s, ref));
+    if (!node.branch) {
+        require(key.size() + node.path.size() <= 64, "raw trie path too long");
+        if (bound) {
+            if (bound->starts_with(node.path))
+                bound->remove_prefix(node.path.size());
+            else {
+                if ((View(node.path) > *bound) != forward)
+                    return false;
+                bound.reset();
+            }
+        }
+        key += node.path;
+        if (node.leaf)
+            return !bound || (!forward && !bound->empty());
+        return seek_raw(s, node.tail, bound, forward, key);
+    }
+
+    // A branch's value sorts before all its children. Only the matching
+    // edge may need backtracking, and no other sibling needs a bound.
+    if (forward && !bound && node.tail != nil)
+        return true;
+    const bool follow = bound && !bound->empty();
+    const int first = follow ? bound->front() : (forward ? 0 : 15);
+    const size_t depth = key.size();
+    for (int i = first; i >= 0 && i < 16; i += forward ? 1 : -1) {
+        auto child = node.children[i];
+        if (child == nil)
+            continue;
+        require(depth < 64, "raw trie path too long");
+        key.push_back(uint8_t(i));
+        std::optional<View> suffix;
+        if (follow && i == first)
+            suffix = bound->substr(1);
+        if (seek_raw(s, child, suffix, forward, key))
+            return true;
+        key.resize(depth);
+    }
+    return !forward && node.tail != nil;
+}
+std::optional<bytes> neighbor_raw(Store &s, const Hash &root, View path, bool forward) {
+    check_raw_path(path);
+    bytes key;
+    if (root == EMPTY_MPT_HASH || !seek_raw(s, rlp::encode(root), path, forward, key))
+        return std::nullopt;
+    return key;
+}
 } // namespace
 bytes lookup(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
     return find_value<false>(s, root, path, proof);
@@ -291,6 +343,12 @@ bytes lookup(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
 bytes lookup_raw(Store &s, const Hash &root, View path, std::vector<bytes> *proof) {
     check_raw_path(path);
     return find_value<true>(s, root, path, proof);
+}
+std::optional<bytes> previous_raw(Store &s, const Hash &root, View path) {
+    return neighbor_raw(s, root, path, false);
+}
+std::optional<bytes> next_raw(Store &s, const Hash &root, View path) {
+    return neighbor_raw(s, root, path, true);
 }
 Hash update(Store &s, const Hash &root, std::vector<Edit> &entries, unsigned jobs) {
     return apply_edits<false>(s, root, entries, jobs);

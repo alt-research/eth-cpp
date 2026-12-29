@@ -5,6 +5,7 @@
 #include <iostream>
 #include <map>
 #include <random>
+#include <set>
 namespace eth {
 #ifdef ETHCPP_BOGOTA
 void frame_rpc_tests() {
@@ -313,6 +314,11 @@ void raw_trie_tests() {
         children.push_back({bytes(64, i), bytes(48, i)});
     auto full = apply(EMPTY_MPT_HASH, children);
     auto valued = apply(full, {zero});
+    require(next_raw(s, full, {}) == children.front().path &&
+                previous_raw(s, full, children.back().path) == children[14].path &&
+                !previous_raw(s, full, children.front().path) &&
+                previous_raw(s, valued, children.front().path) == bytes{},
+            "full branch neighbors");
     require(full == update(s, EMPTY_MPT_HASH, children) && lookup_raw(s, full, {}).empty() &&
                 valued == apply(single, children) && apply(valued, {{{}, {}}}) == full,
             "full branch terminal insertion and deletion");
@@ -342,11 +348,77 @@ void raw_trie_tests() {
             "prefix-free trie accepted a valued branch");
     for (const auto &bad : {bytes{16}, bytes(65, 0)})
         require(rejects([&] { lookup_raw(s, full, bad); }) &&
+                    rejects([&] { previous_raw(s, full, bad); }) &&
+                    rejects([&] { next_raw(s, EMPTY_MPT_HASH, bad); }) &&
                     rejects([&] { apply(EMPTY_MPT_HASH, {{bad, {1}}}); }),
                 "invalid raw path accepted");
     auto malformed = s.get(valued);
     malformed.back() = 0xc0;
     require(rejects([&] { lookup_raw(s, s.save(malformed), {}); }), "list used as branch value");
+}
+void raw_neighbor_tests() {
+    Store s;
+    auto root = EMPTY_MPT_HASH;
+    std::set<bytes> model;
+    const std::vector<bytes> probes{{},        {0},       {0, 0},       {3},
+                                    {3, 1},    {3, 1, 4}, {3, 1, 4, 5}, {3, 1, 4, 8},
+                                    {3, 1, 5}, {9, 2},    {15},         bytes(64, 15)};
+    auto check = [&](std::vector<Edit> edits) {
+        for (const auto &e : edits) {
+            if (e.value.empty())
+                model.erase(e.path);
+            else
+                model.insert(e.path);
+        }
+        root = update_raw(s, root, edits);
+        auto probe = [&](const bytes &path) {
+            auto lo = model.lower_bound(path), hi = model.upper_bound(path);
+            auto previous = previous_raw(s, root, path), next = next_raw(s, root, path);
+            require(lo == model.begin() ? !previous : previous == *std::prev(lo), "raw predecessor");
+            require(hi == model.end() ? !next : next == *hi, "raw successor");
+        };
+        for (const auto &key : probes)
+            probe(key);
+        for (uint8_t a = 0; a < 16; ++a)
+            for (uint8_t b = 0; b < 16; ++b)
+                probe({a, b});
+    };
+    check({});
+    check({{{}, {0}}});
+    check({{{0}, {1}},
+           {{3}, {2}},
+           {{3, 1, 4, 5}, {3}},
+           {{3, 1, 4, 8}, {4}},
+           {{9, 2}, {5}},
+           {bytes(64, 15), {6}}});
+    check({{{}, {}}, {{3}, {}}, {{3, 1, 4, 8}, {}}, {bytes(64, 15), {}}});
+
+    // Only the middle leaf is available. The higher sibling beginning with
+    // 14 cannot precede its prefix, so even that query needs no sibling read.
+    const bytes middle{7, 7};
+    std::vector<Edit> leaves{{{1, 1}, bytes(48, 1)}, {middle, bytes(48, 2)}, {{14, 14}, bytes(48, 3)}};
+    root = update_raw(s, EMPTY_MPT_HASH, leaves);
+    std::vector<bytes> proof;
+    lookup_raw(s, root, middle, &proof);
+    Store sparse;
+    for (const auto &node : proof)
+        sparse.save(node);
+    require(proof.size() == 2 && next_raw(sparse, root, bytes{4}) == middle &&
+                previous_raw(sparse, root, bytes{14}) == middle,
+            "raw neighbor required unrelated subtrees");
+    try {
+        next_raw(sparse, root, middle);
+        throw Invalid("missing successor witness treated as end of trie");
+    } catch (const Missing &) {
+    }
+
+    // The root extension alone rules out whole ranges on either side.
+    leaves = {{{9, 3, 0}, bytes(48, 1)}, {{9, 3, 4}, bytes(48, 2)}};
+    root = update_raw(s, EMPTY_MPT_HASH, leaves);
+    sparse.save(s.get(root));
+    require(!previous_raw(sparse, root, bytes{9, 2}) && !previous_raw(sparse, root, bytes{9, 3}) &&
+                !next_raw(sparse, root, bytes{9, 4}),
+            "raw neighbor crossed disjoint extension");
 }
 void trie_tests() {
     require(ordered_root({}) == EMPTY_MPT_HASH, "empty trie");
@@ -459,6 +531,7 @@ int main() try {
     eth::analysis_tests();
     eth::ordered_tests();
     eth::raw_trie_tests();
+    eth::raw_neighbor_tests();
     eth::trie_tests();
     eth::parallel_trie_tests();
     eth::invalid_encodings();

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare eth-c++ raw trie histories and sorted rebuilds with pinned Geth."""
+"""Compare raw trie roots with pinned Geth and key neighbors with a sorted map."""
 import argparse
 from collections import Counter
 import json
@@ -156,6 +156,17 @@ def add_roots(geth, pin, tests):
         test["root"] = root
 
 
+def check_neighbors(runner):
+    # An empty key is a real predecessor of 0x00. A missing successor after
+    # the last key must instead be null. Require both incorrect variants to fail.
+    probe = dict(id="control", keys=["0x", "0x01"], probe="0x00", previous="0x", next="0x01")
+    last = dict(probe, id="last", probe="0x01", next=None)
+    checks = [probe, last, dict(probe, id="missing", previous=None), dict(last, id="empty", next="0x")]
+    result = subprocess.run([runner], input=lines(checks), stdout=subprocess.PIPE, text=True, timeout=30)
+    if result.returncode != 1 or result.stdout.splitlines() != ["missing raw previous", "empty raw next"]:
+        raise RuntimeError("el-vectors failed the empty-key and missing-neighbor controls")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runner", type=Path, help="path to el-vectors")
@@ -181,6 +192,7 @@ def main():
                            text=True, timeout=30)
     if check.returncode != 1 or check.stdout.strip() != "control raw trie root":
         raise RuntimeError("el-vectors failed the altered root control")
+    check_neighbors(args.runner.resolve())
     result = subprocess.run([args.runner.resolve()], input=lines(tests), stdout=subprocess.PIPE,
                             text=True, timeout=180)
     failed = {}
@@ -192,7 +204,12 @@ def main():
         failed[name] = reason
     if result.returncode != int(bool(failed)):
         raise RuntimeError(f"unexpected el-vectors exit {result.returncode}")
+    # One strict neighbor pair per edit, per distinct final probe (including
+    # deleted keys), and at the three fixed boundaries in the vector runner.
+    probes = sum(len(t["trie"]) + len({k for k, _ in t["trie"]}) + 3
+                 for t in tests if t["id"] in remaining)
     print(json.dumps(dict(geth=pin, seed=hex(SEED), passed=len(remaining), failed=failed,
+                          neighbor_pairs_on_passing_histories=probes,
                           edits=sum(len(t["trie"]) for t in tests),
                           groups=Counter(t["id"].split("-")[0] for t in tests)), indent=2))
     return result.returncode

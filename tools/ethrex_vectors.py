@@ -159,6 +159,26 @@ def ethereum_roots(refs, pin):
                            trie=[[encoded(k), encoded(v)] for k, v in order])
 
 
+def ethereum_neighbors(refs, pin):
+    filename = "trietestnextprev.json"
+    doc = json.loads(read_blob(refs / "tests", pin, f"TrieTests/{filename}"))
+    require(set(doc) == {"basic"}, f"{filename}: expected basic fixture")
+    case = doc["basic"]
+    require(len(case["in"]) == 3 and len(case["tests"]) == 12, f"{filename}: vector count")
+
+    def encoded(key):
+        return "0x" + key.encode("ascii").hex()
+
+    # Only the two result columns use "" to mean absent. The first probe
+    # really is the empty key, which the vector runner represents as "0x".
+    require("" not in case["in"], f"{filename}: ambiguous missing neighbor")
+    keys = [encoded(k) for k in case["in"]]
+    for i, (probe, previous, following) in enumerate(case["tests"]):
+        yield dict(id=f"{filename}:basic:{i}", keys=keys, probe=encoded(probe),
+                   previous=encoded(previous) if previous else None,
+                   next=encoded(following) if following else None)
+
+
 def check_vectors(runner, rows):
     remaining = {row["id"] for row in rows}
     require(len(remaining) == len(rows) > 0, "empty or duplicate vector IDs")
@@ -251,7 +271,8 @@ def main():
     parser.add_argument("--overlap", action="store_true",
                         help="compare opcode inputs to the pinned Geth and Erigon checks")
     parser.add_argument("--all-roots", action="store_true", help=argparse.SUPPRESS)  # Now the default.
-    parser.add_argument("--ethereum", action="store_true", help="also check ethereum/tests raw trie roots")
+    parser.add_argument("--ethereum", action="store_true",
+                        help="also check ethereum/tests raw trie roots and key neighbors")
     args = parser.parse_args()
     client = args.client.resolve()
     runner = args.vectors.resolve() if args.vectors else client.with_name("el-vectors")
@@ -296,8 +317,10 @@ def main():
         attempts = list(ethereum_roots(args.refs, revision))
         require(len(attempts) == 48, "unexpected Ethereum trie permutation count")
         results = check_vectors(runner, attempts)
-        summary["ethereum_trie"] = dict(pin=revision, fixtures=12, orders=results)
-        failed += results["failed"]
+        neighbors = check_vectors(runner, list(ethereum_neighbors(args.refs, revision)))
+        summary["ethereum_trie"] = dict(pin=revision, fixtures=13, orders=results,
+                                        neighbor_pairs=neighbors)
+        failed += results["failed"] + neighbors["failed"]
     print(json.dumps(summary, indent=2))
     return int(bool(failed))
 
