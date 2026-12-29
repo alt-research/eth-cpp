@@ -31,7 +31,9 @@ Json Node::witness(const Hash &hash, bool wire_headers) {
     }
     for (auto &[key, value] : store.known)
         (programs.contains(key) ? codes : state).push_back(hex_data(value));
-    return {{"headers", std::move(headers)}, {"codes", std::move(codes)}, {"state", std::move(state)},
+    return {{"headers", std::move(headers)},
+            {"codes", std::move(codes)},
+            {"state", std::move(state)},
             {"keys", Json::array()}};
 }
 Json Node::proof(const Json &args) {
@@ -222,10 +224,30 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         throw RpcError(-32000, "no transaction in genesis");
     auto store = db.state();
     World state(store, root);
+    auto gas_limit = [&] {
+        auto gas = std::min<uint64_t>(h.gas_limit, rpc_gas_budget());
+        return call.contains("gas") ? std::min(gas, u64(call.at("gas"))) : gas;
+    };
+#ifdef ETHCPP_BOGOTA
+    auto bogota_input = [&](uint64_t gas) {
+        Json input = call;
+        input["gas"] = qty(gas);
+        if (!input.contains("to"))
+            input["to"] = nullptr;
+        if (input.contains("input") && input.contains("data")) {
+            require(input.at("input") == input.at("data"), "ambiguous call input");
+            input.erase("data");
+        }
+        if (input.contains("chainId") && u64(input.at("chainId")) != h.chain_id)
+            throw RpcError(-32000, "wrong chain id");
+        return input;
+    };
+#else
+    if (rules.bogota)
+        throw RpcError(-32000, "Bogota execution unavailable");
+#endif
     if (trace) {
         require(trace->is_object(), "expected trace options");
-        if (rules.bogota)
-            throw RpcError(-32000, "Bogota tracing unavailable");
         if (indexed) {
             auto index = u64(trace->at("txIndex"));
             auto block = db.block(hash);
@@ -234,10 +256,22 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 throw RpcError(-32000, "transaction index out of range");
             if (h.rev < Revision::PARIS)
                 h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
-            replay_prefix(state, h, history, rules.blob, std::span{block.txs}.first(index));
+#ifdef ETHCPP_BOGOTA
+            if (rules.bogota)
+                replay_bogota_prefix(store, root, state, history, block, index, rules.blob);
+            else
+#endif
+                replay_prefix(state, h, history, rules.blob, std::span{block.txs}.first(index));
         }
-        if (trace->contains("stateOverrides"))
-            state.overrides(trace->at("stateOverrides"));
+        if (trace->contains("stateOverrides")) {
+            const auto &overrides = trace->at("stateOverrides");
+            if (rules.bogota)
+                for (auto &[address, opts] : overrides.items())
+                    if (is_precompile(h.rev, fixed<Address>(unhex(address))) ||
+                        opts.contains("movePrecompileToAddress"))
+                        throw RpcError(-32000, "Bogota precompile override unavailable");
+            state.overrides(overrides);
+        }
         if (trace->contains("blockOverrides")) {
             const auto &overrides = trace->at("blockOverrides");
             if (overrides.contains("number") && u64(overrides.at("number")) == uint64_t(h.number) + 1) {
@@ -247,24 +281,39 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 h.parent_hash = h.hash;
                 h.parent_timestamp = h.timestamp;
             }
+            if (rules.bogota && overrides.contains("blobBaseFee"))
+                throw RpcError(-32000, "Bogota blobBaseFee override unavailable");
             override_block(h, overrides);
+            if (db.chain.at(h.timestamp).bogota != rules.bogota)
+                throw RpcError(-32000, "trace override crosses Bogota activation");
         }
+#ifdef ETHCPP_BOGOTA
+        if (rules.bogota) {
+            Block b;
+            b.h = h;
+            auto input = bogota_input(gas_limit());
+            return trace_bogota(store, history, state.commit(), b, rules.blob, *trace, &input);
+        }
+#endif
     }
     if (h.rev < Revision::PARIS)
         h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
-    auto tx = parse_call(call, h, state, access_list);
+    auto limit = gas_limit();
+    const bool frame = rules.bogota && (call.contains("frames") || call.contains("maxFee") ||
+                                        call.contains("nonceKeys") ||
+                                        (call.contains("type") && u64(call.at("type")) == 6));
+    auto tx = frame ? Transaction{} : parse_call(call, h, state, access_list);
     auto account = state.get_account(tx.sender);
     state.check();
-    if (rules.bogota && access_list && call.contains("frames"))
-        throw RpcError(-32000, "frame access list unavailable");
+#ifdef ETHCPP_BOGOTA
+    if (rules.bogota && access_list)
+        return access_bogota(store, history, h, rules.blob, bogota_input(limit));
+#endif
     // A zero-price simulation does not debit the sender for gas.
     if (!rules.bogota && !tx.max_gas_price && !tx.max_priority_gas_price)
         h.base_fee = 0;
-    uint64_t limit = std::min<uint64_t>(h.gas_limit, rpc_gas_budget());
     if (h.rev == Revision::OSAKA)
         limit = std::min<uint64_t>(limit, MAX_TX_GAS_LIMIT);
-    if (call.contains("gas"))
-        limit = std::min(limit, u64(call.at("gas")));
     if (estimate && tx.max_gas_price != 0 && account && account->balance >= tx.value) {
         auto affordable = (account->balance - tx.value) / tx.max_gas_price;
         if (affordable < limit)
@@ -327,15 +376,9 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     // Every trial starts at the identical root. Never apply the resulting diff.
     auto trial = [&](int64_t gas, bool mandatory) -> std::optional<bytes> {
 #ifdef ETHCPP_BOGOTA
-        if (rules.bogota) {
-            Json input = call;
-            input["gas"] = qty(gas);
-            if (!input.contains("to"))
-                input["to"] = nullptr;
-            if (input.contains("input"))
-                input.erase("data");
-            return simulate_bogota(store, history, h, rules.blob, input, estimate, mandatory);
-        }
+        if (rules.bogota)
+            return simulate_bogota(store, history, h, rules.blob, bogota_input(gas), estimate,
+                                   mandatory);
 #endif
         tx.gas_limit = gas;
         auto check = validate_transaction(state, h, tx, h.rev, h.gas_limit, h.gas_limit,

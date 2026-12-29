@@ -1,0 +1,230 @@
+//! Per-block simulation on a disposable EVM backed by the C++ parent trie.
+//! The caller applies overrides before entering and commits only to its overlay.
+use super::Call;
+use ethrex_common::{
+    U256,
+    constants::{GAS_PER_BLOB, TX_MAX_GAS_LIMIT_AMSTERDAM},
+    types::{
+        Block, EIP2930Transaction, FrameReceipt, GenericTransaction, LegacyTransaction, Receipt,
+        Transaction, TxKind, TxType, bloom_from_logs,
+    },
+};
+use ethrex_crypto::NativeCrypto;
+use ethrex_rlp::encode::RLPEncode;
+use ethrex_vm::{Evm, SimTxConfig, SimulationTxError, TxResult, TxValidationError as Invalid};
+use serde_json::{Value, json};
+use std::{error::Error, slice};
+
+type Failure = Box<dyn Error>;
+
+impl Call {
+    fn rpc_error(&self, code: i32, message: impl ToString) -> Failure {
+        self.send(18, &code.to_be_bytes());
+        message.to_string().into()
+    }
+
+    // Infer the unsigned transaction envelope from call fields. The sender is
+    // supplied separately to execute_tx_simulate and is never recovered.
+    fn unsigned_tx(
+        &self,
+        mut call: GenericTransaction,
+        nonce: u64,
+        gas: u64,
+        priced: bool,
+        access: bool,
+    ) -> Result<Transaction, Failure> {
+        if call.is_frame() {
+            return Ok(Transaction::FrameTransaction(call.to_frame_transaction(
+                self.chain,
+                nonce,
+                U256::zero(),
+            )?));
+        }
+        call.nonce = Some(nonce);
+        call.chain_id = Some(self.chain);
+        call.gas = Some(gas);
+        if call.authorization_list.is_some() {
+            if !call.blob_versioned_hashes.is_empty() {
+                return Err(self.rpc_error(-32602, "authorization list with blobs"));
+            }
+            call.r#type = TxType::EIP7702;
+            Ok(Transaction::EIP7702Transaction(call.try_into()?))
+        } else if !call.blob_versioned_hashes.is_empty() || call.max_fee_per_blob_gas.is_some() {
+            if matches!(call.to, TxKind::Create) {
+                return Err(self.rpc_error(-32602, "blob transaction without recipient"));
+            }
+            call.r#type = TxType::EIP4844;
+            Ok(Transaction::EIP4844Transaction(call.try_into()?))
+        } else if priced && access {
+            Ok(Transaction::EIP2930Transaction(EIP2930Transaction {
+                chain_id: self.chain,
+                nonce,
+                gas_price: call.gas_price,
+                gas_limit: gas,
+                to: call.to,
+                value: call.value,
+                data: call.input,
+                access_list: call
+                    .access_list
+                    .into_iter()
+                    .map(|a| (a.address, a.storage_keys))
+                    .collect(),
+                ..Default::default()
+            }))
+        } else if priced {
+            // A legacy RLP envelope needs a valid recovery byte even when
+            // the simulated signature has r = s = 0 and no recovery occurs.
+            Ok(Transaction::LegacyTransaction(LegacyTransaction {
+                v: U256::from(27),
+                nonce,
+                gas_price: call.gas_price,
+                gas,
+                to: call.to,
+                value: call.value,
+                data: call.input,
+                ..Default::default()
+            }))
+        } else {
+            call.r#type = TxType::EIP1559;
+            Ok(Transaction::EIP1559Transaction(call.try_into()?))
+        }
+    }
+
+    pub(super) fn simulate_block(&self, vm: &mut Evm, mut block: Block) -> Result<(), Failure> {
+        let args: Value =
+            serde_json::from_slice(unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) })?;
+        let calls = args["calls"].as_array().ok_or("expected calls")?;
+        let mut budget = args["budget"].as_u64().ok_or("missing gas budget")?;
+        let validate = args["strict"]
+            .as_bool()
+            .ok_or("missing validation setting")?;
+        // EIP-7708 already emits native transfer events. Additional synthetic
+        // events would duplicate them and contaminate the receipts root.
+        let config = SimTxConfig {
+            validate,
+            trace_transfers: false,
+        };
+        let h = &mut block.header;
+        vm.enable_bal_recording();
+        vm.set_bal_index(0);
+        vm.apply_system_calls(h)?;
+        let mut receipts = Vec::with_capacity(calls.len());
+        let (mut regular, mut state, mut cumulative, mut blob_gas) = (0u64, 0u64, 0u64, 0u64);
+        for (i, input) in calls.iter().enumerate() {
+            vm.set_bal_index(u32::try_from(i + 1)?);
+            let call: GenericTransaction =
+                serde_json::from_value(input.clone()).map_err(|e| self.rpc_error(-32602, e))?;
+            if call.chain_id.is_some_and(|id| id != self.chain) {
+                return Err(self.rpc_error(-32000, "wrong chain id"));
+            }
+            let sender = call.from;
+            let nonce = match call.nonce {
+                Some(n) => n,
+                None => vm.get_account_nonce(sender)?,
+            };
+            // Strict EIP-8037 reservations cap only regular gas. Relaxed calls
+            // may spend their entire allowance on execution.
+            let left = h.gas_limit.saturating_sub(regular);
+            let available = h.gas_limit.saturating_sub(state);
+            let limit = if validate && left >= TX_MAX_GAS_LIMIT_AMSTERDAM {
+                available
+            } else {
+                left.min(available)
+            };
+            let gas = call.gas.unwrap_or(limit);
+            if !call.is_frame() && gas > limit {
+                return Err(self.rpc_error(-38015, "block gas limit reached"));
+            }
+            let tx = self.unsigned_tx(
+                call,
+                nonce,
+                gas.min(budget),
+                input.get("gasPrice").is_some(),
+                input.get("accessList").is_some(),
+            )?;
+            if tx.gas_limit() > limit || tx.gas_limit() > budget {
+                return Err(self.rpc_error(-38015, "frame gas exceeds block or request allowance"));
+            }
+            blob_gas += tx.blob_versioned_hashes().len() as u64 * u64::from(GAS_PER_BLOB);
+            if blob_gas > u64::from(self.maximum) * u64::from(GAS_PER_BLOB) {
+                return Err(self.rpc_error(-38015, "block blob gas limit reached"));
+            }
+            let mut report =
+                match vm.execute_tx_simulate(&tx, h, &mut cumulative, sender, &config) {
+                    Ok(r) => r,
+                    Err(SimulationTxError::Validation(err)) => {
+                        let code = match err {
+                            Invalid::InsufficientAccountFunds => -38014,
+                            Invalid::InsufficientMaxFeePerGas
+                            | Invalid::InsufficientMaxFeePerBlobGas { .. } => -38012,
+                            Invalid::IntrinsicGasTooLow
+                            | Invalid::IntrinsicGasBelowFloorGasCost => -38013,
+                            Invalid::NonceIsMax | Invalid::NonceMismatch { .. } => -32603,
+                            Invalid::GasAllowanceExceeded { .. } => -38015,
+                            _ => -32000,
+                        };
+                        return Err(self.rpc_error(code, err));
+                    }
+                    Err(SimulationTxError::Evm(err)) => return Err(err.into()),
+                };
+            budget = budget.saturating_sub(report.gas_used);
+            regular += report.gas_used.saturating_sub(report.state_gas_used);
+            state += report.state_gas_used;
+            let mut receipt = Receipt::new(
+                tx.tx_type(),
+                report.is_success(),
+                cumulative,
+                std::mem::take(&mut report.logs),
+            );
+            receipt.payer = report.payer_address;
+            receipt.frame_receipts = report.frame_results.take().map(|frames| {
+                frames
+                    .into_iter()
+                    .map(|(status, gas_used, state_gas_used, logs)| FrameReceipt {
+                        status,
+                        gas_used,
+                        state_gas_used,
+                        logs,
+                    })
+                    .collect()
+            });
+            let bloom = bloom_from_logs(&receipt.logs, &NativeCrypto);
+            self.send(5, sender.as_bytes());
+            self.send(6, &receipt.encode_inner_with_precomputed_bloom(bloom));
+            self.send(7, bloom.as_bytes());
+            self.send(15, &tx.encode_canonical_to_vec());
+            self.send(12, &report.output);
+            let mut result = json!({"maxUsedGas":format!("0x{:x}",report.gas_used)});
+            if let TxResult::Revert(error) = report.result {
+                result["error"] = if error.is_revert_opcode() {
+                    json!({"code":3})
+                } else {
+                    json!({"code":-32015,"message":error.to_string()})
+                };
+            }
+            self.send(17, &serde_json::to_vec(&result)?);
+            receipts.push(receipt);
+        }
+        h.gas_used = regular.max(state);
+        h.blob_gas_used = Some(blob_gas);
+        vm.set_bal_index(u32::try_from(calls.len() + 1)?);
+        if let Some(withdrawals) = &block.body.withdrawals {
+            vm.process_withdrawals(withdrawals)?;
+        }
+        for request in vm.extract_requests(&receipts, h)? {
+            self.send(4, &request.encode().0);
+        }
+        self.send(
+            2,
+            &vm.take_bal()
+                .ok_or("missing simulation BAL")?
+                .encode_to_vec(),
+        );
+        let mut totals = [0u8; 24];
+        totals[..8].copy_from_slice(&h.gas_used.to_be_bytes());
+        totals[8..16].copy_from_slice(&blob_gas.to_be_bytes());
+        totals[16..].copy_from_slice(&budget.to_be_bytes());
+        self.send(16, &totals);
+        Ok(())
+    }
+}

@@ -1,4 +1,5 @@
 #include "trace.hpp"
+#include "bogota.hpp"
 #include "orbit_evm.hpp"
 #include "interpreter.hpp"
 #include <test/state/system_contracts.hpp>
@@ -285,8 +286,10 @@ Json Node::simulate_blocks(const Json &args) {
         h.parent_timestamp = parent.timestamp;
         h.timestamp = std::bit_cast<int64_t>(t);
         auto rules = db.chain.at(t);
+#ifndef ETHCPP_BOGOTA
         if (rules.bogota)
             throw RpcError(-32000, "Bogota block simulation unavailable");
+#endif
         h.rev = db.chain.revision(t, h.number);
         h.gas_limit = parent.gas_limit;
         h.coinbase = parent.coinbase;
@@ -322,6 +325,8 @@ Json Node::simulate_blocks(const Json &args) {
                                              field<Address>(w.at("address")), u64(w.at("amount"))});
                 overrides.erase("withdrawals");
             }
+            if (rules.bogota && overrides.contains("blobBaseFee"))
+                throw RpcError(-32000, "Bogota blobBaseFee override unavailable");
             override_block(h, overrides);
             require(uint64_t(h.timestamp) == t && h.number == parent.number + 1,
                     "inconsistent block overrides");
@@ -338,6 +343,8 @@ Json Node::simulate_blocks(const Json &args) {
             for (auto &[key, opts] : overrides.items()) {
                 auto source = fixed<Address>(unhex(key));
                 bool precompile = is_precompile(h.rev, source);
+                if (rules.bogota && (precompile || opts.contains("movePrecompileToAddress")))
+                    throw RpcError(-32000, "Bogota precompile override unavailable");
                 if (opts.contains("movePrecompileToAddress")) {
                     auto to = field<Address>(opts.at("movePrecompileToAddress"));
                     if (!precompile || source == to || overrides.contains(hex_data(to)))
@@ -372,6 +379,48 @@ Json Node::simulate_blocks(const Json &args) {
                             slots.insert(fixed<Bytes32>(unhex(key)));
             }
         }
+        auto finish = [&](bytes senders, Json result) {
+            Json response = h.json();
+            if (trie_log)
+                response["trieLog"] = hex_data(bonsai_log(store, parent, h, reads));
+            response["uncles"] = Json::array();
+            response["size"] = qty(block.encode().size());
+            if (h.rev >= R::SHANGHAI) {
+                auto values = Json::array();
+                for (auto &w : h.withdrawals)
+                    values.push_back({{"address", hex_data(w.recipient)},
+                                      {"index", qty(w.index)},
+                                      {"validatorIndex", qty(w.validator_index)},
+                                      {"amount", qty(w.amount_in_gwei)}});
+                response["withdrawals"] = std::move(values);
+            }
+            auto transactions = Json::array();
+            for (size_t i = 0; i < block.txs.size(); i++) {
+                auto &raw = block.txs[i];
+                transactions.push_back(full ? tx_json(raw, &h, i, senders)
+                                            : Json(hex_data(transaction_id(raw))));
+                for (auto &log : result.at(i).at("logs"))
+                    log["blockHash"] = hex_data(h.hash);
+            }
+            response["transactions"] = std::move(transactions);
+            response["calls"] = std::move(result);
+            auto size = response.dump().size();
+            if (size > bytes_left)
+                throw RpcError(-32000, "simulation exceeds response limit");
+            bytes_left -= size;
+            out.push_back(std::move(response));
+            history.hashes[h.number] = h.hash;
+            parent = h;
+        };
+#ifdef ETHCPP_BOGOTA
+        if (rules.bogota) {
+            auto [senders, result] = simulate_bogota_block(store, history, root, block, rules.blob,
+                                                           row.value("calls", Json::array()), strict,
+                                                           budget, trie_log ? &reads : nullptr);
+            finish(std::move(senders), std::move(result));
+            continue;
+        }
+#endif
         BalBuilder builder;
         auto apply = [&](size_t index, const StateDiff &diff) {
             history.check();
@@ -536,36 +585,7 @@ Json Node::simulate_blocks(const Json &args) {
         h.gas_used = h.gas_limit - std::min(regular, state_left);
         h.withdrawal_root = withdrawal_root(h.withdrawals);
         h.hash = digest(h.encode());
-        Json response = h.json();
-        if (trie_log)
-            response["trieLog"] = hex_data(bonsai_log(store, parent, h, reads));
-        response["uncles"] = Json::array();
-        response["size"] = qty(block.encode().size());
-        if (h.rev >= R::SHANGHAI) {
-            auto values = Json::array();
-            for (auto &w : h.withdrawals)
-                values.push_back({{"address", hex_data(w.recipient)},
-                                  {"index", qty(w.index)},
-                                  {"validatorIndex", qty(w.validator_index)},
-                                  {"amount", qty(w.amount_in_gwei)}});
-            response["withdrawals"] = std::move(values);
-        }
-        auto transactions = Json::array();
-        for (size_t i = 0; i < block.txs.size(); i++) {
-            auto &raw = block.txs[i];
-            transactions.push_back(full ? tx_json(raw, &h, i, senders) : Json(hex_data(digest(raw))));
-            for (auto &log : result.at(i).at("logs"))
-                log["blockHash"] = hex_data(h.hash);
-        }
-        response["transactions"] = std::move(transactions);
-        response["calls"] = std::move(result);
-        auto size = response.dump().size();
-        if (size > bytes_left)
-            throw RpcError(-32000, "simulation exceeds response limit");
-        bytes_left -= size;
-        out.push_back(std::move(response));
-        history.hashes[h.number] = h.hash;
-        parent = h;
+        finish(std::move(senders), std::move(result));
     }
     return out;
 }

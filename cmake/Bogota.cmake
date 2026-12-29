@@ -4,12 +4,15 @@ source_tree(ethrex lambdaClass/ethrex 4ee3793b10c305a519d10958c0822286b0fba4cd d
 set(adapter "${CMAKE_CURRENT_BINARY_DIR}/bogota")
 configure_file(bogota/Cargo.toml.in "${adapter}/Cargo.toml" @ONLY)
 configure_file(bogota/Cargo.lock "${adapter}/Cargo.lock" COPYONLY)
-configure_file(bogota/src/lib.rs "${adapter}/src/lib.rs" COPYONLY)
+foreach(name lib simulate trace)
+    configure_file(bogota/src/${name}.rs "${adapter}/src/${name}.rs" COPYONLY)
+endforeach()
 set(library "${adapter}/target/release/libbogota_vm.a")
 add_custom_command(OUTPUT "${library}"
     COMMAND "${CARGO}" build --locked --release --manifest-path "${adapter}/Cargo.toml"
         --target-dir "${adapter}/target" --jobs 6
     DEPENDS "${adapter}/Cargo.toml" "${adapter}/Cargo.lock" "${adapter}/src/lib.rs"
+            "${adapter}/src/trace.rs" "${adapter}/src/simulate.rs"
     VERBATIM)
 add_custom_target(bogota_vm DEPENDS "${library}")
 add_dependencies(execution bogota_vm)

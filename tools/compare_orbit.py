@@ -1,15 +1,65 @@
 #!/usr/bin/env python3
-"""Compare every import row in two genesis replays through a recorded Orbit head."""
+"""Compare two genesis replays through a recorded Orbit head, optionally against RPC."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
+import time
+
+import orbit
 
 
-def compare(snapshot, first, second):
+def rpc_blocks(snapshot, cache=None):
+    """Use cached finalized RPC captures when available. Query the rest by height."""
+    if snapshot["chainId"] != 708091751 or snapshot["genesis"] != orbit.ANCHOR:
+        raise ValueError("snapshot belongs to a different network")
+    total = snapshot["blocksAfterGenesis"]
+    finalized = int(snapshot["finalized"]["number"], 16)
+    height = 0
+    if cache:
+        while height <= finalized:
+            path = cache / "blocks" / f"{height:06d}.json"
+            if not path.is_file():
+                break
+            yield json.loads(path.read_bytes())
+            height += 1
+    for start in range(height, total + 1, 16):
+        end = min(total + 1, start + 16)
+        calls = [("eth_getBlockByNumber", [hex(n), False]) for n in range(start, end)]
+        yield from orbit.batch(calls)
+        if end <= total:
+            time.sleep(0.35)
+
+
+def verify_block(block, n, block_hash, parent, count, used, root):
+    if (int(block["number"], 16) != n or block["hash"] != block_hash or
+            block["parentHash"] != parent or block["stateRoot"] != root or
+            int(block["gasUsed"], 16) != used or not isinstance(block["transactions"], list) or
+            len(block["transactions"]) != count):
+        raise ValueError(f"RPC mismatch at height {n}")
+
+
+def compare(snapshot, first, second, blocks=None):
     total = snapshot["blocksAfterGenesis"]
     gas = transactions = 0
-    checkpoints = {int(snapshot[tag]["number"], 16): snapshot[tag] for tag in ("safe", "finalized", "latest")}
+    checkpoints = {}
+    parent = snapshot["genesis"]
+    last = 0
+    for tag in ("finalized", "safe", "latest"):
+        row = snapshot[tag]
+        number = int(row["number"], 16)
+        if not last <= number <= total or (number == 0 and row["hash"] != parent):
+            raise ValueError(f"invalid {tag} checkpoint")
+        identity = row["hash"], row["stateRoot"]
+        if checkpoints.setdefault(number, identity) != identity:
+            raise ValueError(f"conflicting checkpoints at {number}")
+        last = number
+    if last != total:
+        raise ValueError("wrong head height")
+    if blocks is not None:
+        genesis = next(blocks, None)
+        if not genesis or int(genesis["number"], 16) != 0 or genesis["hash"] != parent:
+            raise ValueError("RPC genesis mismatch")
     fingerprint = hashlib.sha256()
     for n in range(1, total + 1):
         line = first.readline()
@@ -17,19 +67,25 @@ def compare(snapshot, first, second):
         if len(fields) != 5 or int(fields[0]) != n or fields != second.readline().split():
             raise ValueError(f"missing or mismatched import at height {n}")
         _, block_hash, count, used, root = fields
-        if n in checkpoints and (block_hash != checkpoints[n]["hash"] or root != checkpoints[n]["stateRoot"]):
+        if n in checkpoints and (block_hash, root) != checkpoints[n]:
             raise ValueError(f"checkpoint mismatch at {n}")
+        if blocks is not None:
+            block = next(blocks, None)
+            if not block:
+                raise ValueError(f"missing RPC block at height {n}")
+            verify_block(block, n, block_hash, parent, int(count), int(used), root)
+        parent = block_hash
         fingerprint.update((" ".join(fields) + "\n").encode("ascii"))
         transactions += int(count)
         gas += int(used)
     if gas != snapshot["gasUsed"] or transactions != snapshot["transactions"]:
         raise ValueError("wrong totals")
-    if int(snapshot["latest"]["number"], 16) != total:
-        raise ValueError("wrong head height")
     if snapshot.get("matchingImportRowsSha256", fingerprint.hexdigest()) != fingerprint.hexdigest():
         raise ValueError("import rows differ from the recorded digest")
     print(f"{total} matching blocks, {transactions} transactions, {gas} gas")
     print(f"SHA-256 of matching import rows {fingerprint.hexdigest()}")
+    if blocks is not None:
+        print(f"RPC matched genesis and every block through {total} {parent}")
 
 
 if __name__ == "__main__":
@@ -37,6 +93,11 @@ if __name__ == "__main__":
     p.add_argument("snapshot", type=Path)
     p.add_argument("first", type=Path)
     p.add_argument("second", type=Path)
+    p.add_argument("--check-rpc", action="store_true", help="also compare each height with public Orbit RPC")
+    p.add_argument("--rpc-cache", type=Path, help="reuse finalized captures from tools/orbit.py")
     args = p.parse_args()
+    if args.rpc_cache and not args.check_rpc:
+        p.error("--rpc-cache requires --check-rpc")
+    snapshot = json.loads(args.snapshot.read_bytes())
     with args.first.open() as first, args.second.open() as second:
-        compare(json.loads(args.snapshot.read_bytes()), first, second)
+        compare(snapshot, first, second, rpc_blocks(snapshot, args.rpc_cache) if args.check_rpc else None)

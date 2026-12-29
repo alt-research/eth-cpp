@@ -1,5 +1,8 @@
 //! Synchronous adapter for the pinned Hegotá LEVM. No Rust type crosses the ABI.
 //! All reads use the C++ parent trie. No post-state or BAL is supplied to LEVM.
+mod simulate;
+mod trace;
+
 use ethrex_common::{
     Address, H256, U256,
     types::{
@@ -94,7 +97,9 @@ pub struct Call {
     maximum: u32,
     fraction: u64,
     deposit: [u8; 20],
-    mode: u8, // 0 block, 1 state case, 2 pool prefix, 3 call, 4 gas estimate
+    // Matches Mode in src/bogota.cpp. From zero: block, state case, pool
+    // prefix, call, estimate, trace, replay prefix, simulation, access list.
+    mode: u8,
     rpc: *const u8,
     rpc_len: usize,
 }
@@ -128,6 +133,25 @@ impl Call {
         };
         let mut vm = Evm::new_for_l1(parent, Arc::new(NativeCrypto));
         let block = Block::decode(raw)?;
+        if self.mode == 5 {
+            return self.trace(&mut vm, &block);
+        }
+        if self.mode == 8 {
+            use serde_json::json;
+            let input = unsafe { slice::from_raw_parts(self.rpc, self.rpc_len) };
+            let tx = serde_json::from_slice(input)?;
+            let (gas, entries, error) = vm.create_access_list(&tx, &block.header)?;
+            let list: Vec<_> = entries
+                .into_iter()
+                .map(|(address, storage)| json!({"address":address, "storageKeys":storage}))
+                .collect();
+            let mut result = json!({"accessList":list,"gasUsed":format!("0x{gas:x}")});
+            if let Some(msg) = error {
+                result["error"] = msg.into();
+            }
+            self.send(14, &serde_json::to_vec(&result)?);
+            return Ok(());
+        }
         if self.mode == 3 || self.mode == 4 {
             use ethrex_vm::{ExecutionResult, backends::ExecutionGasCap};
             let cap = if self.mode == 3 {
@@ -184,7 +208,11 @@ impl Call {
                 blobs.extend_from_slice(blob.as_bytes())
             }
         }
-        if self.mode == 1 {
+        if self.mode == 7 {
+            self.simulate_block(&mut vm, block)?;
+        } else if self.mode == 6 {
+            vm.rerun_block(&block, Some(block.body.transactions.len()))?;
+        } else if self.mode == 1 {
             if block.body.transactions.len() != 1 {
                 return Err("state test needs one transaction".into());
             }
@@ -200,9 +228,12 @@ impl Call {
             let bal = bal.ok_or("LEVM did not produce a BAL")?;
             ethrex_common::validate_block_access_list_size(&block.header, &config, &bal)?;
             // EIP-7805 needs both gas dimensions, before transaction refunds.
-            let (regular, state) = result.tx_gas_breakdowns.iter().fold((0u64, 0u64), |(r, s), tx| {
-                (r + tx.regular_gas_used, s + tx.state_gas_used)
-            });
+            let (regular, state) = result
+                .tx_gas_breakdowns
+                .iter()
+                .fold((0u64, 0u64), |(r, s), tx| {
+                    (r + tx.regular_gas_used, s + tx.state_gas_used)
+                });
             let mut gas = [0u8; 24];
             gas[..8].copy_from_slice(&result.block_gas_used.to_be_bytes());
             gas[8..16].copy_from_slice(&regular.to_be_bytes());

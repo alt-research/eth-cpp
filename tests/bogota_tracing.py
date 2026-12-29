@@ -1,0 +1,205 @@
+"""Trace an Engine-imported Bogota block using the pinned LEVM backend."""
+import argparse
+import json
+from pathlib import Path
+import re
+import tempfile
+
+from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, TO, ZERO, fc, start
+from inclusion import attrs, build, genesis, payload
+
+
+def install(rpc, parent, attributes):
+    block = build(rpc, parent, attributes)
+    status = payload(rpc, block, attributes["inclusionListTransactions"])
+    assert status["status"] == "VALID" and status["inclusionListSatisfied"], status
+    head = block["executionPayload"]["blockHash"]
+    assert rpc("engine_forkchoiceUpdatedV5", fc(head), None)["payloadStatus"]["status"] == "VALID"
+    return rpc("eth_getBlockByHash", head, False)
+
+
+def test_calls(rpc):
+    parent = rpc("eth_getBlockByNumber", "latest", False)
+    block = install(rpc, parent["hash"], attrs(1, [raw for _, raw in LOG_CALLS]))
+    txs = block["transactions"]
+    assert len(txs) == 2
+    with_logs = dict(tracer="callTracer", tracerConfig={"withLog": True})
+    diff = dict(tracer="prestateTracer", tracerConfig={"diffMode": True})
+    for options in [with_logs, {}, diff, {"tracer": "flatCallTracer"}, {"tracer": "4byteTracer"}]:
+        full = rpc("debug_traceBlockByHash", block["hash"], options)
+        assert rpc("debug_traceBlockByNumber", "latest", options) == full
+        for i, tx in enumerate(txs):
+            trace = rpc("debug_traceTransaction", tx, options)
+            assert full[i] == {"txHash": tx, "result": trace}, (full[i], trace)
+            if options == with_logs:
+                assert [log["index"] for log in trace["logs"]] == [2 * i, 2 * i + 1]
+                assert trace["gasUsed"] == rpc("eth_getTransactionReceipt", tx)["gasUsed"]
+                assert "regularGasUsed" in trace and "stateGasUsed" in trace
+            if not options:
+                assert [row["op"] for row in trace["structLogs"]].count("LOG1") == 2
+                assert trace["gas"] == int(rpc("eth_getTransactionReceipt", tx)["gasUsed"], 16)
+
+    call = {"from": SENDER, "to": LOG_CONTRACT, "input": "0x01234567ffee"}
+    opts = {"stateOverrides": {LOG_CONTRACT: {"code": "0x602a5f5260205ff3"}}}
+    def check(**options):
+        return rpc("debug_traceCall", call, "latest", dict(opts, **options))
+
+    assert check(tracer="4byteTracer") == {"0x01234567-2": 1}
+    assert check(tracer="callTracer")["output"] == "0x" + "00" * 31 + "2a"
+    steps = check(limit=2, disableStack=True)["structLogs"]
+    assert len(steps) == 2 and all("stack" not in row for row in steps), steps
+    assert check(enableMemory=True)["structLogs"][-1]["memory"]
+    assert check(tracer="callTracer", blockOverrides={"gasLimit": "0x10000"})["gas"] == "0x10000"
+    costly = dict(enableMemory=True, stateOverrides={LOG_CONTRACT: dict(code="0x" + "5f50" * 40)})
+    rpc("debug_traceCall", call, "latest", costly, error=-32000)
+    limited = rpc("debug_traceCall", call, "latest", dict(costly, limit=32))
+    assert len(limited["structLogs"]) == 32
+    before = check(txIndex="0x1", **diff)
+    assert before["post"][SENDER]["nonce"] == 1
+    assert check(**diff)["post"][SENDER]["nonce"] == 2
+    assert check(tracer="prestateTracer", tracerConfig={"disableCode": True})[LOG_CONTRACT].get("code") is None
+    rpc("debug_traceCall", call, "latest", dict(txIndex="0x2"), error=-32000)
+    rpc("debug_traceCall", call, "latest", dict(blockOverrides={"blobBaseFee": "0x1"}), error=-32000)
+    rpc("debug_traceCall", call, "latest", dict(blockOverrides={"time": "0x1"}), error=-32000)
+    rpc("debug_traceCall", call, "latest", dict(tracer="unknown"), error=-32000)
+    rpc("debug_traceCall", call, "latest",
+        dict(stateOverrides={"0x" + "00" * 19 + "04": {"code": "0x00"}}), error=-32000)
+    assert rpc("eth_getBlockByNumber", "latest", False) == block
+    assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x1"
+
+
+def test_simulation(rpc):
+    # Re-execute the two signed log transactions as calls at the fork
+    # boundary. Their unsigned envelopes have different transaction hashes.
+    actual = rpc("eth_getBlockByNumber", "latest", True)
+    calls = [{k: tx[k] for k in ("from", "to", "gas", "gasPrice", "nonce", "input")}
+             for tx in actual["transactions"]]
+    spec = dict(calls=calls, blockOverrides={"feeRecipient": TO})
+    opts = dict(blockStateCalls=[spec], validation=True, returnFullTransactions=True)
+    replay = rpc("eth_simulateV1", opts, "earliest")[0]
+    for field in ("stateRoot", "receiptsRoot", "requestsHash", "blockAccessListHash",
+                  "gasUsed", "logsBloom"):
+        assert replay[field] == actual[field], (field, replay[field], actual[field])
+    assert [tx["type"] for tx in replay["transactions"]] == ["0x0", "0x0"]
+    logs = [log for result in replay["calls"] for log in result["logs"]]
+    assert [log["logIndex"] for log in logs] == ["0x0", "0x1", "0x2", "0x3"]
+
+    # Increment and return slot zero twice. The second call sees the first
+    # block's write, and BLOCKHASH sees its computed header. A reverted call
+    # in between still consumes a nonce but contributes no write.
+    counter = "0x60015f54015f555f545f5260205ff3"
+    call = {"from": SENDER, "to": LOG_CONTRACT}
+    first = dict(calls=[call, dict(call, to="0x" + "0a" * 20)],
+                 stateOverrides={LOG_CONTRACT: {"code": counter}})
+    second = dict(calls=[call, dict(call, to=HASH_CONTRACT, input="0x" + "00" * 31 + "02")])
+    options = dict(blockStateCalls=[first, second], returnFullTransactions=True, returnTrieLog=True)
+    one, two = rpc("eth_simulateV1", options, "latest")
+    assert int(one["calls"][0]["returnData"], 16) == 1
+    assert one["calls"][1]["error"]["code"] == 3 and not one["calls"][1]["logs"]
+    assert int(two["calls"][0]["returnData"], 16) == 2
+    assert two["calls"][1]["returnData"] == one["hash"] == two["parentHash"]
+    assert int(two["transactions"][0]["nonce"], 16) == 3
+    assert one["hash"][2:] in one["trieLog"]
+    assert rpc("eth_getBlockByNumber", "latest", True) == actual
+    assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x1"
+    assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x0", "latest") == ZERO
+    stored = dict(call, to="0x" + "09" * 20)
+    access = rpc("eth_createAccessList", stored, "latest")
+    assert dict(address=stored["to"], storageKeys=[ZERO]) in access["accessList"]
+    assert int(access["gasUsed"], 16) > 0
+
+    def invalid(call, error, strict=False):
+        opts = dict(blockStateCalls=[dict(calls=[call])], validation=strict)
+        rpc("eth_simulateV1", opts, "latest", error=error)
+
+    invalid(dict(call, gas="0x1"), -38013)
+    invalid(dict(call, gas="0xffffffff"), -38015)
+    invalid(dict(call, chainId="0x7a68"), -32000)
+    invalid(call, -38012, True)
+    invalid(dict(call, authorizationList=[dict(authority=SENDER)]), -32602)
+    rpc("eth_simulateV1", dict(blockStateCalls=[dict(blockOverrides=dict(blobBaseFee="0x1"))]),
+        "latest", error=-32000)
+
+
+def test_frame(root, binary, source):
+    # Read the original signed EIP-8141 frame and devnet-1 genesis directly.
+    fixtures = source / "bin/client/tests"
+    rust = (fixtures / "engine.rs").read_text()
+    def constant(key):
+        raw = re.search(r'const ' + key + r': &str = "([^"]+)";', rust)[1]
+        return "".join(raw.replace("\\", "").split())
+
+    initial = json.loads((fixtures / "genesis-1.json").read_text())
+    with start(root, binary, initial) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        for slot in range(1, 5):
+            a = attrs(slot, [])
+            a.update(timestamp=hex(int(initial["timestamp"], 16) + 12 * slot),
+                     targetGasLimit=initial["gasLimit"])
+            if int(a["timestamp"], 16) < initial["config"]["bogotaTime"]:
+                del a["inclusionListTransactions"]
+                choice = rpc("engine_forkchoiceUpdatedV4", fc(parent), a)
+                block = rpc("engine_getPayloadV6", choice["payloadId"])
+                status = rpc("engine_newPayloadV5", block["executionPayload"], [], ZERO,
+                             block["executionRequests"])
+                assert status["status"] == "VALID"
+                parent = block["executionPayload"]["blockHash"]
+            else:
+                if slot == 4:
+                    tx_id = rpc("eth_sendRawTransaction", constant("KEY_REQUEST"))
+                    assert tx_id == constant("KEY_REQUEST_HASH")
+                block = install(rpc, parent, a)
+                parent = block["hash"]
+
+        assert block["transactions"] == [tx_id]
+        receipt = rpc("eth_getTransactionReceipt", tx_id)
+        tx = rpc("eth_getTransactionByHash", tx_id)
+        call = {key: tx[key] for key in
+                ["type", "nonce", "from", "gas", "frames", "maxFee", "maxPriorityFeePerGas"]}
+        for opts in [dict(tracer="callTracer", tracerConfig={"withLog": True}), {},
+                     dict(tracer="prestateTracer", tracerConfig={"diffMode": True})]:
+            trace = rpc("debug_traceTransaction", tx_id, opts)
+            assert rpc("debug_traceBlockByHash", parent, opts) == [{"txHash": tx_id, "result": trace}]
+            simulated = rpc("debug_traceCall", call, "latest", dict(opts, txIndex="0x0"))
+            assert simulated == trace
+            if opts.get("tracer") == "callTracer":
+                assert trace["gasUsed"] == receipt["gasUsed"] != "0x0"
+                assert trace["logs"][0]["address"] == "0x8874c93c00294137fc7f76089058d1cdf40a8483"
+            if not opts:
+                assert not trace["failed"] and trace["structLogs"]
+                assert trace["gas"] == int(receipt["gasUsed"], 16)
+        assert rpc("eth_call", call, "0x3") == "0x"
+        assert rpc("eth_estimateGas", call, "0x3") == tx["gas"]
+        access = rpc("eth_createAccessList", call, "0x3")
+        assert any(entry["address"] == "0x8874c93c00294137fc7f76089058d1cdf40a8483"
+                   and entry["storageKeys"] for entry in access["accessList"])
+
+        # Unlike a legacy transaction, this reproduces the signed wire
+        # envelope, so every header commitment must agree with the import.
+        step = dict(calls=[call], blockOverrides=dict(feeRecipient=TO))
+        plan = dict(blockStateCalls=[step], validation=True, returnFullTransactions=True)
+        simulated = rpc("eth_simulateV1", plan, "0x3")[0]
+        actual = rpc("eth_getBlockByHash", parent, True)
+        result, = simulated.pop("calls")
+        assert simulated == actual
+        assert result["gasUsed"] == receipt["gasUsed"]
+        assert result["logs"] == receipt["logs"]
+        assert simulated["transactions"][0]["hash"] == tx_id
+        assert rpc("eth_simulateV1", dict(plan, returnFullTransactions=False),
+                   "0x3")[0]["transactions"] == [tx_id]
+        print("Bogota EIP-8141 KEY_REQUEST", tx_id, "gas", receipt["gasUsed"], "block", parent)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary")
+    parser.add_argument("--rattle", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as root, start(Path(root), args.binary, genesis()) as rpc:
+        test_calls(rpc)
+        print("Bogota block, transaction, call, overrides and transaction index passed")
+        test_simulation(rpc)
+        print("Bogota fork boundary, access lists and multi-block simulations passed")
+    if args.rattle:
+        with tempfile.TemporaryDirectory() as root:
+            test_frame(Path(root), args.binary, args.rattle)

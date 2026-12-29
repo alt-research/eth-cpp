@@ -3,8 +3,9 @@
 The authenticated JSON-RPC endpoint supports `debug_traceCall`, `debug_traceTransaction`,
 `debug_traceBlockByHash` and `debug_traceBlockByNumber`. The default trace contains
 opcode steps. Named tracers include `callTracer`, `flatCallTracer`,
-`prestateTracer` and `4byteTracer`. Tracing and `eth_simulateV1` currently stop at
-the Bogota fork. Historical queries require the corresponding state.
+`prestateTracer` and `4byteTracer`. Historical queries require the corresponding
+state. From Bogota onward, build with `-DBOGOTA=ON` to use the pinned Ethrex LEVM
+backend for traces and simulations.
 
 ## Choosing a transaction boundary
 
@@ -50,8 +51,9 @@ selected block's hash.
 * `returnTrieLog: true` adds a Besu Bonsai RLP trie log for each simulated
   block. It records account, bytecode and accessed storage changes across the
   block, including state overrides. It is a simulation diagnostic.
-* EIP-7702 authorization entries accept `yParity` or `v`. For `eth_simulateV1`
-  alone, a caller can supply `authority` in place of the signature fields.
+* Before Bogota, EIP-7702 authorization entries accept `yParity` or `v`.
+  For `eth_simulateV1` alone, a caller can supply `authority` in place of the
+  signature fields.
   The address is scoped to the exact authorization in that simulated
   transaction. Chain ID, nonce and delegation checks still apply. The
   simulated wire hash uses Besu's placeholder signature. Normal transactions
@@ -59,6 +61,44 @@ selected block's hash.
 * A `difficulty` block override is valid only before the Merge. The EVM sees
   the override through DIFFICULTY while the header keeps its independent
   mix hash.
+
+## Bogota execution
+
+The [trace adapter](../bogota/src/trace.rs) runs system calls and preceding
+transactions on the selected block's parent trie. `debug_traceCall` uses the
+selected state or the requested transaction boundary. It applies overrides
+to an isolated view. The C++ client converts LEVM call frames to flat traces
+or selector counts when requested.
+
+EIP-8141 frame transactions use their protocol identifier throughout. The
+pinned LEVM frame path skips the ordinary top-level trace gas finalizer.
+For opcode and call traces the adapter runs an additional isolated execution
+through the last requested frame transaction to obtain its actual gas spent
+and execution status. This adds work on blocks containing frame transactions.
+`eth_createAccessList` reports the storage touched by a frame call. A frame
+transaction itself has no EIP-2930 field for this list.
+
+The [simulation adapter](../bogota/src/simulate.rs) handles `eth_simulateV1`
+one block at a time. It executes the start-of-block system calls, assigns
+nonces against the evolving state, tracks regular and state gas, processes
+withdrawals, extracts execution requests and records a block access list.
+The C++ caller computes the resulting roots and makes them available to
+subsequent simulated blocks. The canonical database stays unchanged.
+
+Current limits apply to the Bogota path.
+
+* Each opcode trace can retain up to 4,096 steps, or 64 with memory or return
+  data capture. An explicit smaller `limit` requests a prefix. Otherwise
+  exceeding the cap returns an error. LEVM trace data shares a 32 MiB
+  serialization allowance across all transactions in a request.
+* Precompile relocation and overrides, direct `blobBaseFee` overrides and
+  unsigned `authority` entries in block simulations are unsupported.
+  A trace timestamp override cannot cross the Bogota activation. Use a
+  simulated block to execute across the fork boundary.
+* The simulator uses zeroed signature scalars for ordinary call envelopes.
+  Legacy envelopes use `v = 27` so their RLP remains decodable. Their hashes
+  differ from signed transactions. Supplying all the original fields of
+  a frame transaction can reproduce its exact hash.
 
 ## Compatibility settings
 
@@ -93,6 +133,19 @@ bash tools/rpc-spec/run.sh build/eth-cpp
 ETHCPP_LEGACY_LOGS=1 ETHCPP_RLPX="$PWD/.cache/rpc-spec/eth-rlpx" \
   .cache/rpc-spec/check build/eth-cpp .cache/rpc-spec/refs-openrpc.json \
   .cache/refs/reth/crates/rpc/rpc-e2e-tests/testdata/rpc-compat
+```
+
+For Bogota, configure the build with `-DBOGOTA=ON`. The standard test
+imports a two-transaction block across the fork boundary and compares the
+state, receipt, request and block access list commitments with simulation.
+The optional eth-rattle check reads its original `KEY_REQUEST` and
+`genesis-1.json`, imports four blocks, and reproduces block four from block
+three with `eth_simulateV1`. It checks the full block, transaction identifiers,
+logs and gas, plus frame calls, gas estimation and access lists.
+
+```sh
+ctest --test-dir build -R '^bogota-tracing$' --output-on-failure
+python3 tests/bogota_tracing.py build/eth-cpp --rattle .cache/refs/eth-rattle
 ```
 
 The Besu block-building adapter follows the

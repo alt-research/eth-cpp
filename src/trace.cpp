@@ -1,5 +1,6 @@
 #include <test/state/system_contracts.hpp>
 #include "trace.hpp"
+#include "bogota.hpp"
 #include <test/state/precompiles.hpp>
 #include "interpreter.hpp"
 #include <evmone/execution_state.hpp>
@@ -691,8 +692,6 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     if (!h.number)
         throw RpcError(-32000, "genesis is not traceable");
     auto rules = db.chain.at(h.timestamp);
-    if (rules.bogota)
-        throw RpcError(-32000, "Bogota tracing unavailable");
     auto parent = db.header(h.parent_hash);
     h.parent_timestamp = parent.timestamp;
     if (h.excess_blob_gas)
@@ -706,6 +705,16 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     if (one)
         while (start < block.txs.size() && transaction_id(block.txs[start]) != wanted_tx)
             ++start;
+    if (rules.bogota) {
+#ifdef ETHCPP_BOGOTA
+        if (one && start == block.txs.size())
+            throw RpcError(-32000, "transaction not found");
+        return trace_bogota(store, history, parent.state_root, block, rules.blob, opts, nullptr,
+                            one ? std::optional{start} : std::nullopt);
+#else
+        throw RpcError(-32000, "Bogota tracing unavailable");
+#endif
+    }
     auto prior_logs = replay_prefix(world, h, history, rules.blob, std::span{block.txs}.first(start));
     auto results = Json::array();
     size_t budget = 32u << 20;

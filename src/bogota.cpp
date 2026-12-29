@@ -1,12 +1,25 @@
 #include "bogota.hpp"
 #include "node.hpp"
+#include "trace.hpp"
+#include <bit>
+#include <test/state/precompiles.hpp>
 #include <test/state/state_diff.hpp>
 
 namespace eth {
 namespace {
 // All input slices are borrowed for one call. A failed storage read, panic, or
 // adapter protocol error is a local failure, never an invalid-block verdict.
-enum class Mode : uint8_t { Block, StateTest, Pool, Call, Estimate };
+enum class Mode : uint8_t {
+    Block,
+    StateTest,
+    Pool,
+    Call,
+    Estimate,
+    Trace,
+    Prefix,
+    Simulate,
+    AccessList
+};
 struct Call {
     void *context;
     ptrdiff_t (*read)(void *, uint32_t, const uint8_t *, size_t, uint8_t *, size_t);
@@ -33,6 +46,11 @@ struct Context {
     std::exception_ptr failure;
     std::string error;
     std::optional<bytes> output;
+    Json traces;
+    Block *simulation = nullptr;
+    AccessRecorder *reads = nullptr;
+    uint64_t remaining = UINT64_MAX;
+    int rpc_code = -32000;
     bool revert = false;
     std::optional<Hash> expected_code;
     uint64_t gas = 0;
@@ -43,8 +61,14 @@ struct Context {
     bytes read(uint32_t kind, View key) {
         switch (kind) {
         case 0:
+            if (reads)
+                reads->note(fixed<Address>(key));
             return lookup(store, root, path_of(fixed<Address>(key)));
         case 1: {
+            if (reads) {
+                auto slot = fixed<Bytes32>(key.substr(20));
+                reads->note(fixed<Address>(key.substr(0, 20)), &slot);
+            }
             auto value =
                 world.get_storage(fixed<Address>(key.substr(0, 20)), fixed<Bytes32>(key.substr(20)));
             world.check();
@@ -82,6 +106,8 @@ struct Context {
         finish_code();
         require(v.size() >= 21, "short account update");
         auto addr = fixed<Address>(v.substr(0, 20));
+        if (reads)
+            reads->note(addr);
         auto flags = v[20];
         v.remove_prefix(21);
         if (flags & 3)
@@ -114,6 +140,8 @@ struct Context {
             require(v.size() >= 64, "short slot update");
             m.modified_storage.emplace_back(fixed<Bytes32>(v.substr(0, 32)),
                                             fixed<Bytes32>(v.substr(32, 32)));
+            if (reads)
+                reads->note(addr, &m.modified_storage.back().first);
             v.remove_prefix(64);
         }
     }
@@ -167,13 +195,44 @@ struct Context {
                 throw Missing("orphan code update");
             updates.modified_accounts.back().code = bytes{data};
             break;
-        default:
-            throw Missing("unknown LEVM output");
         case 12:
         case 13:
             output = bytes{data};
             revert = kind == 13;
             break;
+        case 14:
+            traces.push_back(Json::parse(data.begin(), data.end()));
+            break;
+        case 15:
+            require(simulation && !data.empty(), "orphan simulated transaction");
+            simulation->txs.emplace_back(data);
+            break;
+        case 16:
+            require(simulation && data.size() == 24, "LEVM simulation totals");
+            simulation->h.gas_used = intx::be::unsafe::load<uint64_t>(data.data());
+            simulation->h.blob_gas_used = intx::be::unsafe::load<uint64_t>(data.data() + 8);
+            remaining = intx::be::unsafe::load<uint64_t>(data.data() + 16);
+            break;
+        case 17: {
+            require(simulation && output, "orphan simulation result");
+            auto entry = Json::parse(data.begin(), data.end());
+            bool ok = !entry.contains("error");
+            entry["status"] = ok ? "0x1" : "0x0";
+            entry["returnData"] = ok ? hex_data(*output) : "0x";
+            if (!ok && entry.at("error").at("code") == 3) {
+                entry["error"]["data"] = hex_data(*output);
+                entry["error"]["message"] = revert_reason(*output);
+            }
+            traces.push_back(std::move(entry));
+            output.reset();
+            break;
+        }
+        case 18:
+            require(simulation && data.size() == 4, "LEVM simulation error code");
+            rpc_code = std::bit_cast<int32_t>(intx::be::unsafe::load<uint32_t>(data.data()));
+            break;
+        default:
+            throw Missing("unknown LEVM output");
         }
     }
     void run(const Block &b, const BlobParams &bp, Mode mode = Mode::Block, std::string_view rpc = {}) {
@@ -223,6 +282,29 @@ struct Context {
         world.apply(updates);
     }
 };
+// Apply the same selector counting and precompile options as the native tracer.
+void visit_calls(Json &node, Revision revision, Json *selectors) {
+    auto precompile = [&](const Json &frame) {
+        return frame.contains("to") && is_precompile(revision, field<Address>(frame.at("to")));
+    };
+    if (selectors && !precompile(node)) {
+        auto type = str(node.at("type"));
+        const auto &input = node.at("input").get_ref<const std::string &>();
+        if (!type.starts_with("CREATE") && input.size() >= 10) {
+            auto key = input.substr(0, 10) + "-" + std::to_string((input.size() - 10) / 2);
+            (*selectors)[key] = selectors->value(key, 0) + 1;
+        }
+    }
+    if (!node.contains("calls"))
+        return;
+    auto &children = node.at("calls").get_ref<Json::array_t &>();
+    if (!selectors)
+        std::erase_if(children, precompile);
+    for (auto &child : children)
+        visit_calls(child, revision, selectors);
+    if (children.empty())
+        node.erase("calls");
+}
 } // namespace
 
 static_assert(offsetof(FrameInfo, price) == 52 && offsetof(FrameInfo, chain) == 88 &&
@@ -239,6 +321,22 @@ FrameInfo frame_info(View raw, const Header *h, bool admission) {
         throw Missing("frame decoder internal failure");
     require(!status, "invalid frame transaction");
     return info;
+}
+Json access_bogota(Store &store, History &history, const Header &h, const BlobParams &bp,
+                   const Json &input) {
+    Block block;
+    block.h = h;
+    Context ctx(store, history, h.state_root);
+    try {
+        ctx.run(block, bp, Mode::AccessList, input.dump());
+    } catch (const Invalid &e) {
+        history.check();
+        throw RpcError(-32000, e.what());
+    }
+    history.check();
+    if (ctx.traces.size() != 1)
+        throw Missing("no LEVM access list");
+    return std::move(ctx.traces.front());
 }
 std::optional<bytes> simulate_bogota(Store &store, History &history, const Header &h,
                                      const BlobParams &bp, const Json &call, bool estimate,
@@ -263,6 +361,152 @@ std::optional<bytes> simulate_bogota(Store &store, History &history, const Heade
         return {};
     }
     return std::move(ctx.output);
+}
+std::pair<bytes, Json> simulate_bogota_block(Store &store, History &history, const Hash &root,
+                                             Block &block, const BlobParams &bp, Json calls,
+                                             bool strict, uint64_t &budget, AccessRecorder *reads) {
+    require(calls.is_array(), "expected calls");
+    for (auto &call : calls) {
+        require(call.is_object(), "expected call");
+        if (!call.contains("to"))
+            call["to"] = nullptr;
+        if (call.contains("input") && call.contains("data")) {
+            require(call.at("input") == call.at("data"), "ambiguous call input");
+            call.erase("data");
+        }
+        require(!call.contains("gasPrice") ||
+                    (!call.contains("maxFeePerGas") && !call.contains("maxPriorityFeePerGas")),
+                "ambiguous gas price");
+        if (call.contains("authorizationList"))
+            for (auto &auth : call.at("authorizationList"))
+                if (auth.contains("authority"))
+                    throw RpcError(-32602, "Bogota simulation requires signed authorizations");
+    }
+    Context ctx(store, history, root);
+    ctx.simulation = &block;
+    ctx.reads = reads;
+    ctx.traces = Json::array();
+    auto count = calls.size();
+    Json args = {{"calls", std::move(calls)}, {"budget", budget}, {"strict", strict}};
+    try {
+        ctx.run(block, bp, Mode::Simulate, args.dump());
+    } catch (const Invalid &e) {
+        history.check();
+        throw RpcError(ctx.rpc_code, e.what());
+    }
+    history.check();
+    auto &out = ctx.out;
+    if (ctx.traces.size() != count || block.txs.size() != count || out.receipts.size() != count ||
+        out.senders.size() != 20 * count || out.bal.empty() || ctx.remaining > budget)
+        throw Missing("incomplete LEVM simulation");
+    budget = ctx.remaining;
+    auto &h = block.h;
+    h.tx_root = ordered_root(block.txs);
+    h.withdrawal_root = withdrawal_root(h.withdrawals);
+    h.receipt_root = ordered_root(out.receipts);
+    h.bloom = ctx.bloom;
+    h.bal = digest(out.bal);
+    h.requests = calculate_requests_hash(out.requests);
+    h.state_root = ctx.world.commit();
+    h.hash = digest(h.encode());
+    bytes raw;
+    for (const auto &receipt : out.receipts) {
+        if (receipt.empty())
+            throw Missing("empty LEVM receipt");
+        if (receipt.front() < 0x80)
+            raw += rlp::encode(receipt);
+        else
+            raw += receipt;
+    }
+    auto events = receipt_list(block, list(raw), out.senders);
+    for (size_t i = 0; i < count; ++i) {
+        auto &entry = ctx.traces[i];
+        entry["logs"] = std::move(events[i].at("logs"));
+        entry["gasUsed"] = events[i].at("gasUsed");
+    }
+    return {std::move(out.senders), std::move(ctx.traces)};
+}
+
+void replay_bogota_prefix(Store &store, const Hash &root, World &world, History &history, Block &block,
+                          size_t count, const BlobParams &bp) {
+    block.txs.resize(count);
+    Context ctx(store, history, root);
+    ctx.run(block, bp, Mode::Prefix);
+    history.check();
+    world.apply(ctx.updates);
+}
+
+Json trace_bogota(Store &store, History &history, const Hash &root, const Block &block,
+                  const BlobParams &bp, const Json &opts, const Json *call,
+                  std::optional<size_t> index) {
+    require(opts.is_object(), "expected trace options");
+    auto tracer = opts.value("tracer", "");
+    auto config = opts.value("tracerConfig", Json::object());
+    require(config.is_object(), "expected tracer config");
+    for (auto name : {"onlyTopCall", "withLog", "includeEmpty", "diffMode", "disableStorage",
+                      "disableCode", "includePrecompiles", "convertParityErrors"})
+        if (config.contains(name))
+            require(config.at(name).is_boolean(), "expected boolean tracer option");
+    Json args = {{"options", opts}};
+    for (auto name : {"stateOverrides", "blockOverrides", "txIndex"})
+        args["options"].erase(name);
+    if (tracer == "flatCallTracer" || tracer == "4byteTracer") {
+        args["options"]["tracer"] = "callTracer";
+        args["options"]["tracerConfig"] = Json::object();
+    } else if (tracer == "prestateTracer") {
+        require(!config.value("diffMode", false) || !config.value("includeEmpty", false),
+                "cannot use diffMode with includeEmpty");
+    } else if (tracer != "callTracer" && !tracer.empty())
+        throw RpcError(-32000, "unsupported Bogota tracer");
+    if (call)
+        args["call"] = *call;
+    if (index)
+        args["index"] = *index;
+    Context ctx(store, history, root);
+    try {
+        ctx.traces = Json::array();
+        ctx.run(block, bp, Mode::Trace, args.dump());
+    } catch (const Invalid &e) {
+        history.check();
+        throw RpcError(-32000, e.what());
+    }
+    history.check();
+    if (ctx.traces.size() != (call || index ? 1 : block.txs.size()))
+        throw Missing("incomplete LEVM traces");
+    for (size_t i = 0; i < ctx.traces.size(); ++i) {
+        auto &item = ctx.traces[i];
+        auto id = call ? Hash{} : transaction_id(block.txs[index.value_or(i)]);
+        if (tracer == "4byteTracer") {
+            auto selectors = Json::object();
+            visit_calls(item, block.h.rev, &selectors);
+            item = std::move(selectors);
+        } else if (tracer == "callTracer" && !config.value("includePrecompiles", true))
+            visit_calls(item, block.h.rev, nullptr);
+        else if (tracer == "flatCallTracer")
+            item = flat_trace(block.h, id, index.value_or(i), item, config);
+        if (tracer.empty() && opts.value("disableStack", false))
+            for (auto &step : item.at("structLogs"))
+                step.erase("stack");
+        if (tracer == "prestateTracer") {
+            auto filter = [&](Json &map) {
+                for (auto &account : map) {
+                    if (config.value("disableCode", false))
+                        account.erase("code");
+                    if (config.value("disableStorage", false))
+                        account.erase("storage");
+                }
+            };
+            if (config.value("diffMode", false)) {
+                filter(item.at("pre"));
+                filter(item.at("post"));
+            } else
+                filter(item);
+        }
+        if (call || index)
+            return std::move(item);
+        item = Json{{"txHash", hex_data(id)}, {"result", std::move(item)}};
+    }
+    return std::move(ctx.traces);
 }
 void validate_frame(Store &store, History &history, const Header &h, const BlobParams &bp,
                     const bytes &raw) {
