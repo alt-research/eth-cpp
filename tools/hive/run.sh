@@ -28,22 +28,38 @@ sha256sum clients/"$name"/rootfs/{eth-cpp,eth-rlpx,hive-launch} >>pins.txt
 # of the same tag can fail with AlreadyExists. Serialize image setup while
 # the simulators themselves run concurrently.
 exec 9>"$root/images.lock"
+sync_clients=$name
+if [[ -n ${HIVE_SYNC_CLIENTS:-} ]]; then
+    if [[ ! $HIVE_SYNC_CLIENTS =~ ^[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*$ ]]; then
+        echo 'HIVE_SYNC_CLIENTS expects comma-separated Hive client names' >&2
+        exit 2
+    fi
+    IFS=, read -ra requested <<<"$HIVE_SYNC_CLIENTS"
+    for extra in "${requested[@]}"; do
+        if [[ ! -e clients/$extra/hive.yaml || ,$sync_clients, == *",$extra,"* ]]; then
+            echo "Unknown or duplicate Hive client $extra" >&2
+            exit 2
+        fi
+        sync_clients+=",$extra"
+    done
+fi
 pids=()
 suites=()
 for suite in "$@"; do
+    selected=$name
     workers=${HIVE_WORKERS:-4}
     args=()
     case "$suite" in
         rpc-compat) sim=$suite; args+=(--sim.buildarg "branch=$api") ;;
         graphql) sim=$suite; workers=1 ;;
-        sync|snapsync) sim=sync; args+=(--sim.limit "^$suite$") ;;
+        sync|snapsync) sim=sync; selected=$sync_clients; args+=(--sim.limit "^$suite$") ;;
         engine-api|engine-auth|engine-exchange-capabilities|engine-withdrawals|engine-cancun)
             sim=engine
             args+=(--sim.limit "^$suite$") ;;
         *) echo "Unknown suite $suite" >&2; exit 2 ;;
     esac
     flock 9
-    ./hive --client "$name" --sim "^ethereum/$sim$" --sim.parallelism "$workers" \
+    ./hive --client "$selected" --sim "^ethereum/$sim$" --sim.parallelism "$workers" --sim.loglevel "${HIVE_LOGLEVEL:-3}" \
         --results-root "$out/results-$suite" --client.checktimelimit 45s \
         --sim.timelimit "${HIVE_TIMEOUT:-20m}" "${args[@]}" 9>&- >"$suite.log" 2>&1 &
     pid=$!
@@ -57,7 +73,11 @@ done
 status=0
 for ((i=0; i<${#pids[@]}; ++i)); do
     if ! wait "${pids[i]}"; then status=1; fi
-    echo "${suites[i]}"
-    tail -n 2 "${suites[i]}.log"
+    suite=${suites[i]}
+    echo "$suite"
+    tail -n 2 "$suite.log"
+    if [[ $suite == sync || $suite == snapsync ]]; then
+        python3 "$repo/tools/hive/check_sync.py" "$out/results-$suite" "$suite" "$sync_clients" || status=1
+    fi
 done
 exit "$status"

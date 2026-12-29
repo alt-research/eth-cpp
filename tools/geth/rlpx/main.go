@@ -394,6 +394,12 @@ func main() {
 		}
 		return
 	}
+	if os.Args[1] == "--hive-discovery" {
+		if err := hiveDiscovery(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if os.Args[1] == "--local-discovery" {
 		if err := localDiscovery(); err != nil {
 			log.Fatal(err)

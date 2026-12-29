@@ -185,7 +185,8 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
         if (db.has(start)) {
             auto n = db.header(start).number;
             if (db.canonical(n) == start)
-                for (size_t i = 0; i < std::min<uint64_t>(limit, 192); ++i) {
+                // Geth asks for 512 headers at a time to assemble the sync skeleton.
+                for (size_t i = 0; i < std::min<uint64_t>(limit, 1024) && out.size() < soft_limit; ++i) {
                     auto hash = db.canonical(n);
                     if (hash == Hash{})
                         break;
@@ -511,6 +512,7 @@ struct PeerListener {
     std::vector<std::jthread> workers;
     std::function<void(std::string)> dial;
     std::shared_ptr<wire::Discovery> discovery;
+    std::unique_ptr<wire::Transport> hive_discovery;
     ~PeerListener() {
         for (auto &worker : workers)
             worker.request_stop();
@@ -646,6 +648,21 @@ std::shared_ptr<PeerListener> Node::listen_peers(const std::string &binary, int 
     enode = "enode://" + hex_data(pub).substr(2) + "@127.0.0.1:" + std::to_string(ntohs(addr.sin_port));
     std::cerr << "RLPx listening " << enode << "\n";
     return network;
+}
+
+void Node::start_hive_discovery(const std::string &binary, std::mutex &lock) {
+    std::lock_guard guard(lock);
+    auto network = listener.lock();
+    require(network && !enode.empty(), "Hive discovery needs a listener");
+    PeerForks forks;
+    db.configuration(&forks);
+    auto helper = std::make_unique<wire::Transport>(binary, "--hive-discovery");
+    helper->send(255, bytes{network->secret.begin(), network->secret.end()});
+    helper->send(1, bytes{forks.current.begin(), forks.current.end()});
+    auto response = helper->receive(1);
+    enr = Json::parse(response.begin(), response.end()).get<std::string>();
+    require(enr.starts_with("enr:"), "invalid Hive discovery response");
+    network->hive_discovery = std::move(helper);
 }
 
 Json Node::peer_info() const {

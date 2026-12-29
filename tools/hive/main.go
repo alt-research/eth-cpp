@@ -177,6 +177,9 @@ func main() {
 		} else {
 			check(chainErr)
 		}
+		if chainErr == nil && (mode == "snap" || mode == "full") && os.Getenv("HIVE_BOOTNODE") == "" {
+			args = append(args, "--hive-discovery")
+		}
 		args = append(args, "--fixture-chain", "/chain.rlp")
 	}
 	cmd := exec.Command("/eth-cpp", args...)

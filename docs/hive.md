@@ -53,3 +53,26 @@ Both modes reached
 Full sync executed from genesis. Snap verified pivot block 2,935 with state root
 `0x64db215e5a32957541408398ee0000ed20860f4d0a807a411f7054d238bcb159`
 and executed through block 3,000. The source and receiver both ran eth-cpp.
+
+### Cross-client sync
+
+```sh
+HIVE_SYNC_CLIENTS=go-ethereum bash tools/hive/run.sh \
+    .cache/refs/hive build/eth-cpp build/eth-rlpx sync snapsync
+```
+
+The optional comma-separated list adds clients to the two sync suites.
+The [result checker](../tools/hive/check_sync.py) requires a server test
+for every client and one successful sync for each ordered source and
+receiver pair, including self-sync. It fails on skipped builds, missing
+tests or duplicates. The runner prints the reported client versions.
+Set `HIVE_LOGLEVEL=5` for detailed peer logs.
+
+In the Linux Docker run with Geth `v1.17.13-unstable-1f7f30ac`, both suites
+passed all six cases. Geth resolves bootnodes over UDP before dialing.
+Only the isolated Hive source with an imported fixture starts the
+[discovery helper](../tools/geth/rlpx/bridge.go). It uses the RLPx identity
+and answers on the private Docker bridge on port 30303, with discovery
+traffic restricted to that subnet. The C++ responder supports Geth's
+512-header reverse requests and bounds replies at 1,024 headers or a
+soft 2 MiB. The normal node's discovery configuration stays unchanged.

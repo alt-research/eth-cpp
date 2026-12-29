@@ -12,10 +12,10 @@ FCU = 'engine_forkchoiceUpdatedV1'
 NEW = 'engine_newPayloadV1'
 
 
-def build(rpc):
+def build(rpc, count=3):
     parent = rpc('eth_getBlockByNumber', 'latest', False)['hash']
     blocks = []
-    for number in range(1, 4):
+    for number in range(1, count + 1):
         attrs = dict(timestamp=hex(number * 12), prevRandao=ZERO, suggestedFeeRecipient=TO)
         proposal = rpc(FCU, fc(parent), attrs)
         payload = rpc('engine_getPayloadV1', proposal['payloadId'])
@@ -24,6 +24,20 @@ def build(rpc):
         assert rpc(FCU, fc(parent), None)['payloadStatus']['status'] == 'VALID'
         blocks.append((payload, data(rpc('debug_getRawHeader', parent))))
     return blocks
+
+
+def skeleton(root, client, spec):
+    # Geth requests a full 512-header skeleton segment, starting at a hash.
+    with node(root / 'skeleton', client, 71, genesis=spec) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc('net_peerCount'), '0x1')
+        blocks = build(rpc, 512)
+        tip = encode(data(blocks[-1][0]['blockHash']))
+        headers = [raw for _, raw in reversed(blocks)]
+        send(peer, 3, group(integer(41), group(tip, integer(512), integer(0), integer(1))))
+        assert receive(peer, 4) == group(integer(41), group(*headers))
+        send(peer, 3, group(integer(42), group(tip, integer(512), integer(2**64 - 1), integer(1))))
+        assert receive(peer, 4) == group(integer(42), group(headers[0]))
 
 
 def change(rpc, block, index, field, value):
@@ -105,6 +119,7 @@ if __name__ == '__main__':
         root = Path(folder)
         with start(root, client, genesis) as source:
             blocks = build(source)
+        skeleton(root, client, genesis)
         for case in ('state', 'header', 'body'):
             check(root, client, genesis, blocks, case)
     print('Paris invalid ancestor propagation and retryable mismatched body passed')

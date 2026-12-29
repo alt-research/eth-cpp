@@ -231,6 +231,7 @@ class Node {
     std::string metrics(const std::string &prefix);
     std::shared_ptr<PeerListener> listen_peers(const std::string &, int, unsigned, std::mutex &,
                                                View identity = {});
+    void start_hive_discovery(const std::string &binary, std::mutex &lock);
     void run_peers(const std::string &binary, const std::vector<std::string> &, unsigned, std::mutex &,
                    std::stop_token, View key = {});
     std::jthread dns_discovery(const std::string &, const std::vector<std::string> &, unsigned,

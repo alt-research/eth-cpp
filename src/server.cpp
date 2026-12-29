@@ -339,7 +339,7 @@ int serve(int argc, char **argv) {
     std::string data, genesis, secret, transport, peers, host_names, prefix = "eth_cpp_";
     bool orbit = false, gossip = false, legacy_engine = false, testing = false;
     bool loopback_admin = false, graph = false, rpc_trace = false;
-    bool local_discovery = false, archive = false;
+    bool local_discovery = false, hive_discovery = false, archive = false;
     std::string advertise, wallet_file, fixture;
     std::vector<std::string> seeds, trees;
     unsigned jobs = 1, connections = 3;
@@ -358,6 +358,10 @@ int serve(int argc, char **argv) {
         }
         if (arg == "--graphql") {
             graph = true;
+            continue;
+        }
+        if (arg == "--hive-discovery") {
+            hive_discovery = true;
             continue;
         }
         if (arg == "--local-discovery") {
@@ -463,6 +467,9 @@ int serve(int argc, char **argv) {
     require(port >= 0 && port <= 65535 && jobs && jobs <= 64 && !genesis.empty() && !data.empty(),
             "usage: eth-cpp serve --data DIR --genesis FILE [--port PORT] [--jwt FILE] [--jobs N]");
     auto spec = Json::parse(read_file(genesis));
+    require(!hive_discovery || (testing && !fixture.empty() && !local_discovery && peers.empty() &&
+                                 peer_port == 30304 && !archive && trees.empty()),
+            "--hive-discovery requires an isolated Hive fixture source");
     require(local_discovery ? peer_port >= 0 && peers.empty() && seeds.size() <= 8
                             : seeds.empty() && advertise.empty(),
             "local discovery requires --p2p-port, --transport and up to 8 --local-seed entries");
@@ -533,6 +540,8 @@ int serve(int argc, char **argv) {
         std::signal(SIGPIPE, SIG_IGN);
         discovery = node.dns_discovery(transport, trees, connections, lock);
     }
+    if (hive_discovery)
+        node.start_hive_discovery(transport, lock);
     if (local_discovery)
         discovery = node.local_discovery(transport, data, advertise, seeds, lock);
     if (!peers.empty()) {
