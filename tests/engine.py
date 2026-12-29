@@ -275,6 +275,51 @@ def check_checkpoints(directory):
         labels(rpc, head, head)
 
 
+def stateless_result(block):
+    return dict(status="VALID", stateRoot=block["stateRoot"], receiptsRoot=block["receiptsRoot"],
+                validationError=None)
+
+
+def stateless_invalid(result):
+    assert result["validationError"] and result == dict(
+        status="INVALID", stateRoot=ZERO, receiptsRoot=ZERO,
+        validationError=result["validationError"]), result
+
+
+def check_stateless_bogota(directory):
+    from unittest.mock import patch
+    from bogota_tracing import install
+    from frame import signed
+    from inclusion import attrs, build, genesis
+
+    # Geth's extension still uses V5 after the Bogota fork. Inclusion-list
+    # evaluation remains exclusive to the normal V6 submission path.
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), start(
+            directory, genesis=genesis(), keep_alive=True) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        head = install(rpc, origin, attrs(1, []))["hash"]
+        wire, digest = signed(0)
+        assert rpc("eth_sendRawTransaction", wire) == digest
+        proposal = build(rpc, head, attrs(2, []))
+        block = proposal["executionPayload"]
+        assert block["transactions"] == [wire]
+        rest = ([], ZERO, proposal["executionRequests"])
+        rpc("engine_newPayloadV5", block, *rest, error=-38005)
+        submitted = rpc("engine_newPayloadWithWitnessV6", block, *rest, [])
+        assert submitted["status"] == "VALID" and submitted["inclusionListSatisfied"]
+        witness = submitted["witness"]
+        blank = dict(block, stateRoot=ZERO, receiptsRoot=ZERO)
+        method = "engine_executeStatelessPayloadV5"
+        assert rpc(method, blank, *rest, witness) == stateless_result(block)
+        for changes in (dict(blockAccessList="0xc0"), dict(gasUsed="0x0")):
+            stateless_invalid(rpc(method, dict(blank, **changes), *rest, witness))
+        stateless_invalid(rpc(method, blank, [], ZERO, ["0x0101"], witness))
+        rpc(method, blank, [], ZERO, ["0x0102", "0x0103"], witness, error=-32602)
+        rpc("engine_executeStatelessPayloadV4", blank, *rest, witness, error=-32602)
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == head
+        assert rpc("txpool_status")["pending"] == "0x1"
+
+
 def check_engine_transitions(directory):
     # V2 accepts either pre- or post-Shanghai payloads depending on timestamp.
     # In V3 structural errors must take precedence over unsupported forks.
@@ -297,6 +342,12 @@ def check_engine_transitions(directory):
         rpc("engine_newPayloadV1", dict(paris, blockHash="0xzz"), error=-32602)
         rpc(new2, dict(paris, withdrawals=[]), error=-32602)
         assert rpc(new2, dict(paris, withdrawals=None))["status"] == "VALID"
+        witness = rpc("engine_newPayloadWithWitnessV1", paris)["witness"]
+        template = dict(paris, stateRoot=ZERO, receiptsRoot=ZERO)
+        for v in (1, 2):
+            method = f"engine_executeStatelessPayloadV{v}"
+            assert rpc(method, template, witness) == stateless_result(paris)
+        assert rpc("engine_newPayloadV1", template)["status"] == "INVALID"
         parent = fc(paris["blockHash"])
         attrs["timestamp"] = "0x18"
         rpc(fcu2, parent, attrs, error=-38003)
@@ -315,6 +366,9 @@ def check_engine_transitions(directory):
         assert rpc(new2, shanghai)["status"] == "VALID"
         early = dict(shanghai, blobGasUsed="0x0", excessBlobGas="0x0")
         rpc(new3, early, [], ZERO, error=-38005)
+        rpc("engine_executeStatelessPayloadV3", early, [], ZERO, witness, error=-38005)
+        rpc("engine_executeStatelessPayloadV3", early, [], ZERO[2:], witness, error=-32602)
+        rpc("engine_executeStatelessPayloadV3", early, [], ZERO, None, error=-32602)
         # V3 checks the entire envelope even if the timestamp is pre-Cancun.
         # Well-encoded but unusable values belong to block validation instead.
         for key in early:
@@ -680,6 +734,9 @@ def check(directory):
         capabilities = rpc(exchange, [])
         assert "engine_getClientVersionV1" in capabilities and exchange not in capabilities
         assert rpc(exchange, ["engine_unknownV42"]) == capabilities
+        assert {name for name in capabilities if name.startswith("engine_executeStateless")} == {
+            f"engine_executeStatelessPayloadV{i}" for i in range(1, 6)}
+        rpc("engine_executeStatelessPayloadV6", error=-32601)
         for args in [(), (None,), ("engine_newPayloadV1",), ([], []), (["engine_newPayloadV1", 1],)]:
             rpc(exchange, *args, error=-32602)
         reader = "0x" + "09" * 20
@@ -851,8 +908,44 @@ def check_logs(folder, writer=None, reader=None):
         assert rpc("eth_call", {"to": HASH_CONTRACT, "input": ZERO}, "latest") == genesis
 
 
+def check_stateless_history(rpc, block):
+    from blobs import data, encode, group
+
+    # Deliberately replay against a node which also has all of this state
+    # locally. Removing any required witness component must still fail.
+    method = "engine_executeStatelessPayloadV3"
+    witness = rpc("debug_executionWitnessByBlockHash", block["blockHash"])
+    headers = [data(h) for h in witness["headers"]]
+    assert len(headers) == 3 and witness["codes"] and witness["state"]
+
+    def packet(h=headers, codes=witness["codes"], state=witness["state"]):
+        def strings(items):
+            return group(*(encode(data(x)) for x in items))
+        return "0x" + group(group(*h), strings(codes), strings(state), group()).hex()
+
+    before = rpc("debug_getBadBlocks")
+    blank = dict(block, stateRoot=ZERO, receiptsRoot=ZERO)
+    complete = packet()
+    for bad in (packet(h=[]), packet(h=headers[1:]), packet(h=headers[::2]),
+                packet(h=headers[:-1]), packet(h=headers + headers), packet(h=headers * 86),
+                packet(codes=[]),
+                packet(state=[]), complete + "00", "0xc0", "0x", "0xc4c0c0c080"):
+        stateless_invalid(rpc(method, blank, [], ZERO, bad))
+    for changes in (dict(gasUsed="0x0"), dict(parentHash=ZERO), dict(transactions=["0xff"]),
+                    dict(logsBloom="0x" + "ff" * 256)):
+        stateless_invalid(rpc(method, dict(blank, **changes), [], ZERO, complete))
+    stateless_invalid(rpc(method, blank, [ZERO], ZERO, complete))
+    for rest in ((), (None,), ("0x1",), (complete, complete)):
+        rpc(method, blank, [], ZERO, *rest, error=-32602)
+    rpc(method, dict(blank, stateRoot="0x1234"), [], ZERO, complete, error=-32602)
+    for valid in (complete, packet(h=headers[::-1])):
+        assert rpc(method, blank, [], ZERO, valid) == stateless_result(block)
+    assert rpc("debug_getBadBlocks") == before
+
+
 def check_history(folder):
-    with start(folder, genesis=extended_genesis()) as rpc:
+    with start(folder, genesis=extended_genesis(), keep_alive=True) as rpc:
+        payloads = {}
         genesis = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
 
         def extend(parent, timestamp):
@@ -861,6 +954,7 @@ def check_history(folder):
             choice = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)
             block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
             assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+            payloads[block["blockHash"]] = block
             return block["blockHash"]
 
         branches = []
@@ -884,6 +978,7 @@ def check_history(folder):
             assert [h["hash"] for h in plain["headers"]] == [branch[2]]
             witness = rpc("debug_executionWitness", branch[-1])
             assert [h["hash"] for h in witness["headers"]] == branch[1:4]
+            check_stateless_history(rpc, payloads[branch[-1]])
             raw = rpc("debug_getRawBlock", branch[-1])
             path = folder / "history.json"
             path.write_text(json.dumps(dict(block=raw, witness=witness)))
@@ -907,6 +1002,8 @@ if __name__ == "__main__":
         check_checkpoints(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_engine_transitions(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_stateless_bogota(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_forkchoice_envelope(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

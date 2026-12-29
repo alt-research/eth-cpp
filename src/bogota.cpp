@@ -1,5 +1,6 @@
 #include "bogota.hpp"
 #include "node.hpp"
+#include "stateless.hpp"
 #include "trace.hpp"
 #include <bit>
 #include <charconv>
@@ -640,7 +641,7 @@ void validate_frame(Store &store, History &history, const Header &h, const BlobP
     history.check();
 }
 Result execute_bogota(Store &s, History &history, const Header &parent, Block &b, const Chain &c,
-                      unsigned jobs, bool build) {
+                      unsigned jobs, bool build, StatelessRoots *computed) {
     auto &h = b.h;
     auto bp = c.at(h.timestamp).blob;
     Context ctx(s, history, parent.state_root);
@@ -682,10 +683,14 @@ Result execute_bogota(Store &s, History &history, const Header &parent, Block &b
         require(ctx.gas == uint64_t(h.gas_used), "gas used mismatch");
         require(blob_gas == h.blob_gas_used, "blob gas mismatch");
         require(View(ctx.bloom) == View(h.bloom), "logs bloom mismatch");
-        require(receipts == h.receipt_root, "receipts root");
+        if (!computed)
+            require(receipts == h.receipt_root, "receipts root");
         require(requests == h.requests, "requests");
         require(bal == h.bal, "block access list");
-        require(root == h.state_root, "state root");
+        if (computed)
+            *computed = {root, receipts};
+        else
+            require(root == h.state_root, "state root");
     }
     return std::move(result);
 }

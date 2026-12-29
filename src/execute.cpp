@@ -4,6 +4,7 @@
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
 #include "pool_rpc.hpp"
+#include "stateless.hpp"
 #include <atomic>
 #include <future>
 #include <evmone/constants.hpp>
@@ -176,8 +177,11 @@ Transaction signed_transaction(View raw, Revision rev) {
     tx->sender = sender(*tx, raw, rev);
     return std::move(*tx);
 }
-Result execute(Store &store, History &history, const Header &parent, Block &block, const Chain &c,
-               unsigned jobs, bool build) {
+static Result execute_block(Store &store, History &history, const Header &parent, Block &block,
+                            const Chain &c, unsigned jobs, bool build, StatelessRoots *computed) {
+    if (computed)
+        require(!build && store.witness_only && !store.base && !store.load && !history.parent_of,
+                "stateless execution requires isolated inputs");
     auto &h = block.h;
     if (!build)
         validate_header(h, parent, c);
@@ -189,7 +193,7 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         h.blob_base_fee = compute_blob_gas_price(bp, *h.excess_blob_gas);
 #ifdef ETHCPP_BOGOTA
     if (c.at(h.timestamp).bogota && !c.legacy_queues)
-        return execute_bogota(store, history, parent, block, c, jobs, build);
+        return execute_bogota(store, history, parent, block, c, jobs, build, computed);
 #endif
     // As in Ethrex's early sender recovery, prioritize the canonical prefix.
     // Each worker owns a disjoint slice. The caller alone mutates EVM state.
@@ -432,12 +436,16 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
         require(h.gas_used == used, "gas used mismatch");
         require(h.blob_gas_used.value_or(0) == blob_used, "blob gas mismatch");
         require(View(h.bloom) == View(bloom), "logs bloom mismatch");
-        verify_hash(receipt_root, h.receipt_root, "receipts root");
+        if (!computed)
+            verify_hash(receipt_root, h.receipt_root, "receipts root");
         if (h.rev >= Revision::PRAGUE)
             verify_hash(requests, h.requests, "requests");
         if (amsterdam)
             verify_hash(digest(out.bal), h.bal, "block access list");
-        verify_hash(state_root, h.state_root, "state root");
+        if (computed)
+            *computed = {state_root, receipt_root};
+        else
+            verify_hash(state_root, h.state_root, "state root");
     }
     // Only persisted imports use this index. Validation and witness generation
     // always recover every sender from the signed transaction.
@@ -447,5 +455,59 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
             out.senders.append(tx.sender.bytes, 20);
     }
     return out;
+}
+
+Result execute(Store &store, History &history, const Header &parent, Block &block, const Chain &chain,
+               unsigned jobs, bool build) {
+    return execute_block(store, history, parent, block, chain, jobs, build, nullptr);
+}
+
+StatelessRoots execute_stateless(Block &block, View witness, const Chain &chain, unsigned jobs) {
+    // Geth core/stateless.ExtWitness encodes [headers, codes, state, keys].
+    // No local chain, parent lookup or state fallback is available on this path.
+    auto fields = single_list(witness);
+    auto encoded = sublist(fields);
+    std::vector<Header> headers;
+    while (!encoded.empty()) {
+        require(headers.size() < 256, "too many witness headers");
+        headers.push_back(Header::decode(take(encoded).raw, chain));
+    }
+    require(!headers.empty(), "missing witness parent");
+    std::sort(headers.begin(), headers.end(),
+              [](const auto &a, const auto &b) { return a.number < b.number; });
+    History history;
+    history.oldest = headers.front().number;
+    for (size_t i = 0; i < headers.size(); ++i) {
+        const auto &h = headers[i];
+        if (i)
+            require(h.number > 0 && h.number - 1 == headers[i - 1].number &&
+                        h.parent_hash == headers[i - 1].hash,
+                    "disconnected witness headers");
+        history.hashes.emplace(h.number, h.hash);
+    }
+    const auto &parent = headers.back();
+    require(parent.hash == block.h.parent_hash && parent.gas_used <= parent.gas_limit,
+            "invalid witness parent");
+
+    Store store;
+    store.witness_only = true;
+    size_t remaining = 262144;
+    for (unsigned part = 0; part < 3; ++part) {
+        auto items = sublist(fields);
+        while (!items.empty()) {
+            require(remaining != 0, "too many witness entries");
+            --remaining;
+            auto item = take(items);
+            require(!item.is_list, "invalid witness entry");
+            // Keys are optional metadata. Codes and trie nodes are always
+            // addressed by the actual hash of the bytes supplied.
+            if (part != 2)
+                store.known.try_emplace(digest(item.payload), item.payload);
+        }
+    }
+    require(fields.empty(), "unexpected witness fields");
+    StatelessRoots roots{};
+    execute_block(store, history, parent, block, chain, jobs, false, &roots);
+    return roots;
 }
 } // namespace eth

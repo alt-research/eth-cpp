@@ -4,6 +4,7 @@
 #include "inclusion.hpp"
 #include "payload_reader.hpp"
 #include "pool_rpc.hpp"
+#include "stateless.hpp"
 #include "filters.hpp"
 #include "graphql.hpp"
 #include "trace.hpp"
@@ -181,11 +182,12 @@ Hash Node::resolve_tag(const Json &j) {
     auto n = u64(j);
     return n <= INT64_MAX ? db.canonical(n) : Hash{};
 }
-Json Node::submit(const Json &params, unsigned version, std::string *raw_witness) {
+static unsigned payload_arguments(const Json &params, unsigned version, const Chain &chain,
+                                  bool allow_bogota_v5) {
     auto &j = params.at(0);
     if (version < 5 && (supplied(j, "slotNumber") || supplied(j, "blockAccessList")))
         throw RpcError(-32602, "Amsterdam fields require newPayloadV5");
-    auto rule = db.chain.at(payload_quantity(j.at("timestamp")));
+    auto rule = chain.at(payload_quantity(j.at("timestamp")));
     // Shanghai's V2 methods also carry the V1 structure before activation.
     if (version == 2 && rule.rev < R::SHANGHAI)
         version = 1;
@@ -204,7 +206,7 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
     if (version >= 4 && !params.at(3).is_array())
         throw RpcError(-32602, "Expected execution requests");
     if (version != (rule.bogota ? 6u : payload_version(rule.rev)) &&
-        !(legacy_engine && rule.bogota && version == 5)) {
+        !(allow_bogota_v5 && rule.bogota && version == 5)) {
         // V3 requires structural errors before unsupported-fork errors.
         // On a supported fork, decode these values once in Block::payload.
         if (version >= 3) {
@@ -219,6 +221,44 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
         }
         throw RpcError(-38005, "Unsupported fork");
     }
+    return version;
+}
+
+static Json run_stateless(const Json &params, unsigned version, const Chain &chain, unsigned jobs) {
+    // The last argument is an opaque RLP witness. It never participates in
+    // the normal submission, bad-block cache, fork choice or pending builds.
+    const size_t arity = version < 3 ? 2 : version == 3 ? 4 : 5;
+    require(params.size() == arity, "invalid stateless payload arguments");
+    const auto &text = str(params.back());
+    if (text.size() > 2 + 2 * 16 * 1024 * 1024)
+        throw RpcError(-38004, "Witness too large");
+    const auto witness = PayloadReader{true}.data(params.back());
+    const Json args(params.begin(), params.end() - 1);
+    version = payload_arguments(args, version, chain, true);
+    auto invalid = [](const char *message) {
+        return Json{{"status", "INVALID"},
+                    {"stateRoot", hex_data(Hash{})},
+                    {"receiptsRoot", hex_data(Hash{})},
+                    {"validationError", message}};
+    };
+    try {
+        auto block = stateless_payload(args, chain, version);
+        auto roots = execute_stateless(block, witness, chain, jobs);
+        return {{"status", "VALID"},
+                {"stateRoot", hex_data(roots.state)},
+                {"receiptsRoot", hex_data(roots.receipts)},
+                {"validationError", nullptr}};
+    } catch (const PayloadFormatError &e) {
+        throw RpcError(-32602, e.what());
+    } catch (const Invalid &e) {
+        return invalid(e.what());
+    } catch (const Missing &e) {
+        return invalid(e.what());
+    }
+}
+
+Json Node::submit(const Json &params, unsigned version, std::string *raw_witness) {
+    version = payload_arguments(params, version, db.chain, legacy_engine);
     std::optional<std::vector<bytes>> listed;
     if (version == 6)
         listed = read_inclusions(params.at(4), legacy_engine);
@@ -865,6 +905,7 @@ Json Node::request(const std::string &method, const Json &params) {
                                                                 {"forkchoiceUpdated", 5},
                                                                 {"getPayload", 6},
                                                                 {"newPayloadWithWitness", 6},
+                                                                {"executeStatelessPayload", 5},
                                                                 {"getPayloadBodiesByHash", 2},
                                                                 {"getPayloadBodiesByRange", 2},
                                                                 {"getBlobs", 4}})
@@ -880,6 +921,8 @@ Json Node::request(const std::string &method, const Json &params) {
     };
     if (auto v = version("engine_getBlobsV", '4'))
         return fetch_blobs(params, v);
+    if (auto v = version("engine_executeStatelessPayloadV", '5'))
+        return run_stateless(params, v, db.chain, jobs);
     if (auto v = version("engine_newPayloadWithWitnessV", '6')) {
         std::string encoded;
         auto result = submit(params, v, &encoded);

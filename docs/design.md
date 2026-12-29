@@ -38,7 +38,7 @@ The table lists the main methods. See [tested subsets](conformance.md) for cover
 
 | Area | Implemented entry points |
 | --- | --- |
-| Engine | `exchangeCapabilities`, `getClientVersionV1`, `getBlobsV1–V4`, `newPayloadV1–V6`, `forkchoiceUpdatedV1–V5`, `getInclusionListV1`, `newPayloadWithWitnessV1–V6`, `getPayloadV1–V6`, `getPayloadBodiesByHashV1–V2`, `getPayloadBodiesByRangeV1–V2` with the `engine_` prefix |
+| Engine | `exchangeCapabilities`, `getClientVersionV1`, `getBlobsV1–V4`, `newPayloadV1–V6`, `forkchoiceUpdatedV1–V5`, `getInclusionListV1`, `newPayloadWithWitnessV1–V6`, [`executeStatelessPayloadV1–V5`](stateless.md), `getPayloadV1–V6`, `getPayloadBodiesByHashV1–V2`, `getPayloadBodiesByRangeV1–V2` with the `engine_` prefix |
 | Chain | `web3_clientVersion`, `net_version`, `net_peerCount`, `net_listening`, `eth_chainId`, `eth_blockNumber`, `eth_syncing`, `eth_getBlockByNumber`, `eth_getBlockByHash` |
 | State | `eth_getBalance`, `eth_getCode`, `eth_getStorageAt`, `eth_getTransactionCount`, `eth_getProof`, `eth_call`, `eth_estimateGas`, `eth_createAccessList`, `eth_simulateV1` |
 | Transactions | `eth_sendRawTransaction`, `eth_sendRawTransactionSync`, `eth_getTransactionByHash`, `eth_getTransactionReceipt`, `eth_getBlockReceipts`, `eth_getLogs`, raw and indexed transaction queries |

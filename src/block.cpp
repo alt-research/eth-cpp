@@ -1,6 +1,7 @@
 #include "block.hpp"
 #include "difficulty.hpp"
 #include "payload_reader.hpp"
+#include "stateless.hpp"
 #include <charconv>
 #include <limits>
 namespace eth {
@@ -417,7 +418,8 @@ bytes Block::encode() const {
         body += rlp::encode(h.withdrawals);
     return list(body);
 }
-Block Block::payload(const Json &params, const Chain &c, unsigned version, bool rpc) {
+template <bool Stateless>
+static Block decode_payload(const Json &params, const Chain &c, unsigned version, bool rpc) {
     const PayloadReader read{rpc};
     auto &j = params.at(0);
     Block b;
@@ -473,10 +475,19 @@ Block Block::payload(const Json &params, const Chain &c, unsigned version, bool 
     require(std::none_of(b.txs.begin(), b.txs.end(), [](auto &tx) { return tx.empty(); }), "empty tx");
     h.tx_root = ordered_root(b.txs);
     h.hash = digest(h.encode());
-    require(h.hash == expected_hash, "payload hash mismatch");
+    if constexpr (!Stateless)
+        require(h.hash == expected_hash, "payload hash mismatch");
     if (h.rev >= R::OSAKA)
         require(b.encode().size() <= 8388608, "block too large");
     return b;
+}
+Block Block::payload(const Json &params, const Chain &c, unsigned version, bool rpc) {
+    return decode_payload<false>(params, c, version, rpc);
+}
+Block stateless_payload(const Json &params, const Chain &chain, unsigned version) {
+    // Geth's ExecutableDataToBlockNoHash accepts a template whose two
+    // roots are blank. Its block hash cannot be checked during decoding.
+    return decode_payload<true>(params, chain, version, true);
 }
 uint256 pow_difficulty(const Chain &chain, Revision rev, uint64_t height, uint64_t elapsed,
                        uint256 parent_difficulty, bool parent_has_ommers) {
