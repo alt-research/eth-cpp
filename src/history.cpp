@@ -1,4 +1,5 @@
 #include "history.hpp"
+#include "import_cache.hpp"
 #include "node.hpp"
 #include "pow.hpp"
 #include <charconv>
@@ -249,14 +250,18 @@ int import_history(int argc, char **argv) {
             next = std::async(std::launch::async, read_group, group.back().h, false, seal_jobs);
         }
         db.import_group([&] {
+            ImportCache verified;
             auto running = db.historical_difficulty(head);
             for (auto &b : group) {
                 try {
                     validate_uncles(db, b);
                     auto history = db.history(head);
                     auto state = db.state();
+                    verified.attach(state);
                     auto result = execute(state, history, head, b, chain, exec_jobs);
                     db.save(b, result, state);
+                    if (&b != &group.back())
+                        verified.remember(state);
                     running += uint64_t(b.h.difficulty);
                     db.record_difficulty(b.h, running);
                     ++imported;

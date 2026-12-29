@@ -87,6 +87,37 @@ ETHCPP_NATIVE_BOGOTA=1 python3 tools/import_bench.py build-native/eth-cpp previo
 python3 tests/orbit_cache.py build-native/eth-cpp --genesis "$GENESIS" --cache "$CACHE"
 ```
 
+### Mainnet archive page lookups
+
+The [history importer](../src/history.cpp) and Orbit sync use the same
+[per-transaction cache](../src/import_cache.hpp). With six jobs on arm64
+macOS, the archive importer made 20–22% fewer SQLite page lookups on two
+mainnet proof-of-work segments. Both versions used copies of the same
+indexed archive for each segment, verified all seals and state roots, and
+committed every 128 blocks with `synchronous=FULL`.
+
+| Mainnet blocks | Transactions | Lookups before | Lookups after | Page writes in each run |
+| --- | ---: | ---: | ---: | ---: |
+| 65,536–73,727 | 5,821 | 2,059,716 | 1,606,256 | 170,693 |
+| 172,032–176,127 | 6,415 | 1,670,601 | 1,341,532 | 158,305 |
+
+The instrumented builds read `sqlite3_db_status` at entry to
+`Database::record_difficulty` for the final block of each segment, before
+publishing the final batch. Lookups sum `SQLITE_DBSTATUS_CACHE_HIT` and
+`SQLITE_DBSTATUS_CACHE_MISS` since opening the connection. Page writes use
+`SQLITE_DBSTATUS_CACHE_WRITE`. Misses changed from 20,244 to 20,343 and
+from 109,485 to 108,896. Most of the savings came from avoiding repeated
+lookups of resident pages. Process timings varied too much to establish a
+wall-clock speedup.
+
+For blocks 65,536–73,727, SQLite integrity checks passed and all 998,100
+key-value rows matched between the two versions. The header and receipt
+digest matched the [earlier indexed archive benchmark](benchmark-history.md).
+The [history regression](../tests/history.py) corrupts the saved state
+root at a commit boundary and checks that the following block detects the
+damage. It also checks whole-group rollback and restart on both database
+layouts.
+
 ### Partitioning witness updates
 
 For a full root branch and at least 256 account edits, the

@@ -129,7 +129,23 @@ def test(client, work, legacy=False):
     # Without the publication error the valid group persists. Its invalid
     # successor fails verification and is retried on the next invocation.
     run(invalid_next, 'Ethash seal')
-    assert run(rows[128], jobs=1)['alreadyPresent'] == 1
+    head = run(rows[128], jobs=1)
+    assert head['alreadyPresent'] == 1
+    if not legacy:
+        # Corrupt the just-written state root at publication of block 129.
+        # Block 130 in the same command must reload and verify it from disk.
+        damaged = work / 'bad-state'
+        run(rows[0], data=damaged)
+        root = b's' + bytes.fromhex(head['stateRoot'][2:])
+        with closing(sqlite3.connect(damaged / 'chain.sqlite')) as db:
+            db.execute(f"""CREATE TRIGGER damage AFTER INSERT ON kv
+                           WHEN NEW.k=CAST('n129' AS BLOB)
+                           BEGIN UPDATE kv SET v=x'c0' WHERE k=x'{root.hex()}'; END""")
+            db.commit()
+        run(b''.join(rows[1:]), 'corrupt object', data=damaged)
+        with closing(sqlite3.connect(damaged / 'chain.sqlite')) as db:
+            assert db.execute('SELECT v FROM kv WHERE k=?', (root,)).fetchone() == (b'\xc0',)
+            assert db.execute('SELECT v FROM kv WHERE k=?', (b'n130',)).fetchone() is None
     run(b''.join(rows[1:-1])+rows[-1][:-2], 'truncated block')
     if legacy:
         converted = repack(client, work, genesis)
