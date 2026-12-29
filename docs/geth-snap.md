@@ -4,9 +4,10 @@ Run [the adapter](../tools/geth_snap.py) with a built C++ client, a clean Geth c
 
 ```sh
 python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum
+python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum --sparse
 ```
 
-The adapter builds the RLPx helper and [Geth peer](../tools/geth/snappeer/main.go) with module downloads disabled. All chain data lives in temporary directories or memory. The nodes use loopback addresses, no discovery and no external peers. Two independent Geth services run the pinned [ETH and Snap handlers](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/backend.go#L450-L462).
+The adapter builds the RLPx helper and [Geth peer](../tools/geth/snappeer/main.go) with module downloads disabled. All chain data lives in temporary directories or memory. The nodes use loopback addresses, no discovery and no external peers. Independent Geth services run the pinned [ETH and Snap handlers](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/backend.go#L450-L462).
 
 ## Geth serves the C++ downloader
 
@@ -18,10 +19,14 @@ Geth advances to 600. On restart, the old base is outside the [128-block state r
 
 After a second restart with no peers, the adapter checks all 600 raw headers and blocks, 320 retained BALs, all 59 raw receipts from the executed tail and the pinned head state for 48 accounts and 1,814 slots. It also checks the state floor and that receipts at the pivot are unavailable.
 
+### A second provider fills missing BALs
+
+The optional `--sparse` run starts another independent Geth provider. Both replay the same chain and must produce exactly the same canonical data. The test then removes seven BALs from the first provider’s temporary in-memory database to model incomplete retention. Geth’s unmodified [Snap/2 handler](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/handlers.go#L570-L602) emits the positional `0x80` entries. The adapter requires the alternate peer to receive exactly the two missing hashes at heights 282 and 308 before interruption and the five at 314, 341, 455, 523 and 536 after restart. It checks that only the original provider supplies range proofs and code.
+
 ## C++ serves the Geth downloader
 
 A separate C++ provider imports the original RLP with `--testing --fixture-chain` in memory. A fresh Geth node starts with genesis and receives just two trusted headers through [BeaconSync](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/beaconsync.go#L128-L137). Its first target is 540. After three account replies the target advances to 600. The adapter requires Geth to move the pivot from 476 to 536 and [fetch and apply 60 BALs](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/syncv2.go#L842-L908) over Snap/2. It separately checks that Geth received ETH receipts and BAL packets.
 
-Geth must complete trie generation and expose the expected head with state available. The test checks its entire canonical chain against the full replay, including all 565 Amsterdam BALs. Both Geth services rederive every receipt root from their 612 stored receipts.
+Geth must complete trie generation and expose the expected head with state available. The test checks its entire canonical chain against the full replay, including all 565 Amsterdam BALs. Each Geth service rederives every receipt root from its 612 stored receipts.
 
-Packet counts can vary with scheduling. The JSON field `responseBytes` measures decoded Snap response payloads before RLPx framing and compression. These checks cover this pinned corpus and two local nodes at a time. Public peer discovery, a consensus client and sustained mainnet sync are outside this test.
+Packet counts can vary with scheduling. The JSON field `responseBytes` measures decoded Snap response payloads before RLPx framing and compression. These checks cover this pinned corpus on loopback. Public peer discovery, a consensus client and sustained mainnet sync are outside this test.

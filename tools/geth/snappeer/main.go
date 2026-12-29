@@ -77,18 +77,23 @@ func canonical(chain *core.BlockChain, after uint64) []result {
 
 // Insert the original blocks, without BALs or receipts. A second command
 // advances the same live provider after the first downloader disconnects.
-func serve(stack *node.Node, chain *core.BlockChain, dir string) {
+func serve(stack *node.Node, backend *eth.Ethereum, dir string) {
+	chain := backend.BlockChain()
 	file := must(os.Open(filepath.Join(dir, "chain.rlp")))
 	defer file.Close()
 	blocks := rlp.NewStream(file, 0)
 	in, out := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
 	for {
-		var height uint64
-		if err := in.Decode(&height); err == io.EOF {
+		var request struct {
+			Height  uint64
+			Missing []uint64
+		}
+		if err := in.Decode(&request); err == io.EOF {
 			return
 		} else {
 			check(err)
 		}
+		height := request.Height
 		start := chain.CurrentBlock().Number.Uint64()
 		if height <= start || height > head {
 			panic("invalid fixture height")
@@ -105,9 +110,26 @@ func serve(stack *node.Node, chain *core.BlockChain, dir string) {
 		if chain.CurrentBlock().Hash() != batch[len(batch)-1].Hash() {
 			panic("unadopted fixture head")
 		}
+		// Model incomplete retention in the disposable in-memory provider.
+		// Capture the full replay first. The ordinary Snap handler serves
+		// all replies, including its own positional missing entries.
+		rows := canonical(chain, start)
+		for _, n := range request.Missing {
+			if n == 0 || n > height {
+				panic("invalid retention gap")
+			}
+			hash := chain.GetCanonicalHash(n)
+			if len(chain.GetAccessListRLP(hash)) == 0 {
+				panic("expected retained access list")
+			}
+			rawdb.DeleteAccessList(backend.ChainDb(), hash, n)
+			if len(chain.GetAccessListRLP(hash)) != 0 {
+				panic("unexpected retained access list")
+			}
+		}
 		check(out.Encode(map[string]any{
 			"enode":  stack.Server().Self().URLv4(),
-			"blocks": canonical(chain, start),
+			"blocks": rows,
 		}))
 	}
 }
@@ -220,7 +242,7 @@ func main() {
 	backend := must(eth.New(stack, &options))
 	check(stack.Start())
 	if os.Args[1] == "serve" {
-		serve(stack, backend.BlockChain(), os.Args[2])
+		serve(stack, backend, os.Args[2])
 	} else {
 		download(stack, backend)
 	}

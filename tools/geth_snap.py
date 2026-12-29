@@ -2,6 +2,7 @@
 """Sync the pinned 600-block Geth chain over real loopback RLPx, ETH and Snap/2."""
 import argparse
 from collections import Counter
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,11 @@ from snap import code_rows, packet
 FIRST, LAST, TAIL = 376, 600, 64
 INITIAL, PIVOT = FIRST - TAIL, LAST - TAIL
 BASE = INITIAL - 32
+GAPS = {FIRST: [282, 308], LAST: [314, 341, 455, 523, 536]}
+
+
+def recording(root, url):
+    return root / f"frames-{urlsplit(url).port}"
 
 
 def observe(root, helper):
@@ -36,7 +42,7 @@ def observe(root, helper):
         child.close()
         try:
             bodies = 0
-            with (root / "frames").open("a") as stream:
+            with recording(root, sys.argv[1]).open("a") as stream:
                 while True:
                     for sock in select.select([node, parent], [], [])[0]:
                         code, raw = packet(sock)
@@ -55,7 +61,7 @@ def observe(root, helper):
             peer.terminate()
 
 
-def sync(client, helper, geth, root, genesis, payloads):
+def sync(client, helper, providers, root, genesis, payloads):
     folder = root / "replica"
     folder.mkdir()
     transport = root / "record"
@@ -71,16 +77,24 @@ observe(Path({str(root)!r}), {str(helper)!r})
     flags = ["--sync", "snap", "--transport", transport, "--peers", peers]
     reference = [None]
     reports = []
-    previous = 0
     for height in (FIRST, LAST):
-        print(height, file=geth.stdin, flush=True)
-        if not select.select([geth.stdout], [], [], 45)[0]:
-            raise RuntimeError("Geth import stalled")
-        update = json.loads(geth.stdout.readline())
-        reference.extend(update["blocks"])
-        check("Geth height", len(reference) - 1, height)
-        check("Geth loopback", urlsplit(update["enode"]).hostname, "127.0.0.1")
-        peers.write_text(update["enode"] + "\n")
+        holes = GAPS[height] if len(providers) > 1 else []
+        urls = []
+        for i, geth in enumerate(providers):
+            command = dict(Height=height, Missing=[] if i else holes)
+            print(json.dumps(command), file=geth.stdin, flush=True)
+            if not select.select([geth.stdout], [], [], 45)[0]:
+                raise RuntimeError("Geth import stalled")
+            update = json.loads(geth.stdout.readline())
+            if not i:
+                reference.extend(update["blocks"])
+                check("Geth height", len(reference) - 1, height)
+            else:
+                start_index = 1 if height == FIRST else FIRST + 1
+                check("second Geth replay", update["blocks"], reference[start_index:])
+            check("Geth loopback", urlsplit(update["enode"]).hostname, "127.0.0.1")
+            urls.append(update["enode"])
+        peers.write_text("".join(url + "\n" for url in urls))
         if height == FIRST:
             (root / "interrupt").touch()
         with start(folder, client, genesis, flags, keep_alive=(height == LAST)) as call:
@@ -99,15 +113,17 @@ observe(Path({str(root)!r}), {str(helper)!r})
                 if time.monotonic() > stop:
                     raise RuntimeError("Snap sync stalled")
                 time.sleep(0.05)
-        with (root / "frames").open() as f:
-            f.seek(previous)
-            frames = [(code, bytes.fromhex(raw)) for code, raw in map(json.loads, f)]
-            previous = f.tell()
-        reports.append(wire(frames, payloads, reference, height))
+        for i, url in enumerate(urls):
+            path = recording(root, url)
+            if not path.exists():
+                raise ValueError("no request to alternate Snap/2 provider")
+            frames = [(code, bytes.fromhex(raw)) for code, raw in map(json.loads, path.read_text().splitlines())]
+            path.unlink()
+            reports.append(wire(frames, payloads, reference, height, holes, bool(i)))
     return folder, reference, reports
 
 
-def wire(frames, payloads, reference, height):
+def wire(frames, payloads, reference, height, holes, alternate):
     """Correlate actual requests, BAL bytes and base roots with the replay."""
     if len(frames) < 3 or len(frames) % 2 == 0:
         raise ValueError("incomplete Snap exchange")
@@ -116,13 +132,14 @@ def wire(frames, payloads, reference, height):
     counts = Counter()
     first = height == FIRST
     begin = BASE + 1 if first else INITIAL + 1
-    n = begin
+    wanted = holes if alternate else range(begin, height - TAIL + 1)
+    n = 0
     for index in range(1, len(frames), 2):
         kind, request = frames[index]
         response_kind, response = frames[index + 1]
         check("response kind", response_kind, kind + 1)
-        if kind != 0x28 and not first:
-            raise ValueError("resumed downloader repeated a state request")
+        if kind != 0x28 and (not first or alternate):
+            raise ValueError("unexpected state request during BAL recovery")
         _, fields, _ = take(request)
         token, _, fields = take(fields)
         _, body, _ = take(response)
@@ -147,21 +164,26 @@ def wire(frames, payloads, reference, height):
             counts["codes"] += len(rows)
         elif kind == 0x28:
             hashes = code_rows(request)[1]
-            if not 0 < len(rows) <= len(hashes) <= 32 or n + len(hashes) - 1 > height - TAIL:
+            if not 0 < len(rows) <= len(hashes) <= 32 or n + len(hashes) > len(wanted):
                 raise ValueError("invalid BAL batch")
-            expected = [encode(data(payloads[i]["blockHash"])) for i in range(n, n + len(hashes))]
-            check(f"BAL request order at {n}", hashes, expected)
-            check(f"BAL RLP at {n}", rows, [data(row["BAL"]) for row in reference[n:n + len(rows)]])
+            numbers = wanted[n:n + len(hashes)]
+            expected = [encode(data(payloads[i]["blockHash"])) for i in numbers]
+            check(f"BAL request order at {numbers[0]}", hashes, expected)
+            expected = [b"\x80" if i in holes and not alternate else data(reference[i]["BAL"])
+                        for i in numbers[:len(rows)]]
+            check(f"BAL RLP at {numbers[0]}", rows, expected)
             counts["largestBatch"] = max(counts["largestBatch"], len(rows))
             n += len(rows)
         else:
             raise ValueError(f"unexpected frame {kind}")
-    check("last BAL", n - 1, height - TAIL)
+    check("requested BAL count", n, len(wanted))
+    if alternate:
+        return dict(eth=caps[0], snap=caps[1], filled=holes, **counts)
     if counts["largestBatch"] < 2:
         raise ValueError("expected a multi-block BAL reply")
     if first and not all(counts[k] for k in ("provedAccounts", "storageRanges", "codes")):
         raise ValueError(f"missing ranges {counts}")
-    return dict(eth=caps[0], snap=caps[1], firstBAL=begin, lastBAL=n - 1, **counts)
+    return dict(eth=caps[0], snap=caps[1], firstBAL=begin, lastBAL=height - TAIL, **counts)
 
 
 def check_replica(client, folder, genesis, reference, state, head):
@@ -213,7 +235,7 @@ def reverse(root, client, helper, geth, genesis, reference, env):
     return report
 
 
-def run(root, repo, pin, client, helper, geth, env):
+def run(root, repo, pin, client, helper, geth, env, sparse):
     def load(name):
         return read_blob(repo, pin, SOURCE + "/" + name, text=False)
 
@@ -225,15 +247,21 @@ def run(root, repo, pin, client, helper, geth, env):
     payloads = [msg["params"][0] for msg in json.loads(load("newpayload.json"))]
     check("fixture length", len(payloads), LAST + 1)
     check("fixture head root", "0x" + state["root"], head["stateRoot"])
-    with subprocess.Popen([geth, "serve", root], text=True, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, env=env) as server:
+    with ExitStack() as stack:
+        providers = []
         try:
-            folder, ref, packets = sync(client, helper, server, root, genesis, payloads)
-            server.stdin.close()
-            check("Geth provider exit", server.wait(timeout=10), 0)
+            for _ in range(2 if sparse else 1):
+                peer = subprocess.Popen([geth, "serve", root], text=True, env=env,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                providers.append(stack.enter_context(peer))
+            folder, ref, packets = sync(client, helper, providers, root, genesis, payloads)
+            for server in providers:
+                server.stdin.close()
+                check("Geth provider exit", server.wait(timeout=10), 0)
         finally:
-            if server.poll() is None:
-                server.kill()
+            for server in providers:
+                if server.poll() is None:
+                    server.kill()
 
     check("reference body RLP", b"".join(data(row["Block"]) for row in ref[1:]), raw)
     lists = receipts = 0
@@ -253,6 +281,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", type=Path)
     parser.add_argument("--geth", type=Path, default=ROOT / ".cache/refs/go-ethereum")
+    parser.add_argument("--sparse", action="store_true", help="fill missing BALs from a second Geth node")
     args = parser.parse_args()
     repo = args.geth.resolve()
     pin = reference_pins()["ethereum/go-ethereum"]
@@ -271,7 +300,7 @@ def main():
             sources = sorted((ROOT / "tools" / "geth" / name).glob("*.go"))
             subprocess.run(["go", "build", "-mod=readonly", "-p", "3", "-o", exe, *sources],
                            cwd=repo, env=env, check=True)
-        print(json.dumps(run(root, repo, pin, args.client.resolve(), helper, geth, env), indent=2))
+        print(json.dumps(run(root, repo, pin, args.client.resolve(), helper, geth, env, args.sparse), indent=2))
 
 
 if __name__ == "__main__":

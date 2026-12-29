@@ -44,6 +44,33 @@ struct Download {
             return {};
         return db.header(id);
     }
+    std::unique_ptr<Peer> connect_peer(const std::string &url) const {
+        return std::make_unique<Peer>(binary, url, genesis, db.chain.id, nullptr, -1, View{}, forks,
+                                      snap_bootstrap.value_or(2));
+    }
+    // A missing BAL is local to its provider. Keep the range session and
+    // normal failover order. Allow one extra connection, trying at most
+    // three subsequent candidates across this snapshot attempt.
+    NextSnapPeer bal_peers(bool spare) const {
+        auto limit = spare ? std::min(next + 3, peers.size()) : next;
+        return [this, cursor = next, limit]() mutable -> std::unique_ptr<Peer> {
+            while (cursor < limit) {
+                if (stop.stop_requested())
+                    throw Missing("sync stopped");
+                auto &url = peers[cursor++];
+                if (url.starts_with("inbound:"))
+                    continue;
+                try {
+                    auto candidate = connect_peer(url);
+                    if (candidate->snapshot == 2)
+                        return candidate;
+                } catch (const Invalid &err) {
+                    std::cerr << "unavailable BAL peer (" << err.what() << ")\n";
+                }
+            }
+            return {};
+        };
+    }
     template <bool reuse = false, class F> void attempt(F action) {
         while (current || active || next < peers.size()) {
             if (stop.stop_requested())
@@ -60,8 +87,7 @@ struct Download {
                     if (!active && url.starts_with("inbound:"))
                         continue;
                     if (!active)
-                        current = std::make_unique<Peer>(binary, url, genesis, db.chain.id, nullptr, -1,
-                                                         View{}, forks, snap_bootstrap.value_or(2));
+                        current = connect_peer(url);
                 }
                 if constexpr (reuse) {
                     if (active) {
@@ -540,8 +566,9 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         try {
             dl.attempt([&](wire::Peer &peer) {
                 try {
-                    snapshot =
-                        fetch_snapshot(peer, std::span(path).first(pivot), pages, stop, load, save);
+                    const bool spare = connections > (full ? 2u : 1u);
+                    snapshot = fetch_snapshot(peer, std::span(path).first(pivot), pages, stop, load,
+                                              save, dl.bal_peers(spare));
                 } catch (const SnapshotUnavailable &) {
                     if (!full && path.size() <= 8192 && peer.first <= 1)
                         full = std::move(dl.current);
