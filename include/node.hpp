@@ -191,7 +191,7 @@ class Node {
     std::deque<std::pair<Hash, Hash>> rejected;
     std::optional<Hash> invalid_ancestor(const Hash &) const;
     Json process_payload(EnginePayload &, const std::optional<std::vector<bytes>> &,
-                         std::string *raw_witness = nullptr);
+                         std::string *raw_witness = nullptr, const Json *access_list = nullptr);
     void resume_payloads();
     struct Proposal {
         Hash key;

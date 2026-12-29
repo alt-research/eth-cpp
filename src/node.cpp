@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "access_list.hpp"
 #include "bogota.hpp"
 #include "cells.hpp"
 #include "inclusion.hpp"
@@ -277,7 +278,8 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
             error["inclusionListSatisfied"] = nullptr;
         return error;
     }
-    auto result = process_payload(*decoded, listed, raw_witness);
+    const auto *access_list = version >= 5 ? &params.at(0).at("blockAccessList") : nullptr;
+    auto result = process_payload(*decoded, listed, raw_witness, access_list);
     if (listed && result.at("status") != "VALID")
         result["inclusionListSatisfied"] = nullptr;
     if (result.at("status") == "SYNCING") {
@@ -313,18 +315,39 @@ std::optional<Hash> Node::invalid_ancestor(const Hash &id) const {
     return {};
 }
 Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vector<bytes>> &listed,
-                           std::string *raw_witness) {
+                           std::string *raw_witness, const Json *access_list) {
     const auto &b = decoded.block();
+    // A successful execution (including a cache hit) already commits the
+    // canonical BAL bytes. Before deferring or reporting block invalidity,
+    // distinguish malformed RLP from a well-encoded but incorrect list.
+    // Queued submissions have already passed this check.
+    auto invalid_list = [&]() -> std::optional<Json> {
+        if (!access_list)
+            return {};
+        try {
+            bal::validate(data_of(*access_list));
+        } catch (const Invalid &e) {
+            return status("INVALID", nullptr,
+                          std::string("malformed block access list (") + e.what() + ")");
+        }
+        return {};
+    };
     auto reject = [&](const Hash &ancestor, const char *message) {
         if (rejected.size() == 1024)
             rejected.pop_front();
         rejected.emplace_back(b.h.hash, ancestor);
         return status("INVALID", hex_data(ancestor), message);
     };
-    if (auto bad = invalid_ancestor(b.h.hash))
+    if (auto bad = invalid_ancestor(b.h.hash)) {
+        if (auto error = invalid_list())
+            return *error;
         return status("INVALID", hex_data(*bad), "known invalid block");
-    if (auto bad = invalid_ancestor(b.h.parent_hash))
+    }
+    if (auto bad = invalid_ancestor(b.h.parent_hash)) {
+        if (auto error = invalid_list())
+            return *error;
         return reject(*bad, "invalid ancestor");
+    }
     const bool known = db.has(b.h.parent_hash);
     auto p = known ? db.header(b.h.parent_hash) : Header{};
     auto valid = [&](std::optional<bool> satisfied) {
@@ -342,6 +365,10 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
     if (!syncing && listed)
         list = listed->empty() ? EmptyListHash : digest(rlp::encode(*listed));
     if (syncing || (!raw_witness && recent && recent->hash == b.h.hash && recent->list == list)) {
+        if (syncing) {
+            if (auto error = invalid_list())
+                return *error;
+        }
         try {
             check_payload_blobs(b);
         } catch (const Invalid &e) {
@@ -363,6 +390,8 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         // the block. A later submission with corrected inputs may succeed.
         if (std::string_view(e.what()) == "blob versioned hashes" || db.has(b.h.hash))
             return status("INVALID", nullptr, e.what());
+        if (auto error = invalid_list())
+            return *error;
         db.record_bad(b, e.what());
         return reject(p.hash, e.what());
     }

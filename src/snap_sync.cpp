@@ -1,6 +1,6 @@
 #include "snap_sync.hpp"
 #include "trie_node.hpp"
-#include <evmone/constants.hpp>
+#include "access_list.hpp"
 #include <fstream>
 
 namespace eth {
@@ -152,76 +152,26 @@ struct Page {
     }
 };
 
-// EIP-7928 post-values are indexed by execution order. Only the last value
-// contributes to this block's final trie, but the whole encoding is checked.
-template <class T> std::optional<T> last_change(View &row) {
-    auto changes = sublist(row);
-    std::optional<T> last;
-    uint32_t previous = 0;
-    while (!changes.empty()) {
-        auto fields = sublist(changes);
-        uint32_t index;
-        T value;
-        require(rlp::decode_multi(fields, index, value) && fields.empty() &&
-                    (!last || index > previous),
-                "invalid snapshot access list change");
-        if constexpr (std::is_same_v<T, bytes>)
-            require(value.size() <= MAX_CODE_SIZE_AMSTERDAM, "oversized snapshot code");
-        last = std::move(value);
-        previous = index;
-    }
-    return last;
-}
-
 void advance(Store &objects, const Header &parent, const Header &child, View bal) {
     require(child.parent_hash == parent.hash && child.number > 0 && parent.number == child.number - 1 &&
                 child.rev >= Revision::AMSTERDAM && digest(bal) == child.bal,
             "disconnected snapshot access list");
-    auto accounts = single_list(bal);
-    std::optional<Address> previous;
-    std::vector<Edit> edits;
-    while (!accounts.empty()) {
-        auto fields = sublist(accounts);
-        Address address;
-        require(rlp::decode(fields, address) && (!previous || address > *previous),
-                "unordered snapshot accounts");
-        previous = address;
-        std::vector<uint256> keys;
-        std::vector<Edit> slots;
-        auto writes = sublist(fields);
-        while (!writes.empty()) {
-            auto row = sublist(writes);
-            uint256 key;
-            require(rlp::decode(row, key) && (keys.empty() || key > keys.back()),
-                    "unordered snapshot storage changes");
-            keys.push_back(key);
-            auto value = last_change<uint256>(row);
-            require(value && row.empty(), "invalid snapshot storage change");
-            slots.push_back({slot_path(intx::be::store<Bytes32>(key)),
-                             *value != 0 ? rlp::encode(*value) : bytes{}});
-        }
-        auto reads = sublist(fields);
-        std::optional<uint256> last_key;
-        while (!reads.empty()) {
-            uint256 key;
-            require(rlp::decode(reads, key) && (!last_key || key > *last_key) &&
-                        !std::binary_search(keys.begin(), keys.end(), key),
-                    "invalid snapshot storage reads");
-            last_key = key;
-        }
-        auto balance = last_change<uint256>(fields);
-        auto nonce = last_change<uint64_t>(fields);
-        auto code = last_change<bytes>(fields);
-        require(fields.empty(), "extra snapshot access list fields");
+    std::vector<Edit> edits, slots;
+    auto write = [&](const uint256 &key, const uint256 &value) {
+        slots.push_back({slot_path(intx::be::store<Bytes32>(key)),
+                         value != 0 ? rlp::encode(value) : bytes{}});
+    };
+    auto account = [&](const Address &address, const auto &balance, const auto &nonce,
+                       const auto &code) {
         if (!balance && !nonce && !code && slots.empty())
-            continue;
+            return;
         auto record = read_account(objects, parent.state_root, address).value_or(Record{});
         if (balance)
             record.info.balance = *balance;
         if (nonce)
             record.info.nonce = *nonce;
         if (code)
-            record.info.code_hash = objects.save_code(std::move(*code));
+            record.info.code_hash = objects.save_code(bytes(*code));
         record.storage = update(objects, record.storage, slots);
         bytes encoded;
         if (record.info.nonce || record.info.balance != 0 || record.storage != EMPTY_MPT_HASH ||
@@ -229,7 +179,9 @@ void advance(Store &objects, const Header &parent, const Header &child, View bal
             encoded = rlp::encode_tuple(record.info.nonce, record.info.balance, record.storage,
                                         record.info.code_hash);
         edits.push_back({path_of(address), std::move(encoded)});
-    }
+        slots.clear();
+    };
+    bal::visit(bal, write, account);
     require(update(objects, parent.state_root, edits) == child.state_root,
             "snapshot access list state root mismatch");
 }

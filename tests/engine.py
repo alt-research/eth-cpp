@@ -627,6 +627,81 @@ def check_payload_envelope(directory):
         assert rpc(method, block, *rest)["status"] == "VALID"
 
 
+def check_deferred_access_lists(directory, version):
+    from blobs import data, encode, group
+    from inclusion import attrs, genesis
+
+    spec = genesis()
+    if version == 5:
+        del spec["config"]["bogotaTime"]
+    sender, replica = directory / "sender", directory / "replica"
+    sender.mkdir()
+    replica.mkdir()
+    submit = f"engine_newPayloadV{version}"
+    choose = f"engine_forkchoiceUpdatedV{version - 1}"
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), \
+            start(sender, genesis=spec, keep_alive=True) as src, \
+            start(replica, genesis=spec, keep_alive=True) as rpc:
+        head = src("eth_getBlockByNumber", "latest", False)["hash"]
+        blocks = []
+        for slot in (1, 2):
+            a = attrs(slot, [])
+            if version == 5:
+                del a["inclusionListTransactions"]
+            if slot == 2:
+                a["withdrawals"] = [dict(index="0x1", validatorIndex="0x2", address=TO, amount="0x3")]
+            pid = src(choose, fc(head), a)["payloadId"]
+            envelope = src("engine_getPayloadV6", pid)
+            child = envelope["executionPayload"]
+            rest = [[], ZERO, envelope["executionRequests"]]
+            if version == 6:
+                rest.append([RAW])
+            assert src(submit, child, *rest)["status"] == "VALID"
+            head = child["blockHash"]
+            blocks.append([child, *rest])
+
+        # Bind each malformed byte string to its own real header. A stale
+        # hash would fail the commitment check before reaching BAL decoding.
+        header = src("debug_getRawHeader", head)
+        digest = src("web3_sha3", child["blockAccessList"])[2:]
+        assert header.count(digest) == 1 and child["blockAccessList"] != "0xc0"
+
+        def with_list(raw):
+            value = "0x" + raw.hex()
+            changed = header.replace(digest, rpc("web3_sha3", value)[2:])
+            return dict(child, blockHash=rpc("web3_sha3", changed), blockAccessList=value)
+
+        empty, address = group(), encode(data(TO))
+        storage = group(group(b"\x02", group(group(b"\x01", b"\x03"))))
+        overlap = group(address, storage, group(b"\x01\x02\x03"), empty, empty, empty)
+        bad_nonce = group(address, empty, empty, empty, group(group(b"\x01", b"\x00")), empty)
+        no_values = group(address, group(group(b"\x01", empty)), empty, empty, empty, empty)
+        invalid = [with_list(raw) for raw in (b"", b"\x80", empty * 2, group(empty),
+                                              group(overlap), group(bad_nonce), group(no_values))]
+        for known in (False, True):
+            if known:
+                assert rpc(submit, *blocks[0])["status"] == "VALID"
+                status = rpc(choose, fc(head), None)["payloadStatus"]
+                assert status["status"] == "VALID" and status["latestValidHash"] == head
+                if version == 6:
+                    assert status["inclusionListSatisfied"] is False
+            for block in invalid:
+                for method in (submit, f"engine_newPayloadWithWitnessV{version}"):
+                    bad = rpc(method, block, *rest)
+                    assert bad["status"] == "INVALID" and bad["latestValidHash"] is None, bad
+                    assert "block access list" in bad["validationError"] and "witness" not in bad
+                    if version == 6:
+                        assert bad["inclusionListSatisfied"] is None
+            assert rpc("debug_getBadBlocks") == []
+            assert rpc(submit, child, *rest)["status"] == ("VALID" if known else "SYNCING")
+
+        # A well-encoded but wrong list is a block validity failure.
+        disjoint = group(address, storage, group(b"\x01\x03"), empty, empty, empty)
+        mismatch = rpc(submit, with_list(group(disjoint)), *rest)
+        assert mismatch["status"] == "INVALID" and mismatch["latestValidHash"] == child["parentHash"]
+        assert len(rpc("debug_getBadBlocks")) == 1
+
+
 def check_builder_limit(directory):
     initial = 30_000_000
     step = initial // 1024 - 1
@@ -1123,6 +1198,9 @@ if __name__ == "__main__":
         check_forkchoice_envelope(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_payload_envelope(Path(folder))
+    for version in (5, 6):
+        with tempfile.TemporaryDirectory() as folder:
+            check_deferred_access_lists(Path(folder), version)
     with tempfile.TemporaryDirectory() as folder:
         check_builder_limit(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

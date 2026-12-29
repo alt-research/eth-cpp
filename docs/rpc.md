@@ -30,6 +30,14 @@ and the timestamp ordering matches
 
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
+For [Amsterdam `engine_newPayloadV5`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#L124-L126)
+and Bogota V6, a malformed RLP block access list returns `INVALID` with
+a null `latestValidHash`, even if the parent is missing. This check also
+applies to witness requests. Malformed submissions stay out of the deferred
+queue and bad-block diagnostics. A well-encoded list that differs from
+execution is a separate block validity failure. The Engine and Snap paths
+share the [list decoder](../src/access_list.hpp).
+
 ## Wallets and events
 
 ```sh
