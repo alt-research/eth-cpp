@@ -1,0 +1,27 @@
+# Bidirectional Snap/2 with Geth
+
+Run [the adapter](../tools/geth_snap.py) with a built C++ client, a clean Geth checkout at the [locked revision](../references.lock), its Go toolchain and cached Go dependencies.
+
+```sh
+python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum
+```
+
+The adapter builds the RLPx helper and [Geth peer](../tools/geth/snappeer/main.go) with module downloads disabled. All chain data lives in temporary directories or memory. The nodes use loopback addresses, no discovery and no external peers. Two independent Geth services run the pinned [ETH and Snap handlers](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/backend.go#L450-L462).
+
+## Geth serves the C++ downloader
+
+Geth imports the original [devp2p test chain](https://github.com/ethereum/go-ethereum/tree/3c308e7c515e72f6494fba4326a60fa1e440f7c5/cmd/devp2p/internal/ethtest/testdata) through `BlockChain.InsertChain`. It computes receipts and block access lists (BALs) from execution. The adapter checks the canonical block RLP against the fixture and the executed BALs against the published Engine payloads.
+
+The C++ replica starts at genesis with `--sync snap`. At head 376 it downloads state at 280 and applies BALs through 312. A recorder between the client and its normal RLPx helper stops the second body request. It checks that the pivot is still unpublished, then shuts down the replica. The recorder forwards packets unchanged.
+
+Geth advances to 600. On restart, the old base is outside the [128-block state retention requirement](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md#L122-L129). The adapter requires the exact suffix of BAL hashes from 313 through 536 and rejects any repeated state download. It compares every received BAL with Geth’s full replay. The replica executes the final 64 blocks.
+
+After a second restart with no peers, the adapter checks all 600 raw headers and blocks, 320 retained BALs, all 59 raw receipts from the executed tail and the pinned head state for 48 accounts and 1,814 slots. It also checks the state floor and that receipts at the pivot are unavailable.
+
+## C++ serves the Geth downloader
+
+A separate C++ provider imports the original RLP with `--testing --fixture-chain` in memory. A fresh Geth node starts with genesis and receives just two trusted headers through [BeaconSync](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/beaconsync.go#L128-L137). Its first target is 540. After three account replies the target advances to 600. The adapter requires Geth to move the pivot from 476 to 536 and [fetch and apply 60 BALs](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/syncv2.go#L842-L908) over Snap/2. It separately checks that Geth received ETH receipts and BAL packets.
+
+Geth must complete trie generation and expose the expected head with state available. The test checks its entire canonical chain against the full replay, including all 565 Amsterdam BALs. Both Geth services rederive every receipt root from their 612 stored receipts.
+
+Packet counts can vary with scheduling. The JSON field `responseBytes` measures decoded Snap response payloads before RLPx framing and compression. These checks cover this pinned corpus and two local nodes at a time. Public peer discovery, a consensus client and sustained mainnet sync are outside this test.
