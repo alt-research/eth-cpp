@@ -28,9 +28,6 @@ target_include_directories(blst PUBLIC ${blst_SOURCE_DIR}/bindings)
 target_compile_options(blst PRIVATE -fno-builtin)
 target_compile_definitions(blst PRIVATE __BLST_PORTABLE__)
 set(evm "${evmone_SOURCE_DIR}")
-file(GLOB vm_sources "${evm}/lib/evmone/*.cpp" "${evm}/lib/evmone_precompiles/*.cpp"
-     "${evm}/lib/evmone_precompiles/pairing/bn254/*.cpp" "${evm}/test/state/*.cpp")
-list(FILTER vm_sources EXCLUDE REGEX "/(cpu_check|precompiles_gmp).cpp$")
 # The pinned host has no stateful precompile extension point. Generate one
 # call-site adapter in the build tree. Never edit the dependency checkout.
 function(patch_evmone before after output original)
@@ -41,8 +38,49 @@ function(patch_evmone before after output original)
     string(REPLACE "${before}" "${after}" result "${original}")
     set(${output} "${result}" PARENT_SCOPE)
 endfunction()
-set(host_path "${evm}/test/state/host.cpp")
+# Carry the creation flag alongside the final slot writes in a state diff.
+# Relative includes in evmone's state sources must see the same Entry layout
+# as the execution library. Stage only that small module in the build tree.
+set(host_tree "${CMAKE_CURRENT_BINARY_DIR}/host")
+set(state_dir "${host_tree}/test/state")
+file(GLOB state_files "${evm}/test/state/*.hpp" "${evm}/test/state/*.cpp")
+foreach(path IN LISTS state_files)
+    get_filename_component(name "${path}" NAME)
+    if(name STREQUAL "state_diff.hpp" OR name STREQUAL "account.hpp" OR name STREQUAL "state.hpp")
+        file(READ "${path}" header)
+        if(name STREQUAL "state_diff.hpp")
+            patch_evmone(">> modified_storage;" ">> modified_storage;
+        bool reset_storage = false;"
+                header "${header}")
+        elseif(name STREQUAL "account.hpp")
+            patch_evmone("bool loaded = false;
+};"
+                "bool loaded = false;
+    bool written = false;
+};" header "${header}")
+        else()
+            patch_evmone("bool prev_loaded;" "bool prev_written;
+        bool prev_loaded;"
+                header "${header}")
+        endif()
+        file(GENERATE OUTPUT "${state_dir}/${name}" CONTENT "${header}")
+    else()
+        configure_file("${path}" "${state_dir}/${name}" COPYONLY)
+    endif()
+endforeach()
+configure_file("${evm}/test/utils/rlp.hpp" "${host_tree}/test/utils/rlp.hpp" COPYONLY)
+file(GLOB vm_sources "${evm}/lib/evmone/*.cpp" "${evm}/lib/evmone_precompiles/*.cpp"
+     "${evm}/lib/evmone_precompiles/pairing/bn254/*.cpp" "${state_dir}/*.cpp")
+list(FILTER vm_sources EXCLUDE REGEX "/(cpu_check|precompiles_gmp).cpp$")
+set(host_path "${state_dir}/host.cpp")
 file(READ "${host_path}" host_source)
+# EELS account_deployable checks nonce and code. A successful CREATE
+# replaces old storage, but a reverted creation leaves the old trie intact.
+patch_evmone("if (acc.has_initial_storage)
+        return true;" "" host_source "${host_source}")
+patch_evmone("storage_slot.current = value;" "storage_slot.written = true;
+    storage_slot.current = value;"
+    host_source "${host_source}")
 set(dispatch "return call_precompile(m_rev, msg, m_vm_ctx.precompile_output);")
 string(FIND "${host_source}" "${dispatch}" host_offset)
 if(host_offset EQUAL -1)
@@ -228,11 +266,11 @@ list(APPEND vm_sources "${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp"
     CONTENT "#include \"${PROJECT_SOURCE_DIR}/include/orbit_evm.hpp\"\n${host_source}")
 set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/orbit_host.cpp" PROPERTIES
-    INCLUDE_DIRECTORIES "${evm}/test/state")
+    INCLUDE_DIRECTORIES "${state_dir}")
 # Post-Prague account delegation and system-call behavior from the frozen
 # Hegota vectors. Keep these patches isolated from the fetched sources.
 function(adapt_state unit before after)
-    set(path "${evm}/test/state/${unit}.cpp")
+    set(path "${state_dir}/${unit}.cpp")
     file(READ "${path}" original)
     string(FIND "${original}" "${before}" offset)
     if(offset EQUAL -1)
@@ -240,6 +278,29 @@ function(adapt_state unit before after)
     endif()
     string(REPLACE "${before}" "${after}" adapted "${original}")
     if(unit STREQUAL "state")
+        # Charge SSTORE against a fresh slot even when the address was
+        # pre-funded and had storage. The create journal rolls back the flag.
+        patch_evmone("slot.original = m_initial.get_storage(addr, key);"
+            "slot.original = acc.just_created ? Bytes32{} : m_initial.get_storage(addr, key);"
+            adapted "${adapted}")
+        patch_evmone("auto& a = diff.modified_accounts.emplace_back(addr, m.nonce, m.balance);"
+            "auto& a = diff.modified_accounts.emplace_back(addr, m.nonce, m.balance);
+        a.reset_storage = m.just_created && m.has_initial_storage;"
+            adapted "${adapted}")
+        patch_evmone("diff.modified_accounts.emplace_back(StateDiff::Entry{addr, 0, m.balance});"
+            "diff.modified_accounts.emplace_back(StateDiff::Entry{addr, 0, m.balance}).reset_storage = m.has_initial_storage;"
+            adapted "${adapted}")
+        # Only committed writes count. A fresh slot written back to zero
+        # can still differ from its value at the beginning of this index.
+        patch_evmone("slot.access_status, slot.loaded}" "slot.access_status, slot.written, slot.loaded}"
+            adapted "${adapted}")
+        patch_evmone("e.slot->access_status = e.prev_access_status;"
+            "e.slot->written = e.prev_written;
+                    e.slot->access_status = e.prev_access_status;"
+            adapted "${adapted}")
+        patch_evmone("if (v.current != v.original)"
+            "if (v.current != v.original || (a.reset_storage && v.written))"
+            adapted "${adapted}")
         # Only eth_simulateV1 can opt in to Besu's explicit authority field.
         patch_evmone("const auto authority_addr = recover_authority(auth);"
             "const auto authority_addr = eth::simulation_authority(auth);"
@@ -280,7 +341,7 @@ function(adapt_state unit before after)
     endif()
     set(output "${CMAKE_CURRENT_BINARY_DIR}/adapted_${unit}.cpp")
     file(GENERATE OUTPUT "${output}" CONTENT "#include <evmone/delegation.hpp>\n${adapted}")
-    set_source_files_properties("${output}" PROPERTIES INCLUDE_DIRECTORIES "${evm}/test/state")
+    set_source_files_properties("${output}" PROPERTIES INCLUDE_DIRECTORIES "${state_dir}")
     list(REMOVE_ITEM vm_sources "${path}")
     list(APPEND vm_sources "${output}")
     set(vm_sources "${vm_sources}" PARENT_SCOPE)
@@ -289,7 +350,7 @@ endfunction()
 # Keep the last value and omit writes which ended where the phase started.
 adapt_state(bal [=[            assert(writes.empty() || writes.back().index < index);
             writes.push_back({index, intx::be::load<uint256>(value)});]=]
-    [=[            if (!writes.empty() && writes.back().index == index)
+    [=[            if (entry.reset_storage || (!writes.empty() && writes.back().index == index))
             {
                 const auto initial = pre_block_state.get_storage(entry.addr, slot);
                 record(writes, index, intx::be::load<uint256>(value), intx::be::load<uint256>(initial));
@@ -316,7 +377,7 @@ adapt_state(system_contracts [=[    return evmone::execute(vm, vm_ctx, host, rev
         }
         return evmone::execute(vm, vm_ctx, host, rev, msg, code);]=])
 add_library(vm STATIC ${vm_sources} ${evm}/test/utils/rlp_encode.cpp)
-target_include_directories(vm SYSTEM PUBLIC ${evm} ${evm}/include ${evm}/lib
+target_include_directories(vm SYSTEM PUBLIC ${host_tree} ${evm} ${evm}/include ${evm}/lib
     ${evm}/evmc/include ${intx_SOURCE_DIR}/include)
 target_compile_definitions(vm PRIVATE PROJECT_VERSION="0.26.0" PUBLIC EVMONE_PRECOMPILES_LIBSECP256K1=1)
 target_compile_options(vm PRIVATE -Wno-attributes -Wno-unknown-attributes -Wno-ignored-attributes)

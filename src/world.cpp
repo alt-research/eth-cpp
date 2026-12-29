@@ -144,6 +144,10 @@ void World::apply(const StateDiff &d) {
     }
     for (auto &m : d.modified_accounts) {
         auto &c = access(m.addr);
+        // Deployment replaces the entire storage trie, including unread slots
+        // and writes from earlier transactions. The diff carries the balance.
+        if (m.reset_storage)
+            c = {};
         // evmone reports balances and nonces for loaded accounts even when
         // unchanged. An absent account being created must still enter the trie.
         if (c.record && !m.code && m.modified_storage.empty() && c.record->info.nonce == m.nonce &&

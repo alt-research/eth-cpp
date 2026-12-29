@@ -2,6 +2,7 @@
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
 #include <test/state/host.hpp>
+#include <test/state/bal.hpp>
 #include <iostream>
 #include <map>
 #include <random>
@@ -138,6 +139,89 @@ void orbit_precompile_tests() {
     }
     world.check();
 }
+void creation_storage_tests() {
+    // A CREATE target can be funded and hold storage without code or a
+    // nonce. Distinguish a wipe from preserving, reading or merely updating it.
+    Address sender{}, target{};
+    sender.bytes[19] = 0x20;
+    target.bytes[19] = 0x21;
+    auto word = [](unsigned n) { return intx::be::store<Bytes32>(uint256{n}); };
+    auto &[vm, context] = interpreter();
+    Header h{};
+    h.rev = Revision::AMSTERDAM;
+    Transaction tx{};
+    tx.sender = sender;
+    History history;
+    Store store;
+    World genesis(store, EMPTY_MPT_HASH);
+    StateDiff initial;
+    initial.modified_accounts.push_back({sender, 1, 25, {}, {}});
+    initial.modified_accounts.push_back(
+        {target, 0, 8, {}, {{word(0), word(7)}, {word(1), word(9)}, {word(2), word(5)}}});
+    genesis.apply(initial);
+    const auto root = genesis.commit();
+    enum class Outcome { Restore, Clear, Revert };
+    for (auto kind : {EVMC_CREATE, EVMC_CREATE2}) {
+        for (auto outcome : {Outcome::Restore, Outcome::Clear, Outcome::Revert}) {
+            const bool clear = outcome == Outcome::Clear, revert = outcome == Outcome::Revert;
+            World world(store, root);
+            require(world.get_storage(target, word(1)) == word(9), "pre-creation slot");
+            State state{world};
+            Host host{h.rev, vm, context, state, h, history, tx};
+            // Put SLOAD(1)+7 into slot zero. Its pre-block value is 7, so
+            // this is a fresh SSTORE for gas but a read in the block list.
+            auto code = unhex("600154600701600055");
+            if (clear)
+                code += unhex("6000600055");
+            if (revert)
+                code += unhex("60006000fd");
+            evmc_message msg{};
+            msg.kind = kind;
+            msg.sender = to_evmc_address(sender);
+            msg.recipient = to_evmc_address(target);
+            msg.value.bytes[31] = 1;
+            msg.gas = 200000;
+            msg.input_data = code.data();
+            msg.input_size = code.size();
+            auto result = host.call(msg);
+            require(result.status_code == (revert ? EVMC_REVERT : EVMC_SUCCESS), "creation status");
+            auto diff = state.build_diff(h.rev);
+            BalBuilder builder;
+            builder.record_diff(1, diff, world);
+            auto list = builder.build();
+            auto it = std::find_if(list.accounts.begin(), list.accounts.end(),
+                                   [&](const auto &a) { return a.addr == target; });
+            require(it != list.accounts.end(), "creation missing from access list");
+            if (clear) {
+                require(it->storage_reads == std::vector<uint256>{1} &&
+                            it->storage_changes.size() == 1 && it->storage_changes[0].slot == 0,
+                        "missing slot deletion");
+                const auto &writes = it->storage_changes[0].changes;
+                require(writes.size() == 1 && writes[0].index == 1 && writes[0].value == 0,
+                        "explicit zero SSTORE lost");
+            } else {
+                require(it->storage_changes.empty() && it->storage_reads == std::vector<uint256>{0, 1},
+                        "creation access list");
+            }
+            world.apply(diff);
+            World post(store, world.commit());
+            auto account = post.get_account(target);
+            require(account && account->nonce == (revert ? 0 : 1) &&
+                        account->balance == (revert ? 8 : 9) &&
+                        post.get_storage(target, word(0)) == word(clear ? 0 : 7) &&
+                        post.get_storage(target, word(1)) == word(revert ? 9 : 0) &&
+                        post.get_storage(target, word(2)) == word(revert ? 5 : 0),
+                    "creation did not replace or roll back storage");
+            post.check();
+            if (!revert) {
+                State again{post};
+                Host retry{h.rev, vm, context, again, h, history, tx};
+                require(retry.call(msg).status_code == EVMC_FAILURE, "nonce collision");
+            }
+        }
+    }
+}
+
 void writeback_tests() {
     Store store;
     StateDiff diff;
@@ -587,6 +671,7 @@ int main() try {
 #endif
     eth::fork_filter_tests();
     eth::orbit_precompile_tests();
+    eth::creation_storage_tests();
     eth::writeback_tests();
     eth::receipt_checkpoint_tests();
     eth::history_tests();
