@@ -5,7 +5,7 @@ The proxy injects invalid range, bytecode and BAL answers before a healthy peer 
 allowed to finish the sync. No test-only execution or RPC paths are enabled.
 """
 import argparse
-from base64 import b64encode
+from base64 import b64decode, b64encode
 import json
 from pathlib import Path
 import select
@@ -34,7 +34,7 @@ CREATED = "0xf2e246bb76df876cef8b38ae84130f4f55de395b"
 FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof", "code",
           "code-order", "code-duplicate", "code-placeholder", "storage")
 MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state",
-         "snap-one", "no-state", "no-code")
+         "snap-one", "no-state", "no-code", "sibling")
 
 
 def packet(sock):
@@ -131,7 +131,7 @@ def proxy(directory, helper):
     assert flags == ("--mux-one" if mode == "snap-one" else "--mux")
     if mode == "legacy":
         flags = "--mux-one"
-    if mode == "bad-state":
+    if mode in ("bad-state", "sibling"):
         altered = json.loads((directory / "branch").read_text())
         requests = [(data(new), data(old)) for old, new, _, _ in altered]
         headers = [(data(old), data(new)) for _, _, old, new in altered]
@@ -148,8 +148,8 @@ def proxy(directory, helper):
             while True:
                 for sock in select.select([node, parent], [], [])[0]:
                     code, raw = packet(sock)
-                    if mode == "bad-state":
-                        if sock is node and code in (3, 0x28):
+                    if mode in ("bad-state", "sibling"):
+                        if sock is node and code in (3, 5, 0x28):
                             for new, old in requests:
                                 raw = raw.replace(new, old)
                         if sock is parent and code == 4:
@@ -215,7 +215,7 @@ def proxy(directory, helper):
                                 checked_codes.touch()
                         if changed != raw:
                             (directory / action).touch()
-                        if kind in (0, 2, 8):
+                        if kind in (0, 2, 8) or (kind == 4 and (directory / "track-code").exists()):
                             record = dict(code=kind, request=b64encode(request).decode(),
                                           response=b64encode(changed).decode(),
                                           invalid=action in FAULTS and changed != raw)
@@ -316,6 +316,134 @@ def moving_choice(source, root, client, genesis, options, tip):
             assert target("eth_syncing") is False
             assert target("eth_getBlockReceipts", "latest") == source("eth_getBlockReceipts", hex(last))
     print("Snap retained its pivot across two head advances and rejected a stale pivot after rewind")
+
+
+def shifted_restart(source, root, client, genesis, options, enode, peers, head, oracle):
+    """Interrupt a Snap/2 download, then restart with a newer fork choice."""
+    folder, sibling = root / "shifted", root / "shifted-sibling"
+    folder.mkdir()
+    transcript = root / "ranges"
+    gap = 4
+    old = source("eth_getBlockByNumber", hex(HEIGHT - gap), False)["hash"]
+    method = "engine_forkchoiceUpdatedV4"
+
+    def provider(mode):
+        peers.write_text(f"{enode}?discport={30000 + MODES.index(mode)}\n")
+
+    def records(offset):
+        with transcript.open("rb") as stream:
+            stream.seek(offset)
+            return stream.read().splitlines()
+
+    def traffic(offset):
+        return [json.loads(line) for line in records(offset)]
+
+    def requested(record):
+        assert record["code"] == 8, record["code"]
+        return code_rows(b64decode(record["request"]))[1]
+
+    provider("clean")
+    beginning = transcript.stat().st_size
+    (root / "track-code").touch()
+    (root / "waiting").unlink(missing_ok=True)
+    (root / "interrupt").touch()
+    with start(folder, client, genesis, options) as target:
+        target(method, fc(old), None)
+        until = time.monotonic() + 30
+        while not (root / "waiting").exists():
+            assert time.monotonic() < until, "waiting for state before interrupted restart"
+            time.sleep(0.02)
+        assert target("eth_blockNumber") == "0x0"
+    (root / "interrupt").unlink()
+    shutil.copytree(folder, sibling)
+    fallback = root / "shifted-fallback"
+    shutil.copytree(folder, fallback)
+    offset = transcript.stat().st_size
+    extra = [encode(data(source("eth_getBlockByNumber", hex(n), False)["hash"]))
+             for n in range(PIVOT - gap + 1, PIVOT + 1)]
+    # A bad suffix must fail before any recovered state or receipts are published.
+    provider("wrong-bal")
+    with start(folder, client, genesis, options) as target:
+        target(method, fc(head), None)
+        until = time.monotonic() + 30
+        while len(records(offset)) < 3:
+            assert time.monotonic() < until, "failed extension was not retried"
+            time.sleep(0.05)
+        assert target("eth_blockNumber") == "0x0"
+        assert target("eth_getBlockByNumber", hex(PIVOT), False) is None
+        assert target("eth_getCode", CREATED, "latest") == "0x"
+    failures = traffic(offset)
+    assert len(failures) >= 3 and all(row["invalid"] for row in failures)
+    retried = [requested(row) for row in failures]
+    assert retried == [extra] * len(retried), [len(batch) for batch in retried]
+    provider("clean")
+    offset = transcript.stat().st_size
+    with start(folder, client, genesis, options) as target:
+        target(method, fc(head), None)
+        until = time.monotonic() + 30
+        while target("eth_blockNumber") != hex(HEIGHT):
+            assert time.monotonic() < until, "shifted resume stalled"
+            time.sleep(0.02)
+        assert target("eth_capabilities")["state"]["oldestBlock"] == hex(PIVOT)
+        assert target("eth_getBlockByNumber", "latest", False)["hash"] == head
+        assert target("eth_getStorageAt", CREATED, "0x0", hex(PIVOT)) == source(
+            "eth_getStorageAt", CREATED, "0x0", hex(PIVOT))
+        for n in range(BASE - gap + 1, PIVOT + 1):
+            assert target("debug_getRawBlockAccessList", hex(n)) == source("debug_getRawBlockAccessList", hex(n))
+    resumed = traffic(offset)
+    assert len(resumed) == 1 and requested(resumed[0]) == extra
+    assert not list((folder / "snap").glob("*/*")), "installed snapshot left its staged replies"
+
+    # Verify the first download and its extension as a single range with
+    # the independent Geth wire decoders and EIP-7928 commitments.
+    blocks = [source("eth_getBlockByNumber", hex(n), False) for n in range(BASE - gap, PIVOT + 1)]
+    hashes = {b["hash"]: b["blockAccessListHash"] for b in blocks[1:]}
+    wire = b"\n".join(line for line in records(beginning) if json.loads(line)["code"] != 4)
+    subprocess.run([oracle, blocks[0]["stateRoot"], json.dumps(hashes)], input=wire, check=True)
+
+    # Unlike an invalid commitment, an unavailable suffix permits direct
+    # proofs at the *new* pivot. No part of the old BAL window is installed.
+    provider("missing")
+    offset = transcript.stat().st_size
+    with start(fallback, client, genesis, options) as target:
+        target(method, fc(head), None)
+        until = time.monotonic() + 30
+        while target("eth_blockNumber") != hex(HEIGHT):
+            assert time.monotonic() < until, "missing extension blocked direct pivot"
+            time.sleep(0.02)
+        assert target("eth_capabilities")["state"]["oldestBlock"] == hex(PIVOT)
+        assert target("eth_getBlockByNumber", "latest", False)["hash"] == head
+        for n in (BASE, PIVOT - gap, PIVOT):
+            target("debug_getRawBlockAccessList", hex(n), error=4444)
+    packets = traffic(offset)
+    assert requested(packets[0]) == extra and {p["code"] for p in packets[1:]} == {0, 2, 4}
+    assert not list((fallback / "snap").glob("*/*"))
+
+    # Keep the old pivot's state root, but replace its header and every descendant.
+    # A lookup by root alone would wrongly select the earlier branch's progress.
+    altered = []
+    for n in range(PIVOT - gap, HEIGHT + 1):
+        block = source("eth_getBlockByNumber", hex(n), False)
+        header = source("debug_getRawHeader", block["hash"])
+        mutation = (0, "parentHash", altered[-1][1]) if altered else (13, "prevRandao", "0x" + "42" * 32)
+        changed, raw = change(source, ({}, data(header)), *mutation)
+        altered.append((block["hash"], changed["blockHash"], header, "0x" + raw.hex()))
+    (root / "branch").write_text(json.dumps(altered))
+    provider("sibling")
+    offset = transcript.stat().st_size
+    with start(sibling, client, genesis, options) as target:
+        target(method, fc(altered[-1][1]), None)
+        until = time.monotonic() + 30
+        while target("eth_blockNumber") != hex(HEIGHT):
+            assert time.monotonic() < until, "sibling branch stalled"
+            time.sleep(0.02)
+        assert target("eth_getBlockByNumber", "latest", False)["hash"] == altered[-1][1]
+        assert target("eth_getBlockByHash", altered[0][0], False) is None
+        target("debug_getRawBlockAccessList", hex(BASE), error=4444)
+    packets = traffic(offset)
+    assert len(requested(packets[0])) == 32 and {p["code"] for p in packets} == {0, 2, 4, 8}
+    (root / "track-code").unlink()
+    print("Snap/2 restart verified a four-BAL extension, retried bad suffixes and isolated a sibling pivot")
 
 
 def bad_intermediate_root(source, root, client, genesis, options):
@@ -700,6 +828,7 @@ proxy(Path({str(root)!r}), {str(helper)!r})
         print("Empty account and bytecode replies switched provider or executed from genesis")
         peers.write_text(f"{enode}?discport={30000 + MODES.index('clean')}\n")
         moving_choice(source, root, client, genesis, options, tip)
+        shifted_restart(source, root, client, genesis, options, enode, peers, head, oracle)
         peers.write_text(f"{enode}?discport={30000 + MODES.index('bad-state')}\n")
         bad_intermediate_root(source, root, client, genesis, options)
         pivot_reorg(source, root, client, genesis, helper, peers, staged, replica, head)

@@ -6,6 +6,7 @@
 namespace eth {
 namespace {
 namespace fs = std::filesystem;
+constexpr uint64_t first_page_bytes = 32 << 10;
 constexpr uint64_t page_bytes = 256 << 10;
 Hash highest() {
     Hash h;
@@ -248,11 +249,23 @@ class DownloadState {
         if (stop.stop_requested())
             throw Missing("snapshot download interrupted");
     }
+    static fs::path cache_file(const fs::path &dir, uint8_t code, const bytes &fields) {
+        return dir / (std::to_string(code) + "-" + hex_data(digest(fields)));
+    }
+    static bytes account_request(const Hash &state, const Hash &origin, uint64_t size) {
+        return rlp::encode(state) + rlp::encode(origin) + rlp::encode(highest()) + rlp::encode(size);
+    }
+    static bytes bal_request(std::span<const Header> headers) {
+        bytes hashes;
+        for (auto &h : headers)
+            hashes += rlp::encode(h.hash);
+        return list(hashes) + rlp::encode(uint64_t{2 << 20});
+    }
     // Cache only verified responses. On restart replay their proofs against
     // this exact root and origin, including all code/storage dependencies.
     template <class Verify> void request(uint8_t code, const bytes &fields, Verify verify) {
         check();
-        auto file = directory / (std::to_string(code) + "-" + hex_data(digest(fields)));
+        auto file = cache_file(directory, code, fields);
         if (fs::exists(file)) {
             auto size = fs::file_size(file);
             if (size <= wire::max_message) {
@@ -364,9 +377,8 @@ class DownloadState {
         // soon as the first MiB of state has passed proof verification.
         size_t verified = 0;
         do {
-            const uint64_t budget = verified < (1 << 20) ? (32 << 10) : page_bytes;
-            auto fields =
-                rlp::encode(root) + rlp::encode(start) + rlp::encode(highest()) + rlp::encode(budget);
+            const uint64_t budget = verified < (1 << 20) ? first_page_bytes : page_bytes;
+            auto fields = account_request(root, start, budget);
             Page page;
             request(0, fields, [&](View response) {
                 auto rows = sublist(response);
@@ -393,15 +405,52 @@ class DownloadState {
         flush();
     }
 
-    std::vector<bytes> access_lists(std::span<const Header> headers) {
+    // A mixed window can start at the last pre-Amsterdam root.
+    static size_t window_size(std::span<const Header> path) {
+        size_t count = 0;
+        while (count < 32 && count + 1 < path.size() &&
+               path[path.size() - count - 1].rev >= Revision::AMSTERDAM)
+            ++count;
+        return count;
+    }
+    static bool has_accounts(const fs::path &dir, const Hash &root) {
+        return fs::is_regular_file(cache_file(dir, 0, account_request(root, {}, first_page_bytes)));
+    }
+    // Resume only an ancestor on this verified branch. A matching state root
+    // alone is insufficient: the BAL request binds all hashes through the old
+    // pivot. File presence is a scheduling hint; request() rechecks each reply.
+    size_t resume(std::span<const Header> path, size_t &count) {
+        if (!fs::exists(directory.parent_path()) || has_accounts(directory, path.back().state_root) ||
+            has_accounts(directory, path[path.size() - count - 1].state_root))
+            return 0;
+        // A normal base trails the peer anchor by 64 + 32 blocks. Keep the
+        // older base within the same 128-block Snap serving window.
+        for (size_t gap = 1; gap < 32 && gap + 1 < path.size(); ++gap) {
+            auto prior = path.first(path.size() - gap);
+            auto old = window_size(prior);
+            if (!old)
+                break;
+            auto candidate = directory.parent_path() / hex_data(prior.back().state_root);
+            if (!has_accounts(candidate, prior[prior.size() - old - 1].state_root) ||
+                !fs::is_regular_file(cache_file(candidate, 8, bal_request(prior.last(old)))))
+                continue;
+            directory = std::move(candidate);
+            count = gap + old;
+            return old;
+        }
+        return 0;
+    }
+
+    std::vector<bytes> access_lists(std::span<const Header> headers, size_t prefix) {
         std::vector<bytes> result;
         size_t total = 0;
         while (result.size() < headers.size()) {
             auto remaining = headers.subspan(result.size());
-            bytes hashes;
-            for (auto &h : remaining)
-                hashes += rlp::encode(h.hash);
-            request(8, list(hashes) + rlp::encode(uint64_t{2 << 20}), [&](View reply) {
+            // Keep the old request boundaries, including any short replies.
+            // The extension shares the same byte budget and root checks.
+            if (result.size() < prefix)
+                remaining = remaining.first(prefix - result.size());
+            request(8, bal_request(remaining), [&](View reply) {
                 auto rows = single_list(reply);
                 size_t i = 0;
                 bool missing = false;
@@ -433,20 +482,18 @@ class DownloadState {
     DownloadState(wire::Peer &peer, fs::path dir, std::stop_token stop,
                   const std::function<void(const Store &)> &save)
         : peer(peer), directory(std::move(dir)), stop(stop), persist(save) {}
-    std::vector<bytes> run(std::span<const Header> path,
-                           const std::function<bytes(const Hash &)> &load) {
+    SnapshotDownload run(std::span<const Header> path, const std::function<bytes(const Hash &)> &load) {
         require(!path.empty() && (peer.snapshot == 1 || peer.snapshot == 2), "snap unavailable");
-        fs::create_directories(directory);
-        // Keep the base and pivot within the usual 128-block serving window.
-        // A mixed-fork range can advance from the last pre-Amsterdam root.
-        size_t count = 0;
-        while (peer.snapshot == 2 && count < 32 && count + 1 < path.size() &&
-               path[path.size() - count - 1].rev >= Revision::AMSTERDAM)
-            ++count;
+        SnapshotDownload result{{}, {directory}};
+        auto count = peer.snapshot == 2 ? window_size(path) : 0;
         if (count) {
             try {
+                auto prefix = resume(path, count);
+                if (prefix && directory != result.directories.front())
+                    result.directories.push_back(directory);
+                fs::create_directories(directory);
                 auto window = path.last(count + 1);
-                auto lists = access_lists(window.subspan(1));
+                auto lists = access_lists(window.subspan(1), prefix);
                 ranges(window.front().state_root);
                 for (size_t i = 0; i < lists.size(); ++i) {
                     check();
@@ -456,24 +503,27 @@ class DownloadState {
                     if (!delta.writes.empty())
                         persist(delta);
                 }
-                return lists;
+                result.access_lists = std::move(lists);
+                return result;
             } catch (const Unavailable &) {
                 objects = {};
+                directory = result.directories.front();
             }
         }
+        fs::create_directories(directory);
         try {
             ranges(path.back().state_root);
         } catch (const Unavailable &) {
             throw SnapshotUnavailable{};
         }
-        return {};
+        return result;
     }
 };
 } // namespace
 
-std::vector<bytes> fetch_snapshot(wire::Peer &peer, std::span<const Header> path, fs::path directory,
-                                  std::stop_token stop, const std::function<bytes(const Hash &)> &load,
-                                  const std::function<void(const Store &)> &persist) {
+SnapshotDownload fetch_snapshot(wire::Peer &peer, std::span<const Header> path, fs::path directory,
+                                std::stop_token stop, const std::function<bytes(const Hash &)> &load,
+                                const std::function<void(const Store &)> &persist) {
     return DownloadState(peer, std::move(directory), stop, persist).run(path, load);
 }
 } // namespace eth

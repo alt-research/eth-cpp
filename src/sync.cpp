@@ -512,10 +512,9 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         bootstrap && valid_headers == path.size() && path.size() > tail && path.front().number == 1
             ? path.size() - tail
             : 0;
-    std::vector<bytes> access_lists;
-    fs::path pages;
+    SnapshotDownload snapshot;
     if (pivot) {
-        pages = fs::path(cache).parent_path() / "snap" / hex_data(path[pivot - 1].state_root);
+        auto pages = fs::path(cache).parent_path() / "snap" / hex_data(path[pivot - 1].state_root);
         // Staged objects are immutable and have no canonical pointers.
         // A newer FCU can reuse the same pivot, subject to the ancestry
         // check immediately before installation.
@@ -541,7 +540,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         try {
             dl.attempt([&](wire::Peer &peer) {
                 try {
-                    access_lists =
+                    snapshot =
                         fetch_snapshot(peer, std::span(path).first(pivot), pages, stop, load, save);
                 } catch (const SnapshotUnavailable &) {
                     if (!full && path.size() <= 8192 && peer.first <= 1)
@@ -613,12 +612,13 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             return;
         db.install_snapshot(
             path, pivot, first ? path[first].number : 0, [&](auto hash) { return dl.read_block(hash); },
-            access_lists);
+            snapshot.access_lists);
         sync_current = h.number;
         std::cerr << "verified snapshot at " << h.number << " " << hex_data(h.state_root) << " ("
-                  << access_lists.size() << " access lists)\n";
+                  << snapshot.access_lists.size() << " access lists)\n";
         std::error_code ignored;
-        fs::remove_all(pages, ignored);
+        for (const auto &dir : snapshot.directories)
+            fs::remove_all(dir, ignored);
     } else
         dl.bodies(prefix, connections);
     // Called under the node lock after all prior blocks were accepted.
