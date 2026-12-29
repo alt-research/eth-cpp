@@ -149,8 +149,14 @@ def transactions(rpc):
     assert status["status"] == "VALID", status
     rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
     assert rpc("eth_getCode", LOG_CALLS[1][0], "latest") == "0xef0100" + TO[2:]
+    assert rpc("debug_getRawTransactions", block["blockHash"]) == expected
+    # The authorization consumed a nonce without a transaction from the authority.
+    assert rpc("eth_getTransactionCount", LOG_CALLS[1][0], "latest") == "0x1"
+    assert rpc("eth_getTransactionBySenderAndNonce", LOG_CALLS[1][0], "0x0") is None
     for tx, kind, digest in VECTORS:
         if kind != 3:
+            assert rpc("eth_getTransactionBySenderAndNonce", SENDER, tx["nonce"]) == rpc(
+                "eth_getTransactionByHash", digest)
             receipt = rpc("eth_getTransactionReceipt", digest)
             assert receipt["status"] == "0x1" and receipt["from"] == SENDER
     for nonce in (5, 6):
@@ -184,6 +190,7 @@ def displaced_nonce(data, path):
         assert rpc("txpool_status") == {"pending": "0x1", "queued": "0x0"}
         assert rpc("eth_getTransactionByHash", better) is None
         assert rpc("eth_getTransactionReceipt", first)["blockHash"] == head
+        assert rpc("eth_getTransactionBySenderAndNonce", SENDER, "0x0")["blockHash"] == head
         assert rpc("eth_getTransactionCount", SENDER, "pending") == "0x2"
 
         # A rollback makes the displaced transaction valid again. Its price
@@ -191,6 +198,7 @@ def displaced_nonce(data, path):
         rpc("engine_forkchoiceUpdatedV3", fc(origin), None)
         pending = rpc("txpool_contentFrom", SENDER)["pending"]
         assert [pending[str(i)]["hash"] for i in range(2)] == [better, next_tx]
+        assert rpc("eth_getTransactionBySenderAndNonce", SENDER, "0x0")["hash"] == better
         assert rpc("eth_getTransactionByHash", first) is None
         rpc("engine_forkchoiceUpdatedV3", fc(head), None)
 
@@ -206,6 +214,7 @@ def displaced_nonce(data, path):
             assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
         head = later["blockHash"]
         rpc("engine_forkchoiceUpdatedV3", fc(head, checkpoint), None)
+        assert rpc("eth_getTransactionBySenderAndNonce", SENDER, "0x0")["blockHash"] == head
         assert rpc("eth_getTransactionByHash", better) is None
         rpc("engine_forkchoiceUpdatedV3", fc(checkpoint, checkpoint), None)
         assert rpc("txpool_contentFrom", SENDER)["pending"]["0"]["hash"] == better
@@ -286,10 +295,19 @@ def main(directory):
             assert rpc("eth_sign", SENDER, message) == expected
         invalid_requests(rpc)
         transactions(rpc)
+        block = rpc("eth_getBlockByNumber", "latest", False)
+    # Emulate an older database without the optional packed sender index.
+    with closing(sqlite3.connect(data / "chain.sqlite")) as db:
+        key = b"f" + bytes.fromhex(block["hash"][2:])
+        assert db.execute("DELETE FROM kv WHERE k=?", (key,)).rowcount == 1
+        db.commit()
     with start(data, genesis=chain) as rpc:
         assert rpc("eth_accounts") == []
         rpc("eth_sign", SENDER, "0x", error=-32601)
         assert rpc("eth_getTransactionCount", SENDER, "pending") == "0x7"
+        for tx, kind, digest in VECTORS:
+            if kind != 3:
+                assert rpc("eth_getTransactionBySenderAndNonce", SENDER, tx["nonce"])["hash"] == digest
     assert path.read_text() == DEV_FILE
     displaced_nonce(directory / "reorg", path)
     fee_selection(directory / "fees", path)

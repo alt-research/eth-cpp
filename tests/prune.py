@@ -67,6 +67,11 @@ def check_manual(root):
         assert rpc("eth_getBlockReceipts", "0x1") == []
         assert rpc("eth_capabilities")["state"]["oldestBlock"] == "0x7"
         rpc("eth_getBalance", TO, "0x6", error=-32000)
+        for method in ("eth_getAccount", "eth_getAccountInfo"):
+            rpc(method, TO, "0x6", error=-32000)
+        rpc("eth_getProof", TO, [], "0x6", error=-32000)
+        rpc("eth_getMultiProof", [[TO, []]], "0x6", error=-32000)
+        assert rpc("eth_getMultiProof", [[TO, []]], "0x7") == [rpc("eth_getProof", TO, [], "0x7")]
         assert rpc("eth_getBalance", TO, "0x7") == hex(7 * 10**9)
         assert rpc("eth_getBalance", TO, "latest") == hex(8 * 10**9)
         assert int(rpc("eth_getStorageAt", contract, "0x0", "0x7"), 16) == 42

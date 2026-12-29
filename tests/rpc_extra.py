@@ -27,6 +27,26 @@ def overrides(directory):
         reader = "0x" + "09" * 20
         call = {"from": SENDER, "to": reader}
         original = rpc("eth_getProof", reader, [ZERO], tag)
+        # Reth account and multiproof extensions preserve address order and
+        # repeated slots. Check both absence and membership against EIP-1186.
+        account = rpc("eth_getAccount", reader, tag)
+        assert account == dict(balance=original["balance"], nonce=original["nonce"],
+                               storageRoot=original["storageHash"], codeHash=original["codeHash"])
+        assert rpc("eth_getAccountInfo", reader, tag) == dict(
+            balance=original["balance"], nonce=original["nonce"], code=rpc("eth_getCode", reader, tag))
+        assert rpc("eth_getAccount", TO, tag) is None
+        assert rpc("eth_getAccountInfo", TO, tag) == dict(balance="0x0", nonce="0x0", code="0x")
+        targets = [[reader, [ZERO, word(1), ZERO]], [TO, [ZERO]], [reader, []], [SENDER, []]]
+        expected = [rpc("eth_getProof", addr, slots, tag) for addr, slots in targets]
+        assert rpc("eth_getMultiProof", targets, tag) == expected
+        assert rpc("eth_getMultiProof", targets) == expected
+        assert rpc("eth_getMultiProof", []) == []
+        for invalid in (None, [reader], [[reader, None]], [[reader, ["0x1"]]],
+                        [[reader, ["0x" + "gg" * 32]]], [[reader, []]] * 1025,
+                        [[reader, [ZERO] * 1024], [TO, [ZERO]]]):
+            rpc("eth_getMultiProof", invalid, error=-32602)
+        for name in ("eth_getAccount", "eth_getAccountInfo"):
+            rpc(name, reader, error=-32602)
         assert rpc("eth_call", call, tag) == word(42)
         assert rpc("eth_call", call, tag, {reader: {"state": {}}}) == ZERO
         assert rpc("eth_call", call, tag, {reader: {"stateDiff": {word(1): word(3)}}}) == word(42)
@@ -151,6 +171,15 @@ def check(directory):
         assert rpc("eth_getFilterLogs", logs) == []
         txid = rpc("eth_sendRawTransaction", RAW)
         rpc("eth_sendRawTransaction", RAW)
+        by_sender = "eth_getTransactionBySenderAndNonce"
+        assert rpc(by_sender, SENDER, "0x0") == rpc("eth_getTransactionByHash", txid)
+        assert rpc(by_sender, SENDER, "0x1") is None
+        assert rpc(by_sender, TO, "0x0") is None
+        rpc(by_sender, SENDER, error=-32602)
+        rpc(by_sender, SENDER, "0x10000000000000000", error=-32602)
+        assert rpc("debug_getRawTransactions", "latest") == []
+        assert rpc("debug_getRawTransactions", ZERO) == []
+        rpc("debug_getRawTransactions", error=-32602)
         assert rpc("eth_fillTransaction", call)["tx"]["nonce"] == "0x1"
         assert rpc("txpool_inspect")["pending"][SENDER]["0"].endswith("21000 gas × 2000000000 wei")
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
@@ -168,15 +197,22 @@ def check(directory):
         strict = dict(side, requireCanonical=True)
         queries = [("eth_getProof", [SENDER, []]), ("eth_getBalance", [SENDER]),
                    ("eth_getTransactionCount", [SENDER]), ("eth_getCode", [SENDER]),
-                   ("eth_getStorageAt", [TO, ZERO]), ("eth_call", [call])]
+                   ("eth_getStorageAt", [TO, ZERO]), ("eth_call", [call]),
+                   ("eth_getAccount", [SENDER]), ("eth_getAccountInfo", [SENDER]),
+                   ("eth_getMultiProof", [[[SENDER, []], [TO, [ZERO]]]])]
         for name, params in queries:
             rpc(name, *params, strict, error=-32000)
             rpc(name, *params, dict(strict, blockHash=ZERO), error=-32001)
         prior = [rpc(name, *params, side) for name, params in queries]
+        assert rpc("debug_getRawTransactions", side) == [RAW]
+        rpc("debug_getRawTransactions", strict, error=-32000)
         assert prior[2] == "0x1" and rpc("eth_getTransactionCount", SENDER, "latest") == "0x0"
         assert rpc("eth_getFilterChanges", heads) == []
         rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
         assert prior == [rpc(name, *params, strict) for name, params in queries]
+        assert rpc("debug_getRawTransactions", strict) == [RAW]
+        mined = rpc("eth_getTransactionByHash", txid)
+        assert mined["blockHash"] == block["blockHash"] and rpc(by_sender, SENDER, "0x0") == mined
         assert rpc("eth_getFilterChanges", heads) == [block["blockHash"]]
         assert rpc("eth_getFilterChanges", heads) == []
         [tx] = rpc("eth_getFilterChanges", pending)
@@ -198,6 +234,7 @@ def check(directory):
         assert (directory / "bad" / f"0000000001-1-{digest}.txt").read_text().startswith(
             f"block 1 {digest}\nafter {origin}\n")
     with start(directory) as rpc:
+        assert rpc(by_sender, SENDER, "0x0") == mined
         [entry] = rpc("debug_getBadBlocks")
         assert entry["hash"] == digest and entry["block"]["stateRoot"] == bad["stateRoot"]
         assert entry["block"]["transactions"] == [txid]
@@ -288,6 +325,7 @@ def websocket_checks(directory):
                 clients.append(call)
             assert clients[0]("eth_subscribe", "unknown")["error"]["code"] == -32602
             assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
+            assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
             sub = clients[0]("eth_subscribe", "newHeads")["result"]
             assert not clients[1]("eth_unsubscribe", sub)["result"]
             assert clients[0]("eth_unsubscribe", sub)["result"]

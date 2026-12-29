@@ -91,9 +91,9 @@ struct LogFilter {
         return true;
     }
 };
-Transaction stored_transaction(View raw, size_t index, View senders) {
+Transaction stored_transaction(View raw, size_t index, View senders, Revision rev) {
     if (senders.empty())
-        return signed_transaction(raw);
+        return signed_transaction(raw, rev);
     auto tx = decode_transaction(raw);
     if (!tx || index >= senders.size() / 20)
         throw Missing("inconsistent stored transaction");
@@ -160,7 +160,8 @@ Json frame_json(View raw, const Header *h, size_t index) {
 Json tx_json(View raw, const Header *header, size_t index, View senders) {
     if (!raw.empty() && raw.front() == 6)
         return frame_json(raw, header, index);
-    return transaction_json(raw, stored_transaction(raw, index, senders), header, index);
+    auto rev = header ? header->rev : Revision::PARIS;
+    return transaction_json(raw, stored_transaction(raw, index, senders, rev), header, index);
 }
 Json transaction_json(View raw, const Transaction &tx, const Header *header, size_t index) {
     Json out = {{"hash", hex_data(transaction_id(raw))},
@@ -355,7 +356,7 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
             }
         } else
         {
-            auto tx = stored_transaction(b.txs[i], i, senders);
+            auto tx = stored_transaction(b.txs[i], i, senders, b.h.rev);
             row.update({{"from", hex_data(tx.sender)},
                         {"to", destination(tx)},
                         {"type", qty(unsigned(tx.type))},
@@ -407,6 +408,68 @@ Json Node::transaction(const Hash &id, Lookup kind) {
         for (auto &tx : pool)
             if (tx.id == id)
                 return kind == Lookup::Raw ? Json(hex_data(tx.raw)) : tx_json(tx.raw);
+    return nullptr;
+}
+Json Node::sender_transaction(const Address &sender, uint64_t nonce) {
+    for (const auto &tx : pool)
+        if (tx.sender == sender && tx.nonce == nonce)
+            return tx_json(tx.raw);
+
+    // Find the first canonical post-state with a nonce above the requested
+    // one. Inspect only that block, including after a fork-choice change.
+    auto latest = db.header(db.tag("latest"));
+    auto store = db.state();
+    auto consumed = [&](const Header &header) {
+        auto record = read_account(store, header.state_root, sender);
+        return record && record->info.nonce > nonce;
+    };
+    if (!latest.number || !consumed(latest))
+        return nullptr;
+    int64_t lo = std::max<int64_t>(1, db.state_floor), hi = latest.number;
+    while (lo < hi) {
+        auto mid = lo + (hi - lo) / 2;
+        if (consumed(db.header(db.canonical(mid))))
+            hi = mid;
+        else
+            lo = mid + 1;
+    }
+    auto id = db.canonical(lo);
+    if (!db.body_available(id))
+        throw RpcError(-32000, "historical block unavailable");
+    auto block = db.block(id);
+    auto senders = db.senders(block);
+    for (size_t i = 0; i < block.txs.size(); ++i) {
+        if (!senders.empty() && fixed<Address>(View(senders).substr(20 * i, 20)) != sender)
+            continue;
+        View raw = block.txs[i];
+        if (raw.empty())
+            throw Missing("empty stored transaction");
+        if (raw.front() == 6) {
+            auto info = frame_info(raw, &block.h);
+            if (info.sender == sender && info.nonce == nonce)
+                return frame_json(raw, &block.h, i);
+        } else {
+            if (senders.empty()) {
+                // Old databases lack the sender index. Inspect the nonce
+                // before spending a signature recovery on this candidate.
+                bool typed = raw.front() < 0x80;
+                auto fields = single_list(raw.substr(typed));
+                if (typed)
+                    take(fields); // chain ID
+                uint64_t candidate;
+                if (!rlp::decode(fields, candidate))
+                    throw Missing("invalid stored nonce");
+                if (candidate != nonce)
+                    continue;
+            }
+            auto tx = stored_transaction(raw, i, senders, block.h.rev);
+            if (tx.sender == sender && tx.nonce == nonce)
+                return transaction_json(raw, tx, &block.h, i);
+        }
+    }
+    if (lo == db.state_floor && lo > 1)
+        throw RpcError(-32000, "historical state unavailable");
+    // EIP-7702 authorizations can consume a nonce without a matching transaction.
     return nullptr;
 }
 void validate_log_filter(const Json &criteria) {

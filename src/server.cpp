@@ -190,11 +190,14 @@ bool archive_method(std::string_view method) {
                                                  "eth_blockNumber",
                                                  "eth_syncing",
                                                  "eth_getBalance",
+                                                 "eth_getAccount",
+                                                 "eth_getAccountInfo",
                                                  "eth_getCode",
                                                  "eth_getStorageAt",
                                                  "eth_getStorageValues",
                                                  "eth_getTransactionCount",
                                                  "eth_getProof",
+                                                 "eth_getMultiProof",
                                                  "eth_getBlockByNumber",
                                                  "eth_getBlockByHash",
                                                  "eth_getHeaderByHash",
@@ -204,6 +207,7 @@ bool archive_method(std::string_view method) {
                                                  "eth_getTransactionByBlockNumberAndIndex",
                                                  "eth_getTransactionByBlockHashAndIndex",
                                                  "eth_getTransactionByHash",
+                                                 "eth_getTransactionBySenderAndNonce",
                                                  "eth_getTransactionReceipt",
                                                  "eth_getBlockReceipts",
                                                  "eth_getUncleCountByBlockHash",
@@ -215,6 +219,7 @@ bool archive_method(std::string_view method) {
                                                  "debug_getRawBlock",
                                                  "debug_getRawReceipts",
                                                  "debug_getRawTransaction",
+                                                 "debug_getRawTransactions",
                                                  "debug_getRawBlockAccessList"};
     return std::find(std::begin(reads), std::end(reads), method) != std::end(reads);
 }
@@ -242,12 +247,12 @@ Json dispatch(Node &node, const Json &req, bool authenticated_api = true,
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&
             method != "admin_nodeInfo" && method != "debug_getRawHeader" &&
             method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&
-            method != "debug_getRawTransaction" && method != "debug_getRawBlockAccessList" &&
-            method != "debug_getBadBlocks" && method != "debug_executionWitness" &&
-            method != "debug_executionWitnessByBlockHash" && !method.starts_with("eth_") &&
-            !method.starts_with("net_") && !method.starts_with("web3_") &&
-            !method.starts_with("txpool_") && method != "testing_buildBlockV1" &&
-            method != "testing_commitBlockV1")
+            method != "debug_getRawTransaction" && method != "debug_getRawTransactions" &&
+            method != "debug_getRawBlockAccessList" && method != "debug_getBadBlocks" &&
+            method != "debug_executionWitness" && method != "debug_executionWitnessByBlockHash" &&
+            !method.starts_with("eth_") && !method.starts_with("net_") &&
+            !method.starts_with("web3_") && !method.starts_with("txpool_") &&
+            method != "testing_buildBlockV1" && method != "testing_commitBlockV1")
             throw RpcError(-32601, "Method not found");
         if (authenticated_api && wallet && Wallet::handles(method))
             response["result"] = wallet->request(

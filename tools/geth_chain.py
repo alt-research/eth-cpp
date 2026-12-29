@@ -42,9 +42,13 @@ def check_chain(call, payloads, head, chain):
         for k, value in payload.items():
             if k == "transactions":
                 check(f"block {i} transaction count", len(block[k]), len(value))
+                check(f"block {i} raw transactions", call("debug_getRawTransactions", number), value)
                 for index, tx in enumerate(value):
                     raw = call("eth_getRawTransactionByBlockNumberAndIndex", number, hex(index))
                     check(f"block {i} tx {index}", raw, tx)
+                    obj = call("eth_getTransactionByBlockNumberAndIndex", number, hex(index))
+                    found = call("eth_getTransactionBySenderAndNonce", obj["from"], obj["nonce"])
+                    check(f"block {i} tx {index} by sender", found, obj)
                     counts["transactions"] += 1
             elif k == "blockAccessList":
                 check(f"block {i} BAL", call("debug_getRawBlockAccessList", number), value)
@@ -68,13 +72,19 @@ def check_state(call, state):
     counts = Counter()
     for address, account in state["accounts"].items():
         check(address + " code", call("eth_getCode", address, "latest"), account.get("code", "0x"))
+        nonce, balance = hex(account["nonce"]), hex(int(account["balance"]))
+        check(address + " account", call("eth_getAccount", address, "latest"),
+              dict(nonce=nonce, balance=balance, storageRoot=account["root"], codeHash=account["codeHash"]))
+        check(address + " info", call("eth_getAccountInfo", address, "latest"),
+              dict(nonce=nonce, balance=balance, code=account.get("code", "0x")))
         storage = account.get("storage", {})
         keys = list(storage)
         for start in range(0, max(len(keys), 1), 128):
             chunk = keys[start:start+128]
             proof = call("eth_getProof", address, chunk, "latest")
-            for k, value in dict(address=address.lower(), balance=hex(int(account["balance"])),
-                                 nonce=hex(account["nonce"]), storageHash=account["root"],
+            check(address + " multiproof", call("eth_getMultiProof", [[address, chunk]], "latest"), [proof])
+            for k, value in dict(address=address.lower(), balance=balance,
+                                 nonce=nonce, storageHash=account["root"],
                                  codeHash=account["codeHash"]).items():
                 check(f"{address} {k}", proof[k], value)
             check("slot count", len(proof["storageProof"]), len(chunk))

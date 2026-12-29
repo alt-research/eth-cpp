@@ -61,17 +61,10 @@ Json Node::witness(const Hash &hash, bool wire_headers) {
             {"state", std::move(state)},
             {"keys", Json::array()}};
 }
-Json Node::proof(const Json &args) {
-    require((args.size() == 2 || args.size() == 3) && args.at(1).is_array() &&
-                args.at(1).size() <= 1024,
-            "expected address, slots and block");
-    auto address = field<Address>(args.at(0));
-    auto hash = args.size() == 2 ? db.tag("latest") : resolve_tag(args.at(2));
-    if (!db.has(hash))
-        throw RpcError(-32001, "Unknown block");
-    auto store = db.state();
+namespace {
+Json account_proof(Store &store, const Hash &root, const Address &address, const Json &slots) {
     std::vector<bytes> path;
-    auto record = read_account(store, db.header(hash).state_root, address, &path);
+    auto record = read_account(store, root, address, &path);
     auto account = record.value_or(Record{});
     Json response = {{"address", hex_data(address)},
                      {"balance", qty(account.info.balance)},
@@ -80,7 +73,7 @@ Json Node::proof(const Json &args) {
                      {"codeHash", hex_data(record ? account.info.code_hash : Hash{})},
                      {"accountProof", nodes(path)},
                      {"storageProof", Json::array()}};
-    for (auto &slot : args.at(1)) {
+    for (auto &slot : slots) {
         path.clear();
         auto &raw = str(slot);
         require(raw.starts_with("0x") && raw.size() <= 66, "invalid storage key");
@@ -92,6 +85,44 @@ Json Node::proof(const Json &args) {
                                             {"proof", nodes(path)}});
     }
     return response;
+}
+} // namespace
+Json Node::proof(const Json &args, bool multi) {
+    constexpr size_t limit = 1024;
+    size_t n = multi ? 1 : 2;
+    require(args.size() == n || args.size() == n + 1, "invalid proof arguments");
+    Address address{};
+    if (multi) {
+        require(args[0].is_array() && args[0].size() <= limit, "invalid proof targets");
+        size_t remaining = limit;
+        for (const auto &target : args[0]) {
+            require(target.is_array() && target.size() == 2 && target[1].is_array() &&
+                        target[1].size() <= remaining,
+                    "invalid proof target or too many slots");
+            remaining -= target[1].size();
+            for (const auto &slot : target[1])
+                require(str(slot).size() == 66 && str(slot).starts_with("0x"),
+                        "expected 32-byte storage key");
+        }
+    } else {
+        require(args[1].is_array() && args[1].size() <= limit, "invalid proof slots");
+        address = field<Address>(args[0]);
+    }
+    auto hash =
+        args.size() == n || (multi && args[n].is_null()) ? db.tag("latest") : resolve_tag(args[n]);
+    if (!db.has(hash))
+        throw RpcError(-32001, "Unknown block");
+    auto header = db.header(hash);
+    if (header.number < db.state_floor)
+        throw RpcError(-32000, "historical state unavailable");
+    // All targets share one immutable root and the same cache of loaded trie nodes.
+    auto store = db.state();
+    if (!multi)
+        return account_proof(store, header.state_root, address, args[1]);
+    Json proofs = Json::array();
+    for (const auto &target : args[0])
+        proofs.push_back(account_proof(store, header.state_root, field<Address>(target[0]), target[1]));
+    return proofs;
 }
 std::string revert_reason(View data) {
     std::string text = "execution reverted";

@@ -188,8 +188,9 @@ class Node {
     Json blob_bundle(const Block &) const;
     enum class Lookup { Transaction, Receipt, Raw };
     Json transaction(const Hash &, Lookup);
+    Json sender_transaction(const Address &, uint64_t nonce);
     Json fees(const std::string &, const Json &);
-    Json proof(const Json &);
+    Json proof(const Json &, bool multi);
     Json witness(const Hash &, bool wire_headers);
     std::string encode_witness(const Store &, const History &, const std::unordered_set<Hash> &);
     Json block_access_list(const Json &, bool raw);

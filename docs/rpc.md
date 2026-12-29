@@ -32,6 +32,35 @@ By default `eth_accounts` returns an empty array. [Development wallet mode](wall
 
 Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByHash` and `debug_traceBlockByNumber` on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
 
+## Account and transaction lookups
+
+These read-only [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs) work on the Engine, application and mainnet archive listeners.
+
+* `eth_getAccount(address, block)` returns `nonce`, `balance`, `storageRoot` and `codeHash`. A missing account gives `null`.
+* `eth_getAccountInfo(address, block)` returns `nonce`, `balance` and `code`. A missing account gives zero nonce, zero balance and empty code.
+* `eth_getMultiProof(targets, block)` returns an EIP-1186 proof for each target in request order. Supply up to 1,024 pairs of address and slot list, with up to 1,024 slots **in total**. Use 32-byte storage keys. The optional block defaults to `latest`. Each proof uses the same state root, with shared trie reads. The response keeps repeated targets and slots.
+* `eth_getTransactionBySenderAndNonce(address, nonce)` searches the local pool, then uses canonical state history to find the mined transaction. An authorization under EIP-7702 can consume a nonce without a transaction from that sender. Such a lookup returns `null`. If the search needs pruned history, it returns `-32000`.
+* [`debug_getRawTransactions(block)`](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/debug.rs#L1331) returns signed transaction bytes in block order, including EIP-2718 type prefixes. It returns an empty array for an empty block or missing body.
+
+This request reads slot zero at one address and requests only the account proof at another.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "eth_getMultiProof",
+  "params": [
+    [
+      ["0x0909090909090909090909090909090909090909", ["0x0000000000000000000000000000000000000000000000000000000000000000"]],
+      ["0x0000000000000000000000000000000000000042", []]
+    ],
+    "latest"
+  ]
+}
+```
+
+The [pinned Reth implementation](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-types/src/logs_utils.rs#L62) and eth-c++ both include `blockTimestamp` in logs. To reproduce Reth's [older archived fixtures](conformance.md#rpc-tracing-and-node-behavior), set `ETHCPP_LEGACY_LOGS=1` when starting the checker or the client.
+
 ## Temporary call overrides
 
 `eth_call` and `eth_estimateGas` accept `[transaction, block, stateOverrides, blockOverrides]`. For `eth_createAccessList` the last supported argument is `stateOverrides`. These optional positional arguments follow the [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L881) and [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs#L259) extensions. Pass `null` for an omitted argument before another override. The default block is `latest`.

@@ -811,8 +811,8 @@ Json Node::request(const std::string &method, const Json &params) {
     if (method == "eth_feeHistory" || method == "eth_baseFee" || method == "eth_blobBaseFee" ||
         method == "eth_gasPrice" || method == "eth_maxPriorityFeePerGas")
         return fees(method, params);
-    if (method == "eth_getProof")
-        return proof(params);
+    if (method == "eth_getProof" || method == "eth_getMultiProof")
+        return proof(params, method == "eth_getMultiProof");
     if (method == "eth_fillTransaction")
         return fill_transaction(params);
     if (method == "eth_getBlockAccessList" || method == "debug_getRawBlockAccessList")
@@ -938,6 +938,15 @@ Json Node::request(const std::string &method, const Json &params) {
     if (method == "debug_getRawTransaction") {
         require(str(params.at(0)).starts_with("0x"), "invalid hash");
         return transaction(field<Hash>(params.at(0)), Lookup::Raw);
+    }
+    if (method == "debug_getRawTransactions") {
+        require(params.size() == 1, "expected one block");
+        auto id = resolve_tag(params.at(0));
+        return db.body_available(id) ? transactions(db.block(id), true) : Json::array();
+    }
+    if (method == "eth_getTransactionBySenderAndNonce") {
+        require(params.size() == 2, "expected sender and nonce");
+        return sender_transaction(field<Address>(params.at(0)), u64(params.at(1)));
     }
     if (method == "eth_getTransactionReceipt" || method == "eth_getTransactionByHash" ||
         method == "eth_getRawTransactionByHash") {
@@ -1083,7 +1092,10 @@ Json Node::request(const std::string &method, const Json &params) {
         return out;
     }
     if (method == "eth_getBalance" || method == "eth_getCode" || method == "eth_getStorageAt" ||
-        method == "eth_getTransactionCount") {
+        method == "eth_getTransactionCount" || method == "eth_getAccount" ||
+        method == "eth_getAccountInfo") {
+        if (method == "eth_getAccount" || method == "eth_getAccountInfo")
+            require(params.size() == 2, "expected address and block");
         auto addr = field<Address>(params.at(0));
         size_t n = method == "eth_getStorageAt" ? 2 : 1;
         require(params.size() == n || params.size() == n + 1, "expected optional block");
@@ -1092,24 +1104,40 @@ Json Node::request(const std::string &method, const Json &params) {
         auto hash = params.size() == n || next_nonce ? db.tag("latest") : resolve_tag(params.at(n));
         if (!db.has(hash))
             throw RpcError(-32001, "Unknown block");
-        if (db.state_floor && db.header(hash).number < db.state_floor)
+        auto header = db.header(hash);
+        if (header.number < db.state_floor)
             throw RpcError(-32000, "historical state unavailable");
         auto store = db.state();
-        auto account = read_account(store, db.header(hash).state_root, addr).value_or(Record{});
+        auto record = read_account(store, header.state_root, addr);
+        if (method == "eth_getAccount") {
+            if (!record)
+                return nullptr;
+            return {{"balance", qty(record->info.balance)},
+                    {"nonce", qty(record->info.nonce)},
+                    {"codeHash", hex_data(record->info.code_hash)},
+                    {"storageRoot", hex_data(record->storage)}};
+        }
+        auto account = record.value_or(Record{});
         if (method == "eth_getBalance")
             return qty(account.info.balance);
         if (method == "eth_getTransactionCount") {
             auto nonce = account.info.nonce;
             if (next_nonce)
-                for (auto tx : executable(db.header(hash)))
+                for (auto tx : executable(header))
                     if (tx->sender == addr)
                         ++nonce;
             return qty(nonce);
         }
-        if (method == "eth_getCode")
-            return account.info.code_hash == evmone::state::Account::EMPTY_CODE_HASH
-                       ? "0x"
-                       : hex_data(store.get(account.info.code_hash));
+        if (method == "eth_getCode" || method == "eth_getAccountInfo") {
+            auto code = account.info.code_hash == evmone::state::Account::EMPTY_CODE_HASH
+                            ? "0x"
+                            : hex_data(store.get(account.info.code_hash));
+            if (method == "eth_getCode")
+                return code;
+            return {{"balance", qty(account.info.balance)},
+                    {"nonce", qty(account.info.nonce)},
+                    {"code", std::move(code)}};
+        }
         auto &key = str(params.at(1));
         require(key.starts_with("0x") && key.size() <= 66, "invalid storage key");
         return hex_data(read_slot(store, account.storage,
