@@ -438,6 +438,24 @@ The [Geth test chain](../tools/geth_chain.py) also checks all 612 transaction
 and receipt lookups after separate RLP and Engine imports on both builds,
 including a block whose receipts exceed the cache limit.
 
+The [Linux x86-64 run](rpc-lookup-linux.json) compared
+[c7346f3](https://github.com/jiayaoqijia/eth-cpp/commit/c7346f371dac7c7a902e36f223b875d5b698229b)
+with [aa74f40](https://github.com/jiayaoqijia/eth-cpp/commit/aa74f40536dd8e7bd844550de7630da30f1125d9).
+Both clients and the driver ran on logical CPUs 4–7. Each cell shows the
+median paired change in requests per second and the number of faster rounds
+out of 16. Each round covered nine sweeps of 128 signed transactions per
+method and build. Both builds agreed on the head and every reply.
+
+| Lookup by hash | Native | LEVM |
+| --- | ---: | ---: |
+| Receipt | +18.0% (14/16) | +23.9% (15/16) |
+| Transaction | +15.9% (13/16) | +13.0% (16/16) |
+| Signed bytes | +14.6% (11/16) | +15.7% (12/16) |
+
+These runs measure repeated lookups within a single block. They include
+all intervening changes and provide no estimate for random archive reads
+or the throughput of a different client.
+
 ## Computing block size
 
 The client counts the encoded transaction and withdrawal fields and their
