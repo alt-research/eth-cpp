@@ -458,5 +458,237 @@
         "cancelled_write_bytes": 0
       }
     }
-  ]
+  ],
+  "diskCommitInterval": {
+    "cacheMiB": 1024,
+    "priority": "nice 18, ionice idle",
+    "warmupPair": 0,
+    "groups": [
+      {
+        "commitInterval": 64,
+        "commits": [
+          {
+            "alreadyPresent": 0,
+            "committed": true,
+            "hash": "0x7c4598a25dc5e61f7267d9461602783f5a37de837bdbb9dd208ca145d5ec0c7e",
+            "imported": 64,
+            "number": 2422591,
+            "ommers": 9,
+            "stateRoot": "0x9eb5fe83d5dc5347e10cb227416ac0bbab6f8d7794172bba2ca1991a36d7e82d",
+            "totalDifficulty": "0x3f7e022052e74c311",
+            "transactions": 401
+          },
+          {
+            "alreadyPresent": 0,
+            "committed": true,
+            "hash": "0x6bd1a8607e5985216337d6e971bba8cf0030898dc167529fcc3cbdd975f45d98",
+            "imported": 128,
+            "number": 2422655,
+            "ommers": 11,
+            "stateRoot": "0xea0ad8f11395baa90d171c3a0ff46252e6068687a96373cfdb1a66e676432c8a",
+            "totalDifficulty": "0x3f7f4ef2fb9e5cdd2",
+            "transactions": 897
+          }
+        ],
+        "closedDatabaseSHA256": "0610de4e37446651a58533d62cacf5b059d5ff07de8dd3d90b8a65497af7c175",
+        "closedDatabaseBytes": 1016459264,
+        "warmupIntegrityCheck": "ok",
+        "orderedRows": 4742657,
+        "orderedRowsSHA256": "aa45cae51010937392b91b78a92270693204d79aa7389ab990493c790cd5f521"
+      },
+      {
+        "commitInterval": 128,
+        "commits": [
+          {
+            "alreadyPresent": 0,
+            "committed": true,
+            "hash": "0x6bd1a8607e5985216337d6e971bba8cf0030898dc167529fcc3cbdd975f45d98",
+            "imported": 128,
+            "number": 2422655,
+            "ommers": 11,
+            "stateRoot": "0xea0ad8f11395baa90d171c3a0ff46252e6068687a96373cfdb1a66e676432c8a",
+            "totalDifficulty": "0x3f7f4ef2fb9e5cdd2",
+            "transactions": 897
+          }
+        ],
+        "closedDatabaseSHA256": "251e793004ec4c64af49acf6a5948e733450c3c0796f3d67d36af437ddee6749",
+        "closedDatabaseBytes": 1016463360,
+        "warmupIntegrityCheck": "ok",
+        "orderedRows": 4742657,
+        "orderedRowsSHA256": "aa45cae51010937392b91b78a92270693204d79aa7389ab990493c790cd5f521"
+      }
+    ],
+    "trials": [
+      {
+        "trial": 0,
+        "interval": 128,
+        "seconds": 30.555505,
+        "user": 17.952979,
+        "system": 6.323673,
+        "maxRSSKiB": 895164,
+        "io": {
+          "rchar": 955535423,
+          "wchar": 844729159,
+          "syscr": 233124,
+          "syscw": 308451,
+          "read_bytes": 4096,
+          "write_bytes": 1433382912,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "trial": 0,
+        "interval": 64,
+        "seconds": 30.647534,
+        "user": 16.477385,
+        "system": 4.494357,
+        "maxRSSKiB": 1011792,
+        "io": {
+          "rchar": 955531339,
+          "wchar": 1053255039,
+          "syscr": 233123,
+          "syscw": 409679,
+          "read_bytes": 20480,
+          "write_bytes": 1641910272,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "trial": 1,
+        "interval": 64,
+        "seconds": 26.48858,
+        "user": 16.90907,
+        "system": 3.096001,
+        "maxRSSKiB": 1011916,
+        "io": {
+          "rchar": 955531340,
+          "wchar": 1053255039,
+          "syscr": 233123,
+          "syscw": 409679,
+          "read_bytes": 4096,
+          "write_bytes": 1641910272,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "trial": 1,
+        "interval": 128,
+        "seconds": 37.96325,
+        "user": 16.600968,
+        "system": 4.074258,
+        "maxRSSKiB": 1011916,
+        "io": {
+          "rchar": 955535438,
+          "wchar": 844729159,
+          "syscr": 233124,
+          "syscw": 308451,
+          "read_bytes": 12288,
+          "write_bytes": 1433382912,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "trial": 2,
+        "interval": 128,
+        "seconds": 24.850082,
+        "user": 16.133613,
+        "system": 2.666524,
+        "maxRSSKiB": 1011916,
+        "io": {
+          "rchar": 955535439,
+          "wchar": 844729159,
+          "syscr": 233124,
+          "syscw": 308451,
+          "read_bytes": 4096,
+          "write_bytes": 1433382912,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "trial": 2,
+        "interval": 64,
+        "seconds": 34.133666,
+        "user": 16.542102,
+        "system": 3.132377,
+        "maxRSSKiB": 1011916,
+        "io": {
+          "rchar": 955531344,
+          "wchar": 1053255039,
+          "syscr": 233123,
+          "syscw": 409679,
+          "read_bytes": 0,
+          "write_bytes": 1641910272,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "trial": 3,
+        "interval": 64,
+        "seconds": 48.298661,
+        "user": 19.840929,
+        "system": 3.779345,
+        "maxRSSKiB": 1011916,
+        "io": {
+          "rchar": 955531345,
+          "wchar": 1053255039,
+          "syscr": 233123,
+          "syscw": 409679,
+          "read_bytes": 0,
+          "write_bytes": 1641910272,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "trial": 3,
+        "interval": 128,
+        "seconds": 37.07319,
+        "user": 16.076198,
+        "system": 2.538631,
+        "maxRSSKiB": 1011916,
+        "io": {
+          "rchar": 955535441,
+          "wchar": 844729159,
+          "syscr": 233124,
+          "syscw": 308451,
+          "read_bytes": 4096,
+          "write_bytes": 1433382912,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "trial": 4,
+        "interval": 128,
+        "seconds": 30.402732,
+        "user": 15.970204,
+        "system": 2.535737,
+        "maxRSSKiB": 1011916,
+        "io": {
+          "rchar": 955535441,
+          "wchar": 844729159,
+          "syscr": 233124,
+          "syscw": 308451,
+          "read_bytes": 4096,
+          "write_bytes": 1433382912,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "trial": 4,
+        "interval": 64,
+        "seconds": 35.679252,
+        "user": 16.234789,
+        "system": 3.439035,
+        "maxRSSKiB": 1011916,
+        "io": {
+          "rchar": 955531345,
+          "wchar": 1053255039,
+          "syscr": 233123,
+          "syscw": 409679,
+          "read_bytes": 0,
+          "write_bytes": 1641910272,
+          "cancelled_write_bytes": 0
+        }
+      }
+    ]
+  }
 }

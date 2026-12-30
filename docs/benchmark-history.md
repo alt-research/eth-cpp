@@ -289,6 +289,30 @@ taskset -c 24-31 "$CLIENT" history --genesis "$GENESIS" --data "$WORK" \
 sha256sum "$WORK/chain.sqlite"
 ```
 
+### Changing the commit interval on disk
+
+Keeping the cache target at 1,024 MiB, we compared two 64-block commits
+with a single 128-block commit on the same input. The larger group
+reduced Linux `write_bytes` from 1,641,910,272 to 1,433,382,912 in
+every pair, a 12.70% drop. Each commit used full WAL synchronization.
+A larger group exposes more work to replay after an interruption.
+
+In four measured pairs the larger group finished first three times.
+Median elapsed times were 34.91 s for 64 and 33.74 s for 128. Paired
+changes varied from 27% faster to 43% slower, with a median of 19%
+faster on this shared disk. The [interval trials](history-pager-05e36bd.json)
+include a separate warmup. The harness mapped the SQLite files during
+its warmup checks, so the inherited peak RSS cannot distinguish memory
+usage in this experiment.
+
+To repeat, use the commands above with `--cache-mib 1024`, starting
+with `--commit-interval 128` and alternating the order between pairs.
+Both warmups passed SQLite integrity checks and agreed on 4,742,657
+key/value rows. In ascending key order we hashed each pair's two
+big-endian 32-bit lengths followed by the key and value. Each timed
+copy matched its own warmup file byte for byte. The two layouts
+differed by one page. Every run passed the same reopened block audit.
+
 ## What is comparable
 
 * The [Go adapter](../tools/geth/bench/main.go) uses Geth's built-in mainnet
