@@ -1,4 +1,34 @@
-# Serving overlapping Snap storage ranges
+# Serving overlapping Snap account and storage ranges
+
+## Account pages at 950e30d
+
+[The account change](https://github.com/jiayaoqijia/eth-cpp/commit/950e30d28021f32e7c4aea2baef7154d3c98a3f4)
+lets account pages borrow the same verified nodes as storage ranges.
+Each request still checks the recent canonical root and constructs its
+own proof. Trie node requests bypass this cache.
+
+In a [direct comparison](peer-accounts-950e30d.json) with the storage-only
+build, account throughput improved **24.5%**. The three pages together
+took 0.643 ms per pass, down from 0.829 ms. The new build won 25 of 28
+pairs. Both sessions favored the change, at 1.245× and 1.252×. Storage
+throughput was essentially unchanged at 0.998×, with 14 wins per build.
+Each side returned 1,120 checked replies.
+
+The [new Geth comparison](client-comparison.md#peer-serving) used the
+same 39 queries and 2,184 timed replies per provider. C++ won all 28
+account and all 28 storage pairs. The mixed median was **0.996×**
+with a middle half of 0.960–1.142×. C++ won 13 of 28 pairs. Geth
+served headers, bodies, access lists and bytecodes faster. The modest
+mixed lead in the earlier two runs did not persist.
+
+For this comparison the executable was built on `03034f6` with the
+source change committed in `950e30d`. Use the commands below with the
+storage-only executable as the old build and the account change as the
+new build. Run the Geth-first session first for the new build. The
+direct test alternates servers on every request and compares both
+sets of proof bytes with Geth's digests.
+
+## Storage ranges at d7fb9e7
 
 C++ served the repeated 1,814-slot query faster than Geth in all 56
 paired observations across two runs. Previously it lost all 56 on the
@@ -53,7 +83,7 @@ divided by Geth throughput. The interval shows the 25th and 75th percentiles.
 
 Storage replies accounted for 211,898 bytes of the 23,023,858 decoded
 bytes per mixed pair per provider. Receipt replies accounted for 92.84%.
-The [service breakdown](client-comparison.md#peer-serving) still favors
+The [service breakdown](peer-storage-d7fb9e7.json) still favors
 Geth on headers, bodies, access lists and bytecodes. Account rates
 dropped from 81,295 to 71,120 per second in the first run and from
 76,672 to 70,792 in the repeat. The new client still won 28/28 account

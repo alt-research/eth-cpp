@@ -82,24 +82,26 @@ space required for a full mainnet archive.
 
 ## Peer serving
 
-The [repeated interleaved test](peer-storage-d7fb9e7.json) used C++ at
-`d7fb9e7` and Geth, the same 600-block fixture and one outstanding
-loopback request. We reversed build order, rotated the first workload
+The [interleaved test](peer-accounts-950e30d.json) used C++ at
+`950e30d` and Geth, the same 600-block fixture and one outstanding
+loopback request. We alternated providers, rotated the first workload
 and checked 2,184 replies per client. Rates below are items per second,
 except for the mixed row which uses decoded MiB/s. This measures warm
-serving on a fixed head. [Test details and both runs](peer-storage.md)
+serving on a fixed head. [Test details and earlier runs](peer-storage.md)
 include the previous build, each pair and the limits on cache reuse.
+C++ won 13 mixed pairs. The mixed middle half spans 0.960–1.142×.
+The independent rates favor C++, while the paired median is 0.996×.
 
 | Service | C++ | Geth | Paired speed | C++ wins |
 | --- | ---: | ---: | ---: | ---: |
-| ETH headers | 186,151 | 249,369 | 0.747× | 0/28 |
-| ETH bodies | 254,226 | 421,654 | 0.603× | 0/28 |
-| Snap block access lists | 156,666 | 169,927 | 0.909× | 2/28 |
-| Snap bytecodes | 110,853 | 159,159 | 0.697× | 1/28 |
-| Snap storage slots | 995,881 | 657,202 | 1.561× | 28/28 |
-| Snap accounts | 70,792 | 59,136 | 1.203× | 28/28 |
-| ETH receipts | 25,736 | 23,679 | 1.077× | 20/28 |
-| Mixed MiB/s | 280.55 | 277.55 | 1.037× | 18/28 |
+| ETH headers | 194,979 | 261,815 | 0.741× | 0/28 |
+| ETH bodies | 266,134 | 446,368 | 0.609× | 0/28 |
+| Snap block access lists | 158,842 | 172,423 | 0.906× | 1/28 |
+| Snap bytecodes | 103,713 | 144,487 | 0.717× | 0/28 |
+| Snap storage slots | 972,195 | 636,071 | 1.545× | 28/28 |
+| Snap accounts | 97,177 | 60,562 | 1.631× | 28/28 |
+| ETH receipts | 25,216 | 23,503 | 1.073× | 18/28 |
+| Mixed MiB/s | 293.20 | 274.15 | 0.996× | 13/28 |
 
 ## HTTP JSON-RPC
 

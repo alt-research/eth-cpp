@@ -6,7 +6,7 @@ A C++23 Ethereum execution client for post-Merge chains, [mainnet archive import
 
 [Feature coverage and gaps](docs/coverage.md) · [Peer sync and retention](docs/peers.md) · [RPC and events](docs/rpc.md) · [Tracing](docs/tracing.md) · [Specification and cross-client tests](docs/conformance.md) · [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
-**[Compare clients by workload](docs/client-comparison.md)** for the timings, resource costs and gaps. C++ finished first in all 24 stateless replay pairs against Ethrex, eth-rattle and Geth. It led Geth on 19 warm RPC workloads and [authenticated Engine calls](docs/geth-engine.md). Geth finished all 16 synthetic disk imports sooner. In the [repeat peer test](docs/peer-storage.md), C++ won 28 of 28 storage pairs and 18 of 28 mixed pairs. Geth led on headers, bodies, access lists and bytecodes. Live sync speed remains unranked.
+**[Compare clients by workload](docs/client-comparison.md)** for the timings, resource costs and gaps. C++ finished first in all 24 stateless replay pairs against Ethrex, eth-rattle and Geth. It led Geth on 19 warm RPC workloads and [authenticated Engine calls](docs/geth-engine.md). Geth finished all 16 synthetic disk imports sooner. In the [latest peer test](docs/peer-storage.md), C++ won 28 of 28 account pairs and 28 of 28 storage pairs. Geth led on headers, bodies, access lists and bytecodes. Mixed throughput was close. Live sync speed remains unranked.
 
 ## Build and test
 
