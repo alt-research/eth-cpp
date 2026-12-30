@@ -465,6 +465,13 @@ The full state walk counted 19,790,994 accounts, 1,825,738 storage
 slots and 120,994 code references. The 20,609,318,912-byte overlay
 continues to rely on the portable checkpoint at 2,429,823.
 
+The [epoch 304 audit](mainnet-overlay-2498559.json) reached **2,498,559**.
+The 32 windows matched a separate export of 8,192 blocks. All 8,771
+seals passed. The range added 58,110 transactions and 579 ommers,
+bringing the cumulative totals to 11,757,700 and 208,007. The reopened
+state contained 19,792,840 accounts, 1,827,875 storage slots and
+121,079 code references.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
