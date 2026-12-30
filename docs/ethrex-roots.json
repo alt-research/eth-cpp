@@ -1,0 +1,417 @@
+{
+  "host": "Apple M3 Pro, macOS 27.2.1 arm64, shared, no CPU affinity",
+  "cpp": "AppleClang 21.0.0, Release -O3 -DNDEBUG -mcpu=native, NATIVE=ON BOGOTA=ON, sccache",
+  "cpp_revision": "637f5f2544256dbaf7b97fb233f315c67a496178",
+  "cpp_target": "tx-root-bench",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05) (Homebrew)",
+  "rustflags": "-C target-cpu=native",
+  "ethrex_profile": "Release opt-level=3, thin LTO, codegen-units=1, sccache, locked and offline",
+  "threads_per_process": 1,
+  "serial_batch_size": 16,
+  "controls": [
+    "nonempty block with an incorrect expected root",
+    "nonempty block with one byte changed in first envelope"
+  ],
+  "adapter_sha256": {
+    "tools/txroots/ethrex.py": "c8533862df302389f26fb54fa8fd123971d384e1667036707124e583e8067f9c",
+    "tools/txroots/ethrex.rs": "6fb7488a7bdbcce6d2803444926cfe134b427d08c2989abbb6df4b3b734e5cef",
+    "tools/txroots/ethrex.toml.in": "73ba66da621c0741a05e9bc570ecc4fad4b7f96fc53f91679f0337f219280a7e",
+    "tools/txroots/run.py": "9bb05c1f97124556c4edf6a70b6aaf6df26e70702866c05c3289c6feeb04448f",
+    "tools/txroots/main.cpp": "b3be3621e1e16703ee5196831751f5b6076d554c4cd6855c2185e464ea690c79",
+    "src/trie.cpp": "484982026368cc99ffa3bb2ca5e1bfea19d77e32fc7ea051df370586bc135cf4"
+  },
+  "ethrex_source_sha256": {
+    "Cargo.lock": "fc98cb8250c565c24c17f6f36d42e24795bfedc63a2b40d2f806e222f84e7b5c",
+    "crates/common/trie/ordered.rs": "69be704aab2bda5d409035b04728b56160772b79491f9eebdfa21039c44f587b",
+    "crates/common/types/block.rs": "3ccc1f06658bee77b712d8f67c62fe04c972d73849237e291130a0a9fc3b1340",
+    "crates/common/crypto/native.rs": "ee1324357c0517e6b522b969cc8b4afc598aea9bf07bfebafa19d70abed0b524"
+  },
+  "adapter_lock_sha256": "2fb85da6c0b6e25585b321c1bea0f104145cc383cf7376c8c1f53e022813d9d6",
+  "pins": {
+    "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+    "ethrex": "bf2962772cfb218d11bd0379dc0b3415a99244d0"
+  },
+  "binary_sha256": {
+    "cpp": "1dd3ee229ecb5e7ffaf76d439b94236172e7c081eaf5b9e1c04952b1c7214456",
+    "ethrex": "16f6276095a57e0b5202ec188b599c6f87b876ae8528832260474154468f5302"
+  },
+  "ethrex_batch": false,
+  "warmups": 2,
+  "measurements": {
+    "geth": {
+      "first": 1,
+      "last": 600,
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "rlp_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+      "input_sha256": "fbd72446cf8ba576ebf24c3401c00ca769cabbe863bfe23a58818add97e6eb0c",
+      "blocks": 600,
+      "txs": 612,
+      "empty": 45,
+      "biggest": 56,
+      "bytes": 85439,
+      "passes": 500,
+      "rounds": [
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 63995625,
+            "ethrex": 98297750
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 98175500,
+            "cpp": 63930625
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 64825416,
+            "ethrex": 98366500
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 99613583,
+            "cpp": 63906584
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 64933375,
+            "ethrex": 100443625
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 98580042,
+            "cpp": 64927917
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 65690792,
+            "ethrex": 98122125
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 99379958,
+            "cpp": 67640667
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 66498083,
+            "ethrex": 98643541
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 98647833,
+            "cpp": 64214833
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 63803666,
+            "ethrex": 98279667
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 98006334,
+            "cpp": 65900625
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 63777917,
+            "ethrex": 99822708
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 99574167,
+            "cpp": 66108292
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 65580500,
+            "ethrex": 99254459
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 99541708,
+            "cpp": 64706791
+          }
+        }
+      ],
+      "summary": {
+        "median_ms_per_pass": {
+          "cpp": 0.129753333,
+          "ethrex": 0.19729137400000002
+        },
+        "paired_ethrex_over_cpp": 1.5269782970000176,
+        "cpp_wins": 16,
+        "by_first": {
+          "cpp": 1.526706863479243,
+          "ethrex": 1.5269782970000176
+        }
+      }
+    },
+    "mainnet": {
+      "first": 26687151,
+      "last": 26687265,
+      "head": "0xecdf131b735885699ab99691a91d35585e03a5e6a0215596bfb9387ed918a494",
+      "rlp_sha256": "5e311216efacca7db181dda24770dd8be0a232fbd54c5ae63f1c443685aa996f",
+      "input_sha256": "0688ed16672ac0df314ff792ba4ce1c5522877e933c9b618860cbfa5becebcbe",
+      "blocks": 115,
+      "txs": 30877,
+      "empty": 0,
+      "biggest": 548,
+      "bytes": 26781569,
+      "passes": 4,
+      "rounds": [
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 115186666,
+            "ethrex": 130307250
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 130461375,
+            "cpp": 115255542
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 115104000,
+            "ethrex": 130434500
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 130931625,
+            "cpp": 115608417
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 115288250,
+            "ethrex": 130486334
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 130478625,
+            "cpp": 117104167
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 116323291,
+            "ethrex": 130799750
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 130407042,
+            "cpp": 115276500
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 115239167,
+            "ethrex": 130416375
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 130409125,
+            "cpp": 123633500
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 119674166,
+            "ethrex": 130342958
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 130430958,
+            "cpp": 115162750
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 115142250,
+            "ethrex": 130425416
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 132946417,
+            "cpp": 115559583
+          }
+        },
+        {
+          "order": [
+            "cpp",
+            "ethrex"
+          ],
+          "ns": {
+            "cpp": 124859000,
+            "ethrex": 130267416
+          }
+        },
+        {
+          "order": [
+            "ethrex",
+            "cpp"
+          ],
+          "ns": {
+            "ethrex": 130363042,
+            "cpp": 115799458
+          }
+        }
+      ],
+      "summary": {
+        "median_ms_per_pass": {
+          "cpp": 28.855979125,
+          "ethrex": 32.60704675
+        },
+        "paired_ethrex_over_cpp": 1.1314860416342003,
+        "cpp_wins": 16,
+        "by_first": {
+          "cpp": 1.1314860416342003,
+          "ethrex": 1.1315929093081998
+        }
+      }
+    }
+  }
+}

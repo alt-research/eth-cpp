@@ -31,6 +31,14 @@ favored C++ in all 24 pairs, with a larger lead against Ethrex.
 
 ## Transaction trie construction
 
+In a [separate comparison with Ethrex](ethrex-roots.md), C++ built
+and checked the roots of 30,877 signed transactions in 28.86 ms per
+pass on the same 115 mainnet blocks. Ethrex took 32.61 ms. C++ led
+in all 16 paired trials with a median throughput ratio of 1.131×.
+The ratio on the 600-block Geth fixture was 1.527×, also 16/16.
+Both sides used one thread on an Apple M3 Pro. This comparison starts
+after transaction serialization and excludes Ethrex's parallel path.
+
 At `637f5f2`, C++ constructed and checked the transaction roots for all
 30,877 transactions in the 115 mainnet blocks used for replay above.
 The [median pass](tx-roots.md#replay-blocks-and-inline-index-keys)
