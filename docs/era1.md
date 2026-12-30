@@ -428,6 +428,16 @@ before moving or extending the original archive, replace
 and save the new checkpoint ID. Overlays cannot be nested or served as
 full archives. The overlay grows as blocks are imported.
 
+On a shared Apple M3 Pro, [four paired replays](history-overlay.json)
+of mainnet blocks 1,442,560–1,443,071 took a median 36.68 seconds
+writing directly to an APFS clone of the archive and 2.95 seconds
+with an overlay, including its creation and first status check.
+Both paths used four workers and committed every 256 blocks. Each
+reopened audit matched all 512 blocks, 2,989 transactions and 42 ommers.
+These timings exclude cloning and the final audit. The results depend
+on the filesystem and early mainnet state size. They do not measure
+live sync or compare clients.
+
 ## Continue through the Merge
 
 Use `--ere-manifest FILE` to switch to locally stored ERE files starting
