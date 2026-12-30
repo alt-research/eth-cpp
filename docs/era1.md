@@ -76,6 +76,28 @@ starts or ends partway through it. The last supported target for automated
 downloads is the terminal PoW block, 15,537,393. A [local ERE
 manifest](#continue-through-the-merge) can extend the same job beyond it.
 
+### Reusing an offline conversion
+
+For short verification windows, use one pinned helper and one offline
+Era1 directory. For example, on the Linux worker with an empty data
+directory and the first archive, use
+
+```sh
+python3 tools/history_sync.py "$CLIENT" --data "$DB" --offline "$ARCHIVES" \
+    --helper-dir "$HELPER" --helper-sha256 "$DIGEST" --through 8191 \
+    --audit-from 1 --window-blocks 256 --commit-interval 128 --min-free-gib 20
+```
+
+`--window-blocks` limits each Era1 import and reopen. The commit interval
+controls durability within that window. Each window checks the pinned
+source bytes again and compares stored blocks against its slice of the
+verified conversion. The driver keeps one era in memory, capped at
+128 MiB of RLP plus offsets. It only uses the output after the converter
+has completed all checks and exited successfully. Larger conversions use
+the ordinary range exporter. The cache expires at process exit and never
+applies to ERE files. A fresh run with the same audit bounds independently
+checks the retained prefix after an interruption.
+
 Run the same command again to continue. The importer takes an exclusive
 lock. Close the archive server before using it. The tool reads the durable
 head, imports the next range and reopens the database to check the hash,

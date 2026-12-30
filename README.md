@@ -89,9 +89,17 @@ existing files. The oldest block needs its parent's state on the source
 node unless its witness is already cached. This [mainnet check](docs/stateless.md#replaying-eth-rattle-witnesses)
 does not advance the history database.
 
+To extend an existing sample, pin the previous tip with `--parent-hash`.
+The [streaming mode](docs/stateless.md#reusing-a-witness-cache) can run
+two builds against one witness at a time. Use `--oldest-first` to check
+the blocks closest to the provider's pruning limit first.
+
 ## Continue mainnet execution
 
 Use the [history importer](docs/era1.md) for sequential execution from genesis.
+For short audit windows on an existing archive, use
+[`--window-blocks`](docs/era1.md#reusing-an-offline-conversion) to reuse
+the checked conversion within one process.
 For a bounded [ETH peer import](docs/mainnet-sync.md), supply a trusted target
 height and hash. Peers can serve different portions of the requested history.
 The mainnet peer tests use local Geth providers.

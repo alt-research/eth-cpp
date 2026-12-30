@@ -210,6 +210,8 @@ def sync(args, *, slices=None, stderr=None):
     # Path("./client") loses its leading ./, which would make subprocess
     # search PATH instead of executing the supplied local binary.
     client = args.client.resolve(strict=True)
+    if args.window_blocks and slices is None:
+        slices = EraSlices()
     checkpoints = ere_manifest(args.ere_manifest, args.through)
     cutover = min(checkpoints) * SPAN if checkpoints else TERMINAL + 1
     interval = [] if args.commit_interval is None else ["--commit-interval", str(args.commit_interval)]
@@ -303,6 +305,8 @@ def sync(args, *, slices=None, stderr=None):
                 anchor = ["--archive-head", f"{entry.last}:{entry.block_hash}"]
             else:
                 end = min(args.through, cutover - 1, (first + args.batch_eras) * SPAN - 1)
+                if args.window_blocks:
+                    end = min(end, cursor + args.window_blocks)
                 files = entries[first:end // SPAN + 1]
             space()
             start_time = time.monotonic()
@@ -377,6 +381,8 @@ def parse_args(argv=None):
     p.add_argument("--ere-url", type=ere_url,
                    help="fetch each pinned ERE from this HTTPS directory instead of beside the manifest")
     p.add_argument("--batch-eras", type=int, default=1, help="combine up to 16 eras per import")
+    p.add_argument("--window-blocks", type=int,
+                   help="reopen after at most this many offline Era1 blocks, reusing a verified conversion")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--commit-interval", type=int, help="maximum new blocks per durable commit (1..512)")
     p.add_argument("--cache-mib", type=int, help="SQLite writer page cache target in MiB (1..16384, default 64)")
@@ -401,6 +407,11 @@ def parse_args(argv=None):
         p.error("--audit-from must be in 1..--through")
     if not 1 <= args.batch_eras <= 16 or not 1 <= args.jobs <= 64:
         p.error("use 1..16 eras and 1..64 jobs")
+    if args.window_blocks is not None:
+        if not 1 <= args.window_blocks <= SPAN:
+            p.error(f"--window-blocks must be in 1..{SPAN}")
+        if not args.offline or not args.helper_dir or args.batch_eras != 1:
+            p.error("--window-blocks requires --offline, --helper-dir and a single era per batch")
     if args.commit_interval is not None and not 1 <= args.commit_interval <= 512:
         p.error("--commit-interval must be in 1..512")
     if args.cache_mib is not None and not 1 <= args.cache_mib <= 16384:

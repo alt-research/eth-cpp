@@ -233,6 +233,20 @@ def check(client, tmp):
     assert again["hash"] == first["hash"] and audited["audit"] == first["audit"]
     assert extra["hash"] == tip["hash"] and extra["audit"]["parentHash"] == first["hash"]
     check_slices(client, tmp, options, first, extra)
+    db = tmp / "windows"
+    for bad_window in ("0", "8193"):
+        sync(130, *options, "--window-blocks", bad_window, error="--window-blocks")
+    sync(130, "--window-blocks", "127", error="--helper-dir")
+    sync(130, *options, "--window-blocks", "127", "--batch-eras", "2", error="single era")
+    assert not db.exists()
+    windows = [*options, "--window-blocks", "127", "--audit-from", "1"]
+    initial, final = sync(130, *windows)
+    assert initial["audit"] == first["audit"] and final["audit"] == extra["audit"]
+    assert [initial["imported"], final["imported"]] == [127, 3]
+    recovered, left, right = sync(130, *windows)
+    assert recovered["resumed"] and recovered["hash"] == tip["hash"]
+    assert left == dict(imported=0, audit=first["audit"])
+    assert right == dict(imported=0, audit=extra["audit"])
     db = archive
     again, = sync(130, source=tmp)
     for key in ("number", "hash", "totalDifficulty", "stateRoot"):
