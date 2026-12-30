@@ -2007,14 +2007,17 @@ def test_frame_vm(binary):
             tx = {"type": "0x6", "from": sender, "frames": [verify, action, action]}
             result = rpc("trace_call", tx, ["vmTrace"], "latest", {target: {"code": code}})
             _, left, right = result["vmTrace"]["ops"]
-            assert left["sub"] == right["sub"] and left["sub"]["code"] == code
-            steps = left["sub"]["ops"]
-            assert len(steps) == 326 and steps[-1]["op"] == "STOP" and steps[-1]["cost"] == 0
-            for i in range(65):
-                group = steps[5 * i:5 * i + 5]
-                assert [step["pc"] for step in group] == [7 * i + pc for pc in (0, 2, 4, 5, 6)]
-                assert [step["ex"]["push"] for step in group] == [
-                    ["0x11"], ["0x22"], ["0x22", "0x11"], [], []]
+            # The first target access is cold. Its sibling is warm.
+            for frame, access in ((left, 3000), (right, 100)):
+                assert frame["sub"]["code"] == code
+                steps = frame["sub"]["ops"]
+                assert len(steps) == 326 and steps[-1]["op"] == "STOP" and steps[-1]["cost"] == 0
+                assert steps[0]["ex"]["used"] == 100000 - access - 3
+                for i in range(65):
+                    group = steps[5 * i:5 * i + 5]
+                    assert [step["pc"] for step in group] == [7 * i + pc for pc in (0, 2, 4, 5, 6)]
+                    assert [step["ex"]["push"] for step in group] == [
+                        ["0x11"], ["0x22"], ["0x22", "0x11"], [], []]
 
             check_frame_failures(rpc, sender, verify, action, invalid, revert_data, identity,
                                  nested, proxy)
