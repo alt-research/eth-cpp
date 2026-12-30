@@ -1566,7 +1566,7 @@ int sync_chain(int argc, char **argv) {
         space.check();
     }
     auto config = Json::parse(read_file(spec));
-    auto source = open_history_source(source_dir, db_path, config);
+    auto source = open_history_source(source_dir, db_path, config, checkpoint_id);
     fs::create_directories(cache);
     Database db(db_path, false, mainnet ? Database::Layout::History : Database::Layout::Default);
     if (mainnet) {

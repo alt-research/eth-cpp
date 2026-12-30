@@ -198,6 +198,22 @@ def check(client, refs, work, *, all_header_orders=False):
     for check in (("--audit",), ("--audit-state", "latest")):
         assert run("history", "--data", data, *attached, *check) == run(
             "history", "--data", portable, *pin, *check)
+    # Exercise the same peer extension with a read-only portable base.
+    # A checkpoint already advanced to LAST must not serve as that base.
+    frozen = work / "frozen"
+    assert run("history", "--data", full, "--export-checkpoint", frozen)["checkpointId"] == pin[1]
+    initial = rows(frozen)
+    data, cache = work / "layer", work / "layer-cache"
+    assert run("history", "--data", frozen, *pin, "--export-overlay", data)["requiresStateSource"]
+    sync(LAST, hashes[-1], *pin, "--state-source", portable, error="wrong history overlay source")
+    attached = (*pin, "--state-source", frozen)
+    with peer("normal", 193):
+        assert sync(LAST, hashes[-1], *attached, online=True) == part
+    assert sync(LAST, hashes[-1], *attached)["alreadyPresent"] == 1
+    for check in (("--audit",), ("--audit-state", "latest")):
+        assert run("history", "--data", data, *attached, *check) == run(
+            "history", "--data", portable, *pin, *check)
+    assert rows(frozen) == initial
     data, cache = full, full_cache
     assert rows(data) == stored
 

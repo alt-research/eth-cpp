@@ -545,7 +545,8 @@ overlay into a new directory. An overlay keeps genesis, the recent header
 and ommer windows and a pin to the original tip. It stores subsequent
 blocks and state changes locally. It reads missing state objects from
 the original archive, which must remain accessible at exactly that tip.
-Only full mainnet archives can serve as sources.
+The source can be a full mainnet archive or a portable checkpoint that
+has never advanced beyond its exported height.
 
 ```sh
 source_dir=.cache/history/db
@@ -557,7 +558,17 @@ build/eth-cpp history --data "$source_dir" --genesis "$genesis" \
 
 Verify the hash, height, state root and cumulative difficulty against
 the trusted source. Keep the returned `checkpointId` separately. The ID
-uses the same formula as a portable checkpoint. Each command below
+uses the same formula as a portable checkpoint.
+
+To reuse an existing portable checkpoint, set `source_dir` to its
+directory and set `id` to the ID saved when you verified that export.
+Add `--checkpoint-id "$id"` to the export command above. The overlay
+must return the same ID. Only the small recent history window and genesis
+are copied. Keep the checkpoint read-only while using the overlay.
+An extended checkpoint needs a fresh portable export at its new tip.
+Neither an overlay nor a database with a different pin can supply the state.
+
+Each command below
 requires both the ID and the source directory. Choose a target above
 the current tip for `--through`.
 

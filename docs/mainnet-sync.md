@@ -15,8 +15,9 @@ target to fetch. Pass the same base ID to each `history` command.
 
 An [overlay](era1.md#continue-with-a-read-only-state-source) also requires
 `--state-source DIR` on every `sync --mainnet` and `history` invocation.
-Point `--db` to the overlay's `chain.sqlite` and `--state-source` to the
-stopped full archive's directory. An overlay can use a fresh peer cache.
+Point `--db` to the overlay's `chain.sqlite` and `--state-source` to a
+stopped full archive or an unextended portable checkpoint at the pinned
+height. An overlay can use a fresh peer cache.
 The client checks the source tip and the local pin before requesting blocks.
 
 ## Run a bounded import

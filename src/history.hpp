@@ -6,7 +6,8 @@ namespace eth {
 class Database;
 int import_history(int argc, char **argv);
 std::unique_ptr<Database> open_history_source(const std::string &source_dir,
-                                              const std::string &destination, const Json &spec);
+                                              const std::string &destination, const Json &spec,
+                                              const std::optional<Hash> &base);
 Header open_mainnet_sync(Database &db, const Json &spec, const std::optional<Hash> &base,
                          Database *source);
 Hash parse_checkpoint_id(std::string_view value);

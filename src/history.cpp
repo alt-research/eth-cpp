@@ -180,7 +180,8 @@ Header checked_archive(Database &db, const Json &spec, const std::optional<Hash>
 void Database::use_history_source(Database &source, const Header &anchor) {
     // Both databases have independently passed their genesis checks. Keep
     // the source at exactly the head that was pinned when the overlay was made.
-    require(!source.write && !source.history_source && !source.state_floor &&
+    require(!source.write && !source.history_source &&
+                (!source.state_floor || source.state_floor == anchor.number) &&
                 source.tag("latest") == anchor.hash && source.canonical(anchor.number) == anchor.hash &&
                 source.historical_difficulty(anchor) == historical_difficulty(anchor),
             "wrong history overlay source");
@@ -189,7 +190,7 @@ void Database::use_history_source(Database &source, const Header &anchor) {
 
 Node::Node(const Json &spec, const std::string &archive_db, unsigned workers,
            const std::optional<Hash> &base, const std::string &source_dir)
-    : archive_source(open_history_source(source_dir, archive_db, spec)), db(archive_db, true),
+    : archive_source(open_history_source(source_dir, archive_db, spec, base)), db(archive_db, true),
       jobs(workers) {
     validate_config(spec.at("config"));
     checked_archive(db, spec, base, archive_source.get());
@@ -197,7 +198,8 @@ Node::Node(const Json &spec, const std::string &archive_db, unsigned workers,
 }
 
 std::unique_ptr<Database> open_history_source(const std::string &source_dir,
-                                              const std::string &destination, const Json &spec) {
+                                              const std::string &destination, const Json &spec,
+                                              const std::optional<Hash> &base) {
     if (source_dir.empty())
         return {};
     const auto file = source_dir + "/chain.sqlite";
@@ -206,7 +208,14 @@ std::unique_ptr<Database> open_history_source(const std::string &source_dir,
     require(!std::filesystem::equivalent(file, destination), "overlay cannot be its own source");
     validate_config(spec.at("config"));
     auto source = std::make_unique<Database>(file, true);
-    checked_archive(*source, spec);
+    // A standalone export at its original tip shares the overlay's pin.
+    // Never derive a trusted ID from disk or follow another overlay.
+    if (source->tag("history-base") != Hash{}) {
+        require(base.has_value(), "history overlay requires --checkpoint-id");
+        const auto tip = checked_archive(*source, spec, base);
+        require(tip.number == source->state_floor, "wrong history overlay source");
+    } else
+        checked_archive(*source, spec);
     return source;
 }
 
@@ -326,7 +335,9 @@ Json export_checkpoint(Database &source, const Header &head, const Json &spec,
                        const std::string &target, uint64_t minimum, bool overlay) {
     namespace fs = std::filesystem;
     require(head.number > 0, "checkpoint requires a mainnet descendant");
-    require(!overlay || source.state_floor == 0, "overlay requires a full mainnet archive");
+    require(!overlay || !source.state_floor ||
+                (head.number == source.state_floor && source.tag("history-base") != Hash{}),
+            "overlay requires a full mainnet archive or an unextended portable checkpoint");
     const auto id = checkpoint_id(source, head);
     const auto stage = fs::path(target) / "building.sqlite";
     const HistorySpace space{stage.string(), minimum};
@@ -604,7 +615,7 @@ int import_history(int argc, char **argv) {
         "[--progress])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
-    auto source = open_history_source(source_dir, dir + "/chain.sqlite", spec);
+    auto source = open_history_source(source_dir, dir + "/chain.sqlite", spec, base);
     if (status || audit || state_audit || checkpoint) {
         Database db(dir + "/chain.sqlite", true);
         const auto head = checked_archive(db, spec, base, source.get());

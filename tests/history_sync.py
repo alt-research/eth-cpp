@@ -264,6 +264,19 @@ def check(client, tmp):
     assert history("--audit-state", "latest", "--checkpoint-id", packed["checkpointId"]) == layer_state
 
     db = first_base
+    # Resume in an overlay pinned to the portable base. The input is
+    # byte-identical after the driver reopens and audits the extension.
+    original = hashlib.sha256((first_base / "chain.sqlite").read_bytes()).digest()
+    overlay = tmp / "from-portable"
+    assert history("--export-overlay", overlay, *pin)["checkpointId"] == pin[1]
+    db = overlay
+    compact = [*pin, "--state-source", first_base]
+    at_base, imported = sync(133, *compact, *flags, "--audit-from", "131", source=tmp)
+    assert at_base["checkpointNumber"] == 130 and at_base["requiresStateSource"]
+    assert all(imported[k] == v for k, v in extended.items() if k != "seconds")
+    assert history("--audit-state", "latest", *compact) == layer_state
+    assert hashlib.sha256((first_base / "chain.sqlite").read_bytes()).digest() == original
+    db = first_base
     sync(133, error="requires --checkpoint-id")
     sync(133, "--checkpoint-id", "0x" + "aa" * 32, error="wrong mainnet checkpoint")
     resume, resumed_tip = sync(133, *pin, *flags, "--audit-from", "131", source=tmp)

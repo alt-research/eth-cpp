@@ -276,7 +276,7 @@ def parse_args():
     p.add_argument("client", type=Path)
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--checkpoint-id", help="trusted ID from history --export-checkpoint or --export-overlay")
-    p.add_argument("--state-source", type=Path, help="read-only full archive behind an overlay")
+    p.add_argument("--state-source", type=Path, help="read-only full archive or portable checkpoint at the overlay base")
     source = p.add_mutually_exclusive_group()
     source.add_argument("--refs", type=Path, default=era1.ROOT / ".cache/refs")
     source.add_argument("--helper-dir", type=Path, help="directory from era1.py --build-helper")

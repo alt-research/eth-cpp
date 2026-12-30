@@ -357,11 +357,18 @@ def test(client, work, legacy=False):
         db.execute('DELETE FROM kv WHERE k=?', (b'history-base',))
         db.commit()
     assert history(layer, '--audit-state', 'latest', *anchored) == tip
+    # The pin authenticates an unextended portable source independently
+    # of the full archive. Reusing the same block number is insufficient.
+    packed_source = (*pin, '--state-source', compact)
+    assert history(layer, '--audit-state', 'latest', *packed_source) == tip
+    history(layer, '--status', '--checkpoint-id', '0x' + 'ab' * 32, '--state-source', compact,
+            error='wrong mainnet checkpoint')
     with closing(sqlite3.connect(compact / 'chain.sqlite')) as db:
         assert db.execute('UPDATE kv SET v=zeroblob(32) WHERE k=?',
                           (b'td' + summary['hash'].encode(),)).rowcount == 1
         db.commit()
     history(compact, '--status', *pin, error='damaged mainnet checkpoint')
+    history(layer, '--status', *packed_source, error='damaged mainnet checkpoint')
 
     # Detect internal damage away from both ends of a database whose
     # genesis and durable head still pass --status. Restore every test row.
@@ -437,7 +444,29 @@ def test(client, work, legacy=False):
         (work / 'anchor.json').write_text(json.dumps(emitted))
         extension = work / 'portable120'
         assert history(frozen, '--export-checkpoint', extension)['checkpointId'] == flags[1]
+        # Build a second independent overlay without copying the state.
+        # Nothing in the read-only checkpoint may change across restart.
+        immutable = work / 'immutable120'
+        assert history(frozen, '--export-checkpoint', immutable)['checkpointId'] == flags[1]
+        before = hashlib.sha256((immutable / 'chain.sqlite').read_bytes()).digest()
+        borrowed = work / 'borrowed120'
+        borrowed_pin = (*flags[:2], '--state-source', immutable)
+        meta = history(immutable, '--export-overlay', borrowed, *flags[:2])
+        assert meta['requiresStateSource'] and meta['checkpointId'] == flags[1]
+        assert history(borrowed, '--audit-state', 'latest', *borrowed_pin) == history(
+            frozen, '--audit-state', 'latest')
+        assert run(b''.join(rows[120:]), data=borrowed, extra=borrowed_pin) == sub
+        assert history(borrowed, '--audit', *borrowed_pin) == audit('--from', '121')
+        assert history(borrowed, '--audit-state', 'latest', *borrowed_pin) == audit_state('latest')
+        assert hashlib.sha256((immutable / 'chain.sqlite').read_bytes()).digest() == before
+        history(borrowed, '--status', *flags[:2], '--state-source', child,
+                error='requires --state-source')
         assert run(b''.join(rows[120:]), data=extension, extra=flags[:2]) == sub
+        history(borrowed, '--status', *flags[:2], '--state-source', extension,
+                error='wrong history overlay source')
+        history(extension, '--export-overlay', work / 'extended-layer', *flags[:2],
+                error='unextended portable checkpoint')
+        assert not (work / 'extended-layer').exists()
         recovered = run(b''.join(rows), data=alternate, extra=wide)
         history(child, '--status', *flags, error='wrong history overlay source')
         assert history(portable, '--audit-state', 'latest', *pin) == audit_state('latest')
@@ -575,10 +604,11 @@ def archive(client, work):
             assert replies[i]['error']['code'] == -32601, (batch[i], replies[i])
     def files():
         return {name: hashlib.sha256((work / name / 'chain.sqlite').read_bytes()).digest()
-                for name in ('from120', 'frozen', 'portable120')}
+                for name in ('from120', 'frozen', 'portable120', 'immutable120', 'borrowed120')}
 
     before = files()
-    for args in (partial, [*layer, *source]):
+    borrowed = [*command, '--data', work / 'borrowed120', *pin, '--state-source', work / 'immutable120']
+    for args in (partial, [*layer, *source], borrowed):
         with listening(args):
             bounds = rpc('eth_capabilities')
             assert bounds['head'] == dict(number='0x82', hash=head['hash'])
