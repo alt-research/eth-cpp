@@ -1,0 +1,391 @@
+{
+  "source_sha256": "b26afaf01f02ab51fe9ba2ae790b7ca61d4af216ed0944cf5df2e320f36ca54e",
+  "head": "0x82d489eb8039049c645d81d67f52df882e156a8d09d3bfebe2e54552150133ec",
+  "base": "d61e600",
+  "seconds": [
+    {
+      "before": {
+        "lookback255": 0.224047583,
+        "lookback63": 0.023053167,
+        "lookback7": 0.003005333,
+        "recent": 0.03597375,
+        "sequential": 0.021085416
+      },
+      "after": {
+        "lookback255": 0.070351167,
+        "lookback63": 0.008807042,
+        "lookback7": 0.00247725,
+        "recent": 0.01450575,
+        "sequential": 0.020455167
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.068066,
+        "lookback63": 0.008418708,
+        "lookback7": 0.002637292,
+        "recent": 0.013994791,
+        "sequential": 0.02024525
+      },
+      "before": {
+        "lookback255": 0.227513834,
+        "lookback63": 0.023182959,
+        "lookback7": 0.002988625,
+        "recent": 0.035863833,
+        "sequential": 0.022005166
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.223875791,
+        "lookback63": 0.022307125,
+        "lookback7": 0.003034459,
+        "recent": 0.036070791,
+        "sequential": 0.021388542
+      },
+      "after": {
+        "lookback255": 0.069929375,
+        "lookback63": 0.008729,
+        "lookback7": 0.002539958,
+        "recent": 0.014521,
+        "sequential": 0.019941291
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.069565541,
+        "lookback63": 0.009399333,
+        "lookback7": 0.002846041,
+        "recent": 0.014497375,
+        "sequential": 0.0208595
+      },
+      "before": {
+        "lookback255": 0.225293625,
+        "lookback63": 0.022623,
+        "lookback7": 0.00299075,
+        "recent": 0.036147209,
+        "sequential": 0.021995
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.226735833,
+        "lookback63": 0.02274625,
+        "lookback7": 0.002999792,
+        "recent": 0.036390458,
+        "sequential": 0.020731708
+      },
+      "after": {
+        "lookback255": 0.068403084,
+        "lookback63": 0.008494458,
+        "lookback7": 0.002490125,
+        "recent": 0.014175375,
+        "sequential": 0.020528667
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.069517542,
+        "lookback63": 0.008614583,
+        "lookback7": 0.002495125,
+        "recent": 0.014515083,
+        "sequential": 0.019848959
+      },
+      "before": {
+        "lookback255": 0.22298975,
+        "lookback63": 0.023702458,
+        "lookback7": 0.003178292,
+        "recent": 0.036014708,
+        "sequential": 0.020417916
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.221997083,
+        "lookback63": 0.022574125,
+        "lookback7": 0.002990792,
+        "recent": 0.036226958,
+        "sequential": 0.021312
+      },
+      "after": {
+        "lookback255": 0.070475625,
+        "lookback63": 0.00905875,
+        "lookback7": 0.002496167,
+        "recent": 0.014274541,
+        "sequential": 0.02011325
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.070566916,
+        "lookback63": 0.008858833,
+        "lookback7": 0.002647333,
+        "recent": 0.014197583,
+        "sequential": 0.020236291
+      },
+      "before": {
+        "lookback255": 0.226478208,
+        "lookback63": 0.022261291,
+        "lookback7": 0.003043792,
+        "recent": 0.036179625,
+        "sequential": 0.021401875
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.221629208,
+        "lookback63": 0.023351833,
+        "lookback7": 0.003152584,
+        "recent": 0.035360291,
+        "sequential": 0.020747
+      },
+      "after": {
+        "lookback255": 0.070071958,
+        "lookback63": 0.008558375,
+        "lookback7": 0.002640708,
+        "recent": 0.014541084,
+        "sequential": 0.020342625
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.070694375,
+        "lookback63": 0.008782542,
+        "lookback7": 0.002648541,
+        "recent": 0.014890208,
+        "sequential": 0.019961584
+      },
+      "before": {
+        "lookback255": 0.223176208,
+        "lookback63": 0.022202833,
+        "lookback7": 0.002965791,
+        "recent": 0.035836167,
+        "sequential": 0.021122917
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.222511417,
+        "lookback63": 0.022825375,
+        "lookback7": 0.003019,
+        "recent": 0.036700916,
+        "sequential": 0.022125625
+      },
+      "after": {
+        "lookback255": 0.068679042,
+        "lookback63": 0.00929925,
+        "lookback7": 0.002570167,
+        "recent": 0.014085833,
+        "sequential": 0.019947916
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.069714333,
+        "lookback63": 0.00912075,
+        "lookback7": 0.002516958,
+        "recent": 0.014002542,
+        "sequential": 0.020016541
+      },
+      "before": {
+        "lookback255": 0.22300375,
+        "lookback63": 0.023729625,
+        "lookback7": 0.003234,
+        "recent": 0.03575475,
+        "sequential": 0.020560583
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.225088958,
+        "lookback63": 0.023088375,
+        "lookback7": 0.002970334,
+        "recent": 0.035706541,
+        "sequential": 0.020918334
+      },
+      "after": {
+        "lookback255": 0.06889775,
+        "lookback63": 0.008808542,
+        "lookback7": 0.002628167,
+        "recent": 0.014142292,
+        "sequential": 0.020619916
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.068349375,
+        "lookback63": 0.008669708,
+        "lookback7": 0.002502209,
+        "recent": 0.013975667,
+        "sequential": 0.020674042
+      },
+      "before": {
+        "lookback255": 0.225381791,
+        "lookback63": 0.023275583,
+        "lookback7": 0.002986083,
+        "recent": 0.0365535,
+        "sequential": 0.020607334
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.227721166,
+        "lookback63": 0.022313291,
+        "lookback7": 0.002975459,
+        "recent": 0.035940167,
+        "sequential": 0.020823125
+      },
+      "after": {
+        "lookback255": 0.06783225,
+        "lookback63": 0.008412541,
+        "lookback7": 0.002488,
+        "recent": 0.013985959,
+        "sequential": 0.020569375
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.068254125,
+        "lookback63": 0.008420084,
+        "lookback7": 0.002462125,
+        "recent": 0.014012083,
+        "sequential": 0.019980583
+      },
+      "before": {
+        "lookback255": 0.224088041,
+        "lookback63": 0.022985917,
+        "lookback7": 0.003120958,
+        "recent": 0.036074708,
+        "sequential": 0.021034791
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.223357667,
+        "lookback63": 0.022446917,
+        "lookback7": 0.003203417,
+        "recent": 0.035656292,
+        "sequential": 0.02070625
+      },
+      "after": {
+        "lookback255": 0.068658,
+        "lookback63": 0.008518917,
+        "lookback7": 0.002490042,
+        "recent": 0.014237333,
+        "sequential": 0.019871334
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.070822666,
+        "lookback63": 0.008909875,
+        "lookback7": 0.002511958,
+        "recent": 0.014429,
+        "sequential": 0.020413584
+      },
+      "before": {
+        "lookback255": 0.223212041,
+        "lookback63": 0.02236875,
+        "lookback7": 0.003132,
+        "recent": 0.035976875,
+        "sequential": 0.02118725
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.222691458,
+        "lookback63": 0.022737916,
+        "lookback7": 0.003238125,
+        "recent": 0.036008792,
+        "sequential": 0.021381792
+      },
+      "after": {
+        "lookback255": 0.070511458,
+        "lookback63": 0.008504166,
+        "lookback7": 0.002486625,
+        "recent": 0.014291583,
+        "sequential": 0.020527375
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.069901125,
+        "lookback63": 0.008778583,
+        "lookback7": 0.002516417,
+        "recent": 0.014083125,
+        "sequential": 0.020776416
+      },
+      "before": {
+        "lookback255": 0.228237459,
+        "lookback63": 0.022814041,
+        "lookback7": 0.002982833,
+        "recent": 0.036641125,
+        "sequential": 0.022280417
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.225574167,
+        "lookback63": 0.023075667,
+        "lookback7": 0.002968375,
+        "recent": 0.036589834,
+        "sequential": 0.021114
+      },
+      "after": {
+        "lookback255": 0.069778625,
+        "lookback63": 0.008902959,
+        "lookback7": 0.002518125,
+        "recent": 0.014366,
+        "sequential": 0.019877459
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.069811791,
+        "lookback63": 0.008585875,
+        "lookback7": 0.002622333,
+        "recent": 0.014504333,
+        "sequential": 0.020722166
+      },
+      "before": {
+        "lookback255": 0.228146917,
+        "lookback63": 0.022876042,
+        "lookback7": 0.002979625,
+        "recent": 0.036101167,
+        "sequential": 0.021103125
+      }
+    },
+    {
+      "before": {
+        "lookback255": 0.225652667,
+        "lookback63": 0.022863542,
+        "lookback7": 0.002958875,
+        "recent": 0.036442667,
+        "sequential": 0.021155167
+      },
+      "after": {
+        "lookback255": 0.069079667,
+        "lookback63": 0.008560583,
+        "lookback7": 0.002493666,
+        "recent": 0.01390175,
+        "sequential": 0.020174625
+      }
+    },
+    {
+      "after": {
+        "lookback255": 0.069884959,
+        "lookback63": 0.009028625,
+        "lookback7": 0.002518,
+        "recent": 0.014280458,
+        "sequential": 0.020054041
+      },
+      "before": {
+        "lookback255": 0.221970584,
+        "lookback63": 0.022277083,
+        "lookback7": 0.00300325,
+        "recent": 0.036117666,
+        "sequential": 0.021041208
+      }
+    }
+  ]
+}

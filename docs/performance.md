@@ -5,21 +5,92 @@
 * [Mainnet witness replay](#replay-with-equal-cpu-counts-at-94dccdf) finished
   sooner in eth-c++ in all 24 timed pairs against Ethrex, eth-rattle and Geth.
   Both sides used one process per assigned CPU on a shared Linux VM.
-* [Persistent import](#geth-import-retest-at-a807026) finished sooner in Geth
-  in 23 of 24 pairs on a synthetic 600-block chain. C++ used less CPU time
-  in 23 pairs. The largest consistent gap was fork choice.
-* [Warm HTTP RPC](#rpc-retest-at-07073b2) had lower median paired latency
-  in C++ on 16 of 19 matching workloads after [reusing verified trie
-  reads](rpc-state.md). Geth led on transaction and receipt lookup.
-  Full block retrieval was essentially tied.
-* [ETH/72 and Snap/2 serving](peer-serving.md) favored Geth in 27 of 28
-  mixed trials. A [retest with the new body encoder](peer-bodies.md)
-  favored Geth in all 28. C++ delivered 224.81 MiB/s and Geth 311.04 MiB/s
-  of decoded replies on that retest. Receipts dominated the mix.
+* [Persistent import](#write-policy-and-import-time-at-53f8f62) finished
+  sooner in Geth in all 32 pairs with each client's normal write policy
+  on a synthetic 600-block chain. C++ used less CPU in all 32.
+* [Warm HTTP RPC](#rpc-retest-at-53f8f62) had lower median paired latency
+  in C++ on all 19 matched workloads. The margin on full blocks was small
+  and varied by restart. A separate gas estimate still differed by 160 gas.
+* [ETH/72 and Snap/2 serving](#peer-serving-at-53f8f62) favored Geth
+  in all 28 mixed trials. C++ delivered 229.82 MiB/s and Geth 309.58 MiB/s
+  of decoded replies. Receipts dominated the mix.
 
 The last three tests ran on an Apple M3 Pro using Geth's devp2p fixture.
 The Linux test used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
+
+## Changes based on Ethrex storage
+
+The experiments below isolate changes to the C++ build on a shared
+Apple M3 Pro. They measure the effect of adopting ideas from Ethrex.
+The [direct comparison with Ethrex](#replay-with-equal-cpu-counts-at-94dccdf)
+uses a different workload and revision.
+
+### Recent headers
+
+[Ethrex's recent headers](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/storage/recent_headers.rs#L17-L96)
+separate height slots from hash hints. [34b5164](https://github.com/jiayaoqijia/eth-cpp/commit/34b5164ab3c478fb965b9f32ace10ee5bd29f00b)
+keeps 512 headers and adds 2,048 two-byte hints. Every hit checks the
+full hash. A sibling or collision can evict a hit. A miss still decodes
+and verifies the stored header. Ancestor walks borrow the checked header
+until the next lookup. Rollback clears the slots. Canonical labels are
+always read from the current database transaction.
+
+| Workload | Previous ms | New ms | Paired throughput | New faster |
+| --- | ---: | ---: | ---: | ---: |
+| 7 ancestors | 3.002 | 2.517 | 1.194× | 24/24 |
+| 63 ancestors | 22.820 | 8.754 | 2.619× | 24/24 |
+| 255 ancestors | 224.068 | 69.746 | 3.236× | 24/24 |
+| 256 recent headers, 256 passes | 36.073 | 14.256 | 2.534× | 24/24 |
+| All headers, eight passes | 21.109 | 20.241 | 1.045× | 23/24 |
+
+The [benchmark](../tools/recent_headers_bench.cpp) creates 2,049
+synthetic headers in SQLite memory. Each lookback checks the ancestor
+from 1,537 consecutive starting heights. Every process primes each
+workload once and checks every timed lookup. The [24 pairs](recent-headers-34b5164.json)
+alternate process order after one discarded pair. The ratio is the
+median of previous time divided by new time within each pair. Neither
+transaction execution nor network transport is included.
+
+To repeat, build `recent-headers-bench` at `34b5164` and at its parent
+with just the benchmark source and its CMake target copied over.
+The measured baseline was `d61e600`. The intervening commits changed
+only documentation. Use Release, `-DNATIVE=OFF -DBOGOTA=OFF`.
+
+### Direct extensions and block bodies
+
+The [paired trials](ethrex-storage.json) apply each change independently
+to `d61e600`. They use the same 600-block Geth fixture as the later
+combined test.
+
+* Following [Ethrex fork choice](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/blockchain/fork_choice.rs#L225-L238),
+  a direct extension reuses the previous tip after checking the height,
+  parent and durable height mapping. With safe and finalized both set to
+  the parent, fork choice took 2.76% less elapsed time by paired medians
+  and won 53 of 60 pairs. Database reads fell from 3,606 to 3,006 with
+  identical contents across 16,963 rows, 600 full block decodes and 600
+  commits. Setting both labels to the new head gave an inconclusive
+  0.40% reduction and 33 wins. The parent variant uses the same import
+  helper with both labels set to each payload's `parentHash`.
+* Like [Ethrex's body reader](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/storage/store.rs#L6372-L6417),
+  the C++ peer server reuses recent small bodies. It rereads the current
+  SQLite row and verifies that the hash and all bytes match. At most
+  1,024 entries retain 8 KiB each including raw block and reply bytes.
+  The [loopback workload](peer-bodies.md#what-each-timer-measures)
+  matched all 2,800 replies per version and improved repeated throughput
+  by 15.3% paired, winning 23 of 28 pairs. In-process throughput rose
+  28.4% warm and **fell 2.2%** while filling the table. On this small
+  fixture 599 of 600 blocks qualified. Mainnet hit rates remain unknown.
+
+### Peer serving at 53f8f62
+
+The [combined seven-workload run](peer-serving-53f8f62.json) used the
+[same wire benchmark](peer-serving.md) with the updated executable.
+All 3,276 replies per side matched. Geth won all 28 mixed trials at
+309.58 decoded MiB/s against 229.82 in C++. Geth led on block bodies
+with 454,371 bodies/s against 235,367. C++ led on account ranges with
+90,907 accounts/s against 69,678, winning 23 of 28 pairs. These rates
+measure one serial loopback peer. They exclude discovery and catch-up.
 
 ## Cross-client replay
 
@@ -971,6 +1042,37 @@ interfaces and storage policies, including full SQLite WAL synchronization
 in C++. The harness checked all 600 canonical hashes, state and receipt
 roots, receipt counts and access to historical state after reopening.
 
+### Write policy and import time at 53f8f62
+
+Geth finished the 600-block disk import sooner in all 32 default pairs.
+C++ used less CPU in all 32. Both sessions used the same C++ executable.
+The [samples](geth-persistent-import-53f8f62.json) include two ordinary
+sessions and one separate experiment with two additional Pebble WAL
+barriers per block. Each row shows medians across 16 alternating pairs.
+
+| Geth policy | C++ elapsed ms | Geth elapsed ms | C++ fork choice ms | Geth fork choice ms | C++ CPU ms | Geth CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default | 324.42 | 234.87 | 56.16 | 12.34 | 290.29 | 357.20 |
+| Default repeat | 326.70 | 235.58 | 57.26 | 12.18 | 289.63 | 359.47 |
+| Two added barriers | 340.46 | 4,206.40 | 61.61 | 1,739.71 | 288.70 | 1,577.69 |
+
+C++ keeps SQLite WAL with `synchronous=FULL` for each accepted payload and
+each subsequent fork choice. The pinned [Geth Pebble adapter](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/ethdb/pebble/pebble.go#L234-L241)
+uses `NoSync` writes and [periodic WAL synchronization](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/ethdb/pebble/pebble.go#L316-L323).
+The last row times an explicit [SyncKeyValue](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/ethdb/pebble/pebble.go#L592-L601)
+after insertion and again after selecting the head and setting both labels.
+The driver verifies 1,200 successful calls. That row measures the cost of
+adding barriers to this harness. It does **not** describe stock Geth or
+establish identical crash recovery. Geth still [handles safe and finalized
+labels differently](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/blockchain.go#L875-L893).
+
+Use the three-worker command above with `--pairs 16`, the C++ helper at
+`53f8f62`, Release, `-DBOGOTA=OFF -DNATIVE=OFF` and the [current
+driver](../tools/geth_import_bench.py). Run once without extra flags
+and then with `--sync-geth`. The first default trial used the original
+driver, before adding the optional experiment. Startup and reopen checks
+stay outside both timers.
+
 ### SQLite checkpoint frequency
 
 In [31 paired trials](checkpoint-benchmark.json) on macOS arm64, an
@@ -1131,6 +1233,40 @@ populated storage slots and by 28.9% on four-key proofs. The cache is
 local to the database connection and holds at most 4,096 verified
 objects with at most 2 MiB of byte buffers. A write invalidates reuse.
 Pending state and execution witnesses keep their own reads.
+
+### RPC retest at 53f8f62
+
+The [combined build](https://github.com/jiayaoqijia/eth-cpp/commit/53f8f622415987c98bcf82faad9bb33f41c3b210)
+had lower median paired latency than the same Geth binary on **19 of 19**
+workloads. It led in every startup order on 18 workloads. The full-block
+ratio ranged from 0.999 to 1.022 across the six starts. The [round
+means](geth-rpc-53f8f62.json) include all 72 rounds per workload, with
+131,328 timed replies per client covering the same 357 inputs. All matched
+and no timed request reconnected. As in the earlier run, the separate
+contract estimate returned 15,125 gas in C++ and 15,285 in Geth. Both
+estimates executed successfully. That call stays outside the timing table.
+
+| Warm lookup | C++ µs | Geth µs | Median paired Geth / C++ | C++ lower |
+| --- | ---: | ---: | ---: | ---: |
+| Transaction by hash | 84.7 | 90.5 | 1.082× | 72/72 |
+| Transaction receipt | 85.4 | 100.6 | 1.197× | 72/72 |
+| Full block by number | 107.5 | 108.9 | 1.015× | 52/72 |
+| Four-key proof | 125.7 | 167.1 | 1.326× | 72/72 |
+| Logs over 600 blocks | 755.2 | 972.3 | 1.288× | 72/72 |
+
+The [isolated change](rpc-transactions.md) tests the Ethrex-inspired
+JSON cache against the previous build and Geth. In a [second comparison
+with all four changes](rpc-transactions-53f8f62.json), repeated transactions
+and receipts took 15.40% and 19.88% less time than the previous C++ build
+by paired medians. The distinct scans improved 0.52% and 0.21%, reversing
+small losses in the isolated trial. Both runs used the same 770 requests
+and matched the same digest. There is no clear benefit for first lookups.
+
+Use the six-start commands above with revision `53f8f62`. For the
+three-way run, follow the [transaction benchmark instructions](rpc-transactions.md#reproduce)
+with the unmodified `53f8f62` release as the candidate. These results
+measure serial requests over loopback HTTP with a fixed 600-block chain
+that fits in memory.
 
 ## Transaction and receipt lookups
 
