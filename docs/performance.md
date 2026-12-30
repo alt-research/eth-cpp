@@ -1281,6 +1281,35 @@ and then with `--sync-geth`. The first default trial used the original
 driver, before adding the optional experiment. Startup and reopen checks
 stay outside both timers.
 
+### Building an Engine response once
+
+The [fork choice comparison](engine-forkchoice-50acb7d.json) used the
+600-block Geth fixture and two portable C++ builds with three workers,
+one warmup pair and 16 alternating pairs. The candidate applied the
+`src/node.cpp` response change to `50acb7d`. The baseline at `637f5f2`
+has the same production sources as `50acb7d`. Both builds retained
+SQLite FULL synchronization. The driver checked every accepted payload
+and selection, then reopened the database and checked all 600 blocks.
+
+Following [Ethrex’s fork choice handler](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/fork_choice.rs#L1049-L1075),
+the candidate builds the response after resolving the status. This saves
+a discarded SYNCING envelope for every resolved choice. The shared
+payload status builder also moves the result values into the JSON object.
+
+| Time for 600 blocks | Prior ms | Candidate ms | Paired prior / candidate | Candidate lower |
+| --- | ---: | ---: | ---: | ---: |
+| Fork choice CPU | 47.44 | 46.87 | 1.021× | 13/16 |
+| Fork choice elapsed | 66.85 | 66.40 | 1.018× | 11/16 |
+| Submission CPU | 229.11 | 229.72 | 1.003× | 10/16 |
+| Total CPU | 280.94 | 280.66 | 1.004× | 11/16 |
+| Total elapsed | 356.89 | 353.95 | 1.008× | 13/16 |
+
+Each time column is the median for that executable. The ratio is the
+median across pairs. Total CPU varied by execution order, with ratios
+of 0.9995× and 1.0060×. The small improvement in fork choice leaves
+most of the [persistent import gap](client-comparison.md#persistent-import-cpu-and-disk)
+open.
+
 ### SQLite checkpoint frequency
 
 In [31 paired trials](checkpoint-benchmark.json) on macOS arm64, an

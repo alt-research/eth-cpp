@@ -321,8 +321,9 @@ def check_terminal_genesis(directory):
         for payload in (bad, descendant):
             result = rpc(submit, payload)
             assert result["status"] == "INVALID" and result["latestValidHash"] == ZERO, result
-            result = rpc(method, fc(payload["blockHash"]), None)["payloadStatus"]
-            assert result["status"] == "INVALID" and result["latestValidHash"] == ZERO, result
+            choice = rpc(method, fc(payload["blockHash"]), None)
+            assert choice == dict(payloadId=None, payloadStatus=dict(
+                status="INVALID", latestValidHash=ZERO, validationError="invalid ancestor")), choice
         assert rpc(submit, dict(bad, blockHash=ZERO))["latestValidHash"] is None
         # A PoS parent still identifies the exact last valid block.
         wrong = rpc(submit, alter(second, 3, "stateRoot", ZERO))
@@ -449,7 +450,8 @@ def check_pending_forkchoice(directory):
         origin = head()
         first, sibling = child(origin, 12), child(origin, 13)
         parent, alternate = first["blockHash"], sibling["blockHash"]
-        assert rpc(method, fc(parent), None)["payloadStatus"]["status"] == "SYNCING"
+        assert rpc(method, fc(parent), None) == dict(payloadId=None, payloadStatus=dict(
+            status="SYNCING", latestValidHash=None, validationError=None))
         pending = rpc("eth_syncing")
         assert pending and pending["highestBlock"] is None
         # Bad argument types must not replace the deferred choice. Submitting
@@ -503,7 +505,9 @@ def check_checkpoints(directory):
 
     def repeat(rpc, state, attrs=None):
         first = rpc(method, state, attrs)
-        assert first["payloadStatus"]["status"] == "VALID"
+        assert first["payloadStatus"] == dict(status="VALID", latestValidHash=state["headBlockHash"],
+                                              validationError=None)
+        assert (first["payloadId"] is None) == (attrs is None)
         assert rpc(method, state, attrs) == first
         return first
 
@@ -596,6 +600,11 @@ def check_checkpoints(directory):
                       BEGIN SELECT RAISE(ABORT, 'redundant publication'); END""")
     with start(directory, genesis=spec, keep_alive=True) as rpc:
         repeat(rpc, fc(head, head))
+        # A stale finalized ancestor still names the requested hash and
+        # ignores valid build attributes, even after restart.
+        assert rpc(method, fc(origin), attrs) == dict(payloadId=None, payloadStatus=dict(
+            status="VALID", latestValidHash=origin, validationError=None))
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == head
         rpc(method, fc(alternate, origin), None, error=-38006)
         labels(rpc, head, head)
 
