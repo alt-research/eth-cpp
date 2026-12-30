@@ -210,7 +210,7 @@ Json audit_state(Database &db, const Header &tip, int64_t number) {
         require(next.number == number + 1 && next.parent_hash == h.hash, "wrong state audit successor");
     }
     StateAudit visit{db.state()};
-    mpt::walk_state(rlp::encode(h.state_root), mpt::Role::State, 0, visit);
+    mpt::walk_state(h.state_root, visit);
     return Json{{"number", number},
                 {"hash", hex_data(h.hash)},
                 {"stateRoot", hex_data(h.state_root)},
@@ -465,7 +465,7 @@ void retain_block_state(Store &state, const Hash &root) {
         roles |= bit;
         return View{it->second};
     };
-    mpt::walk_state(rlp::encode(root), mpt::Role::State, 0, visit);
+    mpt::walk_state(root, visit);
     std::erase_if(state.writes, [&](const auto &entry) { return !live.contains(entry.first); });
     std::erase_if(state.code_writes, [&](const Hash &id) {
         auto it = live.find(id);

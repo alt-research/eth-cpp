@@ -109,7 +109,7 @@ Json Database::prune(uint64_t retain, const std::function<void()> &yield) {
             }
             check(sqlite3_reset(headers.get()));
             for (const auto &root : roots)
-                mpt::walk_state(rlp::encode(root), Role::State, 0, visit);
+                mpt::walk_state(root, visit);
             if (count < 128)
                 break;
             handoff();
@@ -160,7 +160,7 @@ Json Database::prune(uint64_t retain, const std::function<void()> &yield) {
             if (has(id)) {
                 auto h = header(id);
                 if (h.number >= int64_t(next))
-                    mpt::walk_state(rlp::encode(h.state_root), Role::State, 0, visit);
+                    mpt::walk_state(h.state_root, visit);
             }
         }
         mark.reset();
