@@ -276,17 +276,18 @@ bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
         return response({});
     auto store = db.state();
     try {
+        if (code == 6)
+            return response(nodes(store, root, targets, budget));
+
+        // Overlapping account and storage ranges revisit hashed children.
+        // Check the root first and unwind before catching Missing so a
+        // failed walk cannot retain a partial set of committed reads.
+        Database::RpcReads reads(db, store, false);
         if (code == 0) {
             Range range(store, root, origin, limit, budget, true);
             return response(range.entries, range.proof());
         }
-        if (code == 6)
-            return response(nodes(store, root, targets, budget));
 
-        // Overlapping storage ranges can revisit the same hashed children.
-        // Reuse verified committed nodes only after checking the requested
-        // root. Unwind before catching Missing so failed reads are discarded.
-        Database::RpcReads reads(db, store, false);
         size_t used = 0, leaves = 0;
         for (size_t i = 0; i < max_lookups && !targets.empty(); ++i) {
             Hash account;
