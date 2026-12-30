@@ -301,6 +301,11 @@ def check(root, client, fixture, fork):
         assert all(f"engine_getBlobsV{v}" in caps for v in range(1, 5))
         rpc("eth_sendRawTransaction", fixture["payload"], error=-32602)
         rpc("eth_sendRawTransaction", wrap(not modern), error=-32602)
+        # Use the complete Geth wrapper from the other side of Osaka. The
+        # malformed version above also has the wrong number of proofs.
+        other = wrap(not modern, ps=[fixture["proof"]] if modern else fixture["proofs"])
+        assert digest(other) == fixture["wrappers"][int(not modern)]
+        rpc("eth_sendRawTransaction", other, error=-32602)
         rpc("eth_sendRawTransaction", wrap(modern, c=bytes(48)), error=-32602)
         rpc("eth_sendRawTransaction", wrap(modern, ps=proofs[:-1]), error=-32602)
         modified = bytearray(blob)
@@ -308,6 +313,10 @@ def check(root, client, fixture, fork):
         rpc("eth_sendRawTransaction", wrap(modern, body=modified), error=-32602)
         rpc("eth_sendRawTransaction", wrap(modern, ps=proofs[:-1] + ["0x" + "00" * 48]), error=-32602)
         assert rpc("txpool_status")["pending"] == "0x0"
+        assert rpc("eth_getTransactionByHash", txid) is None
+    with start(root, client, genesis) as rpc:
+        assert rpc("txpool_status") == {"pending": "0x0", "queued": "0x0"}
+        assert rpc("eth_getTransactionByHash", txid) is None
         assert rpc("eth_sendRawTransaction", wire) == txid
         assert rpc("eth_sendRawTransaction", wire) == txid
         assert rpc("txpool_status")["pending"] == "0x1"

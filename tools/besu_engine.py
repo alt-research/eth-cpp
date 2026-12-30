@@ -113,11 +113,10 @@ def gas_limit_difference(actual, expected):
     return a == b
 
 
-def without_error_detail(response):
+def without_error_data(response):
     if "error" not in response:
         return response
     error = response["error"].copy()
-    error.pop("message", None)
     error.pop("data", None)
     return dict(response, error=error)
 
@@ -164,8 +163,12 @@ def compare(call, rows, bind, counts):
             if method.startswith("engine_getPayloadV") and gas_limit_difference(actual, expected):
                 counts["gas_limit_hash_only"] += 1
                 reason = "only gasLimit and blockHash differ"
-            elif "error" in actual and without_error_detail(actual) == without_error_detail(expected):
-                counts["error_detail_only"] += 1
+            elif ("error" in actual and
+                  json.dumps(without_error_data(actual), sort_keys=True) ==
+                  json.dumps(without_error_data(expected), sort_keys=True)):
+                # A different error message is a separate discrepancy, even
+                # if the code agrees. All discrepancies still fail the row.
+                counts["error_data_only"] += 1
             elif isinstance(detail, dict):
                 detail = detail.get("payloadStatus", detail)
                 error = detail.get("validationError") or detail.get("message")

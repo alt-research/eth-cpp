@@ -153,6 +153,13 @@ SQLite databases did not change any of the three comparison totals.
 | Signed division | 2 | 2 | 2 | 2 |
 | Total | 81 | 45 | 58 | 69 |
 
+Both [Linux builds at b0a747a](linux-b0a747a.json) reproduced these
+counts over JWT HTTP. The comparison now counts a response under
+`error_data_only` only if removing `error.data` leaves the rest of
+the JSON identical, including the message. This accounted for five
+literal mismatches and eight in each run with bound IDs. Each still
+counts as a failure.
+
 All ten valid `newPayload` responses matched, including Shanghai withdrawals
 and PUSH0, the Prague deposit and withdrawal requests, the Osaka transition
 and the SDIV and SMOD workloads. The Prague, Osaka and signed division
@@ -182,6 +189,11 @@ at `aa37269` predates that input check.
 
 Both clients rejected a version-one blob transaction before Osaka.
 The C++ client returned `-32602` and Besu expected `-32603`. The
+[blob regression](../tests/blobs.py) also submits a complete Geth
+version-one wrapper to Cancun and the version-zero wrapper to Osaka
+and Amsterdam. It checks the wrapper digests, empty pool and transaction
+absence across restart before submitting the fork's valid wrapper.
+Both Linux builds passed these checks. The
 [pool statistics](rpc.md#transaction-pool-origins) in Cancun case 11
 matched all seven local transactions and zero remote transactions.
 The client reported its 4,096-entry limit and Besu's layered pool
