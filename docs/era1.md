@@ -300,6 +300,19 @@ Through **2,424,831** the second host added 2,304 blocks.
 The two stages together covered 11,265,767 transactions and
 198,975 ommers since genesis.
 
+### Reopening after a space limit
+
+The [next audit](mainnet-audit-2429823.json) extended the verified chain
+through **2,429,823**. The writer completed 78 more groups of 64 blocks
+and stopped when free disk space fell below the 190 GiB reserve. The
+database reopened under the exclusive history lock at the last reported
+commit. The audit checked 4,992 blocks, 24,462 transactions, 920 ommers
+and 5,912 proof-of-work seals. The block hash, state root and cumulative
+difficulty matched the reopened tip. Independent Linux and macOS exports
+of those blocks from the pinned Era1 archive produced the same SHA-256
+digest as the stored blocks. This brings the totals since genesis to
+11,290,229 transactions and 199,895 ommers.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both

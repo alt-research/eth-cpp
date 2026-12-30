@@ -1,0 +1,47 @@
+{
+  "source": "94dccdfa040b42261c4926841fccf5de67fad9e5",
+  "dateUTC": "2026-12-30",
+  "prior": "mainnet-portable-2422527.json",
+  "priorSHA256": "61e0ad6eb5bcd947021b11f69ed2c8efbb2f683320129e6d694a2916b32c750a",
+  "clientSHA256": "2796f4772111dc5dfbe564ff705b19dd56b3c354114a816e40e7467c724b03b5",
+  "checkpointId": "0x3c42899c31d347acd4762eedeaca5a4c6b0345de526ca3806311133d44f99c00",
+  "checkpointNumber": 2422527,
+  "jobs": 8,
+  "commitInterval": 64,
+  "commits": 78,
+  "stopFreeGiB": 190,
+  "commitsSHA256": "a6ce6d537fbd22d08fc6aab25348e5d8decad47904555cc544e6071129d566a8",
+  "reopened": {
+    "checkpointId": "0x3c42899c31d347acd4762eedeaca5a4c6b0345de526ca3806311133d44f99c00",
+    "checkpointNumber": 2422527,
+    "hash": "0x9f9a50d79e3a4f65ee6fbf9f878fa12b53567f2b6ab1bfba7594c9b18a8d042c",
+    "number": 2429823,
+    "stateRoot": "0x2bcf3b0cedac104eaf26e7eb260ac49b552b2fb74ad773e6ab123f065e9fdfca",
+    "totalDifficulty": "0x4005fac021bfcbe84"
+  },
+  "linuxHelperSHA256": "4e5aebc8fb80b8c8baacb31c29ba3e147e61e2908b5a55303450051924460315",
+  "macHelperSHA256": "3177f774f964fa86555f764bd9c50294b3c4a05292f92b46055d15162568bb71",
+  "audit": {
+    "blocks": 4992,
+    "first": 2424832,
+    "hash": "0x9f9a50d79e3a4f65ee6fbf9f878fa12b53567f2b6ab1bfba7594c9b18a8d042c",
+    "number": 2429823,
+    "ommers": 920,
+    "parentHash": "0xe2798329c3ccd07636ba1419bee65f435889f571eda3c4b8dc1251b130fa4c90",
+    "seals": 5912,
+    "sha256OfBlocks": "0x11af6432d7376351bfe79dd022c52426a52aeeab68672afca097a2d409625efc",
+    "stateRoot": "0x2bcf3b0cedac104eaf26e7eb260ac49b552b2fb74ad773e6ab123f065e9fdfca",
+    "totalDifficulty": "0x4005fac021bfcbe84",
+    "transactions": 24462
+  },
+  "era1": "mainnet-00296-81c1446a.era1",
+  "sha256OfArchive": "651d8832de7b0aeb119ce650914db9960bd5c18c49fe3db8d19e289787f749f8",
+  "cumulative": {
+    "number": 2429823,
+    "hash": "0x9f9a50d79e3a4f65ee6fbf9f878fa12b53567f2b6ab1bfba7594c9b18a8d042c",
+    "stateRoot": "0x2bcf3b0cedac104eaf26e7eb260ac49b552b2fb74ad773e6ab123f065e9fdfca",
+    "totalDifficulty": "0x4005fac021bfcbe84",
+    "transactions": 11290229,
+    "ommers": 199895
+  }
+}
