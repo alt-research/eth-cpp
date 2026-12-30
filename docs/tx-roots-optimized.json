@@ -1,0 +1,1044 @@
+{
+  "host": "Apple M3 Pro, macOS 27.2.1 arm64, shared, no CPU affinity",
+  "cpp": "AppleClang 21.0.0, Release -O3 -DNDEBUG -mcpu=native, NATIVE=ON BOGOTA=ON, sccache",
+  "go": "1.27.4 darwin/arm64, GOMAXPROCS=1 at runtime",
+  "cpp_library_revision": "ee286b1ec601f139ed30de4b86afa03617fb0b2a",
+  "cpp_trie_revision": "2fff12c124430534a0505ecf52ebe81ef56ec954",
+  "benchmark_revision": "608ea88571ea3b09bc38625c44c58db95160371b",
+  "cpp_link_order": [
+    "tools/txroots/main.cpp.o",
+    "src/trie.cpp.o",
+    "build/libexecution.a"
+  ],
+  "linked_sha256": {
+    "build/libexecution.a": "53b052a78366e83296c68cf7ab3492983f6d2dc12329b16e772ea262dd985789",
+    "tools/txroots/main.cpp.o": "382d320d282e751ef45b548d763c75b8684798497f0acb3f21369c1229b454a7",
+    "src/trie.cpp.o": "633375859dda4c02b3b550aaa8d5b11106cefe33ffb190fe5850f67a761e9516",
+    "src/trie.cpp": "2119530aadc07932813fc0a9e567b88822bb32e806185894f98fe7a9905e0f04"
+  },
+  "adapter_sha256": {
+    "tools/txroots/erigon.go": "92708b09dc8e5dddddf2e52116c2ebb30ae979803e4eaf5539be933981d41ae0",
+    "tools/txroots/geth.go": "81aa924a3c793862bd9c8f660d4b1f877a64e32a0a575fa26efb1269e631e4e8",
+    "tools/txroots/main.cpp": "b3be3621e1e16703ee5196831751f5b6076d554c4cd6855c2185e464ea690c79",
+    "tools/txroots/main.go": "b116bfe36ba646f29b447eb328230e9345e479afc15598e319b60fa0ab5107b3",
+    "tools/txroots/run.py": "6a02a475a8ed273c0cb230c69bcb22f93b8b1f261e7025f86a210225ebc93e4c"
+  },
+  "sessions": [
+    {
+      "output_created_utc": "2026-12-30T13:57:45Z",
+      "output_modified_utc": "2026-12-30T13:58:02Z",
+      "pins": {
+        "erigon": "017fe428379f516820e72f8b92bd13dee4929737",
+        "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5"
+      },
+      "binary_sha256": {
+        "cpp": "723b287a1d1f6f25d0acd72cacb0fe8f0f6e5fdb2f0f2240f584dd2eca0cc370",
+        "erigon": "13de048c40060e4dbe9eab06835d2f23877c45530853723827c510f3674e2de0",
+        "geth": "efd5be5a8fec5ee18540f6263665e1a791c2daa6d7c44820d07e594fd456d9a3"
+      },
+      "warmups": 8,
+      "measurements": {
+        "geth": {
+          "first": 1,
+          "last": 600,
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "rlp_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+          "input_sha256": "fbd72446cf8ba576ebf24c3401c00ca769cabbe863bfe23a58818add97e6eb0c",
+          "blocks": 600,
+          "txs": 612,
+          "empty": 45,
+          "biggest": 56,
+          "bytes": 85439,
+          "passes": 500,
+          "median_ms_per_pass": {
+            "cpp": 0.139584126,
+            "erigon": 0.28961695800000004,
+            "geth": 0.386863041
+          },
+          "paired": {
+            "erigon": {
+              "reference_over_cpp": 2.0717674082024806,
+              "cpp_wins": 18
+            },
+            "geth": {
+              "reference_over_cpp": 2.7646793083034824,
+              "cpp_wins": 18
+            }
+          },
+          "rounds": [
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 69682417,
+                "erigon": 143479500,
+                "geth": 193889458
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 69991875,
+                "geth": 193359083,
+                "erigon": 144998000
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 144875458,
+                "cpp": 69709000,
+                "geth": 195219333
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 144741500,
+                "geth": 193465375,
+                "cpp": 69924750
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 190118292,
+                "cpp": 69790167,
+                "erigon": 143954875
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 194105917,
+                "erigon": 144720000,
+                "cpp": 70835291
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 69694500,
+                "erigon": 147019792,
+                "geth": 194010625
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 69498667,
+                "geth": 193397666,
+                "erigon": 145855083
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 145210667,
+                "cpp": 70508792,
+                "geth": 193504000
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 144887125,
+                "geth": 193725583,
+                "cpp": 69663125
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 190371042,
+                "cpp": 69887541,
+                "erigon": 145319917
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 190559541,
+                "erigon": 145053583,
+                "cpp": 70010125
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 69543209,
+                "erigon": 144578708,
+                "geth": 195262958
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 69851208,
+                "geth": 190922666,
+                "erigon": 144445792
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 143965125,
+                "cpp": 70163125,
+                "geth": 190402500
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 144398375,
+                "geth": 191295833,
+                "cpp": 69711125
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 192559417,
+                "cpp": 69575834,
+                "erigon": 150910041
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 193976333,
+                "erigon": 144617167,
+                "cpp": 69793959
+              }
+            }
+          ]
+        },
+        "mainnet": {
+          "first": 26687119,
+          "last": 26687122,
+          "head": "0x2936f0545e707a6d0c831e3a1f50b2ccb74bbdfe419485169d226efd61113f18",
+          "rlp_sha256": "f5d6fb7a7154ae8816ffb83ae92496e85fabf860c46f945e95e0f7e530492acc",
+          "input_sha256": "ebd521a512efa3a7de58701dfe53359c380f2478c610e99e07f92f87f3d0e435",
+          "blocks": 4,
+          "txs": 993,
+          "empty": 0,
+          "biggest": 422,
+          "bytes": 562463,
+          "passes": 120,
+          "median_ms_per_pass": {
+            "cpp": 0.6492423583333333,
+            "erigon": 0.6695746499999999,
+            "geth": 1.5228430541666667
+          },
+          "paired": {
+            "erigon": {
+              "reference_over_cpp": 1.0312920924234539,
+              "cpp_wins": 18
+            },
+            "geth": {
+              "reference_over_cpp": 2.3460112998822096,
+              "cpp_wins": 18
+            }
+          },
+          "rounds": [
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 77939792,
+                "erigon": 80293750,
+                "geth": 182837084
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 78316333,
+                "geth": 182745083,
+                "erigon": 80413459
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 80597834,
+                "cpp": 77893416,
+                "geth": 181380750
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 80363958,
+                "geth": 186094917,
+                "cpp": 78311333
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 182722250,
+                "cpp": 77946417,
+                "erigon": 84269750
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 183492417,
+                "erigon": 80236750,
+                "cpp": 77875750
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 77931917,
+                "erigon": 80378958,
+                "geth": 183251750
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 77988917,
+                "geth": 185317708,
+                "erigon": 81966958
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 80564416,
+                "cpp": 77882958,
+                "geth": 183450958
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 80276000,
+                "geth": 182737250,
+                "cpp": 77788792
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 182468000,
+                "cpp": 77979250,
+                "erigon": 80312750
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 182096333,
+                "erigon": 80343125,
+                "cpp": 77870250
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 77924750,
+                "erigon": 80354791,
+                "geth": 182941500
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 78048583,
+                "geth": 185619958,
+                "erigon": 80402958
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 80333958,
+                "cpp": 77793500,
+                "geth": 182514959
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 80260417,
+                "geth": 181694458,
+                "cpp": 77783916
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 182485750,
+                "cpp": 77832417,
+                "erigon": 80136333
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 182424458,
+                "erigon": 80220833,
+                "cpp": 77823875
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "output_created_utc": "2026-12-30T13:58:06Z",
+      "output_modified_utc": "2026-12-30T13:58:22Z",
+      "pins": {
+        "erigon": "017fe428379f516820e72f8b92bd13dee4929737",
+        "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5"
+      },
+      "binary_sha256": {
+        "cpp": "723b287a1d1f6f25d0acd72cacb0fe8f0f6e5fdb2f0f2240f584dd2eca0cc370",
+        "erigon": "13de048c40060e4dbe9eab06835d2f23877c45530853723827c510f3674e2de0",
+        "geth": "efd5be5a8fec5ee18540f6263665e1a791c2daa6d7c44820d07e594fd456d9a3"
+      },
+      "warmups": 8,
+      "measurements": {
+        "geth": {
+          "first": 1,
+          "last": 600,
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "rlp_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+          "input_sha256": "fbd72446cf8ba576ebf24c3401c00ca769cabbe863bfe23a58818add97e6eb0c",
+          "blocks": 600,
+          "txs": 612,
+          "empty": 45,
+          "biggest": 56,
+          "bytes": 85439,
+          "passes": 500,
+          "median_ms_per_pass": {
+            "cpp": 0.139708292,
+            "erigon": 0.289560792,
+            "geth": 0.3868955
+          },
+          "paired": {
+            "erigon": {
+              "reference_over_cpp": 2.0733584160270513,
+              "cpp_wins": 18
+            },
+            "geth": {
+              "reference_over_cpp": 2.768546402326692,
+              "cpp_wins": 18
+            }
+          },
+          "rounds": [
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 70752958,
+                "erigon": 144522667,
+                "geth": 194200375
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 70451500,
+                "geth": 193098917,
+                "erigon": 144562083
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 144788125,
+                "cpp": 69774583,
+                "geth": 193088750
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 145252417,
+                "geth": 196551667,
+                "cpp": 70717584
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 193548000,
+                "cpp": 69713041,
+                "erigon": 144903625
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 193191000,
+                "erigon": 144341708,
+                "cpp": 69542584
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 70120750,
+                "erigon": 149990416,
+                "geth": 192720459
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 70011292,
+                "geth": 193199875,
+                "erigon": 144337709
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 144772667,
+                "cpp": 69747833,
+                "geth": 197043416
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 144696917,
+                "geth": 193581250,
+                "cpp": 69979000
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 193311584,
+                "cpp": 70547333,
+                "erigon": 146148167
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 193509958,
+                "erigon": 145238459,
+                "cpp": 69661625
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 69515250,
+                "erigon": 146225084,
+                "geth": 192238792
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 69551375,
+                "geth": 193385542,
+                "erigon": 145004291
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 146467125,
+                "cpp": 70004417,
+                "geth": 193542250
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 143811042,
+                "geth": 193369833,
+                "cpp": 69625042
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 193700334,
+                "cpp": 69933709,
+                "erigon": 141830625
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 193852000,
+                "erigon": 144232625,
+                "cpp": 69772750
+              }
+            }
+          ]
+        },
+        "mainnet": {
+          "first": 26687119,
+          "last": 26687122,
+          "head": "0x2936f0545e707a6d0c831e3a1f50b2ccb74bbdfe419485169d226efd61113f18",
+          "rlp_sha256": "f5d6fb7a7154ae8816ffb83ae92496e85fabf860c46f945e95e0f7e530492acc",
+          "input_sha256": "ebd521a512efa3a7de58701dfe53359c380f2478c610e99e07f92f87f3d0e435",
+          "blocks": 4,
+          "txs": 993,
+          "empty": 0,
+          "biggest": 422,
+          "bytes": 562463,
+          "passes": 120,
+          "median_ms_per_pass": {
+            "cpp": 0.6495315958333333,
+            "erigon": 0.6694755208333334,
+            "geth": 1.5237835083333333
+          },
+          "paired": {
+            "erigon": {
+              "reference_over_cpp": 1.030951629093177,
+              "cpp_wins": 18
+            },
+            "geth": {
+              "reference_over_cpp": 2.345295628628101,
+              "cpp_wins": 18
+            }
+          },
+          "rounds": [
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 77865542,
+                "erigon": 80386542,
+                "geth": 182905709
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 77923834,
+                "geth": 182705250,
+                "erigon": 80429708
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 83450375,
+                "cpp": 79547166,
+                "geth": 185112750
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 80309833,
+                "geth": 182976584,
+                "cpp": 77897000
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 186636208,
+                "cpp": 78627292,
+                "erigon": 80487458
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 183739041,
+                "erigon": 80340042,
+                "cpp": 77840500
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 79389500,
+                "erigon": 80259375,
+                "geth": 182616667
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 77974000,
+                "geth": 182289791,
+                "erigon": 80290625
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 80994208,
+                "cpp": 77945375,
+                "geth": 182290750
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 80308000,
+                "geth": 182802333,
+                "cpp": 77923292
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 187187167,
+                "cpp": 77979375,
+                "erigon": 82538667
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 182667208,
+                "erigon": 80307792,
+                "cpp": 77942208
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "erigon",
+                "geth"
+              ],
+              "ns": {
+                "cpp": 77907292,
+                "erigon": 80334083,
+                "geth": 183395667
+              }
+            },
+            {
+              "order": [
+                "cpp",
+                "geth",
+                "erigon"
+              ],
+              "ns": {
+                "cpp": 78036958,
+                "geth": 182634167,
+                "erigon": 80649459
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "cpp",
+                "geth"
+              ],
+              "ns": {
+                "erigon": 80265000,
+                "cpp": 77893667,
+                "geth": 184002208
+              }
+            },
+            {
+              "order": [
+                "erigon",
+                "geth",
+                "cpp"
+              ],
+              "ns": {
+                "erigon": 80385375,
+                "geth": 182465709,
+                "cpp": 78242375
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "cpp",
+                "erigon"
+              ],
+              "ns": {
+                "geth": 184225667,
+                "cpp": 78061000,
+                "erigon": 80244459
+              }
+            },
+            {
+              "order": [
+                "geth",
+                "erigon",
+                "cpp"
+              ],
+              "ns": {
+                "geth": 182463375,
+                "erigon": 80292542,
+                "cpp": 77883708
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
