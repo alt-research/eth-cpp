@@ -326,6 +326,8 @@ struct Download {
                                 const Header *ancestor = nullptr, MainnetWindows *windows = nullptr,
                                 bool archive = false) {
         std::vector<Header> path;
+        const auto first_pass = peers.size();
+        std::vector<std::pair<uint64_t, std::string>> postponed;
         auto remember = [&](const Header &h) {
             if (windows && !path.empty()) {
                 validate_header(path.back(), h, db.chain);
@@ -391,8 +393,12 @@ struct Download {
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                     data = peer.query(3, request);
                 }
-                if (data.empty() && (active || archive) && next < peers.size())
-                    header_misses.push_back(peers[next - 1]);
+                if (data.empty() && (active || archive) && next < peers.size()) {
+                    if (archive && next <= first_pass)
+                        postponed.emplace_back(peer.range.last, peers[next - 1]);
+                    else
+                        header_misses.push_back(peers[next - 1]);
+                }
                 require(!data.empty(), "empty header reply");
                 View items{data};
                 while (!items.empty()) {
@@ -411,6 +417,17 @@ struct Download {
                         break;
                 }
             });
+            // An empty reply applies to the old origin. After advancing by
+            // parent hash, allow one more header pass over those archives.
+            // A higher advertised tip is a hint for ordering only. Header
+            // availability is independent of the advertised body floor.
+            if (!postponed.empty()) {
+                std::stable_sort(postponed.begin(), postponed.end(),
+                                 [](const auto &a, const auto &b) { return a.first > b.first; });
+                for (auto &[_, name] : postponed)
+                    peers.push_back(std::move(name));
+                postponed.clear();
+            }
         }
         if (ancestor &&
             (found->hash != ancestor->hash || (!windows && path.size() > size_t(max_extension))))

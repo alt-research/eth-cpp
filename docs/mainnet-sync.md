@@ -61,9 +61,16 @@ The [history importer](../src/history.cpp) checks the fork schedule, difficulty,
 Ethash seals, ommer ancestry, terminal total difficulty and execution roots
 as applicable. A new database may contain genesis after a failed attempt.
 
-Providers in `peers.txt` can retain different parts of the range. A valid
-empty header reply from a shorter chain leaves it eligible to supply
-older bodies. When the header provider advertises partial history, the
+A peer missing the target header may still have a parent. After the
+reverse walk advances by hash, the importer can try each peer that
+returned an empty header list once more at an older origin. It tries
+unvisited peers first. Among peers that missed the same request, a
+higher advertised tip takes priority. A fresh connection must pass the
+same Status checks. A second empty reply still leaves the peer eligible
+to supply bodies.
+
+The advertised history floor applies to bodies and receipts. Headers
+can be available below it. When a provider advertises partial history, the
 importer requests the intersection of each provider's advertised range
 with the missing interval. Each body request uses the anchored header
 hashes. A range update can narrow the next request. Neither a peer's

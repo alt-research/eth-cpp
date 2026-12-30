@@ -334,6 +334,42 @@ def check(client, refs, work):
     supplied(logs[1], 137, LAST)
     assert rows(data) == rows(baseline)
 
+    # Geth walks by parent hash until the first unavailable header. A
+    # provider that lacked the target can have the newly proven parent.
+    # Try the same three stores with the lower two in both orders.
+    lower = (0, 100, "normal", "-headers", "1")
+    middle = (101, 200, "normal", "-headers", "101", "-eth72")
+    upper = (201, LAST, "future", "-headers", "201")
+    for i, older in enumerate(((lower, middle), (middle, lower))):
+        label = f"header-handoff-{i}"
+        data, cache = work / label, work / (label + "-cache")
+        data.mkdir()
+        with providers(label, *older, upper) as logs:
+            assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
+        for log, first, last, origins in ((logs[i], 1, 100, [LAST, 100]),
+                                          (logs[1 - i], 101, 200, [LAST, 200, 100]),
+                                          (logs[2], 201, LAST, [LAST, 200])):
+            assert [h for _, code, h in sessions(log) if code == 3] == origins
+            supplied(log, first, last)
+        assert rows(data) == rows(baseline)
+
+    # No one has header 101, or the shorter peer changes its fork ID.
+    # Never retry a second miss, accept a stale Status or request bodies.
+    for name, mode, start, why in (("gap", "normal", 102, "empty header reply"),
+                                    ("fork", "redial-fork", 101, "incompatible peer fork ID")):
+        label = "header-handoff-" + name
+        data, cache = work / label, work / (label + "-cache")
+        data.mkdir()
+        with providers(label, (0, 100, mode, "-headers", "1"),
+                       (start, LAST, "normal", "-headers", str(start), "-eth72")) as logs:
+            sync(LAST, hashes[-1], online=True, error="no remaining peers", diagnostic=why)
+        assert sessions(logs[0]) == [[1, 0, 100], [1, 3, LAST], [2, 0, 100]] + (
+            [[2, 3, 101]] if name == "gap" else [])
+        assert [h for _, code, h in sessions(logs[1]) if code == 3] == [LAST, start - 1]
+        assert all(not log.read_bytes() for log in logs)
+        assert rows(data) == origin and not list(cache.iterdir())
+    print("Geth ETH/69, 71 and 72 header handoff, missing parent and changed fork checks passed")
+
     # Each of two providers drops the socket after 17 bodies. A fresh
     # Status on the older provider shrinks its range. Never replay the
     # checked prefix or ask the new session for the stale interval.

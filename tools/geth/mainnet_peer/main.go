@@ -35,6 +35,7 @@ var (
 	limit    = flag.Uint("limit", 128, "maximum bodies per reply")
 	rewind   = flag.Uint64("rewind", 0, "announce a lower latest block after the first body request")
 	missing  = flag.Uint64("missing", 0, "serve through Geth with this interior body omitted")
+	headers  = flag.Uint64("headers", 0, "use Geth queries with non-genesis headers starting at this height")
 	dropAt   = flag.Uint64("drop-at", 0, "close the connection before replying to this request")
 	eth72    = flag.Bool("eth72", false, "offer only ETH/72 and probe the downloader for cells")
 	requests = flag.String("requests", "", "write requested and returned body heights to a new JSONL file")
@@ -133,7 +134,7 @@ func main() {
 			log.Fatal(err)
 		}
 		defer trace.Close()
-		if *dropAt != 0 {
+		if *dropAt != 0 || *headers != 0 {
 			sessions, err = os.OpenFile(*requests+".sessions", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 			if err != nil {
 				log.Fatal(err)
@@ -155,12 +156,15 @@ func main() {
 		hashes = append(hashes, block.Hash())
 		index[block.Hash()] = uint64(i)
 	}
-	// Exercise the pinned Geth query handler against a sparse body store.
-	// Leave the omitted block's header available to the reverse walk.
+	// Exercise Geth's query handlers against sparse stores. A missing
+	// body alone leaves its header available to the reverse walk.
 	var sparse *core.BlockChain
-	if *missing != 0 {
-		if *missing <= first || *missing >= base+lastAvailable || *rewind != 0 || *mode != "normal" {
+	if *missing != 0 || *headers != 0 {
+		if *missing != 0 && (*missing <= first || *missing >= base+lastAvailable || *rewind != 0 || *mode != "normal") {
 			log.Fatal("invalid missing body scenario")
+		}
+		if *headers != 0 && (*headers > base+lastAvailable || *rewind != 0 || *missing != 0 || len(omitted) != 0) {
+			log.Fatal("invalid sparse header scenario")
 		}
 		db := rawdb.NewMemoryDatabase()
 		defer db.Close()
@@ -171,7 +175,9 @@ func main() {
 		defer sparse.Stop()
 		for _, b := range blocks {
 			n := b.NumberU64()
-			rawdb.WriteHeader(db, b.Header())
+			if *headers == 0 || (n >= *headers && n <= base+lastAvailable) {
+				rawdb.WriteHeader(db, b.Header())
+			}
 			if n >= first && n <= base+lastAvailable && n != *missing {
 				rawdb.WriteBody(db, b.Hash(), n, b.Body())
 			}
@@ -274,13 +280,17 @@ func main() {
 					return err
 				}
 				res := eth.BlockHeadersRLPPacket{RequestId: q.RequestId}
-				// Headers are available below the body floor, but not above the tip.
-				for n := uint64(0); at <= end && n < q.Amount; n++ {
-					raw, err := rlp.EncodeToBytes(blocks[at-n].Header())
-					if err != nil {
-						return err
+				if *headers != 0 {
+					res.BlockHeadersRLPResponse = eth.ServiceGetBlockHeadersQuery(sparse, q.GetBlockHeadersRequest, nil)
+				} else {
+					// Headers are available below the body floor, but not above the tip.
+					for n := uint64(0); at <= end && n < q.Amount; n++ {
+						raw, err := rlp.EncodeToBytes(blocks[at-n].Header())
+						if err != nil {
+							return err
+						}
+						res.BlockHeadersRLPResponse = append(res.BlockHeadersRLPResponse, raw)
 					}
-					res.BlockHeadersRLPResponse = append(res.BlockHeadersRLPResponse, raw)
 				}
 				if err := p2p.Send(rw, eth.BlockHeadersMsg, &res); err != nil {
 					return err
