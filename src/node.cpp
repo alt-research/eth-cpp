@@ -581,7 +581,11 @@ ProposalReserve Node::select_transactions(const Header &p, Block &b, const Rules
     // when it retries a shorter prefix. Check before reserving size or blobs.
     std::optional<uint256> blob_base_fee;
     auto fits_child = [&](const PoolTx &tx) {
-        if (!rule.bogota || preview || tx.raw.front() == 6)
+        // A deadline can expire at the child timestamp while the same
+        // transaction remains eligible in another proposal on this parent.
+        if (tx.frame)
+            return rule.bogota && tx.frame->deadline >= uint64_t(b.h.timestamp);
+        if (!rule.bogota || preview)
             return true;
         if (tx.gas_limit > b.h.gas_limit || tx.fee_cap < b.h.base_fee)
             return false;

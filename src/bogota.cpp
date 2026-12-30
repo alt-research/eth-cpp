@@ -379,7 +379,7 @@ void visit_calls(Json &node, Revision revision, Json *selectors, bool include_pr
 } // namespace
 
 static_assert(offsetof(FrameInfo, price) == 52 && offsetof(FrameInfo, chain) == 88 &&
-              sizeof(FrameInfo) == 120);
+              offsetof(FrameInfo, deadline) == 120 && sizeof(FrameInfo) == 128);
 extern "C" int32_t bogota_frame(const uint8_t *, size_t, uint64_t, const Bytes32 *, uint8_t,
                                 FrameInfo *);
 FrameInfo frame_info(View raw, const Header *h, bool admission) {
@@ -815,7 +815,12 @@ void validate_frame(Store &store, History &history, const Header &h, const BlobP
     Block b;
     b.h = h;
     b.txs.push_back(raw);
-    ctx.run(b, bp, Mode::Pool);
+    try {
+        ctx.run(b, bp, Mode::Pool);
+    } catch (const Invalid &) {
+        history.check();
+        throw;
+    }
     history.check();
 }
 bool reselect_bogota_pool(Store &store, History &history, const Hash &root, Block &b,

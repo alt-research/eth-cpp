@@ -110,6 +110,7 @@ FrameTx decode_frame(View raw, const BlockInfo *h) {
         if (f.mode == verify && f.explicit_target && f.target == expiry) {
             require(!has_expiry && !f.flags && !f.state && f.data.size() == 8, "expiry frame");
             has_expiry = true;
+            info.deadline = intx::be::unsafe::load<uint64_t>(f.data.data());
         }
 
         t.floor += 64 * encoded.size();
@@ -892,7 +893,14 @@ void validate_frame(Store &store, History &history, const Header &h, const BlobP
     World world{store, h.state_root};
     OrbitHashes hashes{history};
     Execution execution{world, h, hashes, tx};
-    execution.execute(true);
+    try {
+        execution.execute(true);
+    } catch (const Invalid &) {
+        // A failed state read can look like a missing approval or stale nonce.
+        world.check();
+        history.check();
+        throw;
+    }
     world.check();
     history.check();
 }

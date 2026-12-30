@@ -343,6 +343,7 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
         tx.sender = frame->sender;
         tx.nonce = frame->nonce;
         tx.fee_cap = max_fee / frame->gas;
+        tx.frame = std::make_unique<PoolTx::FrameTerms>(max_fee, frame->deadline);
         const auto sender = read_account(store, head.state_root, frame->sender);
         state_nonce = sender ? sender->info.nonce : 0;
         require(sender.value_or(Record{}).info.balance >= max_fee, "insufficient frame fee balance");
@@ -599,7 +600,7 @@ void Node::pool_remove(std::vector<bytes> detached) {
     const auto id = db.tag("latest");
     if (id == pool_head && displaced.empty())
         return;
-    const auto head = db.header(id);
+    auto head = db.header(id);
     const auto finalized = db.header(db.tag("finalized")).number;
     auto store = db.state();
     std::unordered_map<Address, uint64_t> nonces;
@@ -638,10 +639,39 @@ void Node::pool_remove(std::vector<bytes> detached) {
         return tx.blobs.empty() || (head.rev >= Revision::CANCUN &&
                                     (head.rev >= Revision::OSAKA) == !tx.blobs.front().cells.empty());
     };
+    // EIP-8141 binds approval to the current head, including the sender's
+    // storage, code and delegation. A matching nonce alone is insufficient.
+    std::optional<Rules> rules;
+    auto valid_frame = [&](const PoolTx &tx) {
+        if (tx.frame->deadline < uint64_t(head.timestamp))
+            return false;
+        if (!rules) {
+            rules = db.chain.at(head.timestamp);
+            if (rules->bogota && !db.chain.legacy_queues)
+                head.blob_base_fee = compute_blob_gas_price(rules->blob, *head.excess_blob_gas);
+        }
+        if (!rules->bogota || db.chain.legacy_queues || tx.blobs.size() > rules->blob.max)
+            return false;
+        try {
+            auto sender = read_account(store, head.state_root, *tx.sender).value_or(Record{}).info;
+            if (sender.nonce != tx.nonce || sender.balance < tx.frame->max_fee)
+                return false;
+            auto history = db.history(head);
+            validate_frame(store, history, head, rules->blob, tx.raw);
+            return true;
+        } catch (const Invalid &) {
+            return false;
+        } catch (const Missing &) {
+            // A local read or VM failure says nothing about the transaction.
+            // Retain it for the next head. Proposal execution is still strict.
+            return true;
+        }
+    };
     std::unordered_map<Hash, bool> removed;
     for (const auto &tx : pool) {
         const bool mined = db.transaction_block(tx.id) != Hash{};
-        if (mined || !usable_sidecar(tx) || (tx.sender && tx.nonce < nonce(*tx.sender)))
+        if (mined || !usable_sidecar(tx) ||
+            (tx.frame ? !valid_frame(tx) : tx.sender && tx.nonce < nonce(*tx.sender)))
             removed.emplace(tx.id, mined);
     }
     if (!removed.empty()) {

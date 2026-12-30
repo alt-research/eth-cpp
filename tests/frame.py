@@ -1,15 +1,17 @@
 """Offline, signed EIP-8141 and EIP-7702 tests for either execution backend."""
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import tempfile
 
 from blobs import data, encode, group
 from bogota_tracing import install
-from engine import LOG_CALLS, SENDER, TO, ZERO, fc, start
+from engine import HASH_CALL, HASH_CONTRACT, LOG_CALLS, SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
 from wallet import AUTH, DEV_FILE
 
@@ -23,6 +25,8 @@ SIGS = [
 ]
 DEST = bytes.fromhex("11" * 20)
 SECP = (0x81A1).to_bytes(20, "big")
+EXPIRY = "0x81413f0cf12e9b6a49b1d0439e081c577d57ffff"
+EXPIRY_CODE = "0x60083614600a575f5ffd5b5f3560c01c4211601657005b5f5ffd"
 
 
 def rlp(value):
@@ -252,9 +256,75 @@ def integration(root, client):
         print("Signed frame execution, rollback, key rotation and delegation", block["hash"])
 
 
+def pool_packet(sender, deadline=None):
+    frames = []
+    if deadline is not None:
+        frames.append([1, 0, data(EXPIRY), [10000, 0], 0, deadline.to_bytes(8, "big")])
+    frames.append([1, 3, b"", [20000, 0], 0, b""])
+    return b"\x06" + rlp([31337, [], 0, sender, frames, [10**16, 10**9], []])
+
+
+def revalidate(root, client):
+    g = genesis()
+    g["alloc"][EXPIRY] = {"balance": "0x0", "code": EXPIRY_CODE}
+    # HASH_CALL writes two to slot zero. A VERIFY with empty calldata
+    # approves only while that slot contains its original value of one.
+    g["alloc"][HASH_CONTRACT] = dict(balance=hex(10**18), storage={ZERO: "0x1"},
+                                    code="0x3615600a5760025f55005b5f546001146016575f5ffd5b60035f5faa")
+    timed, regular = (bytes([i]) * 20 for i in (0x4a, 0x4b))
+    for sender in (timed, regular):
+        g["alloc"]["0x" + sender.hex()] = dict(balance=hex(10**18), code="0x60035f5faa")
+
+    def pending():
+        return {x["hash"] for x in rpc("txpool_besuTransactions")}
+
+    def choose(head):
+        result = rpc("engine_forkchoiceUpdatedV5", fc(head), None)
+        assert result["payloadStatus"]["status"] == "VALID", result
+
+    with start(root, client, g, keep_alive=True) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        head = install(rpc, origin, attrs(1, []))["hash"]
+
+        # Prepare three valid siblings before filling the pool.
+        def branch(slot, listed):
+            made = build(rpc, head, attrs(slot, listed))
+            assert made["executionPayload"]["transactions"] == listed
+            assert payload(rpc, made, listed)["status"] == "VALID"
+            return made["executionPayload"]["blockHash"]
+
+        at, past, changed = branch(2, []), branch(3, []), branch(2, [HASH_CALL])
+        ordinary = rpc("web3_sha3", HASH_CALL)
+        frames = (pool_packet(timed, 24), pool_packet(data(HASH_CONTRACT)), pool_packet(regular))
+        a, b, c = (rpc("eth_sendRawTransaction", "0x" + raw.hex()) for raw in frames)
+        choose(at)
+        # Equality is valid at the head. Only a later proposal skips a.
+        assert pending() == {a, b, c}
+        assert rpc("eth_getBlockByNumber", "pending", False)["transactions"] == [b, c]
+        assert build(rpc, at, attrs(3, []))["executionPayload"]["transactions"] == [
+            "0x" + raw.hex() for raw in frames[1:]]
+        assert pending() == {a, b, c}
+        choose(past)
+        assert pending() == {b, c}
+        # Reorg back to the deadline. Fresh admission restores a, while
+        # changing the verifier's storage invalidates b at the same nonce.
+        choose(changed)
+        assert int(rpc("eth_getStorageAt", HASH_CONTRACT, "0x0", "latest"), 16) == 2
+        assert pending() == {a, c}
+        choose(past)
+        assert pending() == {b, c, ordinary}
+        choose(changed)
+        assert pending() == {a, c}
+    # Check eviction before startup has an opportunity to repair the journal.
+    with closing(sqlite3.connect((root / "chain.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        assert {row[0] for row in db.execute("SELECT id FROM pending_tx")} == {data(a), data(c)}
+    with start(root, client, g) as rpc:
+        assert pending() == {a, c}
+        choose(origin)
+        assert pending() == {ordinary}  # pre-Bogota
+
+
 def policy(root, client):
-    expiry = "0x81413f0cf12e9b6a49b1d0439e081c577d57ffff"
-    runtime = "0x60083614600a575f5ffd5b5f3560c01c4211601657005b5f5ffd"
     # The contracts all end in APPROVE(3). Only the validation trace and
     # deadline distinguish successful and rejected submissions here.
     programs = [
@@ -270,18 +340,13 @@ def policy(root, client):
         ("600a5fb350", 24, False),  # FRAMEPARAM execution gas used
     ]
     g = genesis()
-    g["alloc"][expiry] = {"balance": "0x0", "code": runtime}
+    g["alloc"][EXPIRY] = {"balance": "0x0", "code": EXPIRY_CODE}
     packets = []
     for i, (code, deadline, allowed) in enumerate(programs):
         sender = bytes([i + 0x40]) * 20
         g["alloc"]["0x" + sender.hex()] = {
             "balance": hex(10**18), "code": "0x" + code + "60035f5faa"}
-        frames = []
-        if deadline is not None:
-            frames.append([1, 0, data(expiry), [10000, 0], 0, deadline.to_bytes(8, "big")])
-        frames.append([1, 3, b"", [20000, 0], 0, b""])
-        raw = b"\x06" + rlp([31337, [], 0, sender, frames, [10**16, 10**9], []])
-        packets.append((raw, allowed))
+        packets.append((pool_packet(sender, deadline), allowed))
     with start(root, client, g) as rpc:
         head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         head = install(rpc, head, attrs(1, []))["hash"]
@@ -518,6 +583,8 @@ if __name__ == "__main__":
         integration(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
         policy(Path(path), args.binary)
+    with tempfile.TemporaryDirectory() as path:
+        revalidate(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
         authorization_isolation(Path(path), args.binary)
     if args.rattle:

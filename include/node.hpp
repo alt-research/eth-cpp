@@ -151,6 +151,11 @@ struct PoolTx {
     uint64_t nonce = 0;
     int64_t gas_limit = 0; // Ordinary envelopes. Frames reserve gas per dimension.
     uint256 fee_cap{}, tip_cap{}, blob_fee_cap{};
+    struct FrameTerms {
+        uint256 max_fee;
+        uint64_t deadline;
+    };
+    std::unique_ptr<const FrameTerms> frame;
     std::vector<BlobData> blobs;
     PoolOrigin origin = PoolOrigin::Local;
     std::chrono::system_clock::time_point admitted{};

@@ -83,6 +83,7 @@ struct FrameInfo {
     Address sender;
     uint8_t price[32];
     uint64_t chain, nonce, gas, intrinsic;
+    uint64_t deadline = UINT64_MAX; // Absent expiry accepts every timestamp.
 };
 FrameInfo frame_info(View, const Header * = nullptr, bool admission = false);
 Transaction signed_transaction(View raw, Revision rev = Revision::PARIS);

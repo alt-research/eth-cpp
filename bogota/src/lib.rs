@@ -500,6 +500,7 @@ pub struct FrameInfo {
     nonce: u64,
     gas: u64,
     intrinsic: u64,
+    deadline: u64,
 }
 
 /// # Safety
@@ -537,6 +538,7 @@ pub unsafe extern "C" fn bogota_frame(
             nonce: tx.nonce,
             gas: tx.max_gas(),
             intrinsic: tx.intrinsic_gas(),
+            deadline: tx.expiry_deadline().unwrap_or(u64::MAX),
         })
     }) {
         Ok(Some(value)) => {
