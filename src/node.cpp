@@ -42,6 +42,25 @@ bool supplied(const Json &obj, const char *key) {
     auto it = obj.find(key);
     return it != obj.end() && !it->is_null();
 }
+// Testing methods check only the envelope here. Execution validates the
+// transaction fields and signature.
+bytes testing_transaction(const Json &item) {
+    constexpr auto prefix =
+        "Invalid transaction params (missing or incorrect): Failed to decode transaction: ";
+    bytes raw;
+    try {
+        raw = data_of(item);
+    } catch (const Invalid &) {
+        throw RpcError(-32602, std::string{prefix} + "Invalid raw transaction hex");
+    }
+    try {
+        require(!raw.empty(), "empty transaction");
+        single_list(View{raw}.substr(raw.front() < 0x80));
+    } catch (const Invalid &) {
+        throw RpcError(-32602, std::string{prefix} + "Invalid RLP in raw transaction hex");
+    }
+    return raw;
+}
 // When execution is deferred or a validated block is resubmitted, Cancun
 // still requires an ordered comparison of the separately supplied blob hashes.
 void check_payload_blobs(const Block &b) {
@@ -686,6 +705,14 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
         h.withdrawals = read.withdrawals(a.at("withdrawals"));
     if (version >= 3)
         h.parent_beacon_block_root = read.field<Hash>(a.at("parentBeaconBlockRoot"));
+    // Besu decodes the explicit list before consulting the slot and gas target.
+    const bool explicit_list = transactions && !transactions->is_null();
+    if (explicit_list) {
+        require(transactions->is_array(), "expected transaction list");
+        b.txs.reserve(transactions->size());
+        for (const auto &item : *transactions)
+            b.txs.push_back(testing_transaction(item));
+    }
     // The local proposal target only applies before Amsterdam. Thereafter
     // the consensus client's targetGasLimit takes precedence, including zero.
     uint64_t target = transactions ? 0 : builder_gas_limit;
@@ -718,23 +745,6 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
         auto ex = p.excess_blob_gas.value_or(0);
         h.excess_blob_gas = calc_excess_blob_gas(h.rev, rule.blob, p.blob_gas_used.value_or(0), ex,
                                                  p.base_fee, compute_blob_gas_price(rule.blob, ex));
-    }
-    auto explicit_list = transactions && !transactions->is_null();
-    if (explicit_list) {
-        require(transactions->is_array(), "expected transaction list");
-        for (auto &item : *transactions) {
-            auto &raw = b.txs.emplace_back(data_of(item));
-            // Reject malformed outer envelopes before processing optional
-            // builder attributes. Execution checks the fields and signature.
-            try {
-                require(!raw.empty(), "empty transaction");
-                single_list(View{raw}.substr(raw.front() < 0x80));
-            } catch (const Invalid &) {
-                throw RpcError(-32602,
-                               "Invalid transaction params (missing or incorrect): "
-                               "Failed to decode transaction: Invalid RLP in raw transaction hex");
-            }
-        }
     }
     if (h.rev >= R::AMSTERDAM || target) {
         auto delta = uint64_t(p.gas_limit / 1024) - 1;

@@ -900,6 +900,37 @@ def check_deferred_access_lists(directory, version):
         assert len(rpc("debug_getBadBlocks")) == 1
 
 
+def check_testing_envelopes(directory):
+    from blobs import data
+    from frame import rlp
+    from inclusion import attrs, genesis
+
+    invalid = "Invalid transaction params (missing or incorrect): Failed to decode transaction: "
+    unsigned = "0x" + rlp([0, 2_000_000_000, 21000, data(TO), 0, b"", 27, 0, 0]).hex()
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), start(
+            directory, genesis=genesis(), extra=["--testing"], keep_alive=True) as rpc:
+        head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        for timestamp in ("0x1", "0xc"):  # Amsterdam and Bogota
+            full = dict(attrs(1, []), timestamp=timestamp)
+            del full["inclusionListTransactions"]
+            missing = dict(full)
+            del missing["slotNumber"], missing["targetGasLimit"]
+            for method, prefix in (("testing_buildBlockV1", [head]), ("testing_commitBlockV1", [])):
+                # Besu decodes the list before consulting optional builder fields.
+                for raw in ("0x", "0xc1", "0x02c2", "0xc080"):
+                    err = rpc(method, *prefix, missing, [RAW, raw], error=-32602)
+                    assert err["message"] == invalid + "Invalid RLP in raw transaction hex"
+                err = rpc(method, *prefix, missing, ["0xzz"], error=-32602)
+                assert err["message"] == invalid + "Invalid raw transaction hex"
+                # Valid envelopes still need a slot and a valid signature.
+                rpc(method, *prefix, missing, [RAW], error=-32602)
+                rpc(method, *prefix, full, [unsigned], error=-32000)
+            block = rpc("testing_buildBlockV1", head, full, [RAW])["executionPayload"]
+            assert block["transactions"] == [RAW]
+            assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == head
+        assert rpc("testing_commitBlockV1", full, [RAW]) == block["blockHash"]
+
+
 def check_builder_limit(directory):
     initial = 30_000_000
     step = initial // 1024 - 1
@@ -1477,6 +1508,8 @@ if __name__ == "__main__":
             check_deferred_access_lists(Path(folder), version)
     with tempfile.TemporaryDirectory() as folder:
         check_builder_limit(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_testing_envelopes(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_concurrent_proposals(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

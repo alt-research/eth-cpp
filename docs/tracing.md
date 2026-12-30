@@ -517,7 +517,12 @@ historical Amsterdam headers created before EIP-7843. The client preserves their
 original RLP and verifies block commitments. New payloads include a slot number.
 The adapter seeds the pool through `eth_sendRawTransaction` using the signed
 request from `06_with_transaction.json`. The bytes match the transfer created
-by the upstream pool mock.
+by the upstream pool mock. The testing RPCs check explicit transaction
+envelopes before reading the slot and gas target. Following
+[Besu's decoder](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/util/DomainObjectDecodeUtils.java#L28-L39),
+invalid hex and malformed outer RLP return distinct messages with code
+`-32602`. A well-formed envelope still requires the fork's block fields and
+a valid transaction signature.
 
 The following comparisons intentionally expose remaining differences and
 return nonzero on mismatches.
