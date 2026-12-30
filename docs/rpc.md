@@ -125,7 +125,30 @@ the canonical transaction without the wrapper.
 
 By default `eth_accounts` returns an empty array. [Development wallet mode](wallet.md) adds `eth_sign`, `eth_signTransaction` and `eth_sendTransaction` to the JWT-authenticated Engine port only. For externally signed transactions use `eth_sendRawTransaction`. The fee recipient comes from the consensus client per proposal, so `eth_coinbase` returns the zero address. The block's `miner` field identifies the actual recipient.
 
-Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByHash`, `debug_traceBlockByNumber` and the [Parity trace methods](parity.md) on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
+Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlock`, `debug_traceBlockByHash`, `debug_traceBlockByNumber` and the [Parity trace methods](parity.md) on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
+
+## Tracing a raw block
+
+[Geth's `debug_traceBlock`](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L450-L458)
+takes a `0x`-prefixed RLP block and optional [trace options](tracing.md).
+Use the bytes returned by `debug_getRawBlock` or supply an unimported block.
+The result is one `txHash` and `result` row per transaction in execution order.
+Replay starts at the exact parent hash, even on a detached branch, and leaves
+the chain and pool unchanged. The parent state must be available. Genesis
+and file-based replay are unsupported.
+
+For a new header the block number must follow the parent's and the timestamp
+must be at least the parent's. The [Reth gas bound](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/debug.rs#L425-L462)
+is the higher of `ETHCPP_RPC_GAS_CAP` and the parent gas limit plus its
+integer quotient by 1,024. The client checks the supplied transaction,
+ommer and withdrawal commitments even for a known header. Tracing does
+not verify consensus or recompute the post-state and receipts roots.
+
+The RPC accepts up to 8 MiB of decoded RLP and 65,536 entries each for
+transactions and withdrawals. The public port's 8 MiB request limit includes
+hex expansion and JSON. Use the authenticated Engine endpoint for larger
+requests. The default timeout is five seconds. Raw traces have a thirty-second
+ceiling and share the block trace response budget.
 
 ## Log ranges
 
@@ -326,6 +349,11 @@ hash and default trace result with Geth's in-memory chain. The two chains
 use different header schedules, so each block hash is checked against the
 local commit. The tool also checks cancellation, an empty end block and
 socket closure with a 64-byte trace budget.
+
+Add `--raw-blocks` to compare `debug_traceBlock` for all 53 blocks after
+the subscription checks. Each client decodes its own RLP headers and executes
+the same ordered transaction bytes. The comparison includes the full default
+trace results and the empty blocks.
 
 ## Loopback discovery and reproduction
 

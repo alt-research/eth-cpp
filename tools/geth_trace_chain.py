@@ -19,15 +19,19 @@ from engine import SENDER, start
 from rpc_extra import websocket
 
 
-def compare(client, folder, runner, env):
+def compare(client, folder, runner, env, raw_blocks):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         address = sock.getsockname()
     port = str(address[1])
     extra = ("--rpc-port", port, "--rpc-trace")
     with start(folder, client, extra=(*extra, "--testing")) as rpc:
-        subprocess.run([runner, "-test.v", "-test.timeout=60s", "-test.run=^Test(TraceChain|EthCppTraceChain)$"],
-                       check=True, cwd=folder, env=dict(env, ETHCPP_TRACE_PORT=port), timeout=90)
+        tests = "TraceChain|EthCppTraceChain"
+        if raw_blocks:
+            tests += "|TraceBlock|TraceBlockWithBasefee"
+        runtime = dict(env, ETHCPP_TRACE_PORT=port, ETHCPP_TRACE_RAW_BLOCKS=str(int(raw_blocks)))
+        subprocess.run([runner, "-test.v", "-test.timeout=60s", f"-test.run=^Test({tests})$"],
+                       check=True, cwd=folder, env=runtime, timeout=90)
         if rpc("eth_getTransactionCount", SENDER, "latest") != hex(1276):
             raise RuntimeError("wrong sender nonce after replay")
         # Geth's Unsubscribe hides the server's return value. Check it on
@@ -56,11 +60,13 @@ def compare(client, folder, runner, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", type=Path, nargs="+", help="one or more eth-cpp executables")
+    parser.add_argument("--raw-blocks", action="store_true",
+                        help="also compare debug_traceBlock replay of all 53 RLP blocks")
     add_geth_args(parser)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
-        source, env = isolated_geth(args.geth.resolve(), work, args.modcache.resolve())
+        source, env = isolated_geth(args.geth.resolve(), work, args.modcache.resolve(), args.build_cache)
         overlay, runner = work / "overlay.json", work / "tracers.test"
         target = source / "eth/tracers/ethcpp_trace_chain_test.go"
         test = ROOT / "tools/geth/tracechain/chain_test.go"
@@ -68,7 +74,7 @@ def main():
         subprocess.run(["go", "test", "-c", "-overlay", overlay, "-o", runner, "./eth/tracers"],
                        check=True, cwd=source, env=env, timeout=300)
         for i, client in enumerate(args.client):
-            compare(client.resolve(), work / f"client-{i}", runner, env)
+            compare(client.resolve(), work / f"client-{i}", runner, env, args.raw_blocks)
 
 
 if __name__ == "__main__":

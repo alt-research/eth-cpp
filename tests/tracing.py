@@ -466,8 +466,8 @@ def check_response_budget(folder, client, genesis):
                              dict(tracer="muxTracer", tracerConfig={"callTracer": {}})]:
                     err = rpc(method, *args, opts, error=-32000)
                     assert "response budget" in err["message"], err
-            for key in ["ByHash", "ByNumber"]:
-                selector = block["hash"] if key == "ByHash" else "latest"
+            for key, selector in [("ByHash", block["hash"]), ("ByNumber", "latest"),
+                                  ("", rpc("debug_getRawBlock", block["hash"]))]:
                 err = rpc("debug_traceBlock" + key, selector, {"tracer": "noopTracer"}, error=-32000)
                 assert "response budget" in err["message"], err
             assert rpc("eth_call", call, "latest") == "0x"
@@ -475,6 +475,8 @@ def check_response_budget(folder, client, genesis):
         with start(folder, client, genesis) as rpc:
             expected = [dict(txHash=h, result={}) for h in block["transactions"]]
             assert rpc("debug_traceBlockByNumber", "latest", {"tracer": "noopTracer"}) == expected
+            raw = rpc("debug_getRawBlock", "latest")
+            assert rpc("debug_traceBlock", raw, {"tracer": "noopTracer"}) == expected
 
 
 def check_transfers(rpc):

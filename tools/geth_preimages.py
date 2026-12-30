@@ -63,8 +63,8 @@ def programs():
         yield "0x" + "".join(code), inputs, revert
 
 
-def reference(repo, work, cases, modcache):
-    source, env = isolated_geth(repo, work, modcache)
+def reference(repo, work, cases, modcache, build_cache=None):
+    source, env = isolated_geth(repo, work, modcache, build_cache)
     helper = ROOT / "tools/geth/preimages/main.go"
     result = subprocess.run(["go", "run", helper], cwd=source, env=env, text=True,
                             input="".join(code + "\n" for code, _, _ in cases),
@@ -114,7 +114,7 @@ def main():
     cases = list(programs())
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
-        expected = reference(args.geth.resolve(), work, cases, args.modcache.resolve())
+        expected = reference(args.geth.resolve(), work, cases, args.modcache.resolve(), args.build_cache)
         for i, client in enumerate(args.client):
             compare(client.resolve(), work / f"client-{i}", cases, expected)
 

@@ -16,6 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/params"
+	"github.com/ethereum/go-ethereum/rlp"
 	"github.com/ethereum/go-ethereum/rpc"
 )
 
@@ -101,7 +102,7 @@ func TestEthCppTraceChain(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			if !sameChainEvent(t, event, expected) {
+			if !sameTraceJSON(t, event, expected) {
 				t.Fatalf("trace mismatch at height %d: %s", expected.Block, event)
 			}
 			if expected.Block == 1 {
@@ -109,7 +110,7 @@ func TestEthCppTraceChain(t *testing.T) {
 				bad.Traces = []*txTraceResult{{TxHash: expected.Traces[0].TxHash, Result: map[string]any{
 					"gas": params.TxGas + 1, "failed": false, "returnValue": "0x", "structLogs": []any{},
 				}}}
-				if sameChainEvent(t, event, &bad) {
+				if sameTraceJSON(t, event, &bad) {
 					t.Fatal("accepted a mismatched transaction result")
 				}
 			}
@@ -125,9 +126,40 @@ func TestEthCppTraceChain(t *testing.T) {
 		}
 		t.Logf("(%d,%d] matched %d blocks and %d transactions", start, end, blocks, txs)
 	}
+	if os.Getenv("ETHCPP_TRACE_RAW_BLOCKS") == "1" {
+		// Each chain has its own parent hashes. Feed each raw RLP decoder
+		// its local block with the same ordered, signed transaction bytes.
+		total := 0
+		for n := 1; n <= height; n++ {
+			local, err := rlp.EncodeToBytes(chain.chain.GetBlockByNumber(uint64(n)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected, err := api.TraceBlock(ctx, local, nil)
+			if err != nil {
+				t.Fatalf("Geth raw block %d: %v", n, err)
+			}
+			var encoded hexutil.Bytes
+			if err := client.CallContext(ctx, &encoded, "debug_getRawBlock", ids[n]); err != nil {
+				t.Fatal(err)
+			}
+			var actual json.RawMessage
+			if err := client.CallContext(ctx, &actual, "debug_traceBlock", encoded); err != nil {
+				t.Fatalf("C++ raw block %d: %v", n, err)
+			}
+			if !sameTraceJSON(t, actual, expected) {
+				t.Fatalf("raw trace mismatch at height %d: %s", n, actual)
+			}
+			total += len(expected)
+		}
+		if total != int(nonce) {
+			t.Fatalf("raw trace count %d, want %d", total, nonce)
+		}
+		t.Logf("debug_traceBlock matched %d RLP blocks and %d transactions", height, total)
+	}
 }
 
-func sameChainEvent(t *testing.T, actual json.RawMessage, expected *blockTraceResult) bool {
+func sameTraceJSON(t *testing.T, actual json.RawMessage, expected any) bool {
 	t.Helper()
 	data, err := json.Marshal(expected)
 	if err != nil {

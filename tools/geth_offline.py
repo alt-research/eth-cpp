@@ -13,9 +13,10 @@ def add_geth_args(parser):
     gopath = Path(os.environ.get("GOPATH", str(Path.home() / "go")).split(os.pathsep)[0])
     parser.add_argument("--modcache", type=Path, default=os.environ.get("GOMODCACHE", gopath / "pkg/mod"),
                         help="local Go module cache containing cache/download")
+    parser.add_argument("--build-cache", type=Path, help="reuse compiled Go objects in this directory")
 
 
-def isolated_geth(repo, work, modcache):
+def isolated_geth(repo, work, modcache, build_cache=None):
     pin = reference_pins()["ethereum/go-ethereum"]
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="",
                GIT_NO_REPLACE_OBJECTS="1")
@@ -43,4 +44,9 @@ def isolated_geth(repo, work, modcache):
                GOMODCACHE=str(work / "modules"), GOPROXY=downloads.as_uri(), GOSUMDB="off",
                GONOPROXY="none", GOVCS="*:off", GOPRIVATE="", GOTELEMETRY="off", GOMAXPROCS="3",
                GOFLAGS="-mod=readonly -modcacherw -buildvcs=false -p=3")
+    if build_cache is not None:
+        # Keep the source and module directories disposable. Trim their
+        # random prefixes so Go can reuse compiled objects across runs.
+        env["GOCACHE"] = str(build_cache.resolve())
+        env["GOFLAGS"] += " -trimpath"
     return source, env

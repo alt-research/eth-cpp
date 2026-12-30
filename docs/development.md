@@ -45,6 +45,20 @@ Use a trusted, current Ninja build for this measurement. The [benchmark](../tool
 
 At `77ba2e9`, 31 translation units with six jobs took 17.522 seconds to recompile without the launcher on arm64 macOS. Warm runs with sccache 0.22.0 took 0.084, 0.076 and 0.075 seconds, with 93 of 93 hits. The median ratio was 229× for unchanged object retrieval. A Linux x86-64 run also returned 31 hits with identical object bytes. The benchmark excludes linking, modified sources, Rust builds and tests. Ninja normally skips up-to-date objects altogether.
 
+### Reuse compiled Geth test dependencies
+
+The [trace comparison](../tools/geth_trace_chain.py) and
+[preimage comparison](../tools/geth_preimages.py) accept multiple client
+binaries per run. They compile the pinned Go reference once and run it
+against each client. Pass `--build-cache` to reuse Go objects across runs.
+The source copy, extracted modules, test chain and results still use
+temporary directories. Go reads module archives from the local cache.
+
+```sh
+python3 tools/geth_trace_chain.py build/eth-cpp build-native/eth-cpp --raw-blocks --build-cache .cache/go-objects
+python3 tools/geth_preimages.py build/eth-cpp build-native/eth-cpp --build-cache .cache/go-objects
+```
+
 ## Incremental builds over SSH
 
 [remote_build.py](../tools/remote_build.py) uses your local SSH configuration. The remote host needs Python 3.9+, CMake, Ninja, sccache and the normal compiler and library dependencies. Use an SSH alias and a separate workspace name for each toolchain.

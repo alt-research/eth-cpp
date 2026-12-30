@@ -1365,14 +1365,75 @@ size_t replay_native_bogota(World &world, const Header &h, History &history, con
 }
 #endif
 
+namespace {
+Block raw_trace_block(const Json &value, const Chain &chain) {
+    const auto &hex = str(value);
+    require(hex.starts_with("0x"), "expected a hex-encoded block");
+    // Bound pre-Osaka inputs too, before allocating the decoded buffer.
+    if (hex.size() > 2 + 2 * (8u << 20))
+        throw RpcError(-32005, "raw block exceeds 8 MiB");
+    auto raw = unhex(hex);
+    TraceBudget::check();
+    try {
+        // A list of tiny RLP entries can expand into millions of vector
+        // elements before a malformed transaction reaches the VM. Count
+        // only when the wire size could exceed the RPC item limit.
+        constexpr size_t limit = 65536;
+        if (raw.size() > limit) {
+            auto count = [](View entries) {
+                for (size_t n = 0; !entries.empty(); ++n) {
+                    if (n == limit)
+                        throw RpcError(-32005, "too many raw block entries");
+                    take(entries);
+                }
+            };
+            auto fields = single_list(raw);
+            take(fields); // Header
+            count(sublist(fields));
+            take(fields); // Ommers are already limited by Block::decode.
+            if (!fields.empty())
+                count(sublist(fields));
+        }
+        return Block::decode(raw, chain);
+    } catch (const Invalid &e) {
+        throw RpcError(-32000, std::string("could not decode block: ") + e.what());
+    }
+}
+
+void check_raw_trace(Database &db, const Header &parent, const Block &block) {
+    const auto &h = block.h;
+    if (parent.number < db.state_floor)
+        throw RpcError(-32000, "parent state unavailable");
+    // Match Reth's raw-header bounds. A stored header already passed
+    // consensus, including exceptional gas limit changes at London.
+    require(h.number - 1 == parent.number, "block number does not match parent");
+    require(uint64_t(h.timestamp) >= uint64_t(parent.timestamp), "block timestamp precedes parent");
+    if (!db.has(h.hash)) {
+        const auto gas = uint64_t(parent.gas_limit);
+        require(uint64_t(h.gas_limit) <= std::max(gas + gas / 1024, rpc_gas_budget()),
+                "block gas limit exceeds parent and RPC limits");
+    }
+    // A known header does not authenticate the independently supplied body.
+    if (ordered_root(block.txs) != h.tx_root)
+        throw RpcError(-32000, "transactions root mismatch");
+    if (h.rev >= Revision::SHANGHAI && withdrawal_root(h.withdrawals) != h.withdrawal_root)
+        throw RpcError(-32000, "withdrawals root mismatch");
+    TraceBudget::check();
+}
+} // namespace
+
 Json Node::trace_past(std::string_view method, const Json &params) {
     const bool summary = opcode_gas_method(method);
     if (summary)
         require(params.size() == 1, "expected one block or transaction");
     else
         require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
-    auto opts = params.size() == 2 ? params.at(1) : Json::object();
+    const bool supplied = method == "debug_traceBlock";
+    auto opts =
+        params.size() == 2 && !(supplied && params.at(1).is_null()) ? params.at(1) : Json::object();
     TraceBudget request(opts);
+    if (supplied)
+        request.raw_block();
     const bool one = method == "debug_traceTransaction" || method == "trace_transactionOpcodeGas";
     const bool pending = (method == "debug_traceBlockByNumber" || method == "trace_blockOpcodeGas") &&
                          params.at(0) == "pending";
@@ -1382,9 +1443,9 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         id = db.transaction_block(wanted_tx);
     } else if (method == "debug_traceBlockByHash")
         id = field<Hash>(params.at(0));
-    else if (!pending)
+    else if (!pending && !supplied)
         id = resolve_tag(params.at(0));
-    if (!pending && !db.has(id)) {
+    if (!pending && !supplied && !db.has(id)) {
         if (summary && one)
             return nullptr;
         if (summary) {
@@ -1404,7 +1465,9 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         throw RpcError(-32000, "block body unavailable");
     // Replay from the parent. The candidate post-state already includes
     // the entire pool prefix and would apply its transactions twice.
-    auto block = pending ? pending_block().block : db.block(id);
+    auto block = supplied  ? raw_trace_block(params.at(0), db.chain)
+                 : pending ? pending_block().block
+                           : db.block(id);
     auto &h = block.h;
     auto finish = [&](Json rows) {
         if (summary) {
@@ -1424,7 +1487,11 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     auto rules = db.chain.at(h.timestamp);
     if (rules.bogota)
         request.bogota();
+    if (supplied && !db.has(h.parent_hash))
+        throw RpcError(-32000, "parent block not found");
     auto parent = db.header(h.parent_hash);
+    if (supplied)
+        check_raw_trace(db, parent, block);
     h.parent_timestamp = parent.timestamp;
     if (h.excess_blob_gas)
         h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);

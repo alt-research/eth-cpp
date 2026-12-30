@@ -1,7 +1,8 @@
 # Tracing and simulation
 
 The authenticated JSON-RPC endpoint supports `debug_traceCall`, `debug_traceTransaction`,
-`debug_traceBlockByHash` and `debug_traceBlockByNumber`. The default trace contains
+`debug_traceBlockByHash`, `debug_traceBlockByNumber` and `debug_traceBlock` for raw RLP input.
+The default trace contains
 opcode steps. Named tracers include `callTracer`, `flatCallTracer`,
 `prestateTracer`, `4byteTracer`, `keccak256PreimageTracer`, `opcodeTracer`, `noopTracer`
 and `muxTracer`. Historical queries require the corresponding
@@ -64,7 +65,7 @@ selected block's hash.
 
 ## Inspecting Solidity storage key calculations
 
-Pass `{"tracer":"keccak256PreimageTracer"}` to any of the four trace methods
+Pass `{"tracer":"keccak256PreimageTracer"}` to any of the five trace methods
 to see which bytes a contract supplied to KECCAK256. This can help identify
 the mapping key and slot used to compute a storage address. Each transaction
 returns one entry per distinct digest, including operations inside reverted
@@ -87,10 +88,11 @@ limits apply.
 
 ## Time, step and response limits
 
-All four trace methods accept a top-level `timeout` in
+All five trace methods accept a top-level `timeout` in
 [Geth's duration format](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L1004).
 The default is five seconds. The deadline covers one request, including
-prefix replay and all mux children. Bogota caps the duration at 60 seconds
+prefix replay and all mux children. Raw block replay caps the duration at
+30 seconds. The general Bogota limit is 60 seconds
 as in [pinned Ethrex](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/networking/rpc/tracing.rs#L50).
 Invalid durations return `-32602`. Non-positive durations and expired requests
 return `-32000` with `execution timeout`.
@@ -134,7 +136,7 @@ This example requests the first 32 opcode steps with memory snapshots.
 
 ## Combining tracers
 
-Use this options object with any of the four trace methods. Each result has
+Use this options object with any of the five trace methods. Each result has
 one key per requested tracer. Block results preserve transaction order and
 wrap each combined result in the usual `txHash` and `result` fields.
 

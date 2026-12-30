@@ -248,7 +248,7 @@ Json dispatch(Node &node, const Json &req, bool repeated = false, bool authentic
             !(rpc_trace &&
               (debug_subscription || parity_method(method) || method == "debug_traceCall" ||
                method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
-               method == "debug_traceBlockByNumber")) &&
+               method == "debug_traceBlockByNumber" || method == "debug_traceBlock")) &&
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&
             method != "admin_nodeInfo" && method != "debug_getRawHeader" &&
             method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&

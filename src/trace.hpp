@@ -16,6 +16,7 @@ class TraceBudget {
     ~TraceBudget() { deadline = previous; }
     TraceBudget(const TraceBudget &) = delete;
     TraceBudget &operator=(const TraceBudget &) = delete;
+    void raw_block() { deadline = std::min(deadline, started + std::chrono::seconds(30)); }
     void bogota() { deadline = std::min(deadline, started + std::chrono::seconds(60)); }
     static uint64_t remaining_ns();
     static void check() { (void)remaining_ns(); }

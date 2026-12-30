@@ -1094,7 +1094,7 @@ Json Node::request(const std::string &method, const Json &params) {
                         false, false, &options);
     }
     if (method == "debug_traceTransaction" || method == "debug_traceBlockByNumber" ||
-        method == "debug_traceBlockByHash" || opcode_gas_method(method))
+        method == "debug_traceBlockByHash" || method == "debug_traceBlock" || opcode_gas_method(method))
         return trace_past(method, params);
     if (parity_method(method))
         return parity_trace(method, params);
