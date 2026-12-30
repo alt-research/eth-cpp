@@ -13,6 +13,29 @@ The default input directory is `.cache/refs`. Pass `--geth PATH_TO_GETH` to the 
 
 ## Ethrex
 
+On Linux the [extended adapter](../tools/ethrex_vectors.py) ran all
+the checks in the table below, plus 1,030 precompile vectors from
+[Ethrex's guest EVM](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/guest-program-v2/crates/evm/tests/precompiles.rs).
+The [two builds](linux-vectors-e85f089.json) used client revision
+`27fb73f` and vector runner revision `e85f089`. Both used the same C++
+EVMC host for the precompile probes. The separate Bogota frame checks
+exercised the native and LEVM backends.
+
+| Gas supplied to each call | Passed per build |
+| --- | ---: |
+| 2⁶² | 1,030 / 1,030 |
+| Exact charge in the fixture | 1,030 / 1,030 |
+| One less than a positive charge | 963 / 963 |
+
+The 3,023 probes cover 18 precompile addresses. The 743 successful
+inputs require exact output bytes and gas use. For the 222 charged
+errors, the probes distinguish a precompile failure at the charge from
+an out-of-gas result one unit below it. The remaining 65 errors occur
+before a debit in the source fixtures. EVMC exposes the frame result,
+output and remaining gas. It cannot reveal every internal exception
+type or the balance just before an exceptional halt. All 11 negative
+controls rejected the altered expectations or inputs.
+
 The [Ethrex adapter](../tools/ethrex_vectors.py) reads [guest-program v2 inputs](https://github.com/lambdaclass/ethrex/tree/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/guest-program-v2/crates) and a Hoodi witness. The following checks passed on macOS arm64. The counts describe separate formats and overlap existing execution tests.
 
 | Pinned input | Passed | Checked by the C++ client |

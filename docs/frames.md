@@ -66,6 +66,12 @@ Both builds passed three positive and three negative cases from each
 revision, one signed example from eth-rattle per revision and checks
 that reject proofs from the other schedule.
 
+The [Linux rerun](linux-vectors-e85f089.json) at `27fb73f` also
+exercised the two pinned eth-rattle queue activation schedules on both
+backends. Each imported the signed `KEY_REQUEST` transaction, computed
+the same block hash and charged 719,941 gas. The report includes the
+transaction hash, block hash, input digests and per-build logs' digests.
+
 ```sh
 vectors=tests/bogota/eip8141_frame_transactions/leansphincs_vectors.json
 cmake --build build-native --target frame-signatures -j4
