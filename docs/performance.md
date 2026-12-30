@@ -25,6 +25,46 @@ The last four tests ran on an Apple M3 Pro using Geth's devp2p fixture.
 The Linux test used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Shared peer downloads and Parity traces
+
+On December 30 the [Linux comparison](sync-trace-bench.json) used the
+native C++ binaries at `d25d972` and `b0a747a` on a shared GCP VM.
+Each pair alternated which version ran first after one warm-up pair.
+The times are medians in milliseconds. Speedup is the median of the
+individual paired ratios. These workloads compare two C++ revisions.
+
+| Workload | Previous ms | Updated ms | Speedup | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Two ETH/72 providers, 270 blocks | 559.82 | 291.93 | 1.81× | 8/8 |
+| Same blocks, 130 single-header replies | 6,388.43 | 1,303.69 | 5.04× | 8/8 |
+| Two Bogota action frames with 5,001 operations each | 153.45 | 135.17 | 1.19× | 10/12 |
+| Bogota trace exceeding the shared 100,000-step limit | 1,051.48 | 54.11 | 19.26× | 12/12 |
+
+The [download benchmark](../tools/peer_sync_bench.py) times each fresh
+node from startup through shutdown, including the Engine request,
+header and body exchange over Unix sockets, execution, and checks on the
+head and sampled raw blocks. Both clients first generated identical
+headers and bodies. On active sessions, a queued request now wakes
+the socket reader instead of waiting for the next 50 ms poll. The
+fragmented case also exercises a simultaneous inbound request and the
+128-packet receive window. These results exclude RLPx encryption and
+public network latency. The earlier Geth serving comparison still stands.
+
+The [Parity benchmark](../tools/parity_vm_bench.py) times one authenticated
+`trace_call` per fresh node, after setup and through JSON decoding. Both
+versions produced identical parsed results and the same step-limit error.
+The [tracer](../src/parity_vm.hpp) records operations and stack words before
+building response JSON. Rejected traces avoid converting the whole prefix.
+For successful traces the temporary operation records coexist with the
+response during conversion. Peak memory was not measured.
+
+To repeat on a Linux dev VM with the two release builds, run
+
+```sh
+taskset -c 26-29 python3 -B tools/peer_sync_bench.py "$PREVIOUS" "$CANDIDATE"
+taskset -c 22-25 python3 -B tools/parity_vm_bench.py "$PREVIOUS" "$CANDIDATE"
+```
+
 ## Interleaved peer requests at b2d33bf
 
 In the previous mixed peer comparison, whichever client ran second won
