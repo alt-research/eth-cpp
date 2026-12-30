@@ -113,9 +113,14 @@ struct ParityOptions {
 };
 Json parity_result(World &, const Header &, const Hash &, size_t, const ParityOptions &,
                    const StateDiff &, uint64_t, Json);
+struct TraceFrameUsage {
+    uint64_t status, gas, state;
+    bool operator==(const TraceFrameUsage &) const = default;
+};
 #ifdef ETHCPP_BOGOTA
 std::pair<Json, StateDiff> trace_bogota_item(Store &, History &, const Hash &, const Header &,
-                                             const BlobParams &, View, Json, const Json *environment);
+                                             const BlobParams &, View, Json, const Json *environment,
+                                             std::vector<TraceFrameUsage> *checks = nullptr);
 #endif
 struct TraceExecution {
     bool bogota = false;
@@ -124,6 +129,7 @@ struct TraceExecution {
     const ParityOptions *parity = nullptr;
     bool opcode_gas = false;
     const Json *reference = nullptr;
+    std::span<const TraceFrameUsage> frame_usage{};
 };
 #ifndef ETHCPP_BOGOTA
 size_t replay_native_bogota(World &, const Header &, History &, const BlobParams &,

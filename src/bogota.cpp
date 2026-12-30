@@ -2,6 +2,7 @@
 #include "node.hpp"
 #include "stateless.hpp"
 #include "trace.hpp"
+#include "frame.hpp"
 #include "opcode_gas.hpp"
 #include <bit>
 #include <charconv>
@@ -39,6 +40,7 @@ struct Call {
 static_assert(offsetof(Call, mode) == 68 && offsetof(Call, rpc) == 72 && sizeof(Call) == 88);
 extern "C" int32_t bogota_execute(const Call *, const uint8_t *, size_t);
 
+using FrameChecks = std::map<size_t, std::vector<TraceFrameUsage>>;
 struct Context {
     Store &store;
     BlockHashes &history;
@@ -51,6 +53,7 @@ struct Context {
     std::string error;
     std::optional<bytes> output;
     Json traces;
+    FrameChecks *frame_checks = nullptr;
     Block *simulation = nullptr;
     AccessRecorder *reads = nullptr;
     uint64_t remaining = UINT64_MAX;
@@ -250,6 +253,15 @@ struct Context {
                 slots.insert(fixed<Bytes32>(data.substr(0, 32)));
                 data.remove_prefix(32);
             }
+            break;
+        }
+        case 21: {
+            // Transaction index, status and both EIP-8141 gas dimensions.
+            require(frame_checks && data.size() == 25, "invalid LEVM frame receipt");
+            auto read_word = [&](size_t n) {
+                return intx::be::unsafe::load<uint64_t>(data.data() + n);
+            };
+            (*frame_checks)[read_word(0)].push_back({data[8], read_word(9), read_word(17)});
             break;
         }
         default:
@@ -482,7 +494,8 @@ void replay_bogota_prefix(Store &store, const Hash &root, World &world, History 
 // private chain of calls. No block finalization or persistent storage writes.
 std::pair<Json, StateDiff> trace_bogota_item(Store &store, History &history, const Hash &root,
                                              const Header &h, const BlobParams &bp, View raw, Json call,
-                                             const Json *environment) {
+                                             const Json *environment,
+                                             std::vector<TraceFrameUsage> *checks) {
     Block block;
     block.h = h;
     Json args = {{"options", {{"tracer", "callTracer"}}}, {"maxBytes", TraceBudget::response_limit()}};
@@ -503,6 +516,11 @@ std::pair<Json, StateDiff> trace_bogota_item(Store &store, History &history, con
         args["call"] = std::move(call);
     }
     Context ctx(store, history, root);
+    FrameChecks usage;
+    if (checks && !raw.empty() && raw.front() == 6) {
+        ctx.frame_checks = &usage;
+        args["checkFrames"] = true;
+    }
     try {
         args["timeoutNanos"] = TraceBudget::remaining_ns();
         ctx.run(block, bp, Mode::Parity, args.dump());
@@ -517,14 +535,61 @@ std::pair<Json, StateDiff> trace_bogota_item(Store &store, History &history, con
         throw Missing("incomplete LEVM trace");
     auto &tree = ctx.traces.at(0);
     visit_calls(tree, h.rev, nullptr);
+    if (ctx.frame_checks)
+        *checks = std::move(usage[0]);
     return {std::move(tree), std::move(ctx.updates)};
 }
 
-Json trace_bogota(Store &store, History &history, const Hash &root, const Block &block,
-                  const BlobParams &bp, const Json &opts, const Json *call, std::optional<size_t> index,
-                  bool opcode_gas) {
+static Json trace_bogota_impl(Store &store, History &history, const Hash &root, const Block &block,
+                              const BlobParams &bp, const Json &opts, const Json *call,
+                              std::optional<size_t> index, bool opcode_gas, FrameChecks *requested) {
     require(opts.is_object(), "expected trace options");
     auto tracer = opts.value("tracer", "");
+    // LEVM reports a single call tree for a frame transaction. Preserve
+    // that tree for callTracer. For flatCallTracer, settle individual frames
+    // at the same pre-state and check the result against the original run.
+    FrameChecks usage;
+    std::optional<World> overlay;
+    size_t position = 0;
+    auto flat = [&](size_t i, const Json &tree, const Json &config) {
+        const auto id = call ? Hash{} : transaction_id(block.txs[i]);
+        if (call ? !call->at("call").contains("frames")
+                 : block.txs[i].empty() || block.txs[i].front() != 6)
+            return flat_trace(block.h, id, i, tree, config);
+        TraceBudget::check();
+        if (!overlay) {
+            overlay.emplace(store, root);
+            if (!call) {
+                Block prefix;
+                prefix.h = block.h;
+                prefix.txs.assign(block.txs.begin(), block.txs.begin() + i);
+                replay_bogota_prefix(store, root, *overlay, history, prefix, i, bp);
+                position = i;
+            }
+        }
+        // Reuse one private overlay across the block. Each intervening
+        // transaction advances it once, always with LEVM's state changes.
+        while (position < i) {
+            TraceBudget::check();
+            auto prior = trace_bogota_item(store, history, overlay->checkpoint(), block.h, bp,
+                                           block.txs[position++], {}, nullptr);
+            overlay->apply(prior.second);
+        }
+        auto h = block.h;
+        bytes envelope;
+        if (call)
+            envelope = frame_envelope(call->at("call"), h, *overlay, false);
+        const View raw = call ? View{envelope} : View{block.txs[i]};
+        const auto info = frame_info(raw, &h);
+        Transaction tx{};
+        tx.to = tx.sender = info.sender;
+        tx.gas_limit = int64_t(info.gas);
+        TraceExecution request{
+            .bogota = true, .frame = raw, .reference = &tree, .frame_usage = usage[i]};
+        auto grouped = trace_tx(*overlay, h, history, tx, bp, {{"tracer", "flatCallTracer"}}, false,
+                                nullptr, id, i, request);
+        return flat_trace(h, id, i, grouped, config);
+    };
     if (tracer == "muxTracer") {
         // State, call and opcode observers each start at the same parent.
         auto children = mux_options(opts);
@@ -537,7 +602,10 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
             auto options = opts;
             options["tracer"] = name;
             options["tracerConfig"] = std::move(config);
-            auto rows = trace_bogota(store, history, root, block, bp, options, call, index);
+            const bool grouped =
+                std::string_view(name) == "callTracer" && children.contains("flatCallTracer");
+            auto rows = trace_bogota_impl(store, history, root, block, bp, options, call, index, false,
+                                          grouped ? &usage : nullptr);
             // Charge the accumulated result once per pass, including previous children.
             size_t remaining = TraceBudget::response_limit();
             for (size_t i = 0; i < (single ? 1 : block.txs.size()); ++i) {
@@ -553,9 +621,8 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
                 result["keccak256PreimageTracer"] = std::move(row);
             });
         if (children.contains("prestateTracer"))
-            collect("prestateTracer", children.at("prestateTracer"), [](Json &result, Json &row, size_t) {
-                result["prestateTracer"] = std::move(row);
-            });
+            collect("prestateTracer", children.at("prestateTracer"),
+                    [](Json &result, Json &row, size_t) { result["prestateTracer"] = std::move(row); });
         if (children.contains("noopTracer")) {
             if (single)
                 out["noopTracer"] = Json::object();
@@ -576,10 +643,8 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
                     auto &selectors = result["4byteTracer"] = Json::object();
                     visit_calls(tree, block.h.rev, &selectors);
                 }
-                if (children.contains("flatCallTracer")) {
-                    auto id = call ? Hash{} : transaction_id(block.txs[i]);
-                    result["flatCallTracer"] = flat_trace(block.h, id, i, tree, children.at("flatCallTracer"));
-                }
+                if (children.contains("flatCallTracer"))
+                    result["flatCallTracer"] = flat(i, tree, children.at("flatCallTracer"));
                 if (children.contains("callTracer")) {
                     // LEVM uses numeric log positions and counts precompiles
                     // before the optional callTracer display filter.
@@ -633,6 +698,8 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
     if (index)
         args["index"] = *index;
     Context ctx(store, history, root);
+    ctx.frame_checks = tracer == "flatCallTracer" ? &usage : requested;
+    args["checkFrames"] = ctx.frame_checks != nullptr;
     try {
         ctx.traces = Json::array();
         args["timeoutNanos"] = TraceBudget::remaining_ns();
@@ -669,7 +736,7 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
         } else if (tracer == "callTracer")
             visit_calls(item, block.h.rev, nullptr, config.value("includePrecompiles", true));
         else if (tracer == "flatCallTracer")
-            item = flat_trace(block.h, id, index.value_or(i), item, config);
+            item = flat(index.value_or(i), item, config);
         if (tracer.empty() || named_opcode) {
             const bool hide_stack = !named_opcode && opts.value("disableStack", false);
             for (auto &step : item.at("structLogs")) {
@@ -707,6 +774,11 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
         item = Json{{"txHash", hex_data(id)}, {"result", std::move(item)}};
     }
     return std::move(ctx.traces);
+}
+Json trace_bogota(Store &store, History &history, const Hash &root, const Block &block,
+                  const BlobParams &bp, const Json &opts, const Json *call, std::optional<size_t> index,
+                  bool opcode_gas) {
+    return trace_bogota_impl(store, history, root, block, bp, opts, call, index, opcode_gas, nullptr);
 }
 void validate_frame(Store &store, History &history, const Header &h, const BlobParams &bp,
                     const bytes &raw) {

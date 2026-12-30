@@ -196,62 +196,6 @@ impl Preimages {
 }
 
 impl Call {
-    // LEVM's frame runner bypasses the legacy VM finalizer that populates
-    // the top-level trace gas and status. Obtain those values from the
-    // execution report in an isolated copy of the same pre-state.
-    fn frame_usage(
-        &self,
-        vm: &Evm,
-        block: &Block,
-        call: Option<&ethrex_common::types::GenericTransaction>,
-        index: Option<usize>,
-        cancel: &(dyn Fn() -> bool + Sync),
-    ) -> Result<std::collections::BTreeMap<usize, (u64, bool)>, Box<dyn std::error::Error>> {
-        use ethrex_common::types::Transaction;
-        let mut result = std::collections::BTreeMap::new();
-        if let Some(tx) = call {
-            if tx.is_frame() {
-                let mut vm = vm.clone();
-                let nonce = vm.get_account_nonce(tx.from)?;
-                let frame = tx.to_frame_transaction(self.chain, nonce, U256::zero())?;
-                let report = vm
-                    .execute_tx_simulate_with_cancel(
-                        &Transaction::FrameTransaction(frame),
-                        &block.header,
-                        &mut 0,
-                        tx.from,
-                        &Default::default(),
-                        Some(cancel),
-                    )
-                    .map_err(|e| format!("frame simulation: {e:?}"))?;
-                result.insert(0, (report.gas_spent, report.is_success()));
-            }
-        } else {
-            let txs = &block.body.transactions;
-            let last = txs.iter().enumerate().rfind(|(i, tx)| {
-                index.is_none_or(|target| target == *i)
-                    && matches!(tx, Transaction::FrameTransaction(_))
-            });
-            if let Some((end, _)) = last {
-                let mut vm = vm.clone();
-                if self.mode != Self::PARITY {
-                    vm.rerun_block_with_cancel(block, Some(0), Some(cancel))?;
-                }
-                for (i, tx) in txs.iter().enumerate().take(end + 1) {
-                    if cancel() {
-                        return Err("execution timeout".into());
-                    }
-                    let (_, report) =
-                        vm.execute_tx(tx, &block.header, &mut 0, tx.sender(&NativeCrypto)?)?;
-                    if matches!(tx, Transaction::FrameTransaction(_)) {
-                        result.insert(i, (report.gas_spent, report.is_success()));
-                    }
-                }
-            }
-        }
-        Ok(result)
-    }
-
     pub(super) fn trace(
         &self,
         vm: &mut Evm,
@@ -288,11 +232,9 @@ impl Call {
             .transpose()?
             .map(std::sync::Arc::<[u16]>::from);
         let opcode_gas = opcode_prices.is_some();
-        let usage = if !opcode_gas && (tracer == "callTracer" || tracer.is_empty()) {
-            self.frame_usage(vm, block, call.as_ref(), index, &cancel)?
-        } else {
-            Default::default()
-        };
+        if tracer == "callTracer" && args["checkFrames"] == true {
+            vm.db.rpc_frame_receipts = Some(Vec::new());
+        }
         let mut buffer = TraceBuffer {
             bytes: Vec::new(),
             remaining: if self.mode == Self::PARITY || tracer == PREIMAGES || opcode_gas {
@@ -304,14 +246,25 @@ impl Call {
                 32usize << 20
             },
         };
-        let call_result = |i: usize,
+        let call_result = |vm: &Evm,
+                           i: usize,
                            frames: ethrex_common::tracing::CallTrace|
          -> Result<_, Box<dyn std::error::Error>> {
-            let mut root = frames.into_iter().next().ok_or("empty call trace")?;
-            if let Some(&(spent, _)) = usage.get(&i) {
-                root.gas_used = spent;
+            // The private receipt check is never serialized into the call tree.
+            if let Some(checks) = &vm.db.rpc_frame_receipts {
+                let mut row = [0; 25];
+                row[..8].copy_from_slice(&(i as u64).to_be_bytes());
+                for (status, gas, state) in checks
+                    .get(i - index.unwrap_or(0))
+                    .ok_or("missing frame report")?
+                {
+                    row[8] = *status;
+                    row[9..17].copy_from_slice(&gas.to_be_bytes());
+                    row[17..].copy_from_slice(&state.to_be_bytes());
+                    self.send(21, &row);
+                }
             }
-            Ok(root)
+            Ok(frames.into_iter().next().ok_or("empty call trace")?)
         };
         // The block tracer tracks the absolute log index even when onlyTopCall
         // suppresses descendant frames in the returned tree.
@@ -324,7 +277,7 @@ impl Call {
                 if cancel() {
                     return Err("execution timeout".into());
                 }
-                serde_json::to_writer(&mut buffer, &call_result(i, frames)?)?;
+                serde_json::to_writer(&mut buffer, &call_result(vm, i, frames)?)?;
                 buffer.emit(self);
             }
             return Ok(());
@@ -427,7 +380,7 @@ impl Call {
                             Some(&cancel),
                         )?
                     };
-                    serde_json::to_writer(&mut buffer, &call_result(i, frames)?)?;
+                    serde_json::to_writer(&mut buffer, &call_result(vm, i, frames)?)?;
                 }
                 "prestateTracer" => {
                     let result = if let Some(tx) = &call {
@@ -472,15 +425,11 @@ impl Call {
                         return_data: cfg.enable_return_data,
                         refund: false,
                     };
-                    let mut result = if let Some(tx) = &call {
+                    let result = if let Some(tx) = &call {
                         vm.trace_call_opcodes_with_cancel(&block.header, tx, cfg, Some(&cancel))?
                     } else {
                         vm.trace_tx_opcodes_with_cancel(block, i, cfg, Some(&cancel))?
                     };
-                    if let Some(&(spent, success)) = usage.get(&i) {
-                        result.gas_used = spent;
-                        result.pass = success;
-                    }
                     if result.steps.len() > cap {
                         return Err("trace exceeds step budget".into());
                     }

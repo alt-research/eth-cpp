@@ -185,8 +185,10 @@ Transaction decode_trace_tx(View raw, const Header &h, bool bogota) {
 
 Json observe_trace(World &world, History &history, const Header &h, const Rules &rules,
                    const Transaction &tx, View raw, const Json *call, const ParityOptions &opts,
-                   bool apply, const Hash &id, size_t index, const Json *reference = nullptr) {
-    TraceExecution execution{.bogota = rules.bogota, .parity = &opts, .reference = reference};
+                   bool apply, const Hash &id, size_t index, const Json *reference = nullptr,
+                   std::span<const TraceFrameUsage> checks = {}) {
+    TraceExecution execution{
+        .bogota = rules.bogota, .parity = &opts, .reference = reference, .frame_usage = checks};
     CallValidation validation(world, tx.sender);
     if (rules.bogota) {
         if (!raw.empty() && raw.front() == 6)
@@ -219,24 +221,30 @@ Json run_trace([[maybe_unused]] Store &store, World &world, History &history, co
             input = *call;
             input["gas"] = qty(tx.gas_limit);
         }
+        std::vector<TraceFrameUsage> checks;
         auto [tree, changes] = trace_bogota_item(store, history, world.checkpoint(), h, rules.blob, raw,
-                                                 std::move(input), environment);
+                                                 std::move(input), environment, &checks);
         // LEVM owns the call result and overlay. The C++ observer reads
         // this exact pre-state before any writes and shares the request's
         // clock and VM response budget. Charge the transaction only once.
+        const bool group_frames = opts.trace && !raw.empty() && raw.front() == 6;
         Json observed;
-        if (opts.vm_trace) {
+        if (opts.vm_trace || group_frames) {
             auto capture = opts;
-            capture.trace = false;
+            capture.trace = group_frames;
             capture.remaining_gas = nullptr;
             observed = observe_trace(world, history, h, rules, tx, raw, call, capture, false, id, index,
-                                     &tree);
+                                     &tree, checks);
         }
         const auto used = u64(tree.at("gasUsed"));
-        auto result = parity_result(world, h, id, index, opts, changes, used, std::move(tree));
-        if (opts.vm_trace) {
+        auto primary = opts;
+        primary.trace = opts.trace && !group_frames;
+        auto result = parity_result(world, h, id, index, primary, changes, used, std::move(tree));
+        if (opts.vm_trace || group_frames) {
             if (observed.at("stateDiff") != result.at("stateDiff"))
                 throw RpcError(-32000, "Bogota trace state mismatch");
+            if (group_frames)
+                result["trace"] = std::move(observed.at("trace"));
             result["vmTrace"] = std::move(observed.at("vmTrace"));
         }
         if (apply)

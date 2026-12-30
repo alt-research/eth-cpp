@@ -1057,7 +1057,55 @@ def check_signed_rollback(rpc):
     check_flat_frames(rpc, tx_id, call, receipt, rows)
 
 
-def test_frame_vm(binary, *, flat):
+def install_mixed_frames(rpc):
+    # The first transaction rolls back a batch, then transfers outside it.
+    # Its protocol log has a receipt index even though no LOG opcode ran.
+    from frame import signed
+    first, first_id = signed(0)
+    last, last_id = signed(1)
+    install(rpc, rpc("eth_getBlockByNumber", "latest", False)["hash"], attrs(1, []))
+    attributes = attrs(2, [])
+    del attributes["inclusionListTransactions"]
+    rpc("testing_commitBlockV1", attributes, [first, LOG_CALLS[1][1], last])
+    block = rpc("eth_getBlockByNumber", "latest", False)
+    txs = block["transactions"]
+    if len(txs) != 3 or txs[0] != first_id or txs[2] != last_id:
+        raise ValueError("unexpected mixed frame transactions")
+    return block
+
+
+def test_mixed_frames(binary):
+    with tempfile.TemporaryDirectory() as root:
+        with start(Path(root), binary, genesis(), extra=["--testing"], keep_alive=True) as rpc:
+            block = install_mixed_frames(rpc)
+            txs = block["transactions"]
+            receipts = [rpc("eth_getTransactionReceipt", tx) for tx in txs]
+            assert [len(r["logs"]) for r in receipts] == [1, 2, 0]
+            cfg = dict(convertParityErrors=True)
+            flat = dict(tracer="flatCallTracer", tracerConfig=cfg)
+            calls = dict(withLog=True, onlyTopCall=True)
+            mux = dict(tracer="muxTracer", tracerConfig=dict(flatCallTracer=cfg, callTracer=calls))
+            traced = rpc("debug_traceBlockByHash", block["hash"], mux)
+            assert [r["txHash"] for r in traced] == txs
+            rows = [r["result"] for r in traced]
+            assert [[r["traceAddress"] for r in item["flatCallTracer"]] for item in rows] == [
+                [[], [0], [1], [2], [3], [4], [5]], [[]], [[], [0], [1], [2], [3], [4]]]
+            assert [log["index"] for log in rows[1]["callTracer"]["logs"]] == [1, 2]
+            assert [r["result"] for r in rpc("debug_traceBlockByNumber", "latest", flat)] == [
+                item["flatCallTracer"] for item in rows]
+            flags = ["trace", "vmTrace", "stateDiff"]
+            replay = rpc("trace_replayBlockTransactions", "latest", flags)
+            assert len(replay) == 3
+            for i, tx in enumerate(txs):
+                assert rpc("debug_traceTransaction", tx, mux) == rows[i]
+                assert rpc("debug_traceTransaction", tx, flat) == rows[i]["flatCallTracer"]
+                assert rows[i]["callTracer"]["gasUsed"] == receipts[i]["gasUsed"]
+                assert rpc("trace_replayTransaction", tx, flags) == replay[i]
+                assert rpc("trace_transaction", tx) == [
+                    dict(row, result=row.get("result")) for row in rows[i]["flatCallTracer"]]
+
+
+def test_frame_vm(binary):
     # Erigon frame_tracing_test.go's two-frame setup and stack/memory cases.
     sender, target = ("0x" + "00" * 18 + suffix for suffix in ("1000", "2000"))
     verify = dict(mode="0x1", flags="0x3", executionGas=hex(1000), stateGas=hex(1000),
@@ -1145,12 +1193,11 @@ def test_frame_vm(binary, *, flat):
             assert proved["pc"] == 0 and proved["ex"]["used"] == 0
             assert proved["sub"]["ops"][-1]["ex"]["used"] > 0
             assert approved == dict(first, pc=1)
-            if flat:
-                tx["frames"][0] = dict(proof, target=proof_target)
-                _, proof_call, _ = rpc("trace_call", tx, ["trace"])["trace"]
-                assert proof_call["action"]["callType"] == "staticcall"
-                assert proof_call["result"]["gasUsed"] == proof["executionGas"]
-                assert proof_call["result"]["output"] == "0x2a"
+            tx["frames"][0] = dict(proof, target=proof_target)
+            _, proof_call, _ = rpc("trace_call", tx, ["trace"])["trace"]
+            assert proof_call["action"]["callType"] == "staticcall"
+            assert proof_call["result"]["gasUsed"] == proof["executionGas"]
+            assert proof_call["result"]["output"] == "0x2a"
 
             # Neither run exceeds 100k instructions on its own.
             loop = dict(action, executionGas=hex(220000), target=spin)
@@ -1158,10 +1205,9 @@ def test_frame_vm(binary, *, flat):
             err = rpc("trace_call", tx, ["vmTrace"], error=-32000)
             assert "step budget" in err["message"]
             assert trace(action) == [first, second]
-            if flat:
-                check_frame_failures(rpc, sender, verify, action, invalid, revert_data, identity,
-                                     nested, proxy)
-                check_signed_rollback(rpc)
+            check_frame_failures(rpc, sender, verify, action, invalid, revert_data, identity,
+                                 nested, proxy)
+            check_signed_rollback(rpc)
 
 
 def check_parity_frame(rpc, tx_id, call, raw, receipt, parent, backend, raw_vm):
@@ -1199,7 +1245,7 @@ def check_parity_frame(rpc, tx_id, call, raw, receipt, parent, backend, raw_vm):
     assert rows == rpc("debug_traceTransaction", tx_id, {"tracer": "flatCallTracer"})
     assert rows == rpc("trace_block", "latest") == rpc("trace_filter", {"blockHash": parent})
     assert rpc("trace_get", tx_id, []) == rows[0]
-    if backend == "native":
+    if backend:
         check_flat_frames(rpc, tx_id, call, receipt, rows)
     assert rows[0]["action"]["gas"] == call["gas"]
     assert rows[0]["result"]["gasUsed"] == receipt["gasUsed"]
@@ -1393,7 +1439,8 @@ if __name__ == "__main__":
     check_preimages(args.binary, args.backend, install)
     print("Bogota KECCAK256 input replay, mux, overrides and bounds passed")
     if args.backend:
-        test_frame_vm(args.binary, flat=args.backend == "native")
+        test_frame_vm(args.binary)
+        test_mixed_frames(args.binary)
         print("Bogota Parity frame opcodes, atomic rollback, refills and step limit passed")
         test_vm_gas(args.binary)
         print("Bogota Parity opcode costs, child calls and state gas spill and refill passed")

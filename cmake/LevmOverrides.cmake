@@ -34,6 +34,7 @@ function(prepare_levm root output)
         if(name STREQUAL "levm/src/db/gen_db.rs" OR name STREQUAL "backends/levm/mod.rs"
            OR name STREQUAL "levm/src/utils.rs" OR name STREQUAL "levm/src/call_frame.rs"
            OR name STREQUAL "levm/src/opcode_tracer.rs" OR name STREQUAL "levm/src/vm.rs"
+           OR name STREQUAL "backends/levm/tracing.rs"
            OR name STREQUAL "levm/src/execution_handlers.rs"
            OR name STREQUAL "levm/src/opcode_handlers/stack_memory_storage_flow.rs"
            OR name STREQUAL "levm/src/opcode_handlers/system.rs")
@@ -43,15 +44,42 @@ function(prepare_levm root output)
                 levm_patch("pub precompile_moves: Option<Arc<PrecompileMoves>>,"
                     [=[pub precompile_moves: Option<Arc<PrecompileMoves>>,
     pub rpc_blob_base_fee: Option<U256>,
-    pub rpc_authorities: Vec<Option<Address>>,]=])
+    pub rpc_authorities: Vec<Option<Address>>,
+    pub rpc_frame_receipts: Option<Vec<Vec<(u8, u64, u64)>>>,]=])
                 levm_patch("            precompile_moves,"
                     [=[            precompile_moves,
             rpc_blob_base_fee: _,
-            rpc_authorities: _,]=])
+            rpc_authorities: _,
+            rpc_frame_receipts: _,]=])
                 levm_patch("precompile_moves: None,"
                     [=[precompile_moves: None,
             rpc_blob_base_fee: None,
-            rpc_authorities: Vec::new(),]=])
+            rpc_authorities: Vec::new(),
+            rpc_frame_receipts: None,]=])
+            elseif(name STREQUAL "backends/levm/tracing.rs")
+                # Frame transactions skip the regular top-level finalizer.
+                # Keep the actual report instead of rerunning the prefix.
+                levm_patch([=[vm.execute()?;
+        Ok(vm.opcode_tracer.take_result())]=]
+                    [=[let report = vm.execute()?;
+        let mut result = vm.opcode_tracer.take_result();
+        if report.frame_results.is_some() {
+            result.gas_used = report.gas_spent;
+            result.pass = report.is_success();
+        }
+        Ok(result)]=])
+                # A receipt includes protocol logs that did not execute LOG.
+                # The next transaction starts after all committed logs.
+                levm_patch("Ok((vec![callframe], vm.tracer.next_log_index))"
+                    [=[drop(vm);
+        if report.frame_results.is_some() {
+            callframe.gas_used = report.gas_spent;
+        }
+        if let Some(checks) = &mut db.rpc_frame_receipts {
+            checks.push(report.frame_results.unwrap_or_default().into_iter()
+                .map(|(status, gas, state, _)| (status, gas, state)).collect());
+        }
+        Ok((vec![callframe], log_index_base + report.logs.len() as u64))]=])
             elseif(name STREQUAL "levm/src/opcode_tracer.rs")
                 # Internal observer only. A public struct logger request
                 # cannot switch away from Geth's forwarded-gas accounting.

@@ -322,6 +322,8 @@ class Trace final : public Tracer {
         size_t offset, size;
     };
     std::optional<PendingCall> pending;
+    const Json *reference;
+    std::span<const TraceFrameUsage> frame_usage;
     bool parity = false;
     std::optional<ParityVM> parity_vm;
     // The ordinary call tracer records nested calls consecutively on its
@@ -911,7 +913,8 @@ class Trace final : public Tracer {
   public:
     AccessRecorder *reads = nullptr;
     Trace(const Transaction &tx, const Json &opts, Revision rev, TraceExecution execution)
-        : revision(rev), bogota(execution.bogota), frame_tx(!execution.frame.empty()) {
+        : reference(execution.reference), frame_usage(execution.frame_usage), revision(rev),
+          bogota(execution.bogota), frame_tx(!execution.frame.empty()) {
         if (execution.opcode_gas)
             opcode_gas = std::make_unique<OpcodeGas>();
         parity = execution.parity != nullptr;
@@ -1014,6 +1017,13 @@ class Trace final : public Tracer {
         if (flat || parity_vm) {
             observer.settle = [this](size_t i, const FrameTrace::Receipt &f) {
                 check();
+                if (reference) {
+                    if (f.gas_used < 0 || f.state_used < 0 || frame_usage.empty() ||
+                        frame_usage.front() !=
+                            TraceFrameUsage{f.status, uint64_t(f.gas_used), uint64_t(f.state_used)})
+                        throw RpcError(-32000, "Bogota trace frame receipt mismatch");
+                    frame_usage = frame_usage.subspan(1);
+                }
                 if (parity_vm)
                     parity_vm->settle_frame(i, int64_t(f.gas + f.state_gas), f.gas_used + f.state_used);
                 if (!frame_calls)
@@ -1127,6 +1137,17 @@ class Trace final : public Tracer {
             // The aggregate call wrapper itself neither reverts nor returns data.
             creation_error(root, r.status);
             finish(root.value, r.gas_used, frame_tx ? EVMC_SUCCESS : r.status, output);
+            // Compare the aggregate before synthesizing frame rows. Their
+            // individual failures need not revert the entire transaction.
+            if (reference) {
+                if (!frame_usage.empty())
+                    throw RpcError(-32000, "Bogota trace frame count mismatch");
+                if (uint64_t(r.gas_used) != u64(reference->at("gasUsed")))
+                    throw RpcError(-32000, "Bogota trace gas mismatch");
+                if (root.value.contains("error") != reference->contains("error") ||
+                    root.value.value("output", "0x") != reference->value("output", "0x"))
+                    throw RpcError(-32000, "Bogota trace result mismatch");
+            }
             if (frame_calls) {
                 // A mux may request the existing aggregate callTracer as well.
                 if (flat_copy) {
@@ -1241,13 +1262,6 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         // with two gas dimensions, including independent EIP-8141 frames.
         auto tree =
             execution.bogota ? trace.result(r) : trace.parity_tree(tx, props.execution_gas_limit, r);
-        if (const auto *expected = execution.reference) {
-            if (uint64_t(r.gas_used) != u64(expected->at("gasUsed")))
-                throw RpcError(-32000, "Bogota trace gas mismatch");
-            if (tree.contains("error") != expected->contains("error") ||
-                tree.value("output", "0x") != expected->value("output", "0x"))
-                throw RpcError(-32000, "Bogota trace result mismatch");
-        }
         auto result = parity_result(world, h, id, index, *execution.parity, r.state_diff,
                                     uint64_t(r.gas_used), std::move(tree));
         if (execution.parity->vm_trace)

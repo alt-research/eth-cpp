@@ -103,16 +103,17 @@ Each request now shares one instruction recording budget across all calls or blo
 
 The eleven methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. Both builds support `vmTrace` for ordinary and EIP-8141 transactions.
 
-In the LEVM build the C++ observer replays the selected transaction
-from the same private pre-state as LEVM. LEVM supplies the call tree,
-output, state changes and the state for later calls. The observer only
-supplies the requested opcode trace. The client checks receipt gas,
-success or failure, return data and any requested state diff before
-combining the results. A disagreement returns `-32000`. Both passes
-share the request deadline. Only the LEVM result consumes the transaction
-gas budget. Requests without `vmTrace` avoid this extra execution.
+In the LEVM build, a request for `vmTrace` or individual EIP-8141
+frame rows also runs the C++ observer on the same private pre-state.
+LEVM supplies the output, receipt charges and the state for later
+transactions. The client checks the aggregate gas, call outcome, return
+data and any requested state diff. For frames it also compares each
+status, execution gas charge and state gas charge with the corresponding
+LEVM receipt, in order. A disagreement returns `-32000`. Both passes
+share the request deadline and consume one transaction gas allowance.
+Ordinary call trees and state-only requests skip the observer.
 
-For EIP-8141, native `trace` follows [Erigon’s synthetic root and frame paths](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/frame_tracing_test.go#L682-L706). The root at `[]` calls the entry point `0x00000000000000000000000000000000000000aa` from the sender. Its children preserve the original frame indices, including native proofs, default approvals, precompiles and skipped frames. Proof inputs contain the resolved claim. For example, the signed KEY_REQUEST queue call is at `[2]`. Use `trace_get` with that path or filter by the queue address.
+For EIP-8141, `trace` in both builds follows [Erigon’s synthetic root and frame paths](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/frame_tracing_test.go#L682-L706). The root at `[]` calls the entry point `0x00000000000000000000000000000000000000aa` from the sender. Its children preserve the original frame indices, including native proofs, default approvals, precompiles and skipped frames. Proof inputs contain the resolved claim. For example, the signed KEY_REQUEST queue call is at `[2]`. Use `trace_get` with that path or filter by the queue address.
 
 The synthetic root reports the total gas limit and charged receipt gas. Its `action.stateGasReservoir` sums the state grants. Its `result.stateGasUsed` reports final state gas. Each transaction frame separates the execution grant and cost in `gas` and `gasUsed` from the state grant and cost in `stateGasReservoir` and `stateGasUsed`. [Final receipts](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc.go#L507-L534) account for refunds to earlier frames and atomic rollback. A skipped frame has error `frame skipped` and a null result. The root retains its result even when a frame fails.
 
@@ -120,7 +121,7 @@ EIP-8141 `vmTrace` in both builds follows [Erigon’s frame tests](https://githu
 
 Only synthetic operations combine the execution and state grants in `cost`. Their `ex.used` is the grant minus the final frame receipt charge, after refills and atomic rollback. When one frame clears a slot created by another, the clearing instruction has negative `stateGasCost` and the earlier frame receives the credit.
 
-For native Bogota traces, the [Erigon gas fields](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc.go#L193-L209) distinguish execution and state charges. `cost` records execution gas. `stateGasCost` records a signed state charge, including any amount covered by execution gas when the reservoir is empty. A refill appears as a negative charge. `ex.used` and `ex.stateUsed` give the remaining execution and state gas just after the instruction. Zero-valued state fields are omitted.
+For Bogota opcode traces, the [Erigon gas fields](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc.go#L193-L209) distinguish execution and state charges. `cost` records execution gas. `stateGasCost` records a signed state charge, including any amount covered by execution gas when the reservoir is empty. A refill appears as a negative charge. `ex.used` and `ex.stateUsed` give the remaining execution and state gas just after the instruction. Zero-valued state fields are omitted.
 
 For example, a cold first write of a new storage slot costs 12,100 execution gas and 97,920 state gas. With an empty reservoir, the remaining execution gas falls by 110,020. Nested calls report the child's storage charges in `sub`. A `REVERT` step shows the meters before rollback. Use `trace` or the receipt to check the transaction charge. Summing opcode costs across frames would count forwarded gas twice.
 
@@ -128,7 +129,7 @@ A faulting instruction has `ex: null`. The recorder preserves the attempted char
 
 Historical replay runs the system calls at the start of the selected block and advances from the parent state through the requested transaction. `trace_call`, `trace_callMany` and `trace_rawTransaction` start at a block's post-state without running system calls again. A raw transaction traced at the head before inclusion can have a different fee debit from historical replay because the base fee or fee recipient may change in the next block.
 
-The signed [eth-rattle KEY_REQUEST](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/bin/client/tests/engine.rs) regression checks the transaction, receipt, queue storage and fee changes in both execution configurations. On native builds it also compares the queue frame’s opcode trace across raw execution, call, call batch, transaction replay and block replay. With the pinned checkout available locally, run the command for your build.
+The signed [eth-rattle KEY_REQUEST](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/bin/client/tests/engine.rs) regression checks the transaction, receipt, queue storage and fee changes in both execution configurations. In both builds it also compares the queue frame’s opcode trace across raw execution, call, call batch, transaction replay and block replay. With the pinned checkout available locally, run the command for your build.
 
 ```sh
 ETHCPP_NATIVE_BOGOTA=1 python3 tests/bogota_tracing.py build-native/eth-cpp --backend native --rattle .cache/refs/eth-rattle
@@ -149,9 +150,10 @@ The [Erigon adapter](../tools/erigon_vm_trace.py) reads four [pinned Go tests](h
 
 The subcall tests distinguish an attempted call from entry into a child. An endowment or nonce failure before entry has `sub: null`. Calls to empty code and creation collisions reach the host and keep a subtrace with an empty instruction list.
 
-The native build matched all 21 Osaka cases and six Amsterdam cases, up from ten of 27 before the fault and subcall fixes. The same inputs passed on native Bogota. The latter run repeats the inputs on a later fork. These comparisons check execution order, opcode names, push values, memory windows, storage changes and subcalls. The independent gas checks are in [bogota_tracing.py](../tests/bogota_tracing.py).
+The native build matched all 21 Osaka cases and six Amsterdam cases, up from ten of 27 before the fault and subcall fixes. The same inputs passed on Bogota with both engines. These runs repeat the same inputs on a later fork. These comparisons check execution order, opcode names, push values, memory windows, storage changes and subcalls. The independent gas checks are in [bogota_tracing.py](../tests/bogota_tracing.py).
 
 ```sh
 python3 tools/erigon_vm_trace.py build/eth-cpp --erigon .cache/refs/erigon
 ETHCPP_NATIVE_BOGOTA=1 python3 tools/erigon_vm_trace.py build-native/eth-cpp --bogota
+python3 tools/erigon_vm_trace.py build-levm/eth-cpp --bogota
 ```

@@ -97,8 +97,8 @@ return `-32000` with `execution timeout`.
 
 The native tracer checks time every 256 instructions, even after collecting
 a requested prefix. LEVM polls its cancellation callback on jumps. Untraced
-prefix transactions, system calls, protocol verifiers, precompiles and
-LEVM's extra historical frame gas pass can finish their current operation
+prefix transactions, system calls, protocol verifiers and precompiles
+can finish their current operation
 before the timeout is reported. A deadline therefore bounds which results
 the server accepts. An individual operation can delay the error response.
 
@@ -236,19 +236,26 @@ restricted contract proofs and retain the restrictions during tracing.
 Protocol verifiers have no EVM instructions to display. The C++ client
 converts LEVM call frames to flat traces or selector counts when requested.
 
-EIP-8141 frame transactions use their protocol identifier throughout. The
-pinned LEVM frame path skips the ordinary top-level trace gas finalizer.
-For opcode and call traces the adapter runs an additional isolated execution
-through the last requested frame transaction to obtain its actual gas spent
-and execution status. This adds work on blocks containing frame transactions.
+EIP-8141 frame transactions use their protocol identifier throughout.
+The [LEVM build adapter](../cmake/LevmOverrides.cmake) reads gas and
+status from the execution report of the traced transaction. This saves
+a separate replay of the prefix for frame accounting. Each transaction
+advances the block log index by the number of committed logs, including
+protocol transfers that execute no `LOG` instruction.
 
-Native `flatCallTracer` uses the [Parity transaction frame paths](parity.md#bogota-execution).
+In both builds `flatCallTracer` uses the [Parity transaction frame paths](parity.md#bogota-execution).
 Filtering precompiles preserves direct frame indices and can hide nested
 precompile calls. Each direct frame reports the settled state gas. Nested
 debug calls omit net state gas because another frame can return it to the
 original payer. This follows [Erigon’s nested call test](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/frame_tracing_test.go#L364-L388).
 The native `callTracer` and LEVM retain their aggregate call and log layout.
-A native `muxTracer` requesting both views shares one execution.
+A native `muxTracer` requesting both views shares one execution. The LEVM
+build uses a C++ observer for individual frame rows, checking status and
+both gas charges against each LEVM frame receipt. When tracing a block,
+the observer reuses one isolated state overlay and advances it using
+LEVM changes. The [mixed-block regression](../tests/bogota_tracing.py)
+compares block and transaction results on two signed frame transactions
+separated by a transaction that emits two logs.
 
 The [native simulator](../src/simulate.cpp) and
 [LEVM adapter](../bogota/src/simulate.rs) handle `eth_simulateV1` one block
