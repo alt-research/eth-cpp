@@ -378,6 +378,35 @@ The same report separates a synthetic read test from block import. For
 450,000 lookups cycling through 75,000 addresses, database loads fell from
 200,102 to 56,681. With only 5,000 addresses, both versions made 8,367 loads.
 
+### Linux retest of the same mainnet range
+
+A [separate Linux run](history-import-linux-94dccdf.json) found no consistent
+speedup on the same 7,424 blocks. It compared Release builds of
+[f6196f1](https://github.com/jiayaoqijia/eth-cpp/commit/f6196f104bdd1f13ab196a2ad85f4ad1093d2d92) and
+[94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
+Several files changed between revisions, so this comparison cannot isolate
+the cache change. Both builds used `NATIVE=ON` and `BOGOTA=OFF`. Each
+trial ran four jobs on logical CPUs 16–19 of a shared GCP VM with a fresh
+copy of the checkpoint. To repeat the test, use the commands above with
+the indicated commit interval and `--min-free-gib 192`.
+
+| Blocks per commit | Before | After | Paired throughput | After faster | Paired CPU time, before / after |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 512 | 28.01 s | 29.53 s | 0.982× | 3/6 | 1.011× |
+| 256 | 28.56 s | 29.31 s | 1.016× | 3/6 | 1.013× |
+
+Each row covers six alternating pairs after a warmup per binary. The
+time columns show per-build medians. Ratios are the median of the old
+time divided by the new time within each pair. CPU time sums user and
+system time. One-minute load averages at trial start ranged from 9.1
+to 52.5. Other imports and audits ran concurrently. The results retain
+one unusually slow pair at 256 blocks per commit, with 116.89 seconds
+for the older build and 34.11 for the newer build.
+
+All trials reopened at the same tip. Commit digests matched within each
+interval. The four warmups and one additional `BOGOTA=ON` check passed
+the range audit and matched the Mac digest of 1,580,357 key-value rows.
+
 ### Mainnet archive page lookups
 
 The [history importer](../src/history.cpp) and Orbit sync use the same
