@@ -322,6 +322,19 @@ database contains the state at 2,429,823. The original database remains
 on persistent storage. The portable copy is volatile and requires a
 new export if the VM restarts.
 
+The [overlay audit](mainnet-overlay-2432127.json) extended that checkpoint
+through **2,432,127** on Linux. The client executed 2,304 blocks in 18
+commits, reopening the overlay every 256 blocks. It paused before the
+next batch at the 34 GiB tmpfs reserve. A fresh audit of all 2,304 blocks
+checked 13,129 transactions, 572 ommers and 2,876 seals. The block bytes
+matched a new export from the pinned Era1 archive. A separate traversal
+of the reopened state counted 13,135,697 accounts, 1,813,334 storage
+slots and 119,801 code references. Cumulative totals since genesis
+reached 11,303,358 transactions and 200,467 ommers.
+
+Both the 4,542,603,264-byte overlay and its required state source live
+on tmpfs. The persistent database still ends at 2,429,823.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
