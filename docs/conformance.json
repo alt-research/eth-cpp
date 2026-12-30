@@ -2282,5 +2282,49 @@
       "transactions": 10499231,
       "ommers": 181731
     }
+  },
+  "mainnetHistoryContinuation": {
+    "dateUTC": "2026-12-30",
+    "platform": "Linux x86-64",
+    "source": "0443cedb73c365daf9837f3d861f6679dc4ca30f",
+    "linuxBinarySHA256": "4b74a697257eacca4d7a55066229a4ed5f2b9e5f334ce38d5759ef2b4bfdb109",
+    "resumedAt": 2319231,
+    "driver": "tools/history_sync.py",
+    "jobs": 8,
+    "commitInterval": 256,
+    "rows": [
+      {
+        "alreadyPresent": 0,
+        "hash": "0x83a93412e02a768068b98d24ef061e2353664c4348670bb0ac090c99ce49bbb7",
+        "imported": 7296,
+        "number": 2326527,
+        "ommers": 1254,
+        "stateRoot": "0x373372a47df533a0f2417a000bae44f974eab4fbff396919d17868d3b7a848ad",
+        "totalDifficulty": "0x38ca088ef05b811e9",
+        "transactions": 47495,
+        "first": 2319232,
+        "seconds": 668.172
+      },
+      {
+        "alreadyPresent": 0,
+        "hash": "0x0d4b6f7fd58de9197f23f40673c663c63dacc2ead305e8287d080a016bf62d02",
+        "imported": 8192,
+        "number": 2334719,
+        "ommers": 1405,
+        "stateRoot": "0x18b3fb548a3371fba0ff329a77e224662bc91c82ebd87aa63372fc76bbc6d4fd",
+        "totalDifficulty": "0x39536658c53143fc7",
+        "transactions": 60231,
+        "first": 2326528,
+        "seconds": 1823.459
+      }
+    ],
+    "cumulative": {
+      "hash": "0x0d4b6f7fd58de9197f23f40673c663c63dacc2ead305e8287d080a016bf62d02",
+      "number": 2334719,
+      "stateRoot": "0x18b3fb548a3371fba0ff329a77e224662bc91c82ebd87aa63372fc76bbc6d4fd",
+      "totalDifficulty": "0x39536658c53143fc7",
+      "transactions": 10606957,
+      "ommers": 184390
+    }
   }
 }
