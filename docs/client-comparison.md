@@ -153,6 +153,47 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Linux header cache at b329710
+
+On the same 600-block fixture, C++ served **37.1% more headers per
+second** than the previous C++ build. Geth still led on headers,
+bodies and bytecodes. The [measurements](peer-header-cache-b329710.json)
+include separate comparisons against the old binary and Geth.
+
+The [C++ comparison](../tools/peer_body_cache_bench.py) isolated two
+changes. Probing the known height slot after the canonical hash lookup
+gave 1.115× with the original 512 slots. Increasing capacity to 1,024
+slots alone gave 1.212×. Together they gave 1.371×, with a middle half
+of 1.350–1.383× and 28 wins in 28 pairs. Body speed was about even at
+1.006× with 15 wins. Each side returned 2,800 checked replies in two
+sessions, alternating the first provider and interleaving queries.
+These measurements favor repeated scans that fit the larger cache.
+The [memory cost](peer-rows.md#what-changed) includes up to 512 KiB
+more encoded data and 512 more decoded header slots.
+
+In the separate [Geth run](../tools/peer_serve_bench.py), both sides
+returned all 2,184 expected replies and matched the 39 response
+digests. The timer, CPU mask and two-worker configuration match the
+Linux comparison below. Rates are items per second except for the
+mixed row, where receipts account for 92.8% of reply bytes.
+
+| Service | C++ | Geth | Paired speed | C++ wins |
+| --- | ---: | ---: | ---: | ---: |
+| ETH headers | 114,411 | 116,768 | 0.982× | 9/28 |
+| ETH bodies | 110,411 | 153,620 | 0.727× | 0/28 |
+| Snap block access lists | 69,146 | 68,838 | 1.001× | 14/28 |
+| Snap bytecodes | 51,785 | 65,415 | 0.796× | 1/28 |
+| Snap storage slots | 574,986 | 274,532 | 2.104× | 28/28 |
+| Snap accounts | 42,297 | 19,099 | 2.286× | 28/28 |
+| ETH receipts | 11,831 | 7,353 | 1.626× | 28/28 |
+| Mixed MiB/s | 147.90 | 99.82 | 1.477× | 28/28 |
+
+The experimental binaries kept the baseline revision string
+`b0a747a2`. The production changes in the combined build match the two
+source files in `b329710`. Its expanded regression tests ran separately.
+A control build used CPUs 24–25 during part of the capacity-only run,
+after the combined build finished. The VM was shared throughout.
+
 ### Linux at b0a747a
 
 On the shared GCP Intel Xeon VM, both C++ binaries beat Geth in every
