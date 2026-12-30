@@ -56,9 +56,9 @@ def ere_manifest(path, through):
     return entries
 
 
-def manifest(geth):
+def parse_manifest(data):
     result = []
-    for line in (geth / "internal/era/eradl/checksums_mainnet.txt").read_text().splitlines():
+    for line in data.decode("ascii").splitlines():
         digest, name = line.split()
         if not (re.fullmatch(r"[0-9a-f]{64}", digest) and
                 re.fullmatch(rf"mainnet-{len(result):05d}-[0-9a-f]{{8}}\.era1", name)):
@@ -67,6 +67,10 @@ def manifest(geth):
     if len(result) != TERMINAL // SPAN + 1:
         raise ValueError("incomplete pinned Era1 manifest")
     return result
+
+
+def manifest(geth):
+    return parse_manifest(era1.read_checksums(geth / era1.CHECKSUMS))
 
 
 def file_sha256(path):
@@ -166,9 +170,19 @@ def sync(args):
                 shared = stack.enter_context(source_lock.open("rb"))
                 fcntl.flock(shared, fcntl.LOCK_SH | fcntl.LOCK_NB)
         work = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.data))).resolve()
-        geth = era1.checkout(args.refs.resolve(), "ethereum/go-ethereum")
-        entries = manifest(geth)
-        helper = era1.build(geth, work, timeout=remaining())
+        if args.helper_dir:
+            entries = parse_manifest(era1.read_checksums(args.helper_dir / era1.CHECKSUMS.name))
+            # Run only the private copy whose bytes were checked against the
+            # operator's build digest. The transfer directory may be reused.
+            helper = work / "ethcpp-era1"
+            shutil.copyfile(args.helper_dir / helper.name, helper)
+            if file_sha256(helper) != args.helper_sha256:
+                raise ValueError("Era1 helper SHA-256 mismatch")
+            helper.chmod(0o700)
+        else:
+            geth = era1.checkout(args.refs.resolve(), "ethereum/go-ethereum")
+            entries = manifest(geth)
+            helper = era1.build(geth, work, timeout=remaining())
         genesis = work / "genesis.json"
         era1.export(era1.parse_args(["--genesis", str(genesis)]), helper, timeout=remaining())
         status = None
@@ -261,7 +275,10 @@ def parse_args():
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--checkpoint-id", help="trusted ID from history --export-checkpoint or --export-overlay")
     p.add_argument("--state-source", type=Path, help="read-only full archive behind an overlay")
-    p.add_argument("--refs", type=Path, default=era1.ROOT / ".cache/refs")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--refs", type=Path, default=era1.ROOT / ".cache/refs")
+    source.add_argument("--helper-dir", type=Path, help="directory from era1.py --build-helper")
+    p.add_argument("--helper-sha256", help="trusted converter digest from the build host")
     p.add_argument("--through", type=int, required=True, help="last block to verify, inclusive")
     p.add_argument("--audit-from", type=int,
                    help="check stored blocks against archive RLP from this height through the target")
@@ -277,6 +294,10 @@ def parse_args():
                    help="check space before each stage and each durable block group")
     p.add_argument("--max-seconds", type=int, default=0, help="limit child processes, 0 for unlimited")
     args = p.parse_args()
+    if (args.helper_dir is None) != (args.helper_sha256 is None):
+        p.error("provide --helper-dir and --helper-sha256 together")
+    if args.helper_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", args.helper_sha256):
+        p.error("invalid --helper-sha256")
     if args.ere_url and (not args.ere_manifest or args.offline):
         p.error("--ere-url requires --ere-manifest and cannot be combined with --offline")
     if args.checkpoint_id is not None and not re.fullmatch(r"0x[0-9a-f]{64}", args.checkpoint_id):

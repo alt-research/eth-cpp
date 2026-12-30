@@ -149,6 +149,32 @@ use a different interval. The sync tool's `--batch-eras` controls how many
 archive files to prepare per invocation of the importer independently.
 See the [timings and recovery test](benchmark-history.md#blocks-per-commit).
 
+### Run on a host without Go
+
+On a trusted build host with the same OS and architecture as the sync
+host, export the converter and the Geth mainnet manifest. The command
+requires a new destination directory and prints the converter's SHA-256.
+
+```sh
+python3 tools/era1.py --build-helper .cache/history/converter
+```
+
+Transfer that directory to the sync host. Set `HELPER_SHA256` from the
+trusted build output, independently of the transferred files. The
+following command uses the C++ client and the project's Python tools.
+It needs neither Go nor a Geth checkout on this host.
+
+```sh
+python3 tools/history_sync.py build/eth-cpp --data .cache/history/db \
+    --helper-dir .cache/history/converter --helper-sha256 "$HELPER_SHA256" \
+    --through 24575 --audit-from 1 --jobs 4
+```
+
+The driver verifies the manifest against the pinned digest in
+[`era1.py`](../tools/era1.py). It copies the executable to a private
+working directory and checks that copy against the supplied digest
+before running it. Archive, execution and audit checks are unchanged.
+
 ### Local import timings
 
 Three alternating runs on isolated copies of each mainnet database used

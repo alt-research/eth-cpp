@@ -148,6 +148,33 @@ def check(client, tmp):
     assert resume["resumed"] and resume["hash"] == first["hash"]
     assert tip["first"] == 128 and tip["number"] == 130 and tip["imported"] == 3
     assert tip["hash"] == "0x2807e7d5796039fa4040c5db859dc599b7ac73de38978af8ee01667fb04ec5c0"
+    archive = db
+    db = tmp / "standalone"
+    bundle = tmp / "converter"
+    build = [sys.executable, "tools/era1.py", "--build-helper", bundle]
+    sha = subprocess.check_output(build, text=True).strip()
+    executable = bundle / "ethcpp-era1"
+    assert hashlib.sha256(executable.read_bytes()).hexdigest() == sha
+    assert subprocess.run(build, capture_output=True).returncode != 0
+    options = ["--helper-dir", bundle, "--helper-sha256", sha]
+    sync(127, *options[:2], error="together")
+    sync(127, *options[2:], error="together")
+    sync(127, *options[:-1], "abc", error="invalid --helper-sha256")
+    sync(127, *options[:-1], "0" * 64, error="helper SHA-256 mismatch")
+    manifest = bundle / "checksums_mainnet.txt"
+    saved = manifest.read_bytes()
+    manifest.write_bytes(saved[:-1])
+    sync(127, *options, error="manifest SHA-256 mismatch")
+    manifest.write_bytes(saved)
+    assert not (db / "chain.sqlite").exists()
+    # A copy from the build host need not retain its executable bit.
+    executable.chmod(0o600)
+    copy, = sync(127, *options, "--audit-from", "1")
+    assert copy["audit"] == first["audit"]
+    again, audited, extra = sync(130, *options, "--audit-from", "1")
+    assert again["hash"] == first["hash"] and audited["audit"] == first["audit"]
+    assert extra["hash"] == tip["hash"] and extra["audit"]["parentHash"] == first["hash"]
+    db = archive
     again, = sync(130, source=tmp)
     for key in ("number", "hash", "totalDifficulty", "stateRoot"):
         assert again[key] == tip[key]

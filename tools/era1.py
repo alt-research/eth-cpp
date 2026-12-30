@@ -2,8 +2,10 @@
 """Export mainnet genesis and checked RLP from Era1 and ERE archives for eth-cpp history."""
 import argparse
 from contextlib import ExitStack
+import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -13,6 +15,16 @@ ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = Path("src/Nethermind/Nethermind.Era1.Test/testdata/mainnet")
 ARCHIVES = ["mainnet-00000-5ec1ffb8.era1", "mainnet-00001-a5364e9a.era1",
             "mainnet-00002-98cbd8a9.era1"]
+CHECKSUMS = Path("internal/era/eradl/checksums_mainnet.txt")
+# The same source pin applies on hosts that do not have the Geth checkout.
+CHECKSUMS_SHA256 = "c9855ad8932fc561a06c4d33a58b83ac2e73c8dc4d0a73b3f35e15bd2c93ae01"
+
+
+def read_checksums(path):
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != CHECKSUMS_SHA256:
+        raise ValueError("pinned Geth mainnet manifest SHA-256 mismatch")
+    return data
 
 
 def checkout(refs, name, path="."):
@@ -77,6 +89,8 @@ def export(args, binary, *, stderr=None, timeout=None):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--refs", type=Path, default=ROOT / ".cache/refs")
+    parser.add_argument("--build-helper", type=Path, metavar="DIR",
+                        help="save the converter and pinned Era1 manifest in a new directory")
     parser.add_argument("--genesis", type=Path, help="write pinned Geth mainnet genesis JSON")
     parser.add_argument("--chain", type=Path, help="write RLP blocks, excluding genesis")
     parser.add_argument("--start", type=int, default=0, help="first child to export, inclusive")
@@ -87,8 +101,10 @@ def parse_args(argv=None):
     parser.add_argument("eras", nargs="*", type=Path,
                         help="consecutive .era1 or .ere files in order, default to 3 pinned Nethermind samples")
     args = parser.parse_args(argv)
-    if not (args.genesis or args.chain):
-        parser.error("specify --genesis or --chain")
+    if args.build_helper and (args.genesis or args.chain):
+        parser.error("--build-helper cannot be combined with --genesis or --chain")
+    if not (args.genesis or args.chain or args.build_helper):
+        parser.error("specify --genesis, --chain or --build-helper")
     if args.archive_head == "":
         parser.error("empty --archive-head")
     if not args.chain and (args.eras or args.start or args.end or args.allow_no_receipts or args.archive_head):
@@ -103,6 +119,15 @@ if __name__ == "__main__":
     try:
         geth = checkout(args.refs.resolve(), "ethereum/go-ethereum")
         with tempfile.TemporaryDirectory() as work:
-            export(args, build(geth, Path(work)))
+            binary = build(geth, Path(work))
+            if args.build_helper:
+                data = read_checksums(geth / CHECKSUMS)
+                digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+                args.build_helper.mkdir(mode=0o700, parents=True)
+                (args.build_helper / CHECKSUMS.name).write_bytes(data)
+                shutil.copy(binary, args.build_helper / binary.name)
+                print(digest)
+            else:
+                export(args, binary)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         raise SystemExit(f"archive export failed: {exc}") from None
