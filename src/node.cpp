@@ -53,6 +53,17 @@ bool supplied(const Json &obj, const char *key) {
     auto it = obj.find(key);
     return it != obj.end() && !it->is_null();
 }
+// Cancun newPayloadV3 step 1 treats null as absent. The decoder checks every
+// required member by name, so bounding the other direction closes the set
+// without a second list of field names or a scan of ordinary objects.
+void check_payload_fields(const Json &object, size_t expected) {
+    if (object.size() <= expected)
+        return;
+    size_t present = 0;
+    for (const auto &value : object)
+        if (!value.is_null() && ++present > expected)
+            throw RpcError(-32602, "Unexpected execution payload field");
+}
 // Testing methods check only the envelope here. Execution validates the
 // transaction fields and signature.
 bytes testing_transaction(const Json &item) {
@@ -254,6 +265,14 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
         const size_t arity = version == 3 ? 3 : (version == 6 ? 5 : 4);
         require(params.size() == arity && params.at(1).is_array(), "invalid payload parameters");
         require(has_withdrawals, "Invalid withdrawals");
+        // ExecutionPayloadV3 has 17 required fields. V4 adds slotNumber
+        // and a BAL whose presence is checked only after the fork gate.
+        size_t fields = 17;
+        if (version >= 5)
+            fields += supplied(j, "blockAccessList") ? 2 : 1;
+        check_payload_fields(j, fields);
+        for (const auto &withdrawal : *withdrawals)
+            check_payload_fields(withdrawal, 4);
     }
     if (version >= 4 && !params.at(3).is_array())
         throw RpcError(-32602, PayloadReader::invalid_requests);

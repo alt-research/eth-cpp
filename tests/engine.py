@@ -734,6 +734,10 @@ def check_later_envelopes(rpc, early):
                     *suffix, *witness, error=code)
 
             check(block, -38005)
+            # An RPC argument cannot also appear inside ExecutionPayload.
+            # Null fields are absent, even on an unsupported fork.
+            check(dict(block, executionRequests=[]), -32602)
+            check(dict(block, executionRequests=None), -38005)
             for key in block:
                 expected = -38005 if key == "blockAccessList" else -32602
                 check({k: value for k, value in block.items() if k != key}, expected)
@@ -749,6 +753,11 @@ def check_later_envelopes(rpc, early):
                 check(block, -32602, requests=reqs)
             if version >= 5:
                 check(dict(block, blockAccessList="0x01"), -38005)
+                # The deferred BAL presence check must not leave room for
+                # a different field to replace it before the fork check.
+                renamed = dict(block)
+                renamed["accessList"] = renamed.pop("blockAccessList")
+                check(renamed, -32602)
             if version == 6:
                 for items in ([True], None, ["0x0"], ["0g"], {}, ["0x0x"]):
                     check(block, -32602, suffix=[items])
@@ -865,6 +874,15 @@ def check_engine_transitions(directory):
         rpc(new3, dict(cancun, receiptsRoot=ZERO[2:]), [], ZERO, error=-32602)
         rpc(new3, cancun, ["0x01"], ZERO, error=-32602)
         rpc(new3, cancun, [], None, error=-32602)
+        # Every required field and the block hash are already valid. Reject
+        # extra non-null fields, including false, empty arrays and empty DATA.
+        for extra in (dict(parentBeaconBlockRoot=ZERO), dict(expectedBlobVersionedHashes=[]),
+                      dict(shouldOverrideBuilder=False), dict(unrecognized="0x", other=None)):
+            rpc(new3, dict(cancun, **extra), [], ZERO, error=-32602)
+        assert rpc("eth_getBlockByHash", cancun["blockHash"], False) is None
+        assert rpc(new3, dict(cancun, parentBeaconBlockRoot=None, other=None), [], ZERO) == dict(
+            status="VALID", latestValidHash=cancun["blockHash"], validationError=None)
+        rpc(new3, dict(cancun, parentBeaconBlockRoot=ZERO), [], ZERO, error=-32602)
         assert rpc(new3, cancun, [], ZERO)["status"] == "VALID"
 
     # An unknown parent must not defer the versioned hash check. A corrected
@@ -1154,6 +1172,15 @@ def check_deferred_access_lists(directory, version):
             rest = [[], ZERO, envelope["executionRequests"]]
             if version == 6:
                 rest.append([RAW])
+            if slot == 2:
+                # Strict fields extend to WithdrawalV1, even while the
+                # receiver is missing the parent of this payload.
+                withdrawal, = child["withdrawals"]
+                extra = dict(child, withdrawals=[dict(withdrawal, recipient=TO)])
+                rpc(submit, extra, *rest, error=-32602)
+                rpc(submit, dict(child, inclusionListTransactions=[]), *rest, error=-32602)
+                nullable = dict(child, withdrawals=[dict(withdrawal, recipient=None)])
+                assert src(submit, nullable, *rest)["status"] == "VALID"
             assert src(submit, child, *rest)["status"] == "VALID"
             head = child["blockHash"]
             blocks.append([child, *rest])
