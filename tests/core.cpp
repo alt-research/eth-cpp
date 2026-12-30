@@ -631,6 +631,32 @@ void peer_body_tests() {
         rejected = true;
     }
     require(rejected && !db.body_available(other), "rolled-back body still visible");
+
+    // Overflow a single probe window, then replace one of its rows.
+    // The home slot alone must never select a different block's body.
+    std::array<std::vector<Block>, 1024> buckets;
+    for (uint64_t n = 2; n <= 2 + 8 * buckets.size(); ++n) {
+        auto sample = block;
+        sample.h.number = int64_t(n);
+        sample.txs = {list(rlp::encode(n))};
+        sample.h.hash = digest(sample.h.encode());
+        auto &rows = buckets[std::hash<Hash>{}(sample.h.hash) % buckets.size()];
+        rows.push_back(std::move(sample));
+        if (rows.size() != 9)
+            continue;
+        for (const auto &b : rows) {
+            db.save(b, {}, {});
+            require(db.peer_body(b.h.hash) == b.encode_body(), "colliding body");
+        }
+        auto changed = rows.back();
+        changed.txs.clear();
+        db.save(changed, {}, {});
+        require(db.peer_body(changed.h.hash) == empty, "stale body in full window");
+        db.save(rows.back(), {}, {});
+        for (auto it = rows.rbegin(); it != rows.rend(); ++it)
+            require(db.peer_body(it->h.hash) == it->encode_body(), "evicted body");
+        break;
+    }
 }
 void block_reply_tests() {
     Database db(":memory:");

@@ -828,12 +828,23 @@ bytes Database::peer_body(const Hash &id) {
     // original read. A hash alone would miss a replaced or damaged body.
     bytes response;
     auto convert = [&](View raw) {
-        const auto index = std::hash<Hash>{}(id) % std::tuple_size_v<PeerBodies>;
+        // Probe a bounded run of neighboring slots before evicting the
+        // home slot. Entries are only overwritten or cleared together,
+        // so an empty slot ends the search.
+        constexpr auto capacity = std::tuple_size_v<PeerBodies>;
+        auto index = std::hash<Hash>{}(id) % capacity;
         if (peer_bodies) {
-            const auto &hit = (*peer_bodies)[index];
-            if (hit && hit->id == id && hit->block == raw) {
-                response = hit->response;
-                return;
+            for (size_t offset = 0; offset < 8; ++offset) {
+                auto probe = (index + offset) % capacity;
+                const auto &hit = (*peer_bodies)[probe];
+                if (hit && hit->id != id)
+                    continue;
+                if (hit && hit->block == raw) {
+                    response = hit->response;
+                    return;
+                }
+                index = probe;
+                break;
             }
         }
         response = stored_block(id, raw, chain).encode_body();
