@@ -5,19 +5,72 @@
 * [Mainnet witness replay](#replay-with-equal-cpu-counts-at-94dccdf) finished
   sooner in eth-c++ in all 24 timed pairs against Ethrex, eth-rattle and Geth.
   Both sides used one process per assigned CPU on a shared Linux VM.
-* [Persistent import](#combined-retest-at-7d7d41c) finished sooner in Geth
+* [Persistent import](#combined-retest-at-fa2f34a) finished sooner in Geth
   in all 16 pairs with normal write policies on a synthetic 600-block
   chain. C++ used less CPU in all 16.
-* [Warm HTTP RPC](#combined-retest-at-7d7d41c) had lower median paired
-  latency in C++ on 17 of 19 workloads. In the [preceding test](#rpc-retest-at-53f8f62)
-  C++ led on all 19. The two close results changed direction.
-* [ETH/72 and Snap/2 serving](#combined-retest-at-7d7d41c) favored Geth
-  in all 28 mixed trials. C++ delivered 247.22 MiB/s and Geth 353.32 MiB/s
-  of decoded replies. Receipts dominated the mix.
+* [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
+  latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
+  favored C++ on 17. Full blocks and block receipts both improved.
+* [ETH/72 and Snap/2 serving](#combined-retest-at-fa2f34a) split the mixed
+  trials evenly, with 14 wins per client. C++ delivered 282.87 MiB/s
+  and Geth 286.64 MiB/s of decoded replies. Receipts dominated the mix.
 
 The last three tests ran on an Apple M3 Pro using Geth's devp2p fixture.
 The Linux test used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
+
+## Combined retest at fa2f34a
+
+[fa2f34a](https://github.com/jiayaoqijia/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574)
+adds [serialized full block and receipt replies](rpc-blocks.md), larger
+[local peer send buffers](peer-ipc.md) on systems with small defaults and
+a gas estimator that skips data inside PUSH instructions. The tests used
+the same pinned Geth executable and fixture as at 7d7d41c. The
+[HTTP benchmark](../tools/geth_rpc_bench.py) now also checks the gas
+boundary for the excluded contract estimate before starting its timer.
+
+| Workload | C++ | Geth | C++ faster |
+| --- | ---: | ---: | ---: |
+| Transaction by hash | 87.41 µs | 91.78 µs | 71/72 |
+| Transaction receipt | 87.36 µs | 102.24 µs | 72/72 |
+| Full block by number | 92.63 µs | 112.20 µs | 72/72 |
+| Block receipts | 95.27 µs | 106.00 µs | 72/72 |
+| 600-block disk import | 344.49 ms | 248.20 ms | 0/16 |
+| Fork choice during import | 63.92 ms | 12.47 ms | 0/16 |
+| Total process CPU for import | 285.73 ms | 365.51 ms | 16/16 |
+| Mixed loopback peer traffic | 282.87 MiB/s | 286.64 MiB/s | 14/28 |
+
+The [six HTTP starts](geth-rpc-fa2f34a.json) checked 131,328 timed
+replies per client with matching digests and no reconnects. C++ led
+on 18 workloads in every start. The second contract call varied by
+start and favored C++ in 52 of 72 rounds. Both clients executed the
+separate estimate fixture at 15,125 gas and rejected it at 15,124.
+Geth returned a sufficient estimate of 15,285. The two quotes remain
+outside the timing comparison. [Distinct first lookups](rpc-blocks.md)
+for full blocks and receipts took 0.82% and 0.74% longer than before.
+
+The [peer and disk trials](geth-network-import-fa2f34a.json) checked
+3,276 wire replies per client and all 16 pairs of durable imports.
+Mixed peer throughput had a paired C++/Geth median of 0.978× and a
+middle half of 0.751–1.182×. Geth still led for headers and bodies.
+The [isolated socket trials](peer-ipc.md) show how much of the change
+came from local transport on macOS. Linux send buffer sizes can differ.
+The disk results used normal write policies. C++ spent 21.31% less
+CPU time but took 39.16% more elapsed time by paired medians.
+Reproduce with the same [procedures as 7d7d41c](#combined-retest-at-7d7d41c).
+
+### Gas estimation with PUSH data
+
+An operand can contain bytes that resemble GAS, CALL or CREATE.
+Skipping those bytes during the scan avoids unnecessary bisection.
+Executable occurrences and delegated code still use the general search.
+On the PUSH7 sample the median fell from 24.75 to 16.45 µs on Prague
+and from 23.46 to 16.72 µs on Amsterdam. The other 16 controls ranged
+from 0.954× to 1.053×. [All medians](estimate-push.csv) come from
+15 alternating rounds of 512 calls on the Mac. To reproduce, run
+`python3 tools/bench_estimate_gas.py BEFORE AFTER --rounds 15 --calls 512`
+with the ad84776 native build before and after applying the query change
+from fa2f34a. This harness uses a local fixture process and excludes HTTP.
 
 ## Combined retest at 7d7d41c
 
