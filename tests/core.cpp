@@ -1,5 +1,6 @@
 #include "node.hpp"
 #include "../src/filters.hpp"
+#include "../src/history.hpp"
 #include "../src/snap_batch.hpp"
 #include "../src/access_list.hpp"
 #include "interpreter.hpp"
@@ -930,6 +931,49 @@ void hex_tests() {
         }
     }
 }
+void block_state_tests() {
+    Store s;
+    Address a{}, b{}, c{};
+    b.bytes[19] = 1;
+    c.bytes[19] = 2;
+    Json alloc;
+    alloc[hex_data(a)] = {{"code", "0xc0"}, {"storage", {{"0x0", "0x1"}, {"0x1", "0x2"}}}};
+    const auto intermediate = allocate(s, alloc);
+    const auto stale = read_account(s, intermediate, a)->storage;
+    alloc[hex_data(a)]["code"] = "0x80"; // Also hashes to EMPTY_MPT_HASH.
+    alloc[hex_data(a)]["storage"]["0x0"] = "0x3";
+    const auto storage = read_account(s, allocate(s, alloc), a)->storage;
+    // This code object also serves as a storage branch. Preserve its
+    // marker and descend into its hashed children in the storage role.
+    const auto code = s.get(storage);
+    alloc[hex_data(b)] = {{"code", hex_data(code)}};
+    alloc[hex_data(c)] = {{"code", "0xc101"}};
+    const auto root = allocate(s, alloc);
+    s.save_code(s.get(root)); // A stale marker on a still-live state node.
+    const auto count = s.writes.size();
+    s.load = [](const Hash &) -> bytes { throw Invalid("unexpected archive load"); };
+    retain_block_state(s, root);
+    require(s.writes.size() < count && !s.writes.contains(intermediate) && !s.writes.contains(stale) &&
+                !s.writes.contains(digest(bytes{0xc0})),
+            "stale checkpoint objects retained");
+    require(s.code_writes == std::unordered_set<Hash>{storage, digest(bytes{0xc1, 1})},
+            "wrong retained code markers");
+    World world(s, root);
+    require(world.get_account_code(a) == bytes{0x80} && world.get_account_code(b) == code &&
+                world.get_account_code(c) == bytes{0xc1, 1} &&
+                intx::be::load<uint256>(world.get_storage(a, {})) == 3 &&
+                intx::be::load<uint256>(world.get_storage(a, intx::be::store<Bytes32>(uint256{1}))) ==
+                    2,
+            "missing block-end state");
+    world.check();
+    // An inherited root stops the walk without loading the old trie.
+    Store next;
+    next.load = s.load;
+    next.save_code(bytes{0xc0});
+    retain_block_state(next, root);
+    require(next.writes.empty() && next.code_writes.empty(), "inherited root checkpoint");
+}
+
 void snapshot_staging_tests() {
     Database db(":memory:");
     Store objects;
@@ -1093,6 +1137,7 @@ int main() try {
     eth::raw_trie_tests();
     eth::raw_neighbor_tests();
     eth::trie_tests();
+    eth::block_state_tests();
     eth::parallel_trie_tests();
     eth::snapshot_staging_tests();
     eth::snap_batch_tests();

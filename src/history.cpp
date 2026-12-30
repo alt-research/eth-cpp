@@ -2,6 +2,7 @@
 #include "import_cache.hpp"
 #include "node.hpp"
 #include "pow.hpp"
+#include "state_walk.hpp"
 #include <charconv>
 #include <filesystem>
 #include <fstream>
@@ -346,6 +347,32 @@ int import_history(int argc, char **argv) {
         overlap);
 }
 
+void retain_block_state(Store &state, const Hash &root) {
+    // Before Byzantium every transaction commits a receipt root. All of
+    // those hashes remain in the receipts. Only the final state is needed
+    // by block queries and the next transition. Unchanged subtrees are
+    // already durable, so this walk never fetches inherited objects.
+    std::unordered_map<Hash, unsigned> live;
+    live.reserve(state.writes.size());
+    auto visit = [&](const Hash &id, mpt::Role role, bytes &) -> std::optional<View> {
+        auto it = state.writes.find(id);
+        if (it == state.writes.end())
+            return std::nullopt;
+        const auto bit = 1u << unsigned(role);
+        auto &roles = live[id];
+        if (roles & bit)
+            return std::nullopt;
+        roles |= bit;
+        return View{it->second};
+    };
+    mpt::walk_state(rlp::encode(root), mpt::Role::State, 0, visit);
+    std::erase_if(state.writes, [&](const auto &entry) { return !live.contains(entry.first); });
+    std::erase_if(state.code_writes, [&](const Hash &id) {
+        auto it = live.find(id);
+        return it == live.end() || !(it->second & (1u << unsigned(mpt::Role::Code)));
+    });
+}
+
 int import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
                           unsigned jobs, size_t group_limit, bool overlap) {
     db.historical_archive = true;
@@ -415,6 +442,8 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
                     auto state = db.state();
                     verified.attach(state);
                     auto result = execute(state, history, head, b, chain, exec_jobs);
+                    if (b.h.rev < Revision::BYZANTIUM && !b.txs.empty())
+                        retain_block_state(state, b.h.state_root);
                     db.save(b, result, state);
                     if (&b != &group.back())
                         verified.remember(state);

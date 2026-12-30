@@ -1,5 +1,5 @@
 #include "node.hpp"
-#include "trie_node.hpp"
+#include "state_walk.hpp"
 #include <memory>
 #include <iostream>
 #include <chrono>
@@ -7,9 +7,7 @@
 namespace eth {
 namespace {
 struct PruneInterrupted {};
-// Keys, rather than values, distinguish code, account and storage traversal.
-// Identical bytes can have more than one interpretation in a shared store.
-enum class Role : int { Code, State, Storage };
+using mpt::Role;
 using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
 } // namespace
 
@@ -68,55 +66,22 @@ Json Database::prune(uint64_t retain, const std::function<void()> &yield) {
                         size_t(sqlite3_column_bytes(stmt, i)));
         };
         auto mark = prepare("INSERT OR IGNORE INTO reachable VALUES(?,?)");
-        auto visit = [&](auto &&self, View ref, Role role, size_t depth) -> void {
-            if (ref == mpt::nil)
-                return;
-            require(depth <= 64, "invalid trie depth");
-            bytes owned;
-            if (ref.size() == 33 && ref.front() == 0xa0) {
-                Hash id = fixed<Hash>(ref.substr(1));
-                if (id == EMPTY_MPT_HASH && role != Role::Code)
-                    return;
-                if (id == evmone::state::Account::EMPTY_CODE_HASH && role == Role::Code)
-                    return;
-                if (yield && ++visits >= 1024)
-                    handoff();
-                check(sqlite3_bind_blob(mark.get(), 1, id.bytes, 32, SQLITE_TRANSIENT));
-                check(sqlite3_bind_int(mark.get(), 2, int(role)));
-                auto rc = sqlite3_step(mark.get());
-                if (rc != SQLITE_DONE)
-                    check(rc);
-                check(sqlite3_reset(mark.get()));
-                if (sqlite3_changes(db) == 0)
-                    return;
-                owned = object(std::string("s") +
-                               std::string(reinterpret_cast<const char *>(id.bytes), 32));
-                if (digest(owned) != id)
-                    throw Missing("corrupt reachable state object");
-                if (role == Role::Code)
-                    return;
-                ref = owned;
-            } else
-                require(!ref.empty() && ref.size() < 32 && ref.front() >= 0xc0, "bad embedded node");
-            mpt::TrieNode node(ref);
-            if (node.branch) {
-                for (auto child : node.children)
-                    self(self, child, role, depth + 1);
-            } else if (!node.leaf)
-                self(self, node.tail, role, depth + node.path.size());
-            else {
-                require(depth + node.path.size() == 64, "invalid leaf depth");
-                if (role != Role::State)
-                    return;
-                auto fields = single_list(take(node.tail).payload);
-                take(fields);
-                take(fields);
-                Hash storage, code;
-                require(rlp::decode_multi(fields, storage, code) && fields.empty(),
-                        "bad state account");
-                self(self, rlp::encode(storage), Role::Storage, 0);
-                self(self, rlp::encode(code), Role::Code, 0);
-            }
+        auto visit = [&](const Hash &id, Role role, bytes &owned) -> std::optional<View> {
+            if (yield && ++visits >= 1024)
+                handoff();
+            check(sqlite3_bind_blob(mark.get(), 1, id.bytes, 32, SQLITE_TRANSIENT));
+            check(sqlite3_bind_int(mark.get(), 2, int(role)));
+            auto rc = sqlite3_step(mark.get());
+            if (rc != SQLITE_DONE)
+                check(rc);
+            check(sqlite3_reset(mark.get()));
+            if (sqlite3_changes(db) == 0)
+                return std::nullopt;
+            owned =
+                object(std::string("s") + std::string(reinterpret_cast<const char *>(id.bytes), 32));
+            if (digest(owned) != id)
+                throw Missing("corrupt reachable state object");
+            return View{owned};
         };
         // Include side branches. Keyset pagination keeps every SQLite cursor
         // local to one lock hold, and never retains a borrowed row across it.
@@ -144,7 +109,7 @@ Json Database::prune(uint64_t retain, const std::function<void()> &yield) {
             }
             check(sqlite3_reset(headers.get()));
             for (const auto &root : roots)
-                visit(visit, rlp::encode(root), Role::State, 0);
+                mpt::walk_state(rlp::encode(root), Role::State, 0, visit);
             if (count < 128)
                 break;
             handoff();
@@ -195,7 +160,7 @@ Json Database::prune(uint64_t retain, const std::function<void()> &yield) {
             if (has(id)) {
                 auto h = header(id);
                 if (h.number >= int64_t(next))
-                    visit(visit, rlp::encode(h.state_root), Role::State, 0);
+                    mpt::walk_state(rlp::encode(h.state_root), Role::State, 0, visit);
             }
         }
         mark.reset();

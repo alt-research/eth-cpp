@@ -34,6 +34,21 @@ It covers 24,575 blocks and 2,547 ommers, totaling 27,122 Ethash seals. These
 blocks predate the first transaction. Repeating the import against the same
 database checks the stored prefix and reports already present blocks.
 
+## State retained during early mainnet import
+
+Before Byzantium each receipt includes the state root after its transaction.
+The importer computes every such root and verifies the block's receipt
+commitment. After validation it walks new account and storage nodes from
+the final block root, including referenced code. It stops at inherited
+subtrees. Only objects needed by that block-end state enter the archive
+and the cache shared with subsequent blocks.
+
+Every block-end state remains available for historical RPC. Receipt bytes
+are unchanged. A root that appears only between transactions need not have
+a standalone trie in the database. Reconstruct such a state by replaying
+the transaction prefix from its parent block. This applies to new file
+and peer imports. It does not delete existing rows or require a migration.
+
 ## Resume from a checked mainnet head
 
 ```sh
