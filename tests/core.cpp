@@ -573,6 +573,62 @@ void prefetch_tests() {
     }
 }
 
+void peer_body_tests() {
+    Database db(":memory:");
+    Block block{};
+    block.h.ommers_hash = EmptyListHash;
+    const auto id = block.h.hash = digest(block.h.encode());
+    db.save(block, {}, {});
+    const auto empty = db.block(id).encode_body();
+    require(db.peer_body(id) == empty && db.peer_body(id) == empty, "peer body encoding");
+
+    // A byte change under the same key must still enter the full decoder.
+    // Exercise both a different embedded header and invalid ommers.
+    auto damaged = block;
+    damaged.h.extra_data = {1};
+    db.save(damaged, {}, {});
+    bool rejected = false;
+    try {
+        db.peer_body(id);
+    } catch (const Missing &) {
+        rejected = true;
+    }
+    require(rejected, "cached body hid a damaged embedded header");
+    damaged = block;
+    damaged.uncles.push_back(block.h);
+    db.save(damaged, {}, {});
+    rejected = false;
+    try {
+        db.peer_body(id);
+    } catch (const Invalid &) {
+        rejected = true;
+    }
+    require(rejected, "cached body hid invalid ommers");
+    db.save(block, {}, {});
+    require(db.peer_body(id) == empty, "repaired body missing");
+
+    // A rolled-back row must disappear even if it populated a cache slot.
+    auto child = block;
+    child.h.parent_hash = id;
+    child.h.number = 1;
+    const auto other = child.h.hash = digest(child.h.encode());
+    struct Abort {};
+    try {
+        db.import_group([&] {
+            db.save(child, {}, {});
+            require(db.peer_body(other) == empty, "uncommitted body missing");
+            throw Abort{};
+        });
+    } catch (const Abort &) {
+    }
+    rejected = false;
+    try {
+        db.peer_body(other);
+    } catch (const Missing &) {
+        rejected = true;
+    }
+    require(rejected && !db.body_available(other), "rolled-back body still visible");
+}
 void receipt_view_tests() {
     Database db(":memory:");
     Block block{};
@@ -1381,6 +1437,7 @@ int main() try {
     eth::forkchoice_path_tests();
     eth::rpc_read_tests();
     eth::prefetch_tests();
+    eth::peer_body_tests();
     eth::receipt_view_tests();
     eth::receipt_checkpoint_tests();
     eth::payload_root_tests();

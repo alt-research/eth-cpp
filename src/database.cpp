@@ -310,6 +310,7 @@ Hash Database::tag(const std::string &name) {
     return result;
 }
 Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash expected_genesis) {
+    peer_bodies.reset();
     config = spec.at("config");
     if (historical) {
         auto cfg = spec.at("config");
@@ -772,10 +773,8 @@ std::optional<Header> Database::find_header(const Hash &id) {
 Header Database::header(const Hash &id) {
     return require_header(id);
 }
-Block Database::block(const Hash &id) {
-    Block b;
-    if (!read_value(key('b', id), [&](View row) { b = Block::decode(row, chain); }))
-        throw Missing("object unavailable in database");
+static Block stored_block(const Hash &id, View raw, const Chain &chain) {
+    auto b = Block::decode(raw, chain);
     // A full block carries its own header. Match it to the lookup key
     // before using the body, including the prior ommers of a checkpoint.
     if (b.h.hash != id)
@@ -783,6 +782,38 @@ Block Database::block(const Hash &id) {
     if (b.h.excess_blob_gas)
         b.h.blob_base_fee = compute_blob_gas_price(chain.at(b.h.timestamp).blob, *b.h.excess_blob_gas);
     return b;
+}
+Block Database::block(const Hash &id) {
+    Block b;
+    if (!read_value(key('b', id), [&](View row) { b = stored_block(id, row, chain); }))
+        throw Missing("object unavailable in database");
+    return b;
+}
+bytes Database::peer_body(const Hash &id) {
+    // The block row must still exist and match every byte checked on the
+    // original read. A hash alone would miss a replaced or damaged body.
+    bytes response;
+    auto convert = [&](View raw) {
+        const auto index = std::hash<Hash>{}(id) % std::tuple_size_v<PeerBodies>;
+        if (peer_bodies) {
+            const auto &hit = (*peer_bodies)[index];
+            if (hit && hit->id == id && hit->block == raw) {
+                response = hit->response;
+                return;
+            }
+        }
+        response = stored_block(id, raw, chain).encode_body();
+        // Limit retained payloads to 8 MiB per serving database. Large
+        // blocks still use the borrowed SQLite row without an input copy.
+        if (raw.size() + response.size() <= 8192) {
+            if (!peer_bodies)
+                peer_bodies = std::make_unique<PeerBodies>();
+            (*peer_bodies)[index] = std::make_unique<PeerBody>(id, bytes{raw}, response);
+        }
+    };
+    if (!read_value(key('b', id), convert))
+        throw Missing("object unavailable in database");
+    return response;
 }
 std::optional<bytes> Database::access_list(const Hash &id) {
     auto encoded = get(key('a', id));

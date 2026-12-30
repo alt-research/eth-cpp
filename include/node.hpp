@@ -58,6 +58,12 @@ class Database {
     const Header *cached_header(const Hash &id) const;
     const Header *lookup_header(const Hash &id);
     const Header &require_header(const Hash &id);
+    struct PeerBody {
+        Hash id;
+        bytes block, response;
+    };
+    using PeerBodies = std::array<std::unique_ptr<PeerBody>, 1024>;
+    std::unique_ptr<PeerBodies> peer_bodies;
     // Verified state nodes for read-only RPC requests on this connection.
     Data rpc_nodes;
     size_t rpc_capacity = 0;
@@ -137,6 +143,7 @@ class Database {
     std::optional<Header> find_header(const Hash &id);
     Header header(const Hash &id);
     Block block(const Hash &id);
+    bytes peer_body(const Hash &id);
     bytes receipts(const Hash &id);
     // The view is valid only during consume. Do not re-enter this database from it.
     bool visit_receipts(const Hash &id, const std::function<bool(View)> &consume);
