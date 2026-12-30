@@ -493,8 +493,11 @@ Json Node::simulate_blocks(const Json &args) {
         World scratch(store, parent.state_root);
         Json *moves = nullptr;
 #ifdef ETHCPP_BOGOTA
+        // Match Engine execution. The LEVM pin always calls devnet 1's
+        // EIP-8483 queues. Earlier deployments use different addresses.
+        const bool use_levm = rules.bogota && !db.chain.legacy_queues;
         Json dispatch;
-        if (rules.bogota)
+        if (use_levm)
             moves = &dispatch;
 #endif
         if (row.contains("stateOverrides"))
@@ -557,7 +560,7 @@ Json Node::simulate_blocks(const Json &args) {
             parent = h;
         };
 #ifdef ETHCPP_BOGOTA
-        if (rules.bogota) {
+        if (use_levm) {
             Json plan = {{"calls", row.value("calls", Json::array())}};
             if (!dispatch.empty())
                 plan["dispatch"] = std::move(dispatch);
@@ -659,12 +662,13 @@ Json Node::simulate_blocks(const Json &args) {
                 remaining = uint64_t(std::max<int64_t>(0, state_left));
             const auto blob_left = max_blob_gas_per_block(rules.blob) - h.blob_gas_used.value_or(0);
             auto gas = call.contains("gas") ? u64(call.at("gas")) : remaining;
-#ifndef ETHCPP_BOGOTA
             if (rules.bogota && call.contains("chainId") && u64(call.at("chainId")) != h.chain_id)
                 throw RpcError(-32000, "wrong chain id");
-            if (rules.bogota && frame_fields(call)) {
-                if (db.chain.legacy_queues)
-                    throw RpcError(-32000, "frames require Hegota devnet 1");
+            const bool is_frame = rules.bogota && frame_fields(call);
+            if (is_frame && db.chain.legacy_queues)
+                throw RpcError(-32000, "frames require Hegota devnet 1");
+#ifndef ETHCPP_BOGOTA
+            if (is_frame) {
                 auto raw = frame_envelope(call, env, state, strict, -32602);
                 // The signed decoder rejects individual oversized budgets.
                 // Check the caller's allowance first, even when adding the

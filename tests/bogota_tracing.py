@@ -1,5 +1,6 @@
 """Trace and simulate Engine-imported Bogota blocks on either execution backend."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -505,6 +506,43 @@ def test_simulated_slots(client):
                 assert result["status"] == "0x1"
                 assert result["returnData"] == f"0x{value:064x}" + second["hash"][2:] + f"{25:064x}"
             assert rpc("eth_getBlockByNumber", "latest", False) == head
+
+
+def test_simulated_request_queues(client):
+    # EIP-8483 moved both contracts between the two Hegota devnets.
+    # Explicit version 0 must win even with both deployments present.
+    old = ("0x0000a087e18201adfab5f03b33cb571f7e158344",
+           "0x00001d225e8c1148b8f9c412a514727f9808ee20")
+    current = ("0x8874c93c00294137fc7f76089058d1cdf40a8483",
+               "0xb02e5e352e1abbd14ebb6968110cac90270b8483")
+    for version in (None, 0, 1):
+        spec = genesis()
+        if version is not None:
+            spec["config"]["hegotaDevnet"] = version
+        for marker, address in enumerate(old + current, 1):
+            if version is None and address in current:
+                del spec["alloc"][address]
+                continue
+            # Store and return a distinct marker. The wrong queue changes
+            # the requests commitment, state root and block access list.
+            code = f"0x60{marker:02x}5f5560{marker:02x}5f5260205ff3"
+            spec["alloc"][address] = dict(balance="0x0", code=code)
+        offset = 2 if version == 1 else 0
+        requests = [bytes([kind]) + (offset + i).to_bytes(32, "big")
+                    for i, kind in enumerate((5, 6), 1)]
+        digest = hashlib.sha256(b"".join(hashlib.sha256(r).digest() for r in requests))
+        with tempfile.TemporaryDirectory() as root, start(Path(root), client, spec) as rpc:
+            parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            row = dict(blockOverrides=dict(feeRecipient=TO))
+            bad = dict(calls=[dict(to=TO, chainId="0x1")])
+            rpc("eth_simulateV1", dict(blockStateCalls=[bad]), "latest", error=-32000)
+            plan = dict(blockStateCalls=[row], validation=True)
+            simulated, = rpc("eth_simulateV1", plan, "latest")
+            assert simulated["requestsHash"] == "0x" + digest.hexdigest(), version
+            assert rpc("eth_blockNumber") == "0x0"
+            actual = install(rpc, parent, attrs(1, []))
+            for key in ("requestsHash", "stateRoot", "blockAccessListHash", "hash"):
+                assert simulated[key] == actual[key], (version, key, simulated[key], actual[key])
 
 
 def test_simulation(rpc):
@@ -2134,6 +2172,7 @@ if __name__ == "__main__":
         test_override_prefix(args.binary)
         test_override_bounds(args.binary)
         print("Amsterdam and Bogota time overrides, frame validation and signed prefix replay passed")
+        test_simulated_request_queues(args.binary)
         test_simulated_slots(args.binary)
         print("Simulated Amsterdam and Bogota slot propagation, header hashes and sizes passed")
         test_relaxed_gas_limits(args.binary)
