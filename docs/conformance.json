@@ -797,6 +797,28 @@
         "levm": "3679fd67c78fba8236bff914579cb72f97c52fe547586e3fc847eb628ab2ba14"
       },
       "identicalOutcomesPerBuild": 42
+    },
+    "outboundSnapRetest": {
+      "source": "eb58ba7c0d0b7c75237795e1bf92dd3e821cfb2e",
+      "platform": "macOS arm64",
+      "reference": "ee5e89af87af2d35f2e61c16bd077180de972c59",
+      "binarySHA256": {
+        "native": "6c57ffab1b94d5672ae7e38119eb1c09ad83ee89cb97a3356885ed3af8ca1d18",
+        "levm": "bb2ad908ebe889f240cfaf598decf0c90f29b346e8f2e3fcb662508872d494e2"
+      },
+      "transportSHA256": "e9c53daac8278c8330e4f4d2d0d087737120dde4b14f698829742c8e503c3350",
+      "identicalOutcomesPerBuild": 42,
+      "separateLocalRecovery": {
+        "interruptionsPerBuild": 18,
+        "shortBodyReplies": 16,
+        "firstBodyBatch": 8,
+        "head": 384,
+        "snapVersion": 1,
+        "modes": [
+          "snap",
+          "full"
+        ]
+      }
     }
   },
   "ethereumTests": {

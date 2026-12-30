@@ -282,6 +282,7 @@ python3 tests/snap_recovery.py build/eth-cpp build/eth-rlpx
 python3 tests/snap.py build/eth-cpp build/eth-rlpx --geth .cache/refs/go-ethereum --long-resume
 python3 tests/snap.py build/eth-cpp build/eth-rlpx --geth .cache/refs/go-ethereum --sparse-bal
 python3 tests/snap.py build/eth-cpp build/eth-rlpx --geth .cache/refs/go-ethereum --sparse-code
+python3 tests/snap.py build/eth-cpp build/eth-rlpx --geth .cache/refs/go-ethereum --repeat-interruptions
 python3 tests/prune.py build/eth-cpp
 python3 tests/discovery.py build/eth-cpp build/eth-rlpx
 ```
@@ -291,6 +292,8 @@ The [inbound test](../tests/inbound.py) connects two clients over loopback RLPx.
 The [Snap integration test](../tests/snap.py) builds a disposable 384-block chain crossing Amsterdam. It checks the exact hashes retried after sparse bytecode replies on both versions and tests provider failover and genesis execution after empty replies. It exercises Snap/1 fallback, truncated and missing BALs, unavailable base state, invalid proofs and an incorrect intermediate state root with valid BAL hashes. It checks contract creation and storage deletion during advancement, isolation before installation, resume after interruption and full execution of cached blocks. A [separate Geth checker](../tools/geth/snap/main.go) decodes the captured range and BAL packets, verifies range proofs and checks all 32 BALs against the source headers.
 
 A second run interrupts the downloader at heads 376, 378 and 380 before finishing at 384. The first extension includes a short reply. At 380 the peer receives only two new hashes and at 384 only four. Geth checks all 40 BALs and rejects three incorrect replies. The test also damages a local packet, checks recovery without reconnecting and exercises missing-list fallback. Two forks preserve every state root while replacing the original pivot or part of the extension. The first requires a fresh download. The second requires only six replacement hashes.
+
+With `--repeat-interruptions`, the test stops a disposable Snap/1 replica with SIGKILL 18 times. Twice it stops before the first body reply. The next 16 runs each receive eight more bodies. The canonical head must remain at genesis after each interrupted download, and the peer must never resend proven state ranges. The test then damages two cached blocks, resumes independent copies in full and Snap modes, checks the head at 383 and downloads block 384. After reopening, a persistent outbound connection must still negotiate Snap/1.
 
 The optional `--long-resume` run interrupts at head 128, advances to 352 and checks that the replica requests only the missing 224 BALs. A separate replica resumes at 353, 609 and 1,120. Geth checks the proofs and each extension, covering 1,024 distinct BALs. The replica must retain the latest 256 through the pivot and all 64 executed lists. The test rejects a false intermediate root in the earlier window. It also checks interrupted progress at 165, a damaged local BAL, missing storage, a damaged account proof, a mismatched request key and a fresh base at the 1,025-list boundary.
 

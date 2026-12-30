@@ -195,8 +195,10 @@ four failures. See `ethRattleEngine.macosDualRetest` in the
 
 * `finds_other_nodes` expects every connected client name to start with `eth-rattle/`. The C++ peer advertises its own name.
 * `snap::gets_rid_of_old_states` expects unauthenticated pruning and checks eth-rattle's files. The C++ node requires explicit retention settings and an authenticated call. [Pruning tests](../tests/prune.py) inspect SQLite retention independently.
-* `snap::starts_again_after_a_crash` expects at least 14 interrupted downloads. A follow-up run used the pinned client's initial Snap/1-only offer via `--sync snap --snap-version 1`. The downloader cached blocks through 64, 192 and 199, then installed pivot 135 on the eighth start. The relay rejected the subsequent ordinary session's Snap/2 offer and timed out waiting for more download requests. The [native regression](../tests/snap.py) interrupts Snap/1 twice, verifies range reuse and repairs damaged blocks in Snap and full modes.
+* `snap::starts_again_after_a_crash` expects at least 14 interrupted downloads. With `--sync snap --snap-version 1`, the C++ client cached blocks through 64, 192 and 199 and installed pivot 135 on the eighth start. The next peer session also negotiated Snap/1. The upstream test still timed out waiting for additional requests. A [separate regression](peers.md) uses short replies to exercise 18 forced interruptions, proof reuse and damaged body recovery in both Snap and full modes.
 * `trouble::starts_after_a_power_cut` tries to truncate eth-rattle's flat files. The C++ client uses SQLite. Its [live sync test](../tests/sync.py) covers interrupted imports, restarts and corrupted cached blocks.
+
+Both macOS builds of [eb58ba7](https://github.com/jiayaoqijia/eth-cpp/commit/eb58ba7c0d0b7c75237795e1bf92dd3e821cfb2e) reproduced all 42 outcomes with the updated outbound Snap negotiation. The independent interruption test passed on each build. The four upstream failures remain in the totals. See `ethRattleEngine.outboundSnapRetest` in the [results file](conformance.json).
 
 ## Client and legacy vectors
 

@@ -8,6 +8,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -56,7 +57,7 @@ def extended_genesis():
 
 
 @contextmanager
-def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False):
+def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False, kill_on_exit=False):
     path = Path(__file__).with_name("genesis.json")
     if isinstance(genesis, Path):
         path = genesis
@@ -121,8 +122,13 @@ def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False):
     finally:
         if shared is not None:
             shared.close()
-        proc.terminate()
-        proc.wait(timeout=10)
+        if kill_on_exit:
+            proc.kill()
+        else:
+            proc.terminate()
+        status = proc.wait(timeout=10)
+        if kill_on_exit:
+            assert status == -signal.SIGKILL, status
 
 
 def fc(head, finalized=ZERO):

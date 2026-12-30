@@ -136,6 +136,10 @@ def proxy(directory, helper):
     retry_codes = None
     checked_codes = directory / f"{mode}-codes"
     bodies = 0
+    # A short reply makes the number of interrupted sessions independent
+    # of the downloader's own batch size.
+    short = directory / "short-body"
+    limit = int(short.read_text()) if mode == "snap-one" and short.exists() else None
     probed = False
     with node, parent, child, subprocess.Popen([helper, url, flags], stdin=child, stdout=child) as peer:
         child.close()
@@ -169,7 +173,7 @@ def proxy(directory, helper):
                             probed = True
                         if code == 5 and (directory / "interrupt").exists():
                             bodies += 1
-                            if bodies == 2:
+                            if bodies == (1 if limit == 0 else 2):
                                 (directory / "waiting").touch()
                                 node.recv(1)
                                 return
@@ -189,6 +193,10 @@ def proxy(directory, helper):
                                 time.sleep(0.01)
                     if code == 254:
                         assert raw[1] == (1 if mode in ("legacy", "snap-one", "v1-code") else 2)
+                    if code == 6 and limit:
+                        token, rows = code_rows(raw)
+                        assert len(rows) >= limit
+                        raw = group(token, group(*rows[:limit]))
                     if code in pending:
                         request = pending.pop(code)
                         kind = code - 0x21
@@ -564,7 +572,7 @@ def repair_ranges(root, client, genesis, options, head, peers, enode, damaged):
     print("Repaired only the damaged account and storage pages on the same Snap session")
 
 
-def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper):
+def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper, repeat=False):
     # The remote offers both versions. Only the downloader pins Snap/1.
     staged, full = root / "snap-one-staged", root / "snap-one-full"
     previous = source("eth_getBlockByNumber", hex(HEIGHT - 1), False)["hash"]
@@ -575,9 +583,13 @@ def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper
     interrupted = root / "interrupt"
     interrupted.touch()
     prior = ranges.stat().st_size
-    for expected in (64, 128):
+    progress = [0, 0, *range(8, 129, 8)] if repeat else [64, 128]
+    short = root / "short-body"
+    for i, expected in enumerate(progress):
+        if repeat:
+            short.write_text("8" if expected else "0")
         waiting.unlink(missing_ok=True)
-        with start(staged, client, genesis, options) as target:
+        with start(staged, client, genesis, options, kill_on_exit=repeat) as target:
             target("engine_forkchoiceUpdatedV4", fc(previous), None)
             deadline = time.monotonic() + 30
             while not waiting.exists():
@@ -585,12 +597,13 @@ def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper
                 time.sleep(0.05)
             assert target("eth_blockNumber") == "0x0"
             assert len(list((staged / "blocks").glob("*.rlp"))) == expected
-        if expected == 64:
+        if i == 0:
             assert ranges.stat().st_size > prior
             prior = ranges.stat().st_size
         else:
             assert ranges.stat().st_size == prior
     interrupted.unlink()
+    short.unlink(missing_ok=True)
 
     # A truncated block and a valid RLP envelope with the wrong withdrawal.
     originals = {}
@@ -625,7 +638,7 @@ def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper
             time.sleep(0.05)
         assert target("eth_blockNumber") == hex(HEIGHT)
     assert ranges.stat().st_size == prior
-    print("Two Snap/1 interruptions, cached range reuse and damaged body recovery in both modes passed")
+    print(f"{len(progress)} Snap/1 interruptions, cached range reuse and damaged body recovery in both modes passed")
 
 
 def pivot_reorg(source, root, client, genesis, helper, peers, staged, trimmed, original):
@@ -1223,7 +1236,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     print("Long Snap/2 restart, four windows, stale proof fallback and 1,024-list limit passed")
 
 
-def check(client, helper, oracle, root, wide=False, sparse=False, codes=False):
+def check(client, helper, oracle, root, wide=False, sparse=False, codes=False, repeat=False):
     genesis = extended_genesis()
     genesis["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0,
                              amsterdamTime=12 * ACTIVATION)
@@ -1265,6 +1278,10 @@ proxy(Path({str(root)!r}), {str(helper)!r})
         base = source("eth_getBlockByNumber", hex(BASE), False)
         enode = source("admin_nodeInfo")["enode"]
         peers = root / "peers"
+        if repeat:
+            (root / "ranges").touch()
+            peers.write_text(f"{enode}?discport={30000 + MODES.index('snap-one')}\n")
+            return recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper, True)
         peers.write_text("".join(f"{enode}?discport={30000+i}\n" for i in range(len(FAULTS) + 1)))
         options = ["--sync", "snap", "--peers", peers, "--transport", wrapper, "--history", str(HISTORY)]
         with start(replica, client, genesis, options) as target:
@@ -1405,6 +1422,8 @@ if __name__ == "__main__":
     mode.add_argument("--long-resume", action="store_true", help="test an expired snapshot base")
     mode.add_argument("--sparse-code", action="store_true", help="test bytecode recovery across Snap peers")
     mode.add_argument("--sparse-bal", action="store_true", help="test recovery from other Snap/2 peers")
+    mode.add_argument("--repeat-interruptions", action="store_true",
+                      help="kill and restart the Snap/1 replica before and during short body replies")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -1417,4 +1436,5 @@ if __name__ == "__main__":
         oracle = root / "snap-check"
         source = Path(__file__).resolve().parents[1] / "tools/geth/snap/main.go"
         subprocess.run(["go", "build", "-mod=readonly", "-o", oracle, source], cwd=args.geth, check=True)
-        check(args.client.resolve(), args.helper.resolve(), oracle, root, args.long_resume, args.sparse_bal, args.sparse_code)
+        check(args.client.resolve(), args.helper.resolve(), oracle, root, args.long_resume,
+              args.sparse_bal, args.sparse_code, args.repeat_interruptions)
