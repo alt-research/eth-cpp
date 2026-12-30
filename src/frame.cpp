@@ -1,5 +1,4 @@
 #include "frame.hpp"
-#ifndef ETHCPP_BOGOTA
 #include "bogota.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
@@ -851,12 +850,14 @@ class Execution final : public FrameContext {
 };
 } // namespace
 
+#ifndef ETHCPP_BOGOTA
 FrameInfo frame_info(View raw, const Header *h, bool admission) {
     auto tx = decode_frame(raw, h);
     if (admission)
         tx.prefix();
     return tx.info;
 }
+#endif
 TransactionReceipt bogota_transition(const StateView &state, const Header &h, History &history,
                                      const Transaction &tx, Interpreter &engine,
                                      TransactionProperties props, bool lift_cap) {
@@ -883,6 +884,7 @@ FrameTransition execute_frame(const StateView &world, const BlockInfo &h, const 
     execution.execute(false);
     return execution.settle(cumulative);
 }
+#ifndef ETHCPP_BOGOTA
 void validate_frame(Store &store, History &history, const Header &h, const BlobParams &,
                     const bytes &raw) {
     auto tx = decode_frame(raw, &h);
@@ -894,5 +896,5 @@ void validate_frame(Store &store, History &history, const Header &h, const BlobP
     world.check();
     history.check();
 }
-} // namespace eth
 #endif
+} // namespace eth

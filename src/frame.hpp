@@ -7,7 +7,6 @@ StateDiff bogota_system(World &, const Header &, const OrbitHashes &, Address, V
 std::array<Address, 6> bogota_requests(const Chain &);
 
 bytes frame_envelope(const Json &, Header &, World &, bool strict);
-#ifndef ETHCPP_BOGOTA
 struct Interpreter;
 inline constexpr auto frame_entry_point = 0xaa_address;
 // Trace only this transaction using the request's private interpreter.
@@ -50,5 +49,4 @@ struct FrameTransition {
 FrameTransition execute_frame(const StateView &, const BlockInfo &, const OrbitHashes &, View,
                               int64_t regular, int64_t state_left, int64_t blobs, int64_t cumulative,
                               FrameTrace *trace = nullptr);
-#endif
 } // namespace eth

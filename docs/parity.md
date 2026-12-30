@@ -101,13 +101,22 @@ Each request now shares one instruction recording budget across all calls or blo
 
 ## Bogota execution
 
-The eleven methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. The native build also supports `vmTrace` for ordinary and EIP-8141 transactions. On Bogota the LEVM Parity bridge lacks opcode callbacks and returns `-32000` for `vmTrace`, including batch and block replays.
+The eleven methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. Both builds support `vmTrace` for ordinary and EIP-8141 transactions.
+
+In the LEVM build the C++ observer replays the selected transaction
+from the same private pre-state as LEVM. LEVM supplies the call tree,
+output, state changes and the state for later calls. The observer only
+supplies the requested opcode trace. The client checks receipt gas,
+success or failure, return data and any requested state diff before
+combining the results. A disagreement returns `-32000`. Both passes
+share the request deadline. Only the LEVM result consumes the transaction
+gas budget. Requests without `vmTrace` avoid this extra execution.
 
 For EIP-8141, native `trace` follows [Erigon’s synthetic root and frame paths](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/frame_tracing_test.go#L682-L706). The root at `[]` calls the entry point `0x00000000000000000000000000000000000000aa` from the sender. Its children preserve the original frame indices, including native proofs, default approvals, precompiles and skipped frames. Proof inputs contain the resolved claim. For example, the signed KEY_REQUEST queue call is at `[2]`. Use `trace_get` with that path or filter by the queue address.
 
 The synthetic root reports the total gas limit and charged receipt gas. Its `action.stateGasReservoir` sums the state grants. Its `result.stateGasUsed` reports final state gas. Each transaction frame separates the execution grant and cost in `gas` and `gasUsed` from the state grant and cost in `stateGasReservoir` and `stateGasUsed`. [Final receipts](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc.go#L507-L534) account for refunds to earlier frames and atomic rollback. A skipped frame has error `frame skipped` and a null result. The root retains its result even when a frame fails.
 
-Native EIP-8141 `vmTrace` follows [Erigon’s frame tests](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/frame_tracing_test.go#L571-L595). The synthetic root has `code: "0x"`. Each operation identifies an executed frame by its original zero-based `pc`, omits `op` and stores the bytecode trace in `sub`. A precompile has an empty subtrace. Skipped frames, native proofs, default approvals and other frames that enter neither bytecode nor a precompile have no operation. The instruction and response budgets apply across siblings.
+EIP-8141 `vmTrace` in both builds follows [Erigon’s frame tests](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/frame_tracing_test.go#L571-L595). The synthetic root has `code: "0x"`. Each operation identifies an executed frame by its original zero-based `pc`, omits `op` and stores the bytecode trace in `sub`. A precompile has an empty subtrace. Skipped frames, native proofs, default approvals and other frames that enter neither bytecode nor a precompile have no operation. The instruction and response budgets apply across siblings.
 
 Only synthetic operations combine the execution and state grants in `cost`. Their `ex.used` is the grant minus the final frame receipt charge, after refills and atomic rollback. When one frame clears a slot created by another, the clearing instruction has negative `stateGasCost` and the earlier frame receives the credit.
 

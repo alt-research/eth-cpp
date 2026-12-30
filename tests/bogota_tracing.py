@@ -106,7 +106,7 @@ def test_calls(rpc, backend):
     parent = rpc("eth_getBlockByNumber", "latest", False)
     block = install(rpc, parent["hash"], attrs(1, [raw for _, raw in LOG_CALLS]))
     from tracing import check_parity_overrides
-    check_parity_overrides(rpc, opcodes=backend == "native")
+    check_parity_overrides(rpc, opcodes=backend is not None)
     rpc("trace_call", {"to": TO}, [], "latest", None, {"time": "0xb"}, error=-32000)
     txs = block["transactions"]
     assert len(txs) == 2
@@ -900,12 +900,7 @@ def test_parity(binary, backend):
             assert following["output"] == word(1)
             assert rpc("eth_getStorageAt", reverter, ZERO, "latest") == ZERO
             rpc("trace_call", dict(tx, chainId="0x1"), flags, error=-32000)
-            if backend == "levm":
-                for method, params in (("trace_call", [tx, ["vmTrace"]]),
-                                       ("trace_replayTransaction", [txs[0], ["vmTrace"]]),
-                                       ("trace_callMany", [[[tx, flags], [tx, ["vmTrace"]]]])):
-                    assert "vmTrace unavailable" in rpc(method, *params, error=-32000)["message"]
-            elif backend == "native":
+            if backend:
                 types = flags + ["vmTrace"]
                 traced = rpc("trace_replayBlockTransactions", "latest", types)
                 for i, txid in enumerate(txs):
@@ -924,9 +919,7 @@ def test_parity(binary, backend):
 
             rpc("engine_forkchoiceUpdatedV5", fc(sibling), None)
             assert rpc("trace_block", "latest") == [] and rpc("trace_transaction", txs[0]) is None
-            if backend == "levm":
-                rpc("trace_replayBlockTransactions", "latest", ["vmTrace"], error=-32000)
-            elif backend == "native":
+            if backend:
                 assert rpc("trace_replayBlockTransactions", "latest", ["vmTrace"]) == []
             assert rpc("trace_filter", {"blockHash": block["hash"]}) == rows
             assert rpc("trace_rawTransaction", raws[0], flags)["output"] == word(2)
@@ -1064,7 +1057,7 @@ def check_signed_rollback(rpc):
     check_flat_frames(rpc, tx_id, call, receipt, rows)
 
 
-def test_frame_vm(binary):
+def test_frame_vm(binary, *, flat):
     # Erigon frame_tracing_test.go's two-frame setup and stack/memory cases.
     sender, target = ("0x" + "00" * 18 + suffix for suffix in ("1000", "2000"))
     verify = dict(mode="0x1", flags="0x3", executionGas=hex(1000), stateGas=hex(1000),
@@ -1152,11 +1145,12 @@ def test_frame_vm(binary):
             assert proved["pc"] == 0 and proved["ex"]["used"] == 0
             assert proved["sub"]["ops"][-1]["ex"]["used"] > 0
             assert approved == dict(first, pc=1)
-            tx["frames"][0] = dict(proof, target=proof_target)
-            _, proof_call, _ = rpc("trace_call", tx, ["trace"])["trace"]
-            assert proof_call["action"]["callType"] == "staticcall"
-            assert proof_call["result"]["gasUsed"] == proof["executionGas"]
-            assert proof_call["result"]["output"] == "0x2a"
+            if flat:
+                tx["frames"][0] = dict(proof, target=proof_target)
+                _, proof_call, _ = rpc("trace_call", tx, ["trace"])["trace"]
+                assert proof_call["action"]["callType"] == "staticcall"
+                assert proof_call["result"]["gasUsed"] == proof["executionGas"]
+                assert proof_call["result"]["output"] == "0x2a"
 
             # Neither run exceeds 100k instructions on its own.
             loop = dict(action, executionGas=hex(220000), target=spin)
@@ -1164,27 +1158,22 @@ def test_frame_vm(binary):
             err = rpc("trace_call", tx, ["vmTrace"], error=-32000)
             assert "step budget" in err["message"]
             assert trace(action) == [first, second]
-            check_frame_failures(rpc, sender, verify, action, invalid, revert_data, identity,
-                                 nested, proxy)
-            check_signed_rollback(rpc)
+            if flat:
+                check_frame_failures(rpc, sender, verify, action, invalid, revert_data, identity,
+                                     nested, proxy)
+                check_signed_rollback(rpc)
 
 
 def check_parity_frame(rpc, tx_id, call, raw, receipt, parent, backend, raw_vm):
     flags = ["trace", "stateDiff"]
     prior = rpc("eth_getBlockByNumber", "0x3", False)
     current = rpc("eth_getBlockByHash", parent, False)
-    if backend == "levm":
-        for method, params in (("trace_call", [call, ["vmTrace"], "0x3"]),
-                               ("trace_callMany", [[[call, ["vmTrace"]]], "0x3"]),
-                               ("trace_replayTransaction", [tx_id, ["vmTrace"]]),
-                               ("trace_replayBlockTransactions", ["latest", ["vmTrace"]])):
-            assert "vmTrace unavailable" in rpc(method, *params, error=-32000)["message"]
     assert rpc("trace_call", call, flags, "0x3") == raw
     assert rpc("trace_callMany", [[call, flags]], "0x3") == [raw]
     replay = rpc("trace_replayTransaction", tx_id, flags)
     assert rpc("trace_replayBlockTransactions", "latest", flags) == [replay]
     assert replay["trace"] == raw["trace"] and replay["output"] == raw["output"]
-    if backend == "native":
+    if backend:
         types = flags + ["vmTrace"]
         assert dict(raw_vm, vmTrace=None) == raw
         assert rpc("trace_call", call, types, "0x3") == raw_vm
@@ -1256,11 +1245,7 @@ def test_frame(root, binary, source, backend):
             else:
                 if slot == 4:
                     raw_vm = None
-                    if backend == "levm":
-                        err = rpc("trace_rawTransaction", constant("KEY_REQUEST"), ["vmTrace"],
-                                  error=-32000)
-                        assert "vmTrace unavailable" in err["message"]
-                    elif backend == "native":
+                    if backend:
                         raw_vm = rpc("trace_rawTransaction", constant("KEY_REQUEST"),
                                      ["trace", "stateDiff", "vmTrace"])
                     raw_trace = rpc("trace_rawTransaction", constant("KEY_REQUEST"),
@@ -1282,15 +1267,13 @@ def test_frame(root, binary, source, backend):
                     locations = rpc("trace_block", "pending")
                     assert locations and all(row["transactionHash"] == tx_id for row in locations)
                     assert all(row["blockNumber"] == 4 for row in locations)
-                    types = ["trace", "stateDiff"] + (["vmTrace"] if backend == "native" else [])
+                    types = ["trace", "stateDiff"] + (["vmTrace"] if backend else [])
                     trial, = rpc("trace_replayBlockTransactions", "pending", types)
                     assert trial["transactionHash"] == tx_id
                     assert rpc("trace_transaction", tx_id) is None
                     queued, = rpc("trace_blockOpcodeGas", "pending")["transactions"]
                     assert queued["transactionHash"] == tx_id
                     assert rpc("trace_transactionOpcodeGas", tx_id) is None
-                    if backend == "levm":
-                        rpc("trace_replayBlockTransactions", "pending", ["vmTrace"], error=-32000)
                     fees = rpc("eth_feeHistory", "0x1", "pending", [0, 50, 100])
                     assert fees["oldestBlock"] == "0x4"
                     assert fees["reward"][0] == [fees["reward"][0][0]] * 3
@@ -1409,9 +1392,9 @@ if __name__ == "__main__":
         print("Bogota trace timeouts, step limits, response sizes and recovery passed")
     check_preimages(args.binary, args.backend, install)
     print("Bogota KECCAK256 input replay, mux, overrides and bounds passed")
-    if args.backend == "native":
-        test_frame_vm(args.binary)
-        print("Bogota Parity frame opcodes, flat calls, signed rollback, refills and step limit passed")
+    if args.backend:
+        test_frame_vm(args.binary, flat=args.backend == "native")
+        print("Bogota Parity frame opcodes, atomic rollback, refills and step limit passed")
         test_vm_gas(args.binary)
         print("Bogota Parity opcode costs, child calls and state gas spill and refill passed")
     test_deploy_over_storage(args.binary)

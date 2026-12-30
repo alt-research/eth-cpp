@@ -123,6 +123,7 @@ struct TraceExecution {
     const StateView *call_validation = nullptr;
     const ParityOptions *parity = nullptr;
     bool opcode_gas = false;
+    const Json *reference = nullptr;
 };
 #ifndef ETHCPP_BOGOTA
 size_t replay_native_bogota(World &, const Header &, History &, const BlobParams &,

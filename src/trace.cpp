@@ -324,7 +324,6 @@ class Trace final : public Tracer {
     std::optional<PendingCall> pending;
     bool parity = false;
     std::optional<ParityVM> parity_vm;
-#ifndef ETHCPP_BOGOTA
     // The ordinary call tracer records nested calls consecutively on its
     // aggregate root. Keep one boundary per host return so a flat trace can
     // group them by EIP-8141 frame after all gas charges have settled.
@@ -347,7 +346,6 @@ class Trace final : public Tracer {
         }
     };
     std::optional<FrameCalls> frame_calls;
-#endif
     std::optional<int64_t> root_gas_left;
     std::vector<Op> ops;
     std::vector<Call> frames;
@@ -795,7 +793,6 @@ class Trace final : public Tracer {
                 child.value["error"] = "invalid input length";
         }
         finish(child.value, m.gas - r.gas_left, r.status_code, output);
-#ifndef ETHCPP_BOGOTA
         if (frame_calls) {
             child.value["stateGasReservoir"] = qty(m.state_gas);
             // Parity reports signed subcall usage. The debug flat tracer
@@ -805,7 +802,6 @@ class Trace final : public Tracer {
                 child.value["stateGasUsed"] = used < 0 ? "-" + qty(-used) : qty(used);
             }
         }
-#endif
         frames.back().value["calls"].push_back(std::move(child.value));
     }
     static evmc_result call(evmc_host_context *ctx, const evmc_message *m) noexcept {
@@ -990,7 +986,6 @@ class Trace final : public Tracer {
         TraceBudget::check();
     }
     Json take_vm_trace() { return parity_vm->take(); }
-#ifndef ETHCPP_BOGOTA
     FrameTrace frame_observer(Interpreter &exec, bool flat) {
         FrameTrace observer{exec, [this](bool rollback) { frame_logs(rollback); }, {}, {}};
         if (parity_vm) {
@@ -1049,7 +1044,6 @@ class Trace final : public Tracer {
         }
         return observer;
     }
-#endif
     Json parity_tree(const Transaction &tx, int64_t gas, const TransactionReceipt &receipt) {
         auto tree = result(receipt);
         // Parity reports execution gas before refunds, excluding intrinsic
@@ -1133,7 +1127,6 @@ class Trace final : public Tracer {
             // The aggregate call wrapper itself neither reverts nor returns data.
             creation_error(root, r.status);
             finish(root.value, r.gas_used, frame_tx ? EVMC_SUCCESS : r.status, output);
-#ifndef ETHCPP_BOGOTA
             if (frame_calls) {
                 // A mux may request the existing aggregate callTracer as well.
                 if (flat_copy) {
@@ -1149,7 +1142,6 @@ class Trace final : public Tracer {
                 } else
                     frame_calls->group(root.value, r.state_gas_used);
             }
-#endif
             return std::move(root.value);
         }
         return Json{{"gas", r.gas_used},
@@ -1217,7 +1209,6 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
                 reads.note(*authority);
     }
     TransactionReceipt r;
-#ifndef ETHCPP_BOGOTA
     if (!execution.frame.empty()) {
         const bool flat = execution.parity
                               ? execution.parity->trace
@@ -1237,7 +1228,6 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     } else if (execution.bogota)
         r = bogota_transition(world, h, history, tx, exec, props, execution.call_validation != nullptr);
     else
-#endif
         r = transition(world, h, history, tx, h.rev, exec.vm, exec.context, props);
     world.check();
     history.check();
@@ -1251,6 +1241,13 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         // with two gas dimensions, including independent EIP-8141 frames.
         auto tree =
             execution.bogota ? trace.result(r) : trace.parity_tree(tx, props.execution_gas_limit, r);
+        if (const auto *expected = execution.reference) {
+            if (uint64_t(r.gas_used) != u64(expected->at("gasUsed")))
+                throw RpcError(-32000, "Bogota trace gas mismatch");
+            if (tree.contains("error") != expected->contains("error") ||
+                tree.value("output", "0x") != expected->value("output", "0x"))
+                throw RpcError(-32000, "Bogota trace result mismatch");
+        }
         auto result = parity_result(world, h, id, index, *execution.parity, r.state_diff,
                                     uint64_t(r.gas_used), std::move(tree));
         if (execution.parity->vm_trace)

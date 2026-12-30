@@ -168,15 +168,6 @@ History prepare(Database &db, Header &h, const Rules &rules) {
 
 const Json trace_config = {{"tracer", "flatCallTracer"}};
 
-// LEVM's Parity bridge exposes the call tree and state diff only.
-void validate_types(const Rules &rules, const ParityOptions &opts) {
-    if (!rules.bogota || !opts.vm_trace)
-        return;
-#ifdef ETHCPP_BOGOTA
-    throw RpcError(-32000, "vmTrace unavailable on Bogota with LEVM");
-#endif
-}
-
 Transaction decode_trace_tx(View raw, const Header &h, bool bogota) {
     require(!raw.empty(), "empty transaction");
     if (bogota && raw.front() == 6) {
@@ -192,29 +183,10 @@ Transaction decode_trace_tx(View raw, const Header &h, bool bogota) {
     return signed_transaction(raw, h.rev);
 }
 
-Json run_trace([[maybe_unused]] Store &store, World &world, History &history, const Header &h,
-               const Rules &rules, const Transaction &tx, View raw, const Json *call,
-               const ParityOptions &opts, bool apply, const Hash &id = {}, size_t index = 0,
-               [[maybe_unused]] const Json *environment = nullptr) {
-#ifdef ETHCPP_BOGOTA
-    if (rules.bogota) {
-        // LEVM reads from a trie root. Materialize only pending private
-        // changes so the next transaction sees all nonce, fee and slot edits.
-        Json input;
-        if (call) {
-            input = *call;
-            input["gas"] = qty(tx.gas_limit);
-        }
-        auto [tree, changes] = trace_bogota_item(store, history, world.checkpoint(), h, rules.blob, raw,
-                                                 std::move(input), environment);
-        const auto used = u64(tree.at("gasUsed"));
-        auto result = parity_result(world, h, id, index, opts, changes, used, std::move(tree));
-        if (apply)
-            world.apply(changes);
-        return result;
-    }
-#endif
-    TraceExecution execution{.bogota = rules.bogota, .parity = &opts};
+Json observe_trace(World &world, History &history, const Header &h, const Rules &rules,
+                   const Transaction &tx, View raw, const Json *call, const ParityOptions &opts,
+                   bool apply, const Hash &id, size_t index, const Json *reference = nullptr) {
+    TraceExecution execution{.bogota = rules.bogota, .parity = &opts, .reference = reference};
     CallValidation validation(world, tx.sender);
     if (rules.bogota) {
         if (!raw.empty() && raw.front() == 6)
@@ -234,12 +206,52 @@ Json run_trace([[maybe_unused]] Store &store, World &world, History &history, co
     }
 }
 
+Json run_trace([[maybe_unused]] Store &store, World &world, History &history, const Header &h,
+               const Rules &rules, const Transaction &tx, View raw, const Json *call,
+               const ParityOptions &opts, bool apply, const Hash &id = {}, size_t index = 0,
+               [[maybe_unused]] const Json *environment = nullptr) {
+#ifdef ETHCPP_BOGOTA
+    if (rules.bogota) {
+        // LEVM reads from a trie root. Materialize only pending private
+        // changes so the next transaction sees all nonce, fee and slot edits.
+        Json input;
+        if (call) {
+            input = *call;
+            input["gas"] = qty(tx.gas_limit);
+        }
+        auto [tree, changes] = trace_bogota_item(store, history, world.checkpoint(), h, rules.blob, raw,
+                                                 std::move(input), environment);
+        // LEVM owns the call result and overlay. The C++ observer reads
+        // this exact pre-state before any writes and shares the request's
+        // clock and VM response budget. Charge the transaction only once.
+        Json observed;
+        if (opts.vm_trace) {
+            auto capture = opts;
+            capture.trace = false;
+            capture.remaining_gas = nullptr;
+            observed = observe_trace(world, history, h, rules, tx, raw, call, capture, false, id, index,
+                                     &tree);
+        }
+        const auto used = u64(tree.at("gasUsed"));
+        auto result = parity_result(world, h, id, index, opts, changes, used, std::move(tree));
+        if (opts.vm_trace) {
+            if (observed.at("stateDiff") != result.at("stateDiff"))
+                throw RpcError(-32000, "Bogota trace state mismatch");
+            result["vmTrace"] = std::move(observed.at("vmTrace"));
+        }
+        if (apply)
+            world.apply(changes);
+        return result;
+    }
+#endif
+    return observe_trace(world, history, h, rules, tx, raw, call, opts, apply, id, index);
+}
+
 void replay(Database &db, Block block, const std::optional<Hash> &wanted, const ParityOptions &opts,
             TracePage &out) {
     TraceBudget::check();
     auto &h = block.h;
     const auto rules = db.chain.at(h.timestamp);
-    validate_types(rules, opts);
     if (!block.txs.empty() && out.count) {
         if (h.number <= db.state_floor)
             throw RpcError(-32000, "parent state unavailable");
@@ -451,7 +463,6 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
             auto h = header;
             auto opts = trace_options(entry.at(1), vm_budget);
             auto &call = entry.at(0);
-            validate_types(rules, opts);
             Transaction tx{};
             bytes wire;
             if (raw) {

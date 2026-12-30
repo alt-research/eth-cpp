@@ -1,5 +1,4 @@
 #include "frame.hpp"
-#ifndef ETHCPP_BOGOTA
 
 namespace eth {
 namespace {
@@ -121,4 +120,3 @@ bool frame_sphincs(View key, View message, View signature) {
     return verify.signature.empty() && view(node) == key.substr(n);
 }
 } // namespace eth
-#endif
