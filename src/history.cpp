@@ -479,12 +479,19 @@ void HistorySpace::check() const {
         throw Missing("less than " + std::to_string(min_free_gib) + " GiB free on history volume");
 }
 
+void Database::set_history_cache(unsigned mib) {
+    // SQLite interprets negative cache sizes as KiB. Only the writer's
+    // connection is affected. Keep WAL commits, spills and sync policy intact.
+    require(write && mib >= 1 && mib <= 16384, "invalid history cache size");
+    sql(("PRAGMA main.cache_size=-" + std::to_string(mib * 1024)).c_str());
+}
+
 int import_history(int argc, char **argv) {
     std::string genesis, dir, path, source_dir;
     std::optional<std::string> checkpoint;
     std::optional<Hash> base;
     unsigned jobs = 1;
-    std::optional<unsigned> commit_interval;
+    std::optional<unsigned> commit_interval, cache_mib;
     std::optional<uint64_t> min_free_gib;
     bool status = false, audit = false, progress = false, state_audit = false, overlay = false;
     std::optional<int64_t> first, last, state_height;
@@ -550,7 +557,7 @@ int import_history(int argc, char **argv) {
             auto [ptr, ec] = std::from_chars(v.data(), end, n);
             require(!bound && ec == std::errc{} && ptr == end && n > 0, "invalid history audit bound");
             bound = n;
-        } else if (opt == "--jobs" || opt == "--commit-interval") {
+        } else if (opt == "--jobs" || opt == "--commit-interval" || opt == "--cache-mib") {
             std::string_view v = argv[i];
             const auto end = v.data() + v.size();
             unsigned n{};
@@ -559,6 +566,10 @@ int import_history(int argc, char **argv) {
             if (opt == "--jobs") {
                 require(valid && n <= 64, "invalid jobs");
                 jobs = n;
+            } else if (opt == "--cache-mib") {
+                require(!cache_mib, "duplicate --cache-mib");
+                require(valid && n <= 16384, "--cache-mib must be 1..16384");
+                cache_mib = n;
             } else {
                 require(!commit_interval, "duplicate --commit-interval");
                 require(valid && n <= 512, "commit interval must be 1..512");
@@ -568,6 +579,7 @@ int import_history(int argc, char **argv) {
             throw Invalid("unknown history option");
     }
     require(!path.empty() || !commit_interval, "--commit-interval requires --chain");
+    require(!path.empty() || !cache_mib, "--cache-mib requires --chain");
     require(!path.empty() || checkpoint || !min_free_gib,
             "--min-free-gib requires --chain, --export-checkpoint or --export-overlay");
     require(!path.empty() || !progress, "--progress requires --chain");
@@ -580,7 +592,8 @@ int import_history(int argc, char **argv) {
         "usage: eth-cpp history --genesis FILE --data DIR [--checkpoint-id HASH [--state-source DIR]] "
         "(--status | --audit-state N|latest | --audit [--from N] [--through N] [--jobs N] | "
         "--export-checkpoint DIR [--min-free-gib N] | --export-overlay DIR [--min-free-gib N] | "
-        "--chain FILE [--jobs N] [--commit-interval N] [--min-free-gib N] [--progress])");
+        "--chain FILE [--jobs N] [--commit-interval N] [--cache-mib N] [--min-free-gib N] "
+        "[--progress])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
     auto source = open_history_source(source_dir, dir + "/chain.sqlite", spec);
@@ -626,6 +639,8 @@ int import_history(int argc, char **argv) {
     space.check();
     Database db(space.database, false, Database::Layout::History);
     auto head = open_mainnet_sync(db, spec, base, source.get());
+    if (cache_mib)
+        db.set_history_cache(*cache_mib);
     const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
     return import_mainnet_blocks(
         db, head, [&](bytes &raw) { return read_block(in, raw); }, jobs, commit_interval.value_or(128),

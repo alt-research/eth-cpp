@@ -117,12 +117,14 @@ def check(client, tmp):
     sync(3, "--audit-from", "2", error="leave no gap")
     for value in ("0", "513"):
         sync(1, "--commit-interval", value, error="--commit-interval")
+    for value in ("0", "-1", "16385", "one"):
+        sync(1, "--cache-mib", value, error="--cache-mib")
     sync(1, "--min-free-gib", "1000000000", error="free on history volume")
     bad = tmp / "mainnet-00000-5ec1ffb8.era1"
     bad.write_bytes(b"damaged")
     sync(1, source=tmp, error="SHA-256 mismatch")
     assert not (db / "chain.sqlite").exists()
-    first, = sync(127, "--commit-interval", "512", "--audit-from", "1")
+    first, = sync(127, "--commit-interval", "512", "--cache-mib", "128", "--audit-from", "1")
     assert first["first"] == 1 and first["number"] == first["imported"] == 127
     assert first["audit"]["first"] == 1 and first["audit"]["blocks"] == 127
     assert first["audit"]["seals"] == 127 + first["ommers"]

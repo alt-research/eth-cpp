@@ -130,6 +130,8 @@ def sync(args):
     checkpoints = ere_manifest(args.ere_manifest, args.through)
     cutover = min(checkpoints) * SPAN if checkpoints else TERMINAL + 1
     interval = [] if args.commit_interval is None else ["--commit-interval", str(args.commit_interval)]
+    if args.cache_mib is not None:
+        interval.extend(["--cache-mib", str(args.cache_mib)])
     if args.min_free_gib:
         interval.extend(["--min-free-gib", str(args.min_free_gib)])
     if args.progress:
@@ -289,6 +291,7 @@ def parse_args():
     p.add_argument("--batch-eras", type=int, default=1, help="combine up to 16 eras per import")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--commit-interval", type=int, help="maximum new blocks per durable commit (1..512)")
+    p.add_argument("--cache-mib", type=int, help="SQLite writer page cache target in MiB (1..16384, default 64)")
     p.add_argument("--progress", action="store_true", help="log each durable commit as JSON to stderr")
     p.add_argument("--min-free-gib", type=int, default=20,
                    help="check space before each stage and each durable block group")
@@ -312,6 +315,8 @@ def parse_args():
         p.error("use 1..16 eras and 1..64 jobs")
     if args.commit_interval is not None and not 1 <= args.commit_interval <= 512:
         p.error("--commit-interval must be in 1..512")
+    if args.cache_mib is not None and not 1 <= args.cache_mib <= 16384:
+        p.error("--cache-mib must be in 1..16384")
     if args.min_free_gib < 0 or args.max_seconds < 0:
         p.error("negative disk or time limit")
     return args

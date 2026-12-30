@@ -105,6 +105,10 @@ def test(client, work, legacy=False):
         run(rows[0], 'commit interval must be 1..512', data=bad, extra=('--commit-interval', value))
     run(rows[0], 'missing history option value', data=bad, extra=('--commit-interval',))
     run(rows[0], 'duplicate --commit-interval', data=bad, extra=('--commit-interval', '1') * 2)
+    for value in ('', '0', '-1', '1x', '16385', '4294967296'):
+        run(rows[0], '--cache-mib must be 1..16384', data=bad, extra=('--cache-mib', value))
+    run(rows[0], 'missing history option value', data=bad, extra=('--cache-mib',))
+    run(rows[0], 'duplicate --cache-mib', data=bad, extra=('--cache-mib', '1') * 2)
     run(rows[0], 'duplicate --progress', data=bad, extra=('--progress',) * 2)
     for value in ('-1', '1.5', '1g', '', '18446744073709551616'):
         run(rows[0], 'invalid --min-free-gib', data=bad, extra=('--min-free-gib', value))
@@ -145,7 +149,7 @@ def test(client, work, legacy=False):
         assert row.endswith(b'\xc0\xc0')
         return row[:-3] + bytes([row[-3] ^ 1]) + row[-2:]
     run(rows[0]+corrupt_nonce(rows[1]), 'Ethash seal')
-    first = run(rows[0], jobs=1, extra=('--min-free-gib', '0'))
+    first = run(rows[0], jobs=1, extra=('--min-free-gib', '0', '--cache-mib', '16384'))
     assert first['number'] == first['imported'] == 1
     no_commits = []
     run(rows[1], space_error, extra=limit, progress=no_commits)
@@ -256,6 +260,7 @@ def test(client, work, legacy=False):
     audit('--status', error='usage')
     audit('--chain', segment, error='usage')
     audit('--commit-interval', '1', error='requires --chain')
+    audit('--cache-mib', '128', error='requires --chain')
     audit('--min-free-gib', '0', error='requires --chain')
     run(rows[0], 'audit bounds require --audit', extra=('--through', '1'))
 
@@ -399,7 +404,7 @@ def test(client, work, legacy=False):
         # Existing blocks consume no slots. Seven complete groups of 17
         # survive a bad seal in the eighth, even with asynchronous lookahead.
         alternate = work / 'interval'
-        run(rows[0], jobs=1, data=alternate, extra=('--commit-interval', '1'))
+        run(rows[0], jobs=1, data=alternate, extra=('--commit-interval', '1', '--cache-mib', '1'))
         run(rows[0] + invalid_next, 'Ethash seal', data=alternate, extra=('--commit-interval', '17'))
         tip = json.loads(subprocess.check_output([*status[:-1], alternate]))
         assert tip['number'] == 1 + 7 * 17, tip

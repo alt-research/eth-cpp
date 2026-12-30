@@ -114,6 +114,7 @@ class Database {
     void install_history_base(Database &source, const Header &head, const Hash &checkpoint,
                               bool overlay);
     void use_history_source(Database &source, const Header &anchor);
+    void set_history_cache(unsigned mib);
     Store state();
     class RpcReads {
         Database *owner = nullptr;

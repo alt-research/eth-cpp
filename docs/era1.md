@@ -125,11 +125,19 @@ limit bounds child processes, so a timeout may interrupt an import. SQLite
 keeps committed batches. Each batch publishes the blocks and canonical
 index together with full synchronization enabled. For a regular file and
 multiple workers, one batch of PoW checks can overlap execution. The
-importer requests a 64 MiB page cache and triggers a WAL checkpoint at
+importer defaults to a 64 MiB page cache and triggers a WAL checkpoint at
 131,072 pages. On a database with 4 KiB pages that is about 512 MiB. Leave
 room for the last batch to exceed that threshold. The [checkpoint tests](benchmark-history.md#checkpoint-interval)
 measure the additional disk usage and the effect on import time. Keep the
 data directory on a filesystem supporting SQLite locking.
+
+On a machine with spare RAM, `--cache-mib 512` gives the SQLite writer
+more room to reuse dirty index pages within a group. Both
+`eth-cpp history --chain` and `tools/history_sync.py` accept 1 through
+16,384 MiB. The setting is a target for that connection's page cache.
+Allow additional memory for execution, seal checks and the filesystem.
+The setting lasts for the current run and leaves the commit interval,
+durability and free-space checks unchanged.
 
 Read-only history connections ask SQLite to map up to 512 MiB of the
 file and use a 64 MiB page cache for unmapped reads. A build that disables
