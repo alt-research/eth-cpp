@@ -133,6 +133,14 @@ Each timed out at head zero after a minute. The same three GraphQL
 differences remained. See `dockerHiveRangesRetest` in the
 [results file](conformance.json).
 
+On December 30 the [e11c794 run](https://github.com/jiayaoqijia/eth-cpp/commit/e11c7942182effa577fe065ca60a28d6974f0053)
+passed 972/978 entries including setup and 954/960 without it. All 20
+eth-cpp sync pairings, 383 Engine entries and 471 RPC entries passed.
+Ethrex timed out syncing from Nethermind in full mode. Geth and
+Nethermind timed out syncing from Besu in Snap mode. Each stayed at
+head zero for one minute. The same three GraphQL differences remained.
+See `dockerHiveRecoveryRetest` in the [results file](conformance.json).
+
 ## Engine reruns
 
 The December 29 Linux rerun at [682bbed](https://github.com/jiayaoqijia/eth-cpp/commit/682bbed49740d8890ca64340ccb26150b6051023)
