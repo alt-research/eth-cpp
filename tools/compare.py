@@ -59,27 +59,37 @@ def main():
     p.add_argument("--batch", action="store_true")
     p.add_argument("--cpus", help="Linux CPU affinity, e.g. 2,3,4,5")
     p.add_argument("--reference-name", default="eth-rattle", choices=["eth-rattle", "geth", "ethrex", "previous"])
-    p.add_argument("--shard-reference", action="store_true",
-                   help="For batch comparisons use one reference process per CPU")
+    partition = p.add_mutually_exclusive_group()
+    partition.add_argument("--shard-reference", action="store_true",
+                           help="For batch comparisons use one reference process per CPU")
+    partition.add_argument("--shard-both", action="store_true",
+                           help="Give both clients identical size-balanced shards, one process per CPU")
     args = p.parse_args()
     cpus = args.cpus.split(",") if args.cpus else []
-    if cpus:
-        os.sched_setaffinity(0, set(map(int, cpus)))
-    if args.rounds < 1 or any(not f.endswith(".json") for f in args.files):
-        p.error("need positive rounds and uncompressed .json files")
-    if args.shard_reference and (not args.batch or len(cpus) != args.jobs or len(cpus) > len(args.files)):
+    if args.rounds < 1 or not 1 <= args.jobs <= 64 or any(not f.endswith(".json") for f in args.files):
+        p.error("need positive rounds, 1–64 jobs and uncompressed .json files")
+    if cpus and (not all(c.isdecimal() for c in cpus) or len(set(map(int, cpus))) != len(cpus)):
+        p.error("expected distinct CPU numbers")
+    sharded = args.shard_reference or args.shard_both
+    if sharded and (not args.batch or len(cpus) != args.jobs or len(cpus) > len(args.files)):
         p.error("sharding needs --batch with one CPU per job and at least one file per job")
     ref = args.reference_name
     if ref == "previous" and args.shard_reference:
         p.error("both C++ clients already use the same batch scheduler")
-    flags = ["replay", "--jobs", str(args.jobs)] + (["--batch"] if args.batch else [])
+    if cpus:
+        os.sched_setaffinity(0, set(map(int, cpus)))
+        if os.sched_getaffinity(0) != set(map(int, cpus)):
+            p.error("requested CPUs are unavailable")
+    flags = ["replay", "--jobs", str(1 if args.shard_both else args.jobs)]
+    if args.batch and not args.shard_both:
+        flags.append("--batch")
     commands = {"eth-cpp": [args.client] + flags,
                 ref: [args.reference] + (flags if ref == "previous" else [])}
     times = {k: [] for k in commands}
     expected = None
     for i in range(args.rounds + 1):
         for name in (list(commands) if i % 2 else list(reversed(commands))):
-            shards = cpus if name == ref and args.shard_reference else []
+            shards = cpus if args.shard_both or (name == ref and sharded) else []
             seconds, rows = run(commands[name], args.files, shards)
             if expected is None:
                 expected = rows
@@ -91,7 +101,9 @@ def main():
     medians = {k: statistics.median(v) for k, v in times.items()}
     print(json.dumps(dict(first=expected[0][0], last=expected[-1][0], count=len(expected), gas=gas,
         jobs=args.jobs, batch=args.batch, cpus=args.cpus, rounds=args.rounds, seconds=times,
-        sharded_reference=args.shard_reference, reference_assignment=("size" if args.shard_reference else "client" if ref == "previous" else "ordered"),
+        sharded_reference=sharded, sharded_client=args.shard_both,
+        reference_assignment=("size" if sharded else "client" if ref == "previous" else "ordered"),
+        outputs_sha256=hashlib.sha256("".join(" ".join(row) + "\n" for row in expected).encode()).hexdigest(),
         inputs_sha256=hashlib.sha256(b"".join(hashlib.sha256(Path(f).read_bytes()).digest() for f in args.files)).hexdigest(),
         binary_sha256={k: hashlib.sha256(Path(v[0]).read_bytes()).hexdigest() for k, v in commands.items()},
         median_mgas_s={k: gas / 1e6 / v for k, v in medians.items()},
