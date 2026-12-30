@@ -320,22 +320,31 @@ static Json run_stateless(const Json &params, unsigned version, const Chain &cha
 }
 
 Json Node::submit(const Json &params, unsigned version, std::string *raw_witness) {
+    // Paris newPayloadV1 step 6 names a failed header hash separately.
+    // Shanghai V2 uses INVALID even when it carries the same V1 structure.
+    // Geth's WithWitness extension also uses INVALID for this failure.
+    const bool paris_status = version == 1 && !raw_witness;
     version = payload_arguments(params, version, db.chain, legacy_engine);
     std::optional<std::vector<bytes>> listed;
     if (version == 6)
         listed = read_inclusions(params.at(4), legacy_engine);
+    // A bad envelope can name an otherwise valid block. Only cache
+    // invalidity after the hash and the committed inputs are bound.
+    auto invalid_envelope = [&](std::string_view name, const Invalid &e) {
+        auto error = status(name, nullptr, e.what());
+        if (listed)
+            error["inclusionListSatisfied"] = nullptr;
+        return error;
+    };
     std::unique_ptr<EnginePayload> decoded;
     try {
         decoded = std::make_unique<EnginePayload>(params, db.chain, version);
     } catch (const PayloadFormatError &e) {
         throw RpcError(-32602, e.what());
+    } catch (const PayloadHashMismatch &e) {
+        return invalid_envelope(paris_status ? "INVALID_BLOCK_HASH" : "INVALID", e);
     } catch (const Invalid &e) {
-        // A bad envelope can name an otherwise valid block. Only cache
-        // invalidity after the hash and the committed inputs are bound.
-        auto error = status("INVALID", nullptr, e.what());
-        if (listed)
-            error["inclusionListSatisfied"] = nullptr;
-        return error;
+        return invalid_envelope("INVALID", e);
     }
     const auto *access_list = version >= 5 ? &params.at(0).at("blockAccessList") : nullptr;
     auto result = process_payload(*decoded, listed, raw_witness, access_list);

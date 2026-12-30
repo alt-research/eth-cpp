@@ -779,6 +779,20 @@ def check_engine_transitions(directory):
         assert rpc(get2, pid) == dict(executionPayload=paris,
                                       blockValue=hex((2_000_000_000 - 875_000_000) * 21000))
         rpc("engine_newPayloadV1", dict(paris, blockHash="0xzz"), error=-32602)
+        # The same pre-Shanghai envelope gets a different hash-mismatch
+        # status depending on the requested method. Even the known parent
+        # hash must be checked, and a missing parent cannot defer this check.
+        new1 = "engine_newPayloadV1"
+        bad_hash = dict(status="INVALID_BLOCK_HASH", latestValidHash=None,
+                        validationError="payload hash mismatch")
+        invalid = dict(bad_hash, status="INVALID")
+        for bad in (dict(paris, blockHash=origin), dict(paris, parentHash=ZERO)):
+            assert rpc(new1, bad) == bad_hash
+            assert rpc(new2, bad) == invalid
+            assert rpc("engine_newPayloadWithWitnessV1", bad) == invalid
+        assert rpc(new1, dict(paris, transactions=["0x"])) == dict(invalid, validationError="empty tx")
+        assert rpc("debug_getBadBlocks") == []
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == origin
         error = rpc(new2, dict(paris, withdrawals=[]), error=-32602)
         assert error["message"] == "Invalid withdrawals"
         assert rpc(new2, dict(paris, withdrawals=None))["status"] == "VALID"
@@ -787,7 +801,12 @@ def check_engine_transitions(directory):
         for v in (1, 2):
             method = f"engine_executeStatelessPayloadV{v}"
             assert rpc(method, template, witness) == stateless_result(paris)
-        assert rpc("engine_newPayloadV1", template)["status"] == "INVALID"
+        # A valid payload is already stored under this hash. A template
+        # with omitted commitments must neither reuse nor poison that entry.
+        assert rpc(new1, template) == bad_hash
+        assert rpc(new2, template) == invalid
+        assert rpc(new1, paris) == dict(status="VALID", latestValidHash=paris["blockHash"],
+                                        validationError=None)
         parent = fc(paris["blockHash"])
         attrs["timestamp"] = "0x18"
         rpc(fcu2, parent, attrs, error=-38003)

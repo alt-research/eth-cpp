@@ -82,7 +82,9 @@ def controls(call, request):
     good = payload["blockHash"]
     bad = payload["blockHash"] = f"0x{int(good, 16) ^ 1:064x}"
     response = call(altered)["result"]
-    if (response["status"] != "INVALID" or response["latestValidHash"] is not None
+    # Besu's V2 overrides the Paris hash-mismatch status even for a V1 payload.
+    expected = "INVALID_BLOCK_HASH" if request["method"] == "engine_newPayloadV1" else "INVALID"
+    if (response["status"] != expected or response["latestValidHash"] is not None
             or block(call, bad) is not None):
         raise ValueError(f"altered payload hash accepted or stored at {bad}")
     stored = block(call, good)
