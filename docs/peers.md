@@ -222,6 +222,16 @@ the head at 10,239, safe and finalized checkpoints matched full
 execution. All 101 access lists and 64 receipt lists matched byte
 for byte.
 
+On `4f74fd3`, the [native macOS replica](orbit-snap-10370.json) staged
+up to 16,384 verified objects per transaction, targeting 4 MiB of
+values. It skipped identical writes on resume. The test used
+`--advance 5 --restart-every 2`. The download stopped at 10,365, 10,367
+and 10,369 before the replica installed pivot 10,306 and executed
+18,953 transactions in the next 64 blocks. After an offline restart,
+the head at 10,370, safe and finalized checkpoints matched full
+execution. All 101 access lists and 64 receipt lists matched byte
+for byte.
+
 ## Reorgs below the Snap pivot
 
 The running peer sync service can recover a fork whose branch joins the canonical chain below the installed pivot. It requires complete post-Merge body history from genesis and no prior pruning. The branch must respect the previous finalized checkpoint.
