@@ -33,6 +33,15 @@ Native Release builds passed CTest on arm64 macOS and x86-64 Linux. AddressSanit
 
 ## Chain data
 
+At [247f66b](mainnet-retained-247f66b.json), both Linux builds reused
+the existing 620 mainnet files from the [pinned eth-rattle manifest](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/docs/mainnet-blocks.csv).
+Each verified 154,702 transactions and 18,900,208,822 gas. The extra
+file at block 21,304,397 is outside that manifest. Both builds returned
+failure on that input. A supplied branch refers to a missing trie node.
+The report records the compressed file digest, branch bytes and missing
+hash. The [ten recent finalized blocks](stateless.md#replaying-eth-rattle-witnesses)
+use a separate input set.
+
 | Input | Verified | Invalid | Unchecked |
 | --- | ---: | ---: | ---: |
 | Mainnet 26,664,172–26,664,771 and historical samples | 620 | 0 | 1 |

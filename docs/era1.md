@@ -335,6 +335,23 @@ reached 11,303,358 transactions and 200,467 ommers.
 Both the 4,542,603,264-byte overlay and its required state source live
 on tmpfs. The persistent database still ends at 2,429,823.
 
+### Resuming from the transferred overlay
+
+On a second Linux VM, the [continuation](mainnet-overlay-2433023.json)
+reused that overlay, its portable base and the same Era1 file.
+The receiving VM checked the SHA-256 digests of both databases,
+reopened the pinned checkpoint and repeated the previous 2,304-block
+audit and full state traversal before writing.
+
+The client then executed the remaining 896 blocks of epoch 296 in
+seven commits through **2,433,023**. The reopened range matched
+the bytes of a fresh Era1 export and covered 4,391 transactions,
+132 ommers and 1,028 seal checks. The state traversal found 13,644,678
+accounts, 1,813,362 storage slots and 119,801 code references. Totals
+since genesis reached 11,307,749 transactions and 200,599 ommers.
+The 5,493,735,424-byte overlay at this point still required its
+portable base. The receiving VM used temporary storage.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
