@@ -124,6 +124,15 @@ Json withdrawals(const Header &h) {
                      {"amount", qty(w.amount_in_gwei)}});
     return a;
 }
+// Execution produces EIP-7685 groups in type order. Empty groups are
+// excluded from both the header commitment and the Engine wire format.
+Json raw_execution_requests(const Result &result) {
+    auto requests = Json::array();
+    for (const auto &group : result.requests)
+        if (!group.data().empty())
+            requests.push_back(hex_data(group.raw_data));
+    return requests;
+}
 Json payload(const Block &b, const Result &r) {
     const auto &h = b.h;
     Json p = {{"parentHash", hex_data(h.parent_hash)},
@@ -157,13 +166,8 @@ Json payload(const Block &b, const Result &r) {
             {"commitments", Json::array()}, {"proofs", Json::array()}, {"blobs", Json::array()}};
         out["shouldOverrideBuilder"] = false;
     }
-    if (h.rev >= R::PRAGUE) {
-        auto req = Json::array();
-        for (auto &q : r.requests)
-            if (!q.data().empty())
-                req.push_back(hex_data(q.raw_data));
-        out["executionRequests"] = std::move(req);
-    }
+    if (h.rev >= R::PRAGUE)
+        out["executionRequests"] = raw_execution_requests(r);
     return out;
 }
 } // namespace
@@ -1490,6 +1494,44 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
     if (method == "eth_blockNumber") {
         require(params.empty(), "no parameters expected");
         return qty(db.header(db.tag("latest")).number);
+    }
+    if (method == "debug_getRawExecutionRequests") {
+        Hash id;
+        try {
+            require(params.size() == 1, "expected one block");
+            // Besu resolves pending to the last mined block for this method.
+            id = params[0] == "pending" ? db.tag("latest") : resolve_tag(params[0]);
+        } catch (const Invalid &) {
+            throw RpcError(-32602, "Invalid block param (block not found)");
+        }
+        if (!db.has(id)) {
+            if (params[0] == "safe" || params[0] == "finalized")
+                throw RpcError(-39001, "Unknown block");
+            return nullptr;
+        }
+        if (!db.body_available(id))
+            throw RpcError(-32000, "Block not found");
+        const auto header = db.header(id);
+        if (header.rev < R::PRAGUE)
+            return nullptr;
+        if (header.number == 0)
+            return Json::array();
+        if (!db.has(header.parent_hash))
+            throw RpcError(-32000, "Block not found");
+        const auto parent = db.header(header.parent_hash);
+        require_retained_state(parent, PrunedState::HistoryUnavailable);
+        // Only the hash is persisted. Replay in a disposable store against
+        // this branch's parent, checking the requests hash and all other roots.
+        try {
+            auto block = db.block(id);
+            require(block.h.hash == id && block.h.parent_hash == parent.hash,
+                    "incorrect stored block hash");
+            auto history = db.history(parent);
+            auto store = db.state();
+            return raw_execution_requests(execute(store, history, parent, block, db.chain, jobs));
+        } catch (const Invalid &e) {
+            throw Missing(e.what());
+        }
     }
     if (method == "debug_getRawTransaction") {
         require(params.size() == 1, "need a transaction hash");

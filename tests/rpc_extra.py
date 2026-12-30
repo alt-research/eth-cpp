@@ -307,6 +307,7 @@ def fee_forks(directory):
     g["config"] = dict(extended_genesis()["config"], pragueTime=12)
     g["excessBlobGas"] = hex(64 * 131072)
     with start(directory, genesis=g) as rpc:
+        assert rpc("debug_getRawExecutionRequests", "latest") is None
         before = rpc("eth_feeHistory", "0x1", "latest", [])
         assert before["baseFeePerBlobGas"] == ["0xc", "0xa"]
         assert rpc("eth_blobBaseFee") == "0xa"
@@ -319,6 +320,8 @@ def fee_forks(directory):
         assert block["excessBlobGas"] == hex(58 * 131072)
         assert rpc("engine_newPayloadV4", block, [], ZERO, result["executionRequests"])["status"] == "VALID"
         rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        assert rpc("debug_getRawExecutionRequests", "latest") == result["executionRequests"] == []
+        assert rpc("debug_getRawExecutionRequests", head) is None
         assert rpc("eth_feeHistory", "0x1", "0x0", []) == before
         after = rpc("eth_feeHistory", "0x2", "latest", [])
         assert after["baseFeePerBlobGas"] == ["0xc", "0x4", "0x3"]
@@ -1594,7 +1597,8 @@ def amsterdam(directory):
         assert db.execute("UPDATE kv SET v=x'c0' WHERE k=?", (b"b" + block_id,)).rowcount == 1
     with start(directory, genesis=g, keep_alive=True) as rpc:
         for method in ("eth_getBlockAccessList", "debug_getRawBlockAccessList",
-                       "eth_getBlockAccessListByBlockHash", "eth_getBlockAccessListRaw"):
+                       "eth_getBlockAccessListByBlockHash", "eth_getBlockAccessListRaw",
+                       "debug_getRawExecutionRequests"):
             rpc(method, block["blockHash"], error=-32603)
         rpc("eth_getBlockAccessListByBlockNumber", "latest", error=-32603)
     print("Missing and stale block access lists recovered without persisting execution writes")
@@ -1813,6 +1817,8 @@ def websocket_checks(directory):
             assert clients[0]("debug_unsubscribe", "0x1")["error"]["code"] == -32601
             assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
+            method = "debug_getRawExecutionRequests"
+            assert clients[0](method, "latest")["result"] == engine(method, "latest")
             for method in ("txpool_besuStatistics", "txpool_besuTransactions",
                            "txpool_besuPendingTransactions"):
                 assert clients[0](method)["result"] == engine(method)

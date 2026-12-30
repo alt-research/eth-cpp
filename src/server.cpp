@@ -355,7 +355,8 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             method != "admin_nodeInfo" && method != "debug_getRawHeader" &&
             method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&
             method != "debug_getRawTransaction" && method != "debug_getRawTransactions" &&
-            method != "debug_getRawBlockAccessList" && method != "debug_getBadBlocks" &&
+            method != "debug_getRawBlockAccessList" && method != "debug_getRawExecutionRequests" &&
+            method != "debug_getBadBlocks" &&
             method != "debug_executionWitness" && method != "debug_executionWitnessByBlockHash" &&
             !method.starts_with("eth_") && !method.starts_with("net_") &&
             !method.starts_with("web3_") && !method.starts_with("txpool_") &&

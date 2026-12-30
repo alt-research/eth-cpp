@@ -208,6 +208,13 @@ def check_request_contracts(folder):
         assert system["WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS"] == withdrawal
         assert system["CONSOLIDATION_REQUEST_PREDEPLOY_ADDRESS"] == consolidation
         head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        # Besu DebugGetRawExecutionRequestsTest distinguishes Prague genesis
+        # from an unknown block and requires canonical nonempty request groups.
+        raw = "debug_getRawExecutionRequests"
+        assert rpc(raw, "earliest") == [] and rpc(raw, head) == []
+        assert rpc(raw, ZERO) is None and rpc(raw, "0x1") is None
+        for args in ((), ("0x00",), ("latest", False), ({"blockNumber": "0x0", "blockHash": head},)):
+            rpc(raw, *args, error=-32602)
         plan = {"blockStateCalls": [{"calls": [{"from": SENDER, "to": LOG_CONTRACT}]}]}
         simulated, = rpc("eth_simulateV1", plan, "latest")
         assert simulated["requestsHash"] == "0x" + commitment.hexdigest()
@@ -233,14 +240,30 @@ def check_request_contracts(folder):
         assert wrong["status"] == "INVALID" and wrong["latestValidHash"] is None
         assert rpc("eth_getBlockByHash", block["blockHash"], False) is None
         assert rpc("engine_newPayloadV4", block, [], ZERO, expected)["status"] == "VALID"
+        canonical = dict(blockHash=block["blockHash"], requireCanonical=True)
+        assert rpc(raw, block["blockHash"]) == expected
+        rpc(raw, canonical, error=-32000)
+        assert rpc(raw, "pending") == [] and rpc("eth_blockNumber") == "0x0"
+        assert rpc("eth_getStorageAt", withdrawal, "0x0", "latest") == ZERO
         rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
         header = rpc("eth_getBlockByHash", block["blockHash"], False)
         assert header["requestsHash"] == simulated["requestsHash"]
+        for selector in ("latest", "pending", "0x1", {"blockNumber": "0x1"}, canonical):
+            assert rpc(raw, selector) == expected
         receipt = rpc("eth_getTransactionReceipt", tx)
         assert receipt["logs"][0]["address"] == LOG_CONTRACT
         assert receipt["logsBloom"] == header["logsBloom"] == simulated["logsBloom"]
         for account in (withdrawal, consolidation):
             assert rpc("eth_getStorageAt", account, "0x0", "latest") == "0x" + word(int(account, 16)).hex()
+    # Replay must survive the loss of all in-memory proposal handles and
+    # must respect the parent-state retention boundary after pruning.
+    with start(folder, genesis=genesis, extra=["--retain-states", "1"]) as rpc:
+        tip = block["blockHash"]
+        rpc("engine_forkchoiceUpdatedV3", fc(tip, tip), None)
+        assert rpc(raw, "finalized") == expected
+        assert rpc("admin_prune")["oldestBlock"] == "0x1"
+        assert rpc(raw, "earliest") == []
+        rpc(raw, tip, error=4444)
 
 
 def check_transition_configuration(directory):
