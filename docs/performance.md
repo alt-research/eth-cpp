@@ -907,6 +907,62 @@ block with short, incorrect, overlong and corrected hash lists. It compares
 the resulting witness with one from a fresh single-worker node and checks
 stateless execution against the original roots.
 
+## Warm RPC latency against Geth
+
+On a shared Apple M3 Pro, [C++ 94dccdfa](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
+had lower median paired latency on 14 of 19 workloads. [Geth 3c308e7c](https://github.com/ethereum/go-ethereum/commit/3c308e7c515e72f6494fba4326a60fa1e440f7c5)
+responded faster on proofs, storage reads, code, transactions by hash and
+individual receipts. The [full results](geth-rpc.json) include the means
+from every round. Small differences can reflect background load.
+
+| Workload | C++ µs | Geth µs | Paired Geth / C++ | Rounds with lower C++ latency |
+| --- | ---: | ---: | ---: | ---: |
+| Logs, 600 blocks and 54 hits | 758.7 | 969.0 | 1.284 | 72/72 |
+| Logs, 32 selective queries with 2 hits | 99.6 | 114.6 | 1.153 | 72/72 |
+| Fee history, 64 blocks with rewards | 116.5 | 144.5 | 1.204 | 72/72 |
+| Contract call reading block context | 101.7 | 103.8 | 1.030 | 65/72 |
+| Transaction by hash | 100.9 | 90.5 | 0.904 | 11/72 |
+| Transaction receipt | 107.5 | 101.4 | 0.947 | 10/72 |
+| Storage read | 104.6 | 92.1 | 0.890 | 15/72 |
+| Proof for four storage keys | 179.3 | 162.5 | 0.871 | 3/72 |
+
+The [harness](../tools/geth_rpc_bench.py) initialized fresh databases
+six times and loaded Geth's 600-block, 612-transaction synthetic chain
+through the Engine API. Both clients accepted every payload and agreed
+on the canonical hash and roots. Startup order was C++, Geth, Geth,
+C++, C++, Geth. Geth used its default cache. C++ used two jobs and Geth
+used `GOMAXPROCS=2`.
+
+Each run warmed both clients and timed 12 rounds of 96 serial requests
+per workload, alternating client order for each pair. All 131,328 timed
+responses per client matched after JSON decoding. No timed connection
+reopened. The timer covers the Python HTTP request through receipt of
+the body on a persistent loopback connection. JSON encoding, decoding,
+validation and chain setup are outside the timer. The latency columns
+give independent medians of round means. The ratio column takes the
+median after dividing paired round means. These samples describe warm
+local latency on this chain. They do not measure concurrent throughput
+or mainnet performance.
+
+A separate contract gas estimate differed. C++ returned 15,125 and
+Geth returned 15,285. Both allowances produced the same call result on
+both clients. The harness reports that difference and excludes this
+request from timing. The matched transfer estimate is included.
+
+To repeat the six runs, use a portable Release build of the C++ revision
+above with `-DBOGOTA=OFF -DNATIVE=OFF` and the pinned Geth checkout.
+The recorded build used Go 1.27.4.
+
+```sh
+geth="$PWD/.cache/geth-rpc-bench"
+(cd .cache/refs/go-ethereum && GOMAXPROCS=2 go build -mod=readonly -p 2 -o "$geth" ./cmd/geth)
+for n in 1 2 3 4 5 6; do
+    set --
+    case "$n" in 2|3|6) set -- --geth-first ;; esac
+    python3 tools/geth_rpc_bench.py build-portable/eth-cpp "$geth" "$@" > ".cache/rpc-$n.json"
+done
+```
+
 ## Transaction and receipt lookups
 
 [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/blockchain_reader.go#L222-L277)
