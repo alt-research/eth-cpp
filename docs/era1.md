@@ -107,6 +107,20 @@ audit. Creating the overlay, the separate closing audit and an initial
 warm-up pair were outside the comparison. This test used a local Era1
 archive and did not measure peer downloads or a full state walk.
 
+On the same range, [four more alternating pairs](history-windows-2048.json)
+compared one 2,048-block window with two 1,024-block windows. One window
+took 10.17–10.26 seconds versus 12.92–13.00 seconds for two. Median
+throughput improved by **1.27×** with the same 16 durable commits,
+13,715 transactions and 2,197 seal checks. Both runs in every pair
+reproduced the same closing audit. The comparison used eight jobs on
+16 pinned CPU cores and excluded the initial warm-up pair.
+
+A separate [full epoch 306 replay](history-full-2048.json) used four
+2,048-block windows and 64 commits. The import and window checks took
+35.86 seconds. Outside that timing, a fresh Era1 export matched all
+8,192 blocks, and the reopened state walk reproduced the
+[original account and storage counts](mainnet-overlay-2514943.json).
+
 The driver keeps one era in memory, capped at
 128 MiB of RLP plus offsets. It only uses the output after the converter
 has completed all checks and exited successfully. Larger conversions use
@@ -517,7 +531,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next ten archives added 81,920 blocks. Each audit checked the stored
+The next eleven archives added 90,112 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -532,15 +546,16 @@ range against a fresh Era1 export, then walked the reopened state.
 | 314 | [2,580,479](mainnet-overlay-2580479.json) | 50,734 | 590 | 8,782 |
 | 315 | [2,588,671](mainnet-overlay-2588671.json) | 54,000 | 581 | 8,773 |
 | 316 | [2,596,863](mainnet-overlay-2596863.json) | 56,755 | 550 | 8,742 |
+| 317 | [2,605,055](mainnet-overlay-2605055.json) | 54,563 | 529 | 8,721 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
 partial tip at 2,576,127 before advancing. The overlay still depends on
 the portable checkpoint at 2,506,751.
 
-At block **2,596,863** the replay had checked 12,446,592 transactions
-and 214,738 ommers since genesis. The state walk counted 19,828,490
-accounts and 1,872,511 storage slots.
+At block **2,605,055** the replay had checked 12,501,155 transactions
+and 215,267 ommers since genesis. The state walk counted 19,831,244
+accounts and 1,877,143 storage slots.
 
 ## Audit a stored mainnet range
 
