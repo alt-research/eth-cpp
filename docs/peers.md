@@ -201,6 +201,19 @@ excluded from the successful counts. The [live check](../tests/orbit_live_snap.p
 now reports early publication instead of polling for the removed files
 until timeout. Use a fresh head when exercising this path.
 
+At head 10,116, a separate run on `f469515` reached both planned
+interruptions at 10,114 and 10,115. After a peer reconnect the local
+`eth_blockNumber` request timed out. That attempt has no verified
+pivot or receipt result. The cause of the timeout remains open.
+
+A [fresh macOS LEVM run](orbit-snap-10180.json) on `cd710de` interrupted
+the replica at targets 10,178 and 10,179 with `--advance 2 --restart-every 1`.
+After recovering its staged state, the replica installed pivot 10,116
+and executed 64 blocks through 10,180, covering 19,288 transactions.
+The offline restart verified the head, safe and finalized checkpoints.
+All 98 block access lists and 64 receipt lists matched the full node
+byte for byte.
+
 ## Reorgs below the Snap pivot
 
 The running peer sync service can recover a fork whose branch joins the canonical chain below the installed pivot. It requires complete post-Merge body history from genesis and no prior pruning. The branch must respect the previous finalized checkpoint.
