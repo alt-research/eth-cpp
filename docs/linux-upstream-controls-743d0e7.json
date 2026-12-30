@@ -1,0 +1,623 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Linux x86-64",
+  "erigonControlSHA256": "ba9c4259b749c81a8ac4cd525aa134b094c95497f08bc022e2ea8295b9d86e04",
+  "besuControlSHA256": "ac725473c709ec6549bd57be68e94c7972a2be66bd48e4a8f5354c5c83c57be9",
+  "originalVectorResultSHA256": "0db027a810850ef9044d2c88169f2dd253f0290215d628a32e2cae53e923938d",
+  "elVectorsAdapter": "e85f0898741997d20cfa201e02a3273d21434425",
+  "elVectorsClient": "27fb73fac13a8eebc8e0f060475cb3e4739356ca",
+  "besuClient": "743d0e79718dc014cf0a59c2837723937be4e3e0",
+  "builds": {
+    "native": {
+      "elVectorsSHA256": "8c1407451469c130bee35986478cd4bb6543593f0f918a178a2ac89000a9a6f7",
+      "erigonResultSHA256": "4eb2a66881c7ec382b276744de2edd35ce77da389c013990040e3438827a5161",
+      "clientSHA256": "b3faf7d431cda9bc4a35c36548c0e4baa0b2a76a14f70eafde8049cc8e506bc0",
+      "besuResultSHA256": "b2f07af3185b10ec68fe8af8f43b6b6717c99ae8fdddc0211e70546e9776612e"
+    },
+    "levm": {
+      "elVectorsSHA256": "d4488291dbf8ad3c4b5a152984001e0cb73ea78a9dcdc3915268be088e059855",
+      "erigonResultSHA256": "b733373491ef4cce34e74ab4b86d74886e31f2118de26b3d31166f6730e7f6dc",
+      "clientSHA256": "f6a834bf62611787f105a5e740754dabd282c0bb220f045d6e3a4f7d6a6a0b9d",
+      "besuResultSHA256": "b2f07af3185b10ec68fe8af8f43b6b6717c99ae8fdddc0211e70546e9776612e"
+    }
+  },
+  "runNotes": [
+    "Free-space guard stopped the first LEVM launch before the Besu controls. Retried with the same binary."
+  ],
+  "erigon": {
+    "erigon": "017fe428379f516820e72f8b92bd13dee4929737",
+    "inputSHA256": "ff6553adbb7c1d629a8b92c56e4821f14170fe1800443468a4c0900b2ce7e5db",
+    "exactGasCases": {
+      "prague": 798,
+      "osaka": 803
+    },
+    "oneLessCases": {
+      "prague": 798,
+      "osaka": 803
+    },
+    "attempted": 3202,
+    "failed": 0,
+    "failures": [],
+    "historicalFailures": 68,
+    "historicalGasContradictions": [],
+    "historicalRowsAlsoInActiveFiles": 26,
+    "historicalComparisons": [
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:0",
+        "originalGas": 500,
+        "recordedGas": 375,
+        "ethereumGas": 375,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:1",
+        "originalGas": 500,
+        "recordedGas": 375,
+        "ethereumGas": 375,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:2",
+        "originalGas": 500,
+        "recordedGas": 375,
+        "ethereumGas": 375,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:3",
+        "originalGas": 500,
+        "recordedGas": 375,
+        "ethereumGas": 375,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG1Add.json:2"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:4",
+        "originalGas": 500,
+        "recordedGas": 375,
+        "ethereumGas": 375,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:5",
+        "originalGas": 500,
+        "recordedGas": 375,
+        "ethereumGas": 375,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:6",
+        "originalGas": 500,
+        "recordedGas": 375,
+        "ethereumGas": 375,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:7",
+        "originalGas": 500,
+        "recordedGas": 375,
+        "ethereumGas": 375,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG1Add.json:0"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:8",
+        "originalGas": 500,
+        "recordedGas": 375,
+        "ethereumGas": 375,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:0",
+        "originalGas": 14400,
+        "recordedGas": 12000,
+        "ethereumGas": 12000,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:1",
+        "originalGas": 14400,
+        "recordedGas": 12000,
+        "ethereumGas": 12000,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:2",
+        "originalGas": 14400,
+        "recordedGas": 12000,
+        "ethereumGas": 12000,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:3",
+        "originalGas": 14400,
+        "recordedGas": 12000,
+        "ethereumGas": 12000,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:4",
+        "originalGas": 14400,
+        "recordedGas": 12000,
+        "ethereumGas": 12000,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:5",
+        "originalGas": 14400,
+        "recordedGas": 12000,
+        "ethereumGas": 12000,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:6",
+        "originalGas": 14400,
+        "recordedGas": 12000,
+        "ethereumGas": 12000,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:7",
+        "originalGas": 21312,
+        "recordedGas": 22776,
+        "ethereumGas": 22776,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:8",
+        "originalGas": 21312,
+        "recordedGas": 22776,
+        "ethereumGas": 22776,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:9",
+        "originalGas": 21312,
+        "recordedGas": 22776,
+        "ethereumGas": 22776,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:10",
+        "originalGas": 42000,
+        "recordedGas": 61992,
+        "ethereumGas": 61992,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:0",
+        "originalGas": 800,
+        "recordedGas": 600,
+        "ethereumGas": 600,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:1",
+        "originalGas": 800,
+        "recordedGas": 600,
+        "ethereumGas": 600,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:2",
+        "originalGas": 800,
+        "recordedGas": 600,
+        "ethereumGas": 600,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:3",
+        "originalGas": 800,
+        "recordedGas": 600,
+        "ethereumGas": 600,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2Add.json:2"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:4",
+        "originalGas": 800,
+        "recordedGas": 600,
+        "ethereumGas": 600,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:5",
+        "originalGas": 800,
+        "recordedGas": 600,
+        "ethereumGas": 600,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:6",
+        "originalGas": 800,
+        "recordedGas": 600,
+        "ethereumGas": 600,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:7",
+        "originalGas": 800,
+        "recordedGas": 600,
+        "ethereumGas": 600,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2Add.json:0"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:8",
+        "originalGas": 800,
+        "recordedGas": 600,
+        "ethereumGas": 600,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:0",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:103"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:1",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:104"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:2",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:105"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:3",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:106"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:4",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:107"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:5",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:108"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:6",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:109"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:7",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:8",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:9",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:10",
+        "originalGas": 45000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:0",
+        "originalGas": 54000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:103"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:1",
+        "originalGas": 54000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:104"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:2",
+        "originalGas": 54000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:105"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:3",
+        "originalGas": 54000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:106"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:4",
+        "originalGas": 54000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:107"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:5",
+        "originalGas": 54000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:108"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:6",
+        "originalGas": 54000,
+        "recordedGas": 22500,
+        "ethereumGas": 22500,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:109"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:7",
+        "originalGas": 79920,
+        "recordedGas": 45000,
+        "ethereumGas": 45000,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:110"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:8",
+        "originalGas": 79920,
+        "recordedGas": 45000,
+        "ethereumGas": 45000,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:111"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:9",
+        "originalGas": 79920,
+        "recordedGas": 45000,
+        "ethereumGas": 45000,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/blsG2MultiExp.json:112"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:10",
+        "originalGas": 79920,
+        "recordedGas": 45000,
+        "ethereumGas": 45000,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:11",
+        "originalGas": 147690,
+        "recordedGas": 112320,
+        "ethereumGas": 112320,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:0",
+        "originalGas": 75000,
+        "recordedGas": 23800,
+        "ethereumGas": 23800,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:1",
+        "originalGas": 75000,
+        "recordedGas": 23800,
+        "ethereumGas": 23800,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:2",
+        "originalGas": 75000,
+        "recordedGas": 23800,
+        "ethereumGas": 23800,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:3",
+        "originalGas": 75000,
+        "recordedGas": 23800,
+        "ethereumGas": 23800,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:4",
+        "originalGas": 75000,
+        "recordedGas": 23800,
+        "ethereumGas": 23800,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:0",
+        "originalGas": 151000,
+        "recordedGas": 102900,
+        "ethereumGas": 102900,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:1",
+        "originalGas": 108000,
+        "recordedGas": 70300,
+        "ethereumGas": 70300,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:2",
+        "originalGas": 194000,
+        "recordedGas": 135500,
+        "ethereumGas": 135500,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:3",
+        "originalGas": 151000,
+        "recordedGas": 102900,
+        "ethereumGas": 102900,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:4",
+        "originalGas": 151000,
+        "recordedGas": 102900,
+        "ethereumGas": 102900,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:5",
+        "originalGas": 151000,
+        "recordedGas": 102900,
+        "ethereumGas": 102900,
+        "activeInputMatches": []
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/p256Verify.json:0",
+        "originalGas": 3450,
+        "recordedGas": 6900,
+        "ethereumGas": 6900,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/p256Verify-EIP-7951.json:0"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/p256Verify.json:1",
+        "originalGas": 3450,
+        "recordedGas": 6900,
+        "ethereumGas": 6900,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/p256Verify-EIP-7951.json:1"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/p256Verify.json:2",
+        "originalGas": 3450,
+        "recordedGas": 6900,
+        "ethereumGas": 6900,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/p256Verify-EIP-7951.json:2"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/p256Verify.json:3",
+        "originalGas": 3450,
+        "recordedGas": 6900,
+        "ethereumGas": 6900,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/p256Verify-EIP-7951.json:3"
+        ]
+      },
+      {
+        "id": "erigon/execution/vm/testdata/precompiles/p256Verify.json:4",
+        "originalGas": 3450,
+        "recordedGas": 6900,
+        "ethereumGas": 6900,
+        "activeInputMatches": [
+          "erigon/execution/vm/testdata/precompiles/p256Verify-EIP-7951.json:4"
+        ]
+      }
+    ]
+  },
+  "besu": {
+    "besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+    "controls": [
+      {
+        "suite": "prague",
+        "fixture": "00_get_genesis_block_info.json",
+        "method": "eth_getBlockByNumber",
+        "selector": "0x0",
+        "match": true
+      },
+      {
+        "suite": "prague",
+        "fixture": "00_get_genesis_block_info.json",
+        "method": "eth_getBlockByNumber",
+        "selector": "earliest",
+        "match": true
+      },
+      {
+        "suite": "prague",
+        "fixture": "00_get_genesis_block_info.json",
+        "method": "eth_getBlockByHash",
+        "selector": "0x01f5cbf33268c161f1526d704268db760bf82c9772a8f8ca412e0c6ce5684896",
+        "match": true
+      },
+      {
+        "suite": "osaka",
+        "fixture": "01_get_genesis_block_info.json",
+        "method": "eth_getBlockByNumber",
+        "selector": "0x0",
+        "match": true
+      },
+      {
+        "suite": "osaka",
+        "fixture": "01_get_genesis_block_info.json",
+        "method": "eth_getBlockByNumber",
+        "selector": "earliest",
+        "match": true
+      },
+      {
+        "suite": "osaka",
+        "fixture": "01_get_genesis_block_info.json",
+        "method": "eth_getBlockByHash",
+        "selector": "0x0d16454be2446b1f8e013562833b84da2e76536bef3d529cf2f8976ac1eb5905",
+        "match": true
+      }
+    ],
+    "failed": 0
+  }
+}

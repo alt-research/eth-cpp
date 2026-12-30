@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [27fb73f](linux-27fb73f.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [247f66b](linux-247f66b.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -17,6 +17,13 @@ On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed
 | Sync | 18 | 27 |
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
+
+After the EIP-7702 witness fix, [both builds at 247f66b](linux-247f66b.json)
+passed 24/24 CTest targets, 432,746 overlapping strict Engine RPC reruns,
+470 execution-apis requests, 26 Nimbus traces, 24 peer archive orderings
+and the Geth witness checks. The report ties the binaries to the
+[ten eth-rattle witnesses](mainnet-rattle-26744347.json) through block
+26,744,347. Besu still matched 45, 58 and 69 of 81 responses.
 
 Both [release builds at 27fb73f](linux-27fb73f.json) passed all 24 CTest
 targets and 432,746 overlapping strict Engine RPC reruns after the body
@@ -213,6 +220,34 @@ The RPC and GraphQL suites each have one loader. They rerun the 470 RPC
 and 51 GraphQL inputs, so those application cases are counted once when
 comparing interfaces. The three GraphQL differences concern gas price,
 creation gas and the minimum replacement fee.
+
+## Checking Erigon pricing and Besu genesis responses
+
+The [Linux controls](linux-upstream-controls-743d0e7.json) keep the original
+fixture failures separate from the following checks.
+
+| Additional controls | Passed per build | Inputs |
+| --- | ---: | --- |
+| Erigon Prague | 1,596 / 1,596 | 798 BLS calls at the supplied gas limit and one unit below |
+| Erigon Osaka | 1,606 / 1,606 | The same 798 calls plus five P-256 calls at both limits |
+| Besu genesis | 6 / 6 | Prague and Osaka over authenticated HTTP, queried by canonical zero, earliest and hash |
+
+The [Erigon driver](../tools/erigon_precompile_controls.py) used the exact
+`el-vectors` binaries from the [strict comparison](linux-client-vectors-e85f089.json).
+It authenticates the [active test files](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/execution/vm/contracts_test.go#L350-L396)
+by Git blob ID. Exact-gas calls must match output and gas. The additional
+calls must run out of gas with no remaining gas or output.
+The original 68 differences came from 63 older BLS prices and five
+3,450-gas P-256 cases. The reported client charges agreed with the current
+[Ethereum schedules in Erigon](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/execution/protocol/params/protocol.go)
+on all 68. Only 26 also had identical inputs in the active tests.
+
+The [Besu driver](../tools/besu_genesis_controls.py) at client revision
+`743d0e7` compared the complete JSON responses, including IDs and types.
+Both original requests use `0x00`, which violates the
+[quantity encoding rule](https://eips.ethereum.org/EIPS/eip-1474#quantity).
+The six successful requests isolate the selector difference. They leave
+the two strict failures and all other Besu results unchanged.
 
 ## RPC, tracing and node behavior
 

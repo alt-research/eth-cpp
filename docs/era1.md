@@ -352,6 +352,14 @@ since genesis reached 11,307,749 transactions and 200,599 ommers.
 The 5,493,735,424-byte overlay at this point still required its
 portable base. The receiving VM used temporary storage.
 
+The [epoch 297 audit](mainnet-overlay-2441215.json) then verified the
+next 8,192 blocks through **2,441,215**. The range contained 52,490
+transactions and 1,065 ommers. The client checked 9,257 seals, matched
+the exported RLP and traversed the reopened state, finding 15,935,435
+accounts, 1,814,495 slots and 119,855 code references. The overlay grew
+to 10,180,239,360 bytes. The report links to its predecessor by SHA-256
+and includes the cumulative 11,360,239 transactions and 201,664 ommers.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both

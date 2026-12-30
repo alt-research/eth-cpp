@@ -19,6 +19,15 @@ a write only after `SSTORE` succeeds. A write that fails in a static
 context or for lack of gas reports an opcode error without a storage
 update.
 
+On Prague and Osaka the [authorization tests](../tests/tracing.py)
+check the EIP-7702 counter before the first opcode. An accepted
+authorization for an existing authority contributes 12,500 even when
+the designation is unchanged. The receipt still applies the refund cap.
+For an immediate `STOP` with one such authorization the trace starts at
+12,500 and the transaction pays 36,800 gas. Reverting the root call
+retains the authorization credit. Amsterdam uses state-dependent
+charges instead.
+
 The [Bogota trace tests](../tests/bogota_tracing.py) clear a slot before
 a child call and another inside it. The child sees the parent's refund
 before its first instruction. Only a successful child contributes its
