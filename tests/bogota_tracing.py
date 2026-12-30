@@ -907,6 +907,38 @@ def test_blob_overrides(rpc):
     assert rpc("eth_getBlockByNumber", "latest", False) == head
 
 
+def test_legacy_simulation(rpc):
+    from blobs import data
+    from frame import rlp
+
+    legacy = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x10000",
+              "gasPrice": "0x2", "input": "0x1234"}
+    dynamic = {"from": SENDER, "to": TO, "gas": "0x10000",
+               "maxFeePerGas": "0x2", "maxPriorityFeePerGas": "0x1"}
+    for stamp, v in ((11, 0), (12, 27)):
+        for strict in (False, True):
+            # Keep legacy indices nonconsecutive. Relaxed calls preserve an
+            # explicit envelope nonce even when execution uses the state nonce.
+            nonce = 2 if strict else 42
+            calls = [legacy, dynamic, dict(legacy, nonce=hex(nonce)), dict(legacy, accessList=[])]
+            env = dict(time=hex(stamp), baseFeePerGas="0x1")
+            plan = dict(blockStateCalls=[dict(calls=calls, blockOverrides=env)], validation=strict)
+            compact, = rpc("eth_simulateV1", plan, "earliest")
+            full, = rpc("eth_simulateV1", dict(plan, returnFullTransactions=True), "earliest")
+            txs = full["transactions"]
+            assert [tx["type"] for tx in txs] == ["0x0", "0x2", "0x0", "0x1"]
+            assert dict(full, transactions=[tx["hash"] for tx in txs]) == compact
+            for i, n in ((0, 0), (2, nonce)):
+                tx = txs[i]
+                raw = rlp([n, 2, 65536, data(LOG_CONTRACT), 0, data("0x1234"), v, 0, 0])
+                assert tx["hash"] == rpc("web3_sha3", "0x" + raw.hex())
+                assert tx["nonce"] == hex(n) and tx["from"] == SENDER and tx["gasPrice"] == "0x2"
+                assert tx["blockHash"] == full["hash"] and tx["transactionIndex"] == hex(i)
+                assert tx["v"] == hex(v) and tx["r"] == tx["s"] == "0x0"
+                assert full["calls"][i]["logs"][0]["transactionHash"] == tx["hash"]
+                rpc("trace_rawTransaction", "0x" + raw.hex(), [], "earliest", error=-32602)
+
+
 def test_precompile_dispatch(rpc):
     identity = "0x" + "00" * 19 + "04"
     sha256 = "0x" + "00" * 19 + "02"
@@ -1683,6 +1715,7 @@ if __name__ == "__main__":
             print("Bogota blob and delegation prices, tips and commitments passed")
             test_blob_overrides(rpc)
             print("Bogota full-width blob fee overrides, fee caps and header isolation passed")
+            test_legacy_simulation(rpc)
             test_precompile_dispatch(rpc)
             print("Bogota precompile relocation, nested calls and override isolation passed")
         check_response_budget(Path(root), args.binary, genesis())

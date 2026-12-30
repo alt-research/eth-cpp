@@ -412,10 +412,12 @@ always derives it from the header. This avoids the rounding inherent in
   and blob schedule on both sides.
   Use `eth_simulateV1` to advance across other forks. Its block numbers and
   timestamps must increase.
-* The simulator uses zeroed signature scalars for ordinary call envelopes.
-  Legacy envelopes use `v = 27` so their RLP remains decodable. Their hashes
-  differ from signed transactions. Supplying all the original fields of
-  a frame transaction can reproduce its exact hash.
+* Ordinary simulated transactions use zero `r` and `s`. Legacy transactions
+  use `v = 0` before Bogota and `v = 27` on Bogota. Requesting full
+  transaction objects preserves the same unsigned envelope hashes.
+  Signed transaction APIs still reject these unsigned envelopes.
+  Supplying all the original fields of a frame transaction can reproduce
+  its exact hash.
 
 ## Compatibility settings
 

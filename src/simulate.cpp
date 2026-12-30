@@ -425,6 +425,10 @@ Json Node::simulate_blocks(const Json &args) {
                             slots.insert(fixed<Bytes32>(unhex(key)));
             }
         }
+        // Pre-Bogota simulations hash unsigned legacy envelopes with v=0.
+        // Keep their fields for full JSON replies. The signed transaction
+        // decoder correctly rejects this encoding.
+        std::vector<std::pair<size_t, Transaction>> unsigned_legacy;
         auto finish = [&](bytes senders, Json result) {
             Json response = h.json();
             if (trie_log)
@@ -441,10 +445,15 @@ Json Node::simulate_blocks(const Json &args) {
                 response["withdrawals"] = std::move(values);
             }
             auto transactions = Json::array();
+            auto legacy = unsigned_legacy.begin();
             for (size_t i = 0; i < block.txs.size(); i++) {
                 auto &raw = block.txs[i];
-                transactions.push_back(full ? tx_json(raw, &h, i, senders)
-                                            : Json(hex_data(transaction_id(raw))));
+                if (legacy != unsigned_legacy.end() && legacy->first == i) {
+                    transactions.push_back(transaction_json(raw, legacy->second, &h, i));
+                    ++legacy;
+                } else
+                    transactions.push_back(full ? tx_json(raw, &h, i, senders)
+                                                : Json(hex_data(transaction_id(raw))));
                 for (auto &log : result.at(i).at("logs"))
                     log["blockHash"] = hex_data(h.hash);
             }
@@ -635,6 +644,8 @@ Json Node::simulate_blocks(const Json &args) {
             if (call.contains("nonce"))
                 wire.nonce = u64(call.at("nonce"));
             block.txs.push_back(rlp_encode(wire));
+            if (full && wire.type == Transaction::Type::legacy && !wire.v)
+                unsigned_legacy.emplace_back(block.txs.size() - 1, std::move(wire));
             senders.append(tx.sender.bytes, 20);
             CallView view(state, tx.sender);
             auto checked = validate_transaction(view, env, tx, h.rev, regular, state_left,
