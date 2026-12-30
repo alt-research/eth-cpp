@@ -164,7 +164,6 @@ def test_calls(rpc, backend):
     assert check(**diff)["post"][SENDER]["nonce"] == 2
     assert check(tracer="prestateTracer", tracerConfig={"disableCode": True})[LOG_CONTRACT].get("code") is None
     rpc("debug_traceCall", call, "latest", dict(txIndex="0x2"), error=-32000)
-    rpc("debug_traceCall", call, "latest", dict(blockOverrides={"time": "0x1"}), error=-32000)
     rpc("debug_traceCall", call, "latest", dict(tracer="unknown"), error=-32000)
     # An unrelated valid precompile override must leave ordinary code alone.
     plain = rpc("debug_traceCall", call, "latest", {})
@@ -172,6 +171,105 @@ def test_calls(rpc, backend):
                         dict(stateOverrides={"0x" + "00" * 19 + "04": {"code": "0x00"}}))
     assert rpc("eth_getBlockByNumber", "latest", False) == block
     assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x1"
+
+
+def test_time_overrides(rpc):
+    # Genesis is Amsterdam. The two-transaction block and pending candidate
+    # are Bogota. VOUCH is undefined in Amsterdam, even at the same address.
+    head = rpc("eth_getBlockByNumber", "latest", False)
+    call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x20000"}
+    state = {LOG_CONTRACT: {"code": "0x60015fa5425f524a60205260405ff3"}}
+    fee = (1 << 192) + 42
+    for stamp, tag in ((12, "earliest"), (11, "latest"), (11, "pending")):
+        env = dict(time=hex(stamp), blobBaseFee=hex(fee))
+        opts = dict(blockOverrides=env, stateOverrides=state)
+        steps = rpc("debug_traceCall", call, tag, opts)
+        tree = rpc("debug_traceCall", call, tag, dict(opts, tracer="callTracer"))
+        # Compare execution to a synthetic block on the original parent.
+        plan = dict(blockStateCalls=[dict(calls=[call], **opts)])
+        result, = rpc("eth_simulateV1", plan, "earliest")[0]["calls"]
+        assert steps["gas"] == int(tree["gasUsed"], 16) == int(result["gasUsed"], 16)
+        assert steps["returnValue"] == result["returnData"]
+        if stamp == 12:
+            gas = rpc("eth_estimateGas", call, tag, state, env)
+            assert int(gas, 16) == steps["gas"]
+            output = rpc("eth_call", dict(call, gas=gas), tag, state, env)
+            assert not steps["failed"] and result["status"] == "0x1"
+            assert tree["output"] == output == steps["returnValue"] == f"0x{stamp:064x}{fee:064x}"
+            assert steps["structLogs"][2]["op"] == "VOUCH"
+            rpc("eth_call", dict(call, gas=hex(int(gas, 16) - 1)), tag, state, env, error=-32000)
+        else:
+            # An EVM failure returns a trace instead of an RPC error.
+            assert steps["failed"] and result["status"] == "0x0" and "invalid opcode" in tree["error"]
+            for method in ("eth_call", "eth_estimateGas"):
+                err = rpc(method, call, tag, state, env, error=-32000)
+                assert err["message"] == result["error"]["message"] == "undefined instruction"
+        # A moved precompile needs the target VM's dispatch map.
+        identity = "0x" + "00" * 19 + "04"
+        moved = {identity: dict(movePrecompileToAddress=TO)}
+        data = dict(to=TO, input="0x123456")
+        gas = rpc("eth_estimateGas", data, tag, moved, env)
+        assert rpc("eth_call", dict(data, gas=gas), tag, moved, env) == data["input"]
+        moved_trace = rpc("debug_traceCall", data, tag, dict(opts, stateOverrides=moved))
+        assert moved_trace["returnValue"] == data["input"]
+    assert rpc("eth_call", data, "latest") == "0x"
+    assert rpc("eth_getBlockByNumber", "latest", False) == head
+    assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, "latest") == ZERO
+
+    # Frame fields must follow the call's fork in both directions.
+    sender = "0x" + "5e" * 20
+    verify = dict(mode="0x1", flags="0x3", executionGas="0x90ba", stateGas="0x0", value="0x0", data="0x")
+    action = dict(verify, mode="0x0", flags="0x0", executionGas="0xc350", target=TO)
+    frame = {"type": "0x6", "from": sender, "frames": [verify, action]}
+    state = {sender: dict(balance=hex(10**18), code="0x600360006000aa"), TO: dict(code="0x6005545000")}
+    for tag, env in (("earliest", {"timestamp": "0xc"}), ("latest", {"time": "0xb"})):
+        opts = dict(stateOverrides=state, blockOverrides=env)
+        if tag == "earliest":
+            assert rpc("eth_call", frame, tag, state, env) == "0x"
+            assert rpc("eth_estimateGas", frame, tag, state, env) == hex(100000)
+            trace = rpc("debug_traceCall", frame, tag, opts)
+            assert not trace["failed"] and "APPROVE" in [s["op"] for s in trace["structLogs"]]
+        else:
+            for method in ("eth_call", "eth_estimateGas"):
+                rpc(method, frame, tag, state, env, error=-32602)
+            rpc("debug_traceCall", frame, tag, opts, error=-32602)
+
+
+def test_override_prefix(client):
+    # Two signed transactions execute VOUCH and record TIMESTAMP in slot 0.
+    # It stays 1 if VOUCH is unavailable, and becomes 12 on Bogota.
+    for activation, target, stored in ((12, 11, 12), (24, 24, 1)):
+        spec = genesis()
+        spec["config"]["bogotaTime"] = activation
+        spec["alloc"][LOG_CONTRACT].update(code="0x60015fa5425f5500", storage={"0x0": "0x1"})
+        with tempfile.TemporaryDirectory() as tmp, start(Path(tmp), client, spec, keep_alive=True) as rpc:
+            parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            if activation == 12:
+                head = install(rpc, parent, attrs(1, [raw for _, raw in LOG_CALLS]))
+            else:
+                for _, raw in LOG_CALLS:
+                    rpc("eth_sendRawTransaction", raw)
+                a = attrs(1, [])
+                del a["inclusionListTransactions"]
+                choice = rpc("engine_forkchoiceUpdatedV4", fc(parent), a)
+                block = rpc("engine_getPayloadV6", choice["payloadId"])
+                status = rpc("engine_newPayloadV5", block["executionPayload"], [], ZERO,
+                             block["executionRequests"])
+                assert status["status"] == "VALID"
+                child = block["executionPayload"]["blockHash"]
+                assert rpc("engine_forkchoiceUpdatedV4", fc(child), None)["payloadStatus"]["status"] == "VALID"
+                head = rpc("eth_getBlockByNumber", "latest", False)
+            assert len(head["transactions"]) == 2
+            # Only the new call sees the override. Read the prefix state,
+            # overridden timestamp and the real hash of the selected block.
+            env = dict(time=hex(target), number="0x2")
+            state = {LOG_CONTRACT: dict(code="0x5f545f524260205260014060405260605ff3")}
+            for index, slot in ((0, 1), (1, stored)):
+                opts = dict(txIndex=hex(index), blockOverrides=env, stateOverrides=state)
+                trace = rpc("debug_traceCall", dict(to=LOG_CONTRACT), "latest", opts)
+                assert trace["returnValue"] == f"0x{slot:064x}{target:064x}" + head["hash"][2:]
+            assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, "latest") == f"0x{stored:064x}"
+            assert rpc("eth_getBlockByNumber", "latest", False) == head
 
 
 def test_revert_reasons(rpc):
@@ -1410,6 +1508,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root:
         with start(Path(root), args.binary, genesis(), keep_alive=True) as rpc:
             test_calls(rpc, args.backend)
+            test_time_overrides(rpc)
             check_mux(rpc, bogota=True)
             check_budgets(rpc, bogota=True)
             print("Bogota block, transaction, call, overrides and transaction index passed")
@@ -1432,6 +1531,8 @@ if __name__ == "__main__":
             test_precompile_dispatch(rpc)
             print("Bogota precompile relocation, nested calls and override isolation passed")
         check_response_budget(Path(root), args.binary, genesis())
+        test_override_prefix(args.binary)
+        print("Amsterdam and Bogota time overrides, frame validation and signed prefix replay passed")
         test_simulation_refund(args.binary)
         print("Bogota simulation base fees, refunds and request gas cap passed")
         test_step_limits(args.binary)

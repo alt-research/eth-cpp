@@ -361,7 +361,7 @@ This call temporarily installs a contract that returns the simulated timestamp a
 * Override an account's `balance`, `nonce` or `code`. Use `state` to replace storage or `stateDiff` to patch individual slots. Storage keys and values are 32-byte hex strings. Providing both maps for one address returns `-32602`.
 * Header fields include `number`, `time`, `gasLimit`, `feeRecipient`, `prevRandao`, `baseFeePerGas` and `blobBaseFee`. The next block number makes the selected block available to `BLOCKHASH`. Supply a nonzero gas price to observe `BASEFEE` in a priced call.
 * To [replace or relocate a precompile](tracing.md#overriding-precompiles), override its code or set `movePrecompileToAddress`. An inactive source or an overridden destination returns `-32000`.
-* Call and estimate overrides reject a change in execution fork or blob schedule. Both Bogota backends accept an [exact `blobBaseFee` override](tracing.md#overriding-the-blob-base-fee) up to 256 bits.
+* Call and estimate overrides can [cross Bogota](tracing.md#bogota-execution) in either direction when the EVM revision and blob schedule stay the same. Other fork changes return `-32000`. Both Bogota backends accept an [exact `blobBaseFee` override](tracing.md#overriding-the-blob-base-fee) up to 256 bits.
 
 For EIP-1898 state reads, a known side branch can be queried with `{"blockHash":"0x…"}`. Adding `"requireCanonical":true` returns `-32000` for a known side block. An unknown hash returns `-32001`. The regression test checks these results before and after fork choice for balances, nonces, code, storage, proofs and calls.
 

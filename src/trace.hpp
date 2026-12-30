@@ -79,8 +79,9 @@ Json bogota_authorizations(Json &, bool simulation);
 struct SimulationHashes;
 void override_accounts(World &, Revision, Json, SimulationHashes &, Json *dispatch);
 void override_block(Header &, const Json &);
-void override_call_block(Database &, Header &, History &, const Rules &, const Json &, bool pending,
-                         bool strict);
+enum class CallOverride { Parity, Direct, Debug };
+Rules override_call_block(Database &, Header &, History &, const Rules &, const Json &, bool pending,
+                          CallOverride);
 inline constexpr size_t max_revert_message = 4096;
 std::optional<std::string> unpack_revert(View);
 std::string revert_reason(View);

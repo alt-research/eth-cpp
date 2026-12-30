@@ -457,7 +457,8 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
         }
         if (args.size() > required + 2 && !args.at(required + 2).is_null()) {
             const auto &opts = args.at(required + 2);
-            override_call_block(db, header, history, rules, opts, tag == "pending", true);
+            override_call_block(db, header, history, rules, opts, tag == "pending",
+                                CallOverride::Parity);
             if (header.rev < Revision::PARIS)
                 header.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(header.difficulty)});
 #ifdef ETHCPP_BOGOTA

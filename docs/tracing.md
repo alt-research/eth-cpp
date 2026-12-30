@@ -238,6 +238,15 @@ restricted contract proofs and retain the restrictions during tracing.
 Protocol verifiers have no EVM instructions to display. The C++ client
 converts LEVM call frames to flat traces or selector counts when requested.
 
+A `time` or `timestamp` override can move a single call from Amsterdam to
+Bogota or back. The [trace configuration](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/opcode-tracer.yaml#L329-L356)
+allows time to decrease. As in [Ethrex](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/networking/rpc/tracing.rs#L986-L1019),
+the new timestamp determines which instructions, frame fields and precompile
+rules apply to the call. The selected block still supplies the state.
+With `txIndex`, replay uses the original block's rules. For example, moving
+a trace back before activation leaves the effects of earlier Bogota transactions
+intact but makes `VOUCH` an invalid opcode for the new call.
+
 EIP-8141 frame transactions use their protocol identifier throughout.
 The [LEVM build adapter](../cmake/LevmOverrides.cmake) reads gas and
 status from the execution report of the traced transaction. This saves
@@ -387,8 +396,10 @@ always derives it from the header. This avoids the rounding inherent in
 
 ## Bogota limits
 
-* A trace timestamp override cannot cross the Bogota activation. Use a
-  simulated block to execute across that fork boundary.
+* Moving `debug_traceCall`, `eth_call` or `eth_estimateGas` across Bogota
+  requires the same underlying EVM revision and blob schedule on both sides.
+  Use `eth_simulateV1` to advance across other forks. Its block numbers and
+  timestamps must increase.
 * The simulator uses zeroed signature scalars for ordinary call envelopes.
   Legacy envelopes use `v = 27` so their RLP remains decodable. Their hashes
   differ from signed transactions. Supplying all the original fields of

@@ -523,8 +523,8 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
         throw RpcError(-32000, "priority fee exceeds max fee");
     return tx;
 }
-void override_call_block(Database &db, Header &h, History &history, const Rules &rules,
-                         const Json &overrides, bool pending, bool strict) {
+Rules override_call_block(Database &db, Header &h, History &history, const Rules &rules,
+                          const Json &overrides, bool pending, CallOverride mode) {
     if (overrides.contains("number") && u64(overrides.at("number")) == uint64_t(h.number) + 1) {
         // Simulating the next block makes the selected block available
         // to BLOCKHASH, even when the selected block is genesis.
@@ -537,11 +537,18 @@ void override_call_block(Database &db, Header &h, History &history, const Rules 
     }
     override_block(h, overrides);
     const auto target = db.chain.at(h.timestamp);
-    if (target.bogota != rules.bogota ||
-        (strict && (db.chain.revision(h.timestamp, h.number) != h.rev ||
-                    target.blob.target != rules.blob.target || target.blob.max != rules.blob.max ||
-                    target.blob.base_fee_update_fraction != rules.blob.base_fee_update_fraction)))
+    // A single call can switch between Amsterdam and Bogota on the same
+    // header layout and blob schedule. Parity sequences keep their original
+    // backend and shared overlay for every transaction in the sequence.
+    const bool crossing = target.bogota != rules.bogota;
+    if (!crossing && mode == CallOverride::Debug)
+        return rules;
+    if ((crossing && mode == CallOverride::Parity) ||
+        db.chain.revision(h.timestamp, h.number) != h.rev || target.blob.target != rules.blob.target ||
+        target.blob.max != rules.blob.max ||
+        target.blob.base_fee_update_fraction != rules.blob.base_fee_update_fraction)
         throw RpcError(-32000, "block override crosses fork activation");
+    return target;
 }
 
 Json Node::simulate(const Json &args, bool estimate, bool access_list, const Json *trace,
@@ -561,12 +568,15 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (!db.has(hash))
         throw RpcError(trace ? -32000 : -32001, "Unknown block");
     auto h = candidate ? candidate->block.h : db.header(hash);
-    const auto rules = db.chain.at(h.timestamp);
+    auto rules = db.chain.at(h.timestamp);
     if (trace && rules.bogota)
         request->bogota();
+    bool frame_fields = false;
     for (auto &[k, v] : call.items()) {
-        if (rules.bogota && (k == "frames" || k == "maxFee" || k == "nonceKeys"))
+        if (k == "frames" || k == "maxFee" || k == "nonceKeys") {
+            frame_fields = true;
             continue;
+        }
         require(k == "from" || k == "to" || k == "gas" || k == "value" || k == "input" || k == "data" ||
                     k == "nonce" || k == "chainId" || k == "gasPrice" || k == "maxFeePerGas" ||
                     k == "maxPriorityFeePerGas" || k == "accessList" || k == "type" ||
@@ -593,6 +603,42 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (candidate && !indexed)
         store.base = &candidate->store;
     World state(store, root);
+    // Geth and Reth accept positional overrides for public calls, while
+    // debug_traceCall nests them in its options object.
+    auto option = [&](size_t index, const char *name) -> const Json * {
+        if (trace)
+            return trace->contains(name) ? &trace->at(name) : nullptr;
+        return args.size() > index && !args.at(index).is_null() ? &args.at(index) : nullptr;
+    };
+    if (indexed) {
+        auto index = u64(trace->at("txIndex"));
+        // The LEVM prefix runner truncates the transaction list. Consume our
+        // own sample when possible and keep any caller-owned block intact.
+        auto block = sample ? std::move(sample->block) : candidate ? candidate->block : db.block(hash);
+        // Geth also permits index zero on an empty non-genesis block.
+        if (index != 0 && index >= block.txs.size())
+            throw RpcError(-32000, "transaction index out of range");
+        if (h.rev < Revision::PARIS)
+            h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
+        if (rules.bogota) {
+#ifdef ETHCPP_BOGOTA
+            replay_bogota_prefix(store, root, state, history, block, index, rules.blob);
+#else
+            replay_native_bogota(state, h, history, rules.blob, std::span{block.txs}.first(index));
+#endif
+        } else
+            replay_prefix(state, h, history, rules.blob, std::span{block.txs}.first(index));
+    }
+    // Prefix replay uses the selected block. Only the new call sees
+    // the overridden environment, including its frame and precompile rules.
+    const auto *block_overrides = option(3, "blockOverrides");
+    if (block_overrides) {
+        rules = override_call_block(db, h, history, rules, *block_overrides, candidate != nullptr,
+                                    trace ? CallOverride::Debug : CallOverride::Direct);
+        if (trace && rules.bogota)
+            request->bogota();
+    }
+    require(!frame_fields || rules.bogota, "unsupported call field");
     auto gas_limit = [&] {
         auto gas = std::min<uint64_t>(h.gas_limit, rpc_gas_budget());
         return call.contains("gas") ? std::min(gas, u64(call.at("gas"))) : gas;
@@ -604,7 +650,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     Json *moves = nullptr;
 #ifdef ETHCPP_BOGOTA
     Json dispatch;
-    bool blob_override = false;
+    const bool blob_override = block_overrides && block_overrides->contains("blobBaseFee");
     if (rules.bogota)
         moves = &dispatch;
     auto bogota_input = [&](uint64_t gas) {
@@ -627,63 +673,26 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         return args;
     };
 #endif
-    if (trace || args.size() > 2) {
-        require(!trace || trace->is_object(), "expected trace options");
-        // Geth and Reth accept positional overrides for public calls, while
-        // debug_traceCall nests them in its options object.
-        auto option = [&](size_t index, const char *name) -> const Json * {
-            if (trace)
-                return trace->contains(name) ? &trace->at(name) : nullptr;
-            return args.size() > index && !args.at(index).is_null() ? &args.at(index) : nullptr;
-        };
-        if (indexed) {
-            auto index = u64(trace->at("txIndex"));
-            // The LEVM prefix runner truncates the transaction list. Consume our
-            // own sample when possible and keep any caller-owned block intact.
-            auto block = sample      ? std::move(sample->block)
-                         : candidate ? candidate->block
-                                     : db.block(hash);
-            // Geth also permits index zero on an empty non-genesis block.
-            if (index != 0 && index >= block.txs.size())
-                throw RpcError(-32000, "transaction index out of range");
-            if (h.rev < Revision::PARIS)
-                h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
-            if (rules.bogota) {
+    if (auto overrides = option(2, "stateOverrides")) {
+        // Install dispatch only after any requested transaction prefix.
+        // It stays in scope across all gas and access-list trials.
+        override_accounts(state, h.rev, *overrides, hashes.emplace(history), moves);
 #ifdef ETHCPP_BOGOTA
-                replay_bogota_prefix(store, root, state, history, block, index, rules.blob);
-#else
-                replay_native_bogota(state, h, history, rules.blob, std::span{block.txs}.first(index));
-#endif
-            } else
-                replay_prefix(state, h, history, rules.blob, std::span{block.txs}.first(index));
-        }
-        if (auto overrides = option(2, "stateOverrides")) {
-            // Install dispatch only after any requested transaction prefix.
-            // It stays in scope across all gas and access-list trials.
-            override_accounts(state, h.rev, *overrides, hashes.emplace(history), moves);
-#ifdef ETHCPP_BOGOTA
-            // LEVM reads through the root instead of World. Commit only
-            // to this request's scratch store, once for all gas trials.
-            if (rules.bogota && !trace)
-                h.state_root = state.commit();
-#endif
-        }
-        if (auto opts = option(3, "blockOverrides")) {
-            override_call_block(db, h, history, rules, *opts, candidate != nullptr, !trace);
-#ifdef ETHCPP_BOGOTA
-            blob_override = opts->contains("blobBaseFee");
-#endif
-        }
-#ifdef ETHCPP_BOGOTA
-        if (rules.bogota && trace) {
-            Block b;
-            b.h = h;
-            auto input = bogota_input(gas_limit());
-            return TraceBudget::finish(
-                trace_bogota(store, history, state.commit(), b, rules.blob, *trace, &input));
-        }
+        // LEVM reads through the root instead of World. Commit only
+        // to this request's scratch store, once for all gas trials.
+        if (rules.bogota && !trace)
+            h.state_root = state.commit();
 #endif
     }
+#ifdef ETHCPP_BOGOTA
+    if (rules.bogota && trace) {
+        Block b;
+        b.h = h;
+        auto input = bogota_input(gas_limit());
+        return TraceBudget::finish(
+            trace_bogota(store, history, state.commit(), b, rules.blob, *trace, &input));
+    }
+#endif
     if (h.rev < Revision::PARIS)
         h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
     auto limit = gas_limit();
