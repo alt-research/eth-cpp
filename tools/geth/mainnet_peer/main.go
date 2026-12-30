@@ -1,5 +1,5 @@
 // Loopback ETH peer for tests/mainnet_peer.py. Serve a bounded real mainnet
-// prefix using Geth's packet types, EIP-2124 fork IDs and header hashes.
+// range using Geth's packet types, EIP-2124 fork IDs and header hashes.
 package main
 
 import (
@@ -23,8 +23,9 @@ import (
 )
 
 var (
-	mode = flag.String("mode", "normal", "test scenario")
-	head = flag.Uint64("head", 0, "expected local archive height")
+	mode     = flag.String("mode", "normal", "test scenario")
+	head     = flag.Uint64("head", 0, "expected local archive height")
+	fromHead = flag.Bool("from-head", false, "input begins with the existing non-genesis head block")
 )
 
 func main() {
@@ -36,7 +37,17 @@ func main() {
 	defer f.Close()
 	genesis := core.DefaultGenesisBlock().ToBlock()
 	blocks := []*types.Block{genesis}
-	stream := rlp.NewStream(f, 2<<20)
+	stream := rlp.NewStream(f, 16<<20)
+	// Keep all packet indexing relative to the input. Only the ETH status
+	// handshake and fork ID use absolute heights for a resumed archive.
+	if *fromHead {
+		var anchor types.Block
+		if err := stream.Decode(&anchor); err != nil || *head == 0 || !anchor.Number().IsUint64() || anchor.NumberU64() != *head {
+			log.Fatal("invalid mainnet range anchor")
+		}
+		blocks[0] = &anchor
+	}
+	localIndex := *head - blocks[0].NumberU64()
 	for {
 		var block types.Block
 		err := stream.Decode(&block)
@@ -44,13 +55,14 @@ func main() {
 			break
 		}
 		n := len(blocks)
-		if err != nil || n > 3072 || block.NumberU64() != uint64(n) || block.ParentHash() != blocks[n-1].Hash() {
+		if err != nil || n > 3072 || !block.Number().IsUint64() || block.NumberU64() <= blocks[n-1].NumberU64() ||
+			block.NumberU64() != blocks[n-1].NumberU64()+1 || block.ParentHash() != blocks[n-1].Hash() {
 			log.Fatalf("bad mainnet input at %d: %v", n, err)
 		}
 		blocks = append(blocks, &block)
 	}
 	last := uint64(len(blocks) - 1)
-	if *head >= last {
+	if localIndex >= last {
 		log.Fatal("missing mainnet test range")
 	}
 	h := blocks[last].Header()
@@ -67,10 +79,11 @@ func main() {
 		hashes = append(hashes, block.Hash())
 		index[block.Hash()] = uint64(i)
 	}
-	status := func(height uint64, version uint) eth.StatusPacket {
-		fork := forkid.NewID(params.MainnetChainConfig, genesis, height, blocks[height].Time())
+	status := func(i uint64, version uint) eth.StatusPacket {
+		height := blocks[i].NumberU64()
+		fork := forkid.NewID(params.MainnetChainConfig, genesis, height, blocks[i].Time())
 		return eth.StatusPacket{NetworkID: 1, ProtocolVersion: uint32(version), Genesis: genesis.Hash(),
-			ForkID: fork, LatestBlock: height, LatestBlockHash: hashes[height]}
+			ForkID: fork, LatestBlock: height, LatestBlockHash: hashes[i]}
 	}
 	version, length := uint(eth.ETH71), uint64(20)
 	if *mode == "future" {
@@ -79,7 +92,7 @@ func main() {
 	serve := func(_ *p2p.Peer, rw p2p.MsgReadWriter) error {
 		var remote eth.StatusPacket
 		msg, err := rw.ReadMsg()
-		if err != nil || msg.Code != eth.StatusMsg || msg.Size > 1024 || msg.Decode(&remote) != nil || remote != status(*head, version) {
+		if err != nil || msg.Code != eth.StatusMsg || msg.Size > 1024 || msg.Decode(&remote) != nil || remote != status(localIndex, version) {
 			return errors.New("unexpected downloader status")
 		}
 		reply := status(last, version)
@@ -115,7 +128,7 @@ func main() {
 					return errors.New("expected reverse header walk")
 				}
 				at, ok := index[q.Origin.Hash]
-				if !ok || at < q.Amount+*head {
+				if !ok || at < q.Amount+localIndex {
 					return errors.New("unexpected header range")
 				}
 				res := eth.BlockHeadersRLPPacket{RequestId: q.RequestId}
@@ -137,7 +150,7 @@ func main() {
 				res := eth.BlockBodiesRLPPacket{RequestId: q.RequestId}
 				for _, id := range q.GetBlockBodiesRequest {
 					at, ok := index[id]
-					if !ok || at <= *head {
+					if !ok || at <= localIndex {
 						return errors.New("unexpected body")
 					}
 					body := blocks[at].Body()

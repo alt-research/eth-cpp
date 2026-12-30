@@ -89,3 +89,29 @@ an invalid final seal after restoring two windows, resumes from block 2,304
 and compares the complete database with a direct import and cache replay.
 Public network availability and execution through the Merge and current
 head remain unverified.
+
+### Peer import from an existing archive
+
+The loopback fixture can serve an interval that begins after genesis.
+With `-head N -from-head`, its RLP input must start with the existing
+block N, followed by its descendants. The peer uses absolute heights for
+the ETH handshake and the fork ID. The requesting client must already
+hold the local archive through N and must independently trust the target
+hash. The fixture is limited to 3,072 descendants and 16 MiB of input.
+
+The [recorded ETH/71 comparison](mainnet-peer-2048.json) used two
+copies of a stopped archive through block 1,442,559. The native build
+fetched the next 2,048 mainnet blocks from a local Geth test peer over
+one RLPx session. The LEVM build imported the same interval from a
+file. Both paths use the C++ historical execution and storage code.
+The interval included 12,081 transactions, 146 ommers and 2,194 Ethash
+seals. All eight 256-block commit reports from the file importer matched
+the source and the two resulting databases.
+
+The comparison matched 84,990,936 original non-label rows and all 125,410
+new rows byte for byte. Of the three chain labels, only `latest` changed.
+The two databases ended at block 1,444,607 with 85,116,349 rows each.
+The archived binaries included the changes committed as `6f9a605` and
+reported their build parent `d214f932`. A follow-up using `2171f97` and
+the general `-from-head` fixture matched the import summary, audit and
+ordered digest of the downloaded blocks.

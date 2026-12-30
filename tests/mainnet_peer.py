@@ -32,13 +32,16 @@ def check(client, refs, work):
                        cwd=geth, check=True, timeout=180)
 
     @contextmanager
-    def peer(mode, head):
-        with subprocess.Popen([work / "mainnet_peer", "-head", str(head), "-mode", mode, chain],
+    def peer(mode, head, segment=None):
+        source = ["-from-head", segment] if segment else [chain]
+        with subprocess.Popen([work / "mainnet_peer", "-head", str(head), "-mode", mode, *source],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
             try:
                 assert select.select([proc.stdout], [], [], 10)[0], "Geth test peer failed to start"
                 packet = json.loads(proc.stdout.readline())
-                assert "@127.0.0.1:" in packet["enode"] and packet["hashes"][0] == GENESIS
+                assert "@127.0.0.1:" in packet["enode"]
+                if not segment:
+                    assert packet["hashes"][0] == GENESIS
                 (work / "peers").write_text(packet["enode"] + "\n")
                 yield packet["hashes"]
             finally:
@@ -118,8 +121,17 @@ def check(client, refs, work):
     # the failing one may be published, even with asynchronous lookahead.
     sync(LAST, invalid[-1], interval=32, error="Ethash seal")
     assert status()["hash"] == hashes[257]
-    with peer("normal", 257) as correct:
-        assert correct == hashes
+    # This provider has only the committed head and its successors. Its
+    # status still needs the absolute height and the mainnet fork ID.
+    segment = work / "suffix.rlp"
+    raw = chain.read_bytes()
+    anchor = (cache / (hashes[257] + ".rlp")).read_bytes()
+    segment.write_bytes(raw[raw.index(anchor):])
+    wrong = subprocess.run([work / "mainnet_peer", "-head", "256", "-from-head", segment],
+                           capture_output=True, input=b"", timeout=10)
+    assert wrong.returncode and b"invalid mainnet range anchor" in wrong.stderr
+    with peer("normal", 257, segment) as correct:
+        assert correct == hashes[257:]
         result = sync(LAST, hashes[-1], online=True)
     assert result["imported"] == LAST - 257 and result["hash"] == reference["hash"]
     assert sync(LAST, hashes[-1])["alreadyPresent"] == 1
