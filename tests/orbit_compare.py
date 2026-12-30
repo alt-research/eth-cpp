@@ -45,6 +45,26 @@ class Comparison(unittest.TestCase):
     def test_matches(self):
         self.check(self.origin, self.one, self.two)
 
+    def test_live_snap_page_repair_controls(self):
+        from orbit_live_snap import damage_pages, restored
+
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            files = {name: directory / name for name in
+                     ("0-0x01", "2-0x02", "2-0x03.part", "8-0x04", "4-0x05")}
+            for name, page in files.items():
+                page.write_bytes(name.encode())
+            changed = damage_pages(directory)
+            self.assertEqual(set(changed), {files["0-0x01"], files["2-0x02"]})
+            self.assertFalse(restored(changed))
+            files["0-0x01"].unlink()
+            self.assertFalse(restored(changed))
+            for page, original in changed.items():
+                page.write_bytes(page.name.encode())
+                self.assertEqual(hashlib.sha256(page.read_bytes()).hexdigest(), original)
+            self.assertTrue(restored(changed))
+            self.assertTrue(all(page.read_bytes() == name.encode() for name, page in files.items()))
+
     def test_interrupted_snap_requires_unpublished_head(self):
         from orbit_live_snap import ensure_unpublished
 

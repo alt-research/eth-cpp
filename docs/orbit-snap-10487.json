@@ -1,0 +1,31 @@
+{
+  "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+  "initialTarget": 10484,
+  "head": 10487,
+  "headHash": "0x18ec5ad31dd3ef83f4b871c2c699f9dcdf4714fcd683c6d1890d77acf9b06e1b",
+  "pivot": 10423,
+  "pivotStateRoot": "0xedf57ac28b42decb2b5185980f462115022069483b0b51912494465270f28fed",
+  "retainedAccessLists": 35,
+  "interruptedTargets": [
+    10484,
+    10486
+  ],
+  "executedBlocks": 64,
+  "transactions": 19253,
+  "gasUsed": 1138321540,
+  "pivotThroughHeadSha256": "0118978c39ac41fd2cbc61beaadd106dea99c27622b206050efb8f694ec5345a",
+  "verifiedRowsSha256": "d7daea1b1b4ed027e6d20a3d6915f1cd2eb1e15bc57686a05025d617de700560",
+  "clientSha256": "b1c11e6c0ede6c4137bd04358e8446f2a4dca3a66a3ca37c1b7ce1b95e848ccb",
+  "recoveredPages": [
+    {
+      "packet": "0-0x8c4d9168d00240371b75491160a7ed20d6fab8408753e045063a04748a901538",
+      "originalSha256": "7d464377959ec3d49a6a9a6491a8fe10e0273806050f7ab900aed0304b1526ff",
+      "recoveredSha256": "7d464377959ec3d49a6a9a6491a8fe10e0273806050f7ab900aed0304b1526ff"
+    },
+    {
+      "packet": "2-0xbff61c75af06de4c853f1c4f4bf18a3f3b6144d454ef07cbfdaf6cd1072904bc",
+      "originalSha256": "a9d925ab699434b77dc90f8879154405cc5ed8fc6996b9fe80e4763284679bf7",
+      "recoveredSha256": "a9d925ab699434b77dc90f8879154405cc5ed8fc6996b9fe80e4763284679bf7"
+    }
+  ]
+}

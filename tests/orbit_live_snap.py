@@ -40,6 +40,31 @@ def ensure_unpublished(call, height):
         raise AssertionError(f"published block {head} before staged interruption at {height}")
 
 
+def damage_pages(staged):
+    # Work only on a stopped replica in the test's temporary directory.
+    # Leave a truncated RLP prefix. A partial download is never a candidate.
+    pages = {}
+    for code in (0, 2):
+        candidates = [p for p in staged.glob(f"{code}-0x*")
+                      if p.is_file() and not p.is_symlink() and not p.suffix]
+        assert candidates, f"missing staged Snap page for code {code}"
+        page = max(candidates, key=lambda p: p.stat().st_size)
+        original = page.read_bytes()
+        assert len(original) > 1
+        pages[page] = hashlib.sha256(original).hexdigest()
+    for page in pages:
+        page.write_bytes(b"\xff")
+    return pages
+
+
+def restored(pages):
+    # A rejected packet disappears until its replacement is atomically renamed.
+    try:
+        return all(p.stat().st_size > 1 for p in pages)
+    except FileNotFoundError:
+        return False
+
+
 def check(args, directory):
     snap, rows = inputs(args.verified, args.advance)
     spec = args.genesis.read_bytes()
@@ -65,6 +90,8 @@ def check(args, directory):
     # On later attempts wait for a new BAL packet in the original pivot cache.
     # A retry which silently downloads a fresh pivot must fail this test.
     staged = directory / "snap" / rows[first_pivot][4]
+    damaged = {}
+    repairs = []
     for height in interrupts:
         existing = set(staged.glob("8-0x*"))
         with start(directory, args.client, genesis, opts) as call:
@@ -75,7 +102,8 @@ def check(args, directory):
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"no staged Orbit progress for target {height}")
                 new = set(staged.glob("8-0x*")) - existing
-                if any(p.suffix != ".part" for p in new) and any((directory / "blocks").glob("*.rlp")):
+                if (any(p.suffix != ".part" for p in new) and restored(damaged)
+                        and any((directory / "blocks").glob("*.rlp"))):
                     assert any(staged.glob("0-0x*"))
                     ensure_unpublished(call, height)
                     break
@@ -84,6 +112,17 @@ def check(args, directory):
                     next_check = time.monotonic() + 1
                 time.sleep(0.05)
         print(f"Interrupted staged Snap/2 target {height}", file=sys.stderr)
+        if damaged:
+            assert restored(damaged)
+            for page, before in damaged.items():
+                after = hashlib.sha256(page.read_bytes()).hexdigest()
+                repairs.append(dict(packet=page.name, originalSha256=before, recoveredSha256=after))
+            print(f"Recovered account and storage pages at {height}", file=sys.stderr)
+            damaged.clear()
+        if args.repair_pages and height == initial:
+            damaged = damage_pages(staged)
+    if args.repair_pages:
+        assert len(repairs) == 2 and not damaged
 
     with start(directory, args.client, genesis, opts) as call:
         assert call("eth_getBlockByNumber", "earliest", False)["hash"] == orbit.ANCHOR
@@ -152,7 +191,8 @@ def check(args, directory):
                 executedBlocks=n - pivot, transactions=txs, gasUsed=gas,
                 pivotThroughHeadSha256=hashlib.sha256(tail.encode("ascii")).hexdigest(),
                 verifiedRowsSha256=snap["matchingImportRowsSha256"],
-                clientSha256=hashlib.sha256(args.client.read_bytes()).hexdigest())
+                clientSha256=hashlib.sha256(args.client.read_bytes()).hexdigest(),
+                **({"recoveredPages": repairs} if repairs else {}))
 
 
 if __name__ == "__main__":
@@ -166,6 +206,8 @@ if __name__ == "__main__":
     p.add_argument("--advance", type=int, default=0, help="advance fork choice by N blocks mid-download")
     p.add_argument("--restart-every", type=int, default=0,
                    help="restart at each N-block advance instead of changing a running download")
+    p.add_argument("--repair-pages", action="store_true",
+                   help="damage one staged account and storage page between two interruptions")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--timeout", type=int, default=1200)
     args = p.parse_args()
@@ -173,6 +215,8 @@ if __name__ == "__main__":
         p.error("expected 0..32 blocks of advancement, 1..64 jobs and a positive timeout")
     if args.restart_every and not 1 <= args.restart_every <= args.advance <= 31:
         p.error("--restart-every requires a step in 1..advance and at most 31 blocks of advancement")
+    if args.repair_pages and not 0 < args.restart_every < args.advance:
+        p.error("--repair-pages requires at least two staged interruptions")
     if not __debug__:
         p.error("this integration test requires Python assertions")
     with tempfile.TemporaryDirectory() as tmp:

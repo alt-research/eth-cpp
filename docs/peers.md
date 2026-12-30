@@ -164,6 +164,14 @@ same cache as the target moves forward. Each interruption must leave
 genesis canonical. After the final restart the test requires an advanced
 pivot and compares all 36 retained lists to the full archive.
 
+Use `--advance 3 --restart-every 2 --repair-pages` to test recovery
+from local cache damage. After the first stop, the test truncates one
+account packet and one storage packet in its temporary replica. It
+requires both replacements before the second stop and records the
+original and recovered packet digests. Peers can choose different
+valid page boundaries, so the full state and history comparisons
+remain the correctness checks.
+
 In the [live restart test](orbit-snap-restarts.json), the LEVM build of
 `a1b85ec` stopped at targets 8,845 and 8,847 before publishing any new
 canonical block. At target 8,849 the node verified the new pivot at
@@ -234,6 +242,14 @@ and 10,369 before the replica installed pivot 10,306 and executed
 the head at 10,370, safe and finalized checkpoints matched full
 execution. All 101 access lists and 64 receipt lists matched byte
 for byte.
+
+The [native recovery run](orbit-snap-10487.json) on `0443ced` stopped at
+10,484 and damaged one cached account page and one cached storage
+page in the temporary replica. At the second stop, 10,486, both
+recovered packets matched the original SHA-256 digests. The next
+restart installed pivot 10,423 and executed 19,253
+transactions through 10,487. After an offline restart, all 99 access lists
+and 64 receipt lists matched the full database byte for byte.
 
 ## Reorgs below the Snap pivot
 
