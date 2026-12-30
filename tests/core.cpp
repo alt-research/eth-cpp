@@ -1271,6 +1271,12 @@ void osaka_size_limit_tests() {
     }
 }
 void ordered_tests() {
+    require(ordered_root({bytes{}}) == EMPTY_MPT_HASH, "empty singleton");
+    // The only key is RLP(0) = 0x80. Its compact leaf path is 0x2080.
+    const bytes path{0x20, 0x80};
+    for (auto &value : {bytes{0x01}, bytes{0x80}, bytes(56, 0x5a), bytes(4096, 0xee)})
+        require(ordered_root({value}) == digest(list(rlp::encode(path) + rlp::encode(value))),
+                "singleton transaction root");
     std::mt19937 rng(2929);
     for (size_t size : {0, 1, 2, 15, 16, 17, 63, 127, 128, 129, 130, 255, 256, 257, 1024, 4097}) {
         std::vector<bytes> items;

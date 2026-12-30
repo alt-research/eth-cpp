@@ -21,6 +21,26 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def replay_blocks(source):
+    """Use either the original 115 replay witnesses or their concatenated block RLP."""
+    if source.is_dir():
+        hashes = hashlib.sha256()
+        chunks = []
+        for number in range(26687151, 26687266):
+            witness = (source / f"{number}.json").read_bytes()
+            hashes.update(hashlib.sha256(witness).digest())
+            chunks.append(bytes.fromhex(json.loads(witness)["block"][2:]))
+        report = json.loads((HERE.parents[1] / "docs/replay-fa2f34a.json").read_bytes())
+        if {row["inputs_sha256"] for row in report["measurements"]} != {hashes.hexdigest()}:
+            raise ValueError("different replay witness set")
+        raw = b"".join(chunks)
+    else:
+        raw = source.read_bytes()
+    if sha(raw) != "5e311216efacca7db181dda24770dd8be0a232fbd54c5ae63f1c443685aa996f":
+        raise ValueError("different RLP stream for blocks 26687151–26687265")
+    return raw
+
+
 def corpus(cpp, source, raw, first, count, expected=None):
     decoded = subprocess.check_output([cpp, "--extract", source], input=raw, env=ENV)
     blocks = [json.loads(line) for line in decoded.splitlines()]
@@ -67,14 +87,18 @@ def run(args):
                 raise ValueError(f"unexpected witness at {number}")
             chunks.append(bytes.fromhex(json.loads(witness)["block"][2:]))
         corpora["mainnet"] = corpus(programs["cpp"], "mainnet", b"".join(chunks), 26687119, 4)
-    # An executable that skips the comparison must fail this control.
-    wrong = json.loads(corpora["geth"][0])[0]
-    wrong["root"] = "0x" + "ff" * 32
-    for name, program in programs.items():
-        failed = subprocess.run([program, "1", "1"], input=json.dumps([wrong]).encode(),
-                                capture_output=True, env=ENV)
-        if not failed.returncode or b"root mismatch" not in failed.stderr:
-            raise ValueError(f"{name} failed the negative control")
+    elif args.replay:
+        corpora["mainnet"] = corpus(programs["cpp"], "mainnet", replay_blocks(args.replay),
+                                    26687151, 115)
+    # Exercise an actual nonempty leaf in each negative control.
+    for label, (payload, _) in corpora.items():
+        wrong = next(row for row in json.loads(payload) if row["txs"])
+        wrong["root"] = "0x" + "ff" * 32
+        for name, program in programs.items():
+            failed = subprocess.run([program, "1", "1"], input=json.dumps([wrong]).encode(),
+                                    capture_output=True, env=ENV)
+            if not failed.returncode or b"root mismatch" not in failed.stderr:
+                raise ValueError(f"{name} failed the {label} negative control")
     results = dict(pins=refs, binary_sha256={k: sha(v.read_bytes()) for k, v in programs.items()},
                    warmups=args.warmup, measurements={})
     for label, (payload, info) in corpora.items():
@@ -105,7 +129,9 @@ if __name__ == "__main__":
     p.add_argument("cpp", type=Path)
     p.add_argument("bin_dir", type=Path, help="directory containing erigon and geth helpers")
     p.add_argument("--refs", type=Path, default=Path(".cache/refs"))
-    p.add_argument("--blocks", type=Path, help="optional four mainnet witness files")
+    extra = p.add_mutually_exclusive_group()
+    extra.add_argument("--blocks", type=Path, help="directory of four mainnet witness files")
+    extra.add_argument("--replay", type=Path, help="115 replay witnesses or their concatenated block RLP")
     p.add_argument("--cycles", type=int, default=3)
     p.add_argument("--warmup", type=int, default=8)
     p.add_argument("--small", type=int, default=150)

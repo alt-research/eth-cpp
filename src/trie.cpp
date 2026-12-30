@@ -1,4 +1,5 @@
 #include "trie_node.hpp"
+#include <bit>
 namespace eth {
 const bytes &Store::get(const Hash &key) {
     if (auto it = writes.find(key); it != writes.end())
@@ -375,13 +376,33 @@ namespace {
 // A fresh ordered trie is never queried. Reduce each completed subtree to
 // its parent reference immediately instead of retaining all nodes in a Store.
 struct Leaf {
-    bytes path;
     View value;
+    // An integer key uses at most one RLP length byte and sizeof(size_t)
+    // big-endian value bytes. Each byte becomes two trie nibbles.
+    uint8_t path[2 * (1 + sizeof(size_t))];
+    uint8_t length;
+
+    Leaf(size_t i, View v) : value(v) {
+        if (i < 128) {
+            const uint8_t key = i ? uint8_t(i) : 0x80;
+            path[0] = key >> 4;
+            path[1] = key & 15;
+            length = 2;
+            return;
+        }
+        const auto size = (std::bit_width(i) + 7) / 8;
+        path[0] = 8;
+        path[1] = uint8_t(size);
+        length = uint8_t(2 * (1 + size));
+        for (auto n = length; n > 2; i >>= 4)
+            path[--n] = uint8_t(i & 15);
+    }
+    View suffix(size_t depth) const { return View{path, length}.substr(depth); }
 };
 // The parent consumes each child before descending again, so one encoding
 // buffer can serve the whole list, even across different branches.
 void ordered_node(std::span<const Leaf> leaves, size_t depth, bytes &node) {
-    auto lo = View(leaves.front().path).substr(depth);
+    auto lo = leaves.front().suffix(depth);
     if (leaves.size() == 1)
         return encode_leaf(lo, leaves.front().value, node);
 
@@ -400,7 +421,7 @@ void ordered_node(std::span<const Leaf> leaves, size_t depth, bytes &node) {
         node += rlp::internal::encode_length<0xc0>(body.size());
         node += body;
     };
-    auto hi = View(leaves.back().path).substr(depth);
+    auto hi = leaves.back().suffix(depth);
     size_t common = 0;
     while (common < lo.size() && common < hi.size() && lo[common] == hi[common])
         ++common;
@@ -429,19 +450,22 @@ void ordered_node(std::span<const Leaf> leaves, size_t depth, bytes &node) {
 Hash ordered_root(const std::vector<bytes> &values) {
     if (values.empty())
         return EMPTY_MPT_HASH;
+    if (values.size() == 1) {
+        constexpr uint8_t key[]{8, 0};
+        return values[0].empty() ? EMPTY_MPT_HASH : digest(encode_leaf(View{key, 2}, values[0]));
+    }
     std::vector<Leaf> leaves;
     leaves.reserve(values.size());
-    auto append_byte = [&](size_t i, uint8_t key) {
+    auto append = [&](size_t i) {
         if (!values[i].empty())
-            leaves.push_back({{uint8_t(key >> 4), uint8_t(key & 15)}, values[i]});
+            leaves.emplace_back(i, values[i]);
     };
     // RLP(0) is 0x80. Its lexical position is after 1..127 and before 128.
     for (size_t i = 1; i < values.size() && i < 128; ++i)
-        append_byte(i, uint8_t(i));
-    append_byte(0, 0x80);
+        append(i);
+    append(0);
     for (size_t i = 128; i < values.size(); ++i)
-        if (!values[i].empty())
-            leaves.push_back({nibbles(rlp::encode(i)), values[i]});
+        append(i);
     if (leaves.empty())
         return EMPTY_MPT_HASH;
     bytes node;
