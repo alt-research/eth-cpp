@@ -351,7 +351,14 @@ def check(root, client, fixture, fork):
                 assert update["payloadStatus"]["status"] == "VALID"
         method = "engine_forkchoiceUpdatedV4" if amsterdam else "engine_forkchoiceUpdatedV3"
         choice = rpc(method, fc(origin), attrs)
-        response = rpc("engine_getPayloadV" + ("6" if amsterdam else "5" if modern else "3"), choice["payloadId"])
+        getter = "engine_getPayloadV" + ("6" if amsterdam else "5" if modern else "3")
+        response = rpc(getter, choice["payloadId"])
+        # Single HTTP requests serialize a retained proposal. The batch path
+        # still owns its JSON tree. Compare the complete sidecars and wire ID.
+        req = dict(jsonrpc="2.0", id='payload"\n', method=getter, params=[choice["payloadId"]])
+        single = rpc.post(json.dumps(req))
+        assert single == dict(jsonrpc="2.0", id=req["id"], result=response)
+        assert rpc.post(json.dumps([req])) == [single]
         block = response["executionPayload"]
         assert block["transactions"] == [fixture["payload"]]
         assert response["blobsBundle"] == dict(blobs=[raw], commitments=[fixture["commitment"]], proofs=proofs)

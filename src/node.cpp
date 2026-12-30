@@ -1149,7 +1149,8 @@ std::string Node::metrics(const std::string &prefix) {
     return out.str();
 }
 Json Node::request(const std::string &method, const Json &params, bool duplicate_attributes,
-                   std::string *encoded) {
+                   SingleReply *reply) {
+    auto *encoded = reply ? &reply->encoded : nullptr;
     if (polling)
         polling->expire();
     // Testing methods can advance forkchoice. They require an isolated
@@ -1331,8 +1332,17 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             if (id == item->id) {
                 if (v != item->version && !(v == 2 && item->version == 1))
                     throw RpcError(-38005, "Unsupported fork");
+                // Freeze under the builder lock. A refresh already executing
+                // rechecks expires under this same lock before publication.
                 item->expires = {};
-                return v == 1 ? item->envelope.at("executionPayload") : item->envelope;
+                const Json &envelope = item->envelope;
+                const auto &result = v == 1 ? envelope.at("executionPayload") : envelope;
+                if (!reply)
+                    return result;
+                // Keep the exact response alive even if the next FCU evicts
+                // this ID before the HTTP worker finishes serializing it.
+                reply->payload = std::shared_ptr<const Json>(item, &result);
+                return nullptr;
             }
         throw RpcError(-38001, "Unknown payload");
     }

@@ -1051,6 +1051,42 @@ void receipt_checkpoint_tests() {
             "earlier receipt state lost");
     previous.check();
 }
+void retained_payload_tests() {
+    Node::SingleReply body, envelope;
+    Json expected;
+    {
+        auto genesis = Json::parse(R"({"config":{"chainId":31337,"londonBlock":0,
+            "terminalTotalDifficulty":0},"gasLimit":"0x1c9c380","alloc":{}})");
+        Node node(":memory:", genesis, 1);
+        auto origin = node.request("eth_getBlockByNumber", Json::array({"latest", false})).at("hash");
+        auto zero = hex_data(Hash{});
+        Json state = {{"headBlockHash", origin}, {"safeBlockHash", zero}, {"finalizedBlockHash", zero}};
+        auto build = [&](uint64_t time) {
+            Json attrs = {{"timestamp", qty(time)},
+                          {"prevRandao", zero},
+                          {"suggestedFeeRecipient", hex_data(Address{})}};
+            return node.request("engine_forkchoiceUpdatedV1", Json::array({state, attrs})).at("payloadId");
+        };
+        auto args = Json::array({build(1)});
+        expected = node.request("engine_getPayloadV2", args);
+        require(node.request("engine_getPayloadV1", args, false, &body).is_null() &&
+                    node.request("engine_getPayloadV2", args, false, &envelope).is_null() &&
+                    body.payload && envelope.payload &&
+                    body.payload.get() == &envelope.payload->at("executionPayload"),
+                "Paris single replies must share the frozen proposal");
+        for (uint64_t i = 2; i <= 10; ++i)
+            build(i);
+        try {
+            node.request("engine_getPayloadV2", args);
+            throw Invalid("retained reply revived an evicted payload ID");
+        } catch (const RpcError &e) {
+            require(e.code == -38001, "expected an unknown payload after eviction");
+        }
+    }
+    require(*envelope.payload == expected, "evicted response changed before serialization");
+    envelope.payload.reset();
+    require(*body.payload == expected.at("executionPayload"), "V1 body lost its owning envelope");
+}
 void payload_root_tests() {
     // Only the decoder can bind an Engine body. Neither a mutable Block
     // nor a moved-from payload may convey previously verified roots.
@@ -1831,6 +1867,7 @@ int main() try {
     eth::receipt_range_tests();
     eth::receipt_view_tests();
     eth::receipt_checkpoint_tests();
+    eth::retained_payload_tests();
     eth::payload_root_tests();
     eth::history_tests();
     eth::analysis_tests();

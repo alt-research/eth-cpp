@@ -321,7 +321,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
               bool authenticated_api = true, const ReceiptWait *wait = nullptr,
               FilterSet *subscriptions = nullptr, bool loopback_admin = false,
               const Wallet *wallet = nullptr, bool rpc_trace = false, bool archive = false,
-              std::string *encoded = nullptr) {
+              Node::SingleReply *reply = nullptr) {
     Json response = {{"jsonrpc", "2.0"}, {"id", nullptr}};
     auto error = [&](int code, const char *msg) {
         response["error"] = {{"code", code}, {"message", msg}};
@@ -378,7 +378,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             response["result"] = wait->submit(node, req.at("params"));
         else
             response["result"] =
-                node.request(method, params, repeated == RpcInput::Duplicate::SecondArgument, encoded);
+                node.request(method, params, repeated == RpcInput::Duplicate::SecondArgument, reply);
     } catch (const RpcError &e) {
         error(e.code, e.what());
         if (!e.data.is_null())
@@ -811,7 +811,7 @@ int serve(int argc, char **argv) {
         RpcInput input(body, engine);
         auto &request = input.request;
         Json out;
-        std::string encoded;
+        Node::SingleReply reply;
         if (request.is_discarded())
             out = {{"jsonrpc", "2.0"},
                    {"id", nullptr},
@@ -823,7 +823,7 @@ int serve(int argc, char **argv) {
             auto handle = [&](const Json &item, size_t i) {
                 return dispatch(node, item, input.repeated[i], engine, &wait, subscriptions,
                                 loopback_admin, engine ? wallet.get() : nullptr, rpc_trace, archive,
-                                request.is_array() ? nullptr : &encoded);
+                                request.is_array() ? nullptr : &reply);
             };
             if (request.is_array() && !request.empty() && request.size() <= RpcInput::batch_limit) {
                 out = Json::array();
@@ -833,6 +833,13 @@ int serve(int argc, char **argv) {
                 out = handle(request, 0);
         }
         ready.notify_all();
+        if (reply.payload && !out.contains("error")) {
+            std::ostringstream stream;
+            stream << "{\"id\":" << out.at("id") << ",\"jsonrpc\":\"2.0\",\"result\":" << *reply.payload
+                   << '}';
+            return std::move(stream).str();
+        }
+        const auto &encoded = reply.encoded;
         if (!encoded.empty() && !out.contains("error"))
             return "{\"id\":" + out.at("id").dump() + ",\"jsonrpc\":\"2.0\",\"result\":" + encoded + "}";
         return out.dump();

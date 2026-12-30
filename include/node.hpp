@@ -469,9 +469,14 @@ class Node {
     size_t graph_pool_size() const { return pool.size(); }
     Json graph_pool_tx(size_t index) const;
     Transaction prepare_transaction(const Json &params, TransactionSidecar &);
-    // Single requests can consume an already serialized result instead of a JSON tree.
+    // A single RPC can return encoded bytes or retain a frozen proposal for
+    // serialization after releasing the node lock. Batches use owned JSON.
+    struct SingleReply {
+        std::string encoded;
+        std::shared_ptr<const Json> payload;
+    };
     Json request(const std::string &method, const Json &params, bool duplicate_attributes = false,
-                 std::string *encoded = nullptr);
+                 SingleReply *reply = nullptr);
     Json filter_request(const std::string &, const Json &, FilterSet *connection = nullptr);
     std::vector<std::string> notifications(FilterSet &connection);
 };
