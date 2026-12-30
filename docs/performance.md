@@ -303,6 +303,29 @@ stopped there. The receipts still contain all 5,292 transaction post-state
 hashes. Reading those intermediate states now requires replaying the
 [transaction prefix](era1.md#state-retained-during-early-mainnet-import).
 
+### Walking account and storage tries
+
+The [state walker](../src/state_walk.hpp) now uses the hashes it decodes
+from each account directly. Earlier code encoded each storage root and
+code hash as a 33-byte RLP string and immediately decoded it again. This
+walk is shared by block-end retention, pruning and state audits.
+
+One macOS arm64 release executable compared [the earlier walker](https://github.com/jiayaoqijia/eth-cpp/blob/1d58193/src/state_walk.hpp)
+with [the direct walk](https://github.com/jiayaoqijia/eth-cpp/blob/9640666/src/state_walk.hpp)
+on the same in-memory store. Both visitors read each object by hash and
+summed its size. An untimed pass matched the complete ordered sequence of
+hashes and roles before each comparison. Each timed sample included 25
+walks. The order was ABBA, BAAB, ABBA with the earlier walker as A.
+
+| State | References per walk | Earlier median | Direct median |
+| --- | ---: | ---: | ---: |
+| Mainnet genesis, 8,893 accounts | 12,356 | 2.152 ms | 1.793 ms |
+| 2,048 synthetic contracts with two slots each | 10,901 | 1.216 ms | 1.134 ms |
+
+The [sample times](state-walk.json) exclude building the tries, disk
+reads, rehashing stored objects and database writes. The 16.7% and 6.7%
+reductions describe this traversal alone.
+
 ### Partitioning witness updates
 
 For a full root branch and at least 256 account edits, the

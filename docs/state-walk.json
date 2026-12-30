@@ -1,0 +1,68 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "macOS arm64",
+  "mode": "in-memory traversal",
+  "encoded": "1d5819345b82efc49d195caef5c09fdaf85c4358",
+  "direct": "9640666d7679ef9b7e805ca6c0e6cbaf87a8e230",
+  "benchmarkSHA256": "f0da7497b79d83430918dcad694574e728778a6b3f481df7822ba3ca58d0b53a",
+  "unit": "seconds per 25 walks",
+  "order": "ABBA BAAB ABBA",
+  "A": "encoded",
+  "B": "direct",
+  "contracts": {
+    "addressIndices": "0 through 2047 as 20-byte big-endian addresses",
+    "code": "0x60006000fd",
+    "storage": {
+      "0": "1",
+      "1": "address index plus 2"
+    }
+  },
+  "results": [
+    {
+      "bytes": 1483023,
+      "direct": [
+        0.045037459,
+        0.044864292,
+        0.044843292,
+        0.044509584,
+        0.04448125,
+        0.04478975
+      ],
+      "encoded": [
+        0.054416042,
+        0.054397417,
+        0.053925292,
+        0.053544375,
+        0.053536541,
+        0.053683166
+      ],
+      "iterations": 25,
+      "name": "genesis",
+      "objects": 12356,
+      "root": "0xd7f8974fb5ac78d9ac099b9ad5018bedc2ce0a72dad1827a1709da30580f0544"
+    },
+    {
+      "bytes": 645273,
+      "direct": [
+        0.028233209,
+        0.028304333,
+        0.028561459,
+        0.028428791,
+        0.028345584,
+        0.028352917
+      ],
+      "encoded": [
+        0.030683167,
+        0.03045125,
+        0.030421084,
+        0.030355417,
+        0.030323875,
+        0.030285208
+      ],
+      "iterations": 25,
+      "name": "contracts",
+      "objects": 10901,
+      "root": "0xf3d2d1aada6b013dd1388beb8a7ed5077294938133e9700c1740bf9440e466d5"
+    }
+  ]
+}
