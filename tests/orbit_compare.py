@@ -241,6 +241,74 @@ class Comparison(unittest.TestCase):
 
 
 class BeaconTest(unittest.TestCase):
+    @staticmethod
+    def command(folder, rounds):
+        return ["orbit_sync.py", "peer", "--data", str(folder), "--rounds", str(rounds),
+                "--transport", "transport", "--peers", "peers", "--verify-with", "replay",
+                "--verify-data", str(folder / "second")]
+
+    @staticmethod
+    def choice(height, finalized):
+        return dict(observed="now", latest=dict(number=hex(height), hash=f"tip-{height}"),
+                    safe=dict(hash=finalized), finalized=dict(hash=finalized))
+
+    def test_checkpoint_rejection_preserves_previous_report(self):
+        choice = self.choice(13870, "final")
+        for failure in (orbit_sync.BeaconPending("optimistic"), ValueError("wrong hash")):
+            for after in (False, True):
+                checks = [None, failure] if after else [failure]
+                with self.subTest(failure=failure, after=after), tempfile.TemporaryDirectory() as tmp:
+                    folder = Path(tmp)
+                    report = folder / "synced.json"
+                    report.write_text("previous")
+                    with patch.object(sys, "argv", self.command(folder, 1)), \
+                            patch.object(orbit_sync, "prepare", return_value=folder / "genesis.json"), \
+                            patch.object(orbit_sync, "snapshot", return_value=deepcopy(choice)), \
+                            patch.object(orbit_sync, "check_beacon", side_effect=checks), \
+                            patch.object(orbit_sync.subprocess, "run") as run, \
+                            patch.object(orbit_sync.orbit, "batch", return_value=[choice["latest"]] * 2), \
+                            patch.object(orbit_sync, "verify_replay") as replay, redirect_stderr(StringIO()):
+                        with self.assertRaisesRegex(type(failure), str(failure)):
+                            orbit_sync.main()
+                        self.assertEqual(run.call_count, int(after))
+                        replay.assert_not_called()
+                        self.assertEqual(report.read_text(), "previous")
+
+    def test_refreshes_checkpoint_before_each_import(self):
+        # A resumed run first sees optimistic finality. By the time the
+        # confirmed fork choice is installed, latest has advanced again.
+        choices = [self.choice(13870, "optimistic"), self.choice(13870, "first"),
+                   self.choice(13871, "second")]
+        old, new = (c["latest"] for c in choices[1:])
+        events = []
+
+        def beacon(checkpoint):
+            events.append(("check", checkpoint["hash"]))
+            if checkpoint["hash"] == "optimistic":
+                raise orbit_sync.BeaconPending("optimistic")
+
+        def sync(cmd, check):
+            self.assertTrue(check)
+            events.append((cmd[1], cmd[cmd.index("--finalized") + 1]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with patch.object(sys, "argv", self.command(folder, 3)), \
+                    patch.object(orbit_sync, "prepare", return_value=folder / "genesis.json"), \
+                    patch.object(orbit_sync, "snapshot", side_effect=choices), \
+                    patch.object(orbit_sync, "check_beacon", side_effect=beacon), \
+                    patch.object(orbit_sync.subprocess, "run", side_effect=sync), \
+                    patch.object(orbit_sync.orbit, "batch", side_effect=[[old, new], [new, new]]), \
+                    patch.object(orbit_sync.time, "sleep"), redirect_stderr(StringIO()), \
+                    patch.object(orbit_sync, "verify_replay", return_value=True) as replay:
+                orbit_sync.main()
+                self.assertEqual(events, [("check", "optimistic"), ("check", "first"),
+                                          ("sync", "first"), ("check", "second"),
+                                          ("sync", "second"), ("check", "second")])
+                replay.assert_called_once()
+                self.assertEqual(replay.call_args.args[1]["latest"], new)
+                self.assertEqual(json.loads((folder / "synced.json").read_bytes())["latest"], new)
+
     def test_confirmed_checkpoint(self):
         checkpoint = dict(number="0x10", slotNumber="0x21", hash="block", stateRoot="state")
         payload = dict(block_number="16", slot_number="33", block_hash="block", state_root="state")

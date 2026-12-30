@@ -92,6 +92,19 @@ def check_beacon(checkpoint):
           file=sys.stderr)
 
 
+def confirm_or_retry(checkpoint, attempt, rounds):
+    try:
+        check_beacon(checkpoint)
+        return True
+    except BeaconPending as exc:
+        if attempt + 1 >= rounds:
+            raise
+        # A retry must fetch a new fork choice as well as a new envelope.
+        print(f"{exc}, retrying fork choice", file=sys.stderr)
+        time.sleep(min(12, 2 ** min(4, attempt)))
+        return False
+
+
 def prepare(args):
     args.data.mkdir(parents=True, exist_ok=True)
     spec = args.data / "genesis.json"
@@ -250,6 +263,10 @@ def main():
         tip = snap["latest"]
         number = int(tip["number"], 16)
         print(f"{snap['observed']} targeting {number} {tip['hash']}", file=sys.stderr)
+        # sync commits the finalized label even when no blocks need importing
+        # or the live head moves before we can recheck it.
+        if not confirm_or_retry(snap["finalized"], attempt, args.rounds):
+            continue
         cmd = [args.client.resolve(), "sync", "--genesis", spec, "--cache", args.cache or args.data / "blocks",
                "--db", args.data / "chain.sqlite", "--transport", args.transport, "--peers", args.peers,
                "--connections", str(args.connections), "--commit-interval", str(args.commit_interval),
@@ -259,15 +276,7 @@ def main():
         current = orbit.batch([("eth_getBlockByNumber", [tag, False]) for tag in (tip["number"], "latest")])
         if all(block["hash"] == tip["hash"] for block in current):
             snap["rechecked"] = datetime.now(timezone.utc).isoformat()
-            try:
-                check_beacon(snap["finalized"])
-            except BeaconPending as exc:
-                if attempt + 1 >= args.rounds:
-                    raise
-                # Re-read both fork choice and the checkpoint after a delay.
-                # Never publish synced.json for an optimistic response.
-                print(f"{exc}, retrying fork choice", file=sys.stderr)
-                time.sleep(min(12, 2 ** min(4, attempt)))
+            if not confirm_or_retry(snap["finalized"], attempt, args.rounds):
                 continue
             if args.verify_with:
                 if not verify_replay(args, snap, spec):
