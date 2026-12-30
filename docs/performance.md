@@ -81,6 +81,32 @@ from 300.57 to 424.61 Mgas/s across pairs. Host load varied, so the
 ratios describe these paired offline runs only. They cannot establish
 relative live sync speed or a gain over a previous C++ release.
 
+### Replay at 8f61ab0
+
+The [December 30 retest](replay-8f61ab0.json) used the
+[8f61ab0 Linux build](https://github.com/jiayaoqijia/eth-cpp/commit/8f61ab075b1c4054b0ff9a2232ead2ddcbebc0d6)
+that passed both execution-spec releases. It used the same witness and
+reference binaries as the earlier runs. All six comparisons checked
+each height, block hash and gas total for 115 blocks and 3,345,712,583 gas.
+
+| Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
+| --- | --- | ---: | ---: | ---: |
+| Ordered | Ethrex | 380.92 | 165.47 | 2.302× |
+| Ordered | eth-rattle | 391.88 | 242.47 | 1.616× |
+| Ordered | Geth | 308.27 | 65.94 | 4.675× |
+| Batch | Ethrex | 1,588.10 | 1,114.62 | 1.425× |
+| Batch | eth-rattle | 1,683.53 | 1,233.17 | 1.365× |
+| Batch | Geth | 1,394.01 | 407.31 | 3.422× |
+
+Each pair ran on CPUs 4–11 of the same shared x86-64 Linux VM with
+one warmup per program and three timed rounds in alternating order.
+In all six pairs the longest C++ time was shorter than the shortest
+reference time.
+Ordered replay uses different execution pipelines across clients.
+Batch replay shards independent witnesses across the eight CPUs.
+The ratios measure offline replay throughput. The VM load varied across
+pairs, and these measurements cannot establish live sync performance.
+
 ## Bogota frame tracing
 
 The LEVM [trace adapter](../cmake/LevmOverrides.cmake) now reads frame
