@@ -750,6 +750,29 @@ def check(root, client, version):
         assert {row["hash"]: row["isReceivedFromLocalSource"] for row in restored(entries)} == origins
 
 
+def expire_active_query(root, client, *, partial=False, shutdown=False):
+    # The gossip connection owns the socket after popping the sync query.
+    # Never reply to it. Its slot must be released even when the peer sends
+    # nothing more. The original worker continued polling indefinitely.
+    with node(root / f"silent-{partial}-{shutdown}", client, 71) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        target = "0x" + "31" * 32
+        status = rpc("engine_forkchoiceUpdatedV3", fc(target), None)
+        assert status["payloadStatus"]["status"] == "SYNCING"
+        assert data(target) in receive(peer, 3)
+        if partial:
+            # The response type arrived, but the length and body are pending.
+            peer.sendall(b"\x04")
+        if shutdown:
+            rpc.process.terminate()
+            assert rpc.process.wait(timeout=3) == 0
+            return
+        peer.settimeout(7)
+        assert peer.recv(1) == b""
+        await_value(lambda: rpc("net_peerCount"), "0x0")
+
+
 def stop_during_handshake(root, client):
     # Keep the other end open after reading Status. A blocked handshake
     # would otherwise keep the process waiting for the 20-second deadline.
@@ -768,6 +791,9 @@ if __name__ == "__main__":
             short_replies(Path(d), sys.argv[1], version)
             branch_headers(Path(d), sys.argv[1], version)
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        expire_active_query(Path(d), sys.argv[1])
+        expire_active_query(Path(d), sys.argv[1], partial=True)
+        expire_active_query(Path(d), sys.argv[1], partial=True, shutdown=True)
         stop_during_handshake(Path(d), sys.argv[1])
         fork_handshake(Path(d), sys.argv[1])
         fork_gas(Path(d), sys.argv[1])

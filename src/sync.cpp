@@ -385,14 +385,14 @@ struct Download {
                 const auto count = height < 0 ? 1 : height - (ancestor ? ancestor->number : 0);
                 auto n = std::min<uint64_t>(count, 192);
                 auto request = rlp::encode_tuple(id, n, uint64_t{0}, uint64_t{1});
-                auto data = peer.query(3, request);
+                auto data = peer.query(3, request, stop);
                 // Keep verified progress across intermittent empty replies from
                 // the sole live session. Always prefer another peer if available.
                 for (unsigned retry = 0; active && data.empty() && next == peers.size() && retry < 16 &&
                                          !stop.stop_requested();
                      ++retry) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                    data = peer.query(3, request);
+                    data = peer.query(3, request, stop);
                 }
                 if (data.empty() && (active || archive) && (next < peers.size() || !eligible.empty())) {
                     if (archive && next <= first_pass) {
@@ -492,7 +492,7 @@ struct Download {
                 auto end = i;
                 while (end < path.size() && end - i < limit && !fs::exists(file(path[end].hash)))
                     hashes += rlp::encode(path[end++].hash);
-                auto data = peer.query(5, list(hashes));
+                auto data = peer.query(5, list(hashes), stop);
                 // Geth stops at the first unavailable hash. An empty
                 // response says nothing about the rest of this range.
                 // Allow one fresh suffix request per archive provider.

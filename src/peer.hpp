@@ -298,6 +298,7 @@ struct Queries {
     };
     std::mutex mutex;
     std::optional<Call> queued;
+    std::stop_source retired;
     bool closed = false;
 
     void close() {
@@ -309,15 +310,25 @@ struct Queries {
         std::lock_guard lock(mutex);
         return std::exchange(queued, std::nullopt);
     }
-    bytes query(uint8_t code, bytes fields) {
+    bytes query(uint8_t code, bytes fields, std::stop_token stop) {
+        if (stop.stop_requested())
+            throw Missing("sync stopped");
         std::future<bytes> result;
         {
             std::lock_guard lock(mutex);
-            require(!closed && !queued, "peer busy or closed");
+            require(!closed && !queued && !retired.stop_requested(), "peer busy or closed");
             result = queued.emplace(Call{code, std::move(fields), {}}).response.get_future();
         }
-        require(result.wait_for(std::chrono::seconds(4)) == std::future_status::ready,
-                "peer request timeout");
+        // A popped request belongs to the socket reader. A timeout on this
+        // future alone would leave that session waiting for a reply forever.
+        // Retire it even when a partial packet has blocked the reader.
+        std::stop_callback cancel(stop, [this] { retired.request_stop(); });
+        if (result.wait_for(std::chrono::seconds(4)) != std::future_status::ready) {
+            retired.request_stop();
+            throw Invalid("peer request timeout");
+        }
+        if (stop.stop_requested())
+            throw Missing("sync stopped");
         try {
             return result.get();
         } catch (const std::future_error &) {
@@ -423,7 +434,9 @@ struct Peer {
         require(!items.empty(), "peer lacks requested receipts");
         return bytes{items};
     }
-    bytes query(uint8_t code, bytes request_body) {
+    bytes query(uint8_t code, bytes request_body, std::stop_token stop = {}) {
+        if (stop.stop_requested())
+            throw Missing("sync stopped");
         auto raw = exchange(code, std::move(request_body));
         auto items = single_list(raw);
         // Empty ETH header and body lists are valid misses. The downloader

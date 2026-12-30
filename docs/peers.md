@@ -60,6 +60,14 @@ New node connections offer ETH/72 once the canonical head reaches Osaka. Existin
 
 ## Body downloads across history ranges
 
+When a sync worker uses an existing gossip session, the session owns the
+socket and handles one sync request at a time. The worker allows four
+seconds for the response. If that expires, the client interrupts the
+transport and retires the session, including when a reply has only partly
+arrived. The downloader can try another peer. A later response cannot
+satisfy a new request. [Loopback tests](../tests/peers.py) exercise a
+silent peer, a partial packet and shutdown with a pending response.
+
 [ETH/69–72](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L616-L635) peers advertise inclusive body and receipt ranges. Headers can extend below the history floor. Both persistent and dedicated sessions reject reversed ranges and a zero latest hash, matching [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handshake.go#L154-L163). The consensus client's fork choice still selects the branch. A peer missing that tip may have bodies for the common prefix.
 
 With at least two persistent sessions, the [full downloader](../src/sync.cpp) splits the verified header chain into disjoint body requests. Each request holds at most 128 hashes, matching [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/downloader.go#L44-L46) and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/snap/constants.rs#L139-L144). The scheduler prefers advertised coverage. A stale announcement can trail by up to [64 blocks](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/peer.go#L165-L191) when no peer advertises that height. A rewind or pruning update can reassign outstanding batches once per download. If the ranges cannot cover the chain, the client uses ordinary peer failover. A bad reply leaves verified bodies available for retry. Execution still follows chain order.

@@ -331,6 +331,9 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     SessionCount active(connected, lock, tx_fetching, active_sessions,
                         accepted < 0 ? url : "inbound:" + std::to_string(accepted), peer, accepted >= 0);
     auto &stream = peer.transport;
+    // The session owns the descriptor. Sync callers can outlive the
+    // session, so only this scoped callback may touch its transport.
+    std::stop_callback retire(active.queries->retired.get_token(), wire::Peer::Interrupt{stream});
     std::unordered_map<Hash, uint8_t> known;
     std::deque<Announcement> offers;
     bool cell_proofs = tip.rev >= Revision::OSAKA;
