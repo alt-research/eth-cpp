@@ -99,6 +99,31 @@ def check_slices(client, tmp, options, first, extra):
         raise AssertionError("failed converter published a slice")
 
 
+def check_slice_boundary(tmp, bundle, sha):
+    # A range ending just before the next era must not cause the first
+    # block of the new era to reuse the previous conversion.
+    converter = tmp / "boundary-helper"
+    shutil.copyfile(bundle / "ethcpp-era1", converter)
+    assert history_sync.file_sha256(converter) == sha
+    converter.chmod(0o700)
+    era1 = history_sync.era1
+    entries = history_sync.parse_manifest(era1.read_checksums(bundle / era1.CHECKSUMS.name))
+    cache = history_sync.EraSlices()
+    paths, slices = [], []
+    for height in (8191, 8192):
+        entry = entries[height // history_sync.SPAN]
+        path = history_sync.verified_file(entry, tmp, SAMPLES, lambda: 30)
+        dest = tmp / f"{height}.rlp"
+        assert cache.write(dest, height, height, converter, sha, path, entry, lambda: 30, None)
+        paths.append(path)
+        slices.append(dest.read_bytes())
+    combined = tmp / "boundary.rlp"
+    export = era1.parse_args(["--chain", str(combined), "--start", "8191", "--end", "8192",
+                              *map(str, paths)])
+    era1.export(export, converter, timeout=60)
+    assert all(slices) and b"".join(slices) == combined.read_bytes()
+
+
 def check_download(client, tmp, listing, tip):
     # Intercept only curl. The manifest, converter, importer and audits
     # all run against the original Nimbus archive.
@@ -233,6 +258,7 @@ def check(client, tmp):
     assert again["hash"] == first["hash"] and audited["audit"] == first["audit"]
     assert extra["hash"] == tip["hash"] and extra["audit"]["parentHash"] == first["hash"]
     check_slices(client, tmp, options, first, extra)
+    check_slice_boundary(tmp, bundle, sha)
     db = tmp / "windows"
     for bad_window in ("0", "8193"):
         sync(130, *options, "--window-blocks", bad_window, error="--window-blocks")
@@ -247,6 +273,22 @@ def check(client, tmp):
     assert recovered["resumed"] and recovered["hash"] == tip["hash"]
     assert left == dict(imported=0, audit=first["audit"])
     assert right == dict(imported=0, audit=extra["audit"])
+    # Simulate a durable commit just short of the first reopen boundary.
+    db = tmp / "interrupted-window"
+    seed, = sync(125, *windows)
+    with closing(sqlite3.connect(db / "chain.sqlite")) as conn, conn:
+        saved = conn.execute("SELECT v FROM kv WHERE k=?", (b"n23",)).fetchone()[0]
+        conn.execute("UPDATE kv SET v=(SELECT v FROM kv WHERE k=?) WHERE k=?", (b"n22", b"n23"))
+    sync(130, *windows, error="inconsistent canonical block")
+    with closing(sqlite3.connect(db / "chain.sqlite")) as conn, conn:
+        assert conn.execute("SELECT v FROM kv WHERE k=?", (b"latest",)).fetchone()[0].hex() == seed["hash"][2:]
+        conn.execute("UPDATE kv SET v=? WHERE k=?", (saved, b"n23"))
+    resumed, retained, suffix, end = sync(130, *windows)
+    assert resumed["hash"] == seed["hash"] and resumed["number"] == 125
+    assert retained == dict(imported=0, audit=seed["audit"])
+    assert suffix["first"] == 126 and suffix["imported"] == 2 and suffix["number"] == 127
+    assert suffix["audit"]["parentHash"] == seed["hash"] and suffix["hash"] == first["hash"]
+    assert end["imported"] == 3 and end["audit"] == extra["audit"]
     db = archive
     again, = sync(130, source=tmp)
     for key in ("number", "hash", "totalDifficulty", "stateRoot"):
