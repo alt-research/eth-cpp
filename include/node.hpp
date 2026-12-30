@@ -80,6 +80,7 @@ class Database {
                  Hash expected_genesis = {});
     uint256 historical_difficulty(const Header &h);
     void record_difficulty(const Header &h, uint256 total);
+    void install_history_base(Database &source, const Header &head, const Hash &checkpoint);
     Store state();
     void prefetch_parent(Store &, const Hash &, size_t);
     int64_t state_floor = 0, block_floor = 0, receipt_floor = 0;

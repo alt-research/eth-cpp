@@ -109,6 +109,7 @@ def check(client, refs, work):
     sync(0, GENESIS, "--min-free-gib", "-1", error="bad decimal value")
     sync(0, GENESIS, "--min-free-gib", "0", "--min-free-gib", "1", error="duplicate mainnet")
     sync(0, GENESIS, "--min-free-gib", "9223372036854775807", error="GiB free on history volume")
+    sync(0, GENESIS, "--checkpoint-id", GENESIS, error="checkpoint database missing")
     assert not cache.exists() and not list(data.iterdir())
     assert sync(0, GENESIS, "--min-free-gib", "0")["alreadyPresent"] == 1
     origin = rows(data)
@@ -134,6 +135,24 @@ def check(client, refs, work):
     sync(193, hashes[-1], error="disagrees with archive head")
     sync(192, hashes[192], error="within 1024")
     sync(LAST, hashes[-1], error="no remaining peers")
+
+    # The exported base and the new peer target are independent pins.
+    # Use a separate empty cache to require both header and body requests.
+    full, full_cache = data, cache
+    data, cache = work / "checkpoint", work / "checkpoint-cache"
+    base = run("history", "--data", full, "--export-checkpoint", data)
+    pin = ("--checkpoint-id", base["checkpointId"])
+    assert base["hash"] == prefix["hash"]
+    sync(LAST, hashes[-1], error="requires --checkpoint-id")
+    sync(LAST, hashes[-1], "--checkpoint-id", GENESIS, error="wrong mainnet checkpoint")
+    with peer("normal", 193):
+        part = sync(LAST, hashes[-1], *pin, online=True)
+    assert part["imported"] == LAST - 193 and part["hash"] == reference["hash"]
+    assert run("history", "--data", data, "--audit", *pin) == run(
+        "history", "--data", baseline, "--audit", "--from", "194")
+    assert sync(LAST, hashes[-1], *pin)["alreadyPresent"] == 1
+    data, cache = full, full_cache
+    assert rows(data) == stored
 
     # ETH/71. Even a supplied hash agreeing with a bad peer cannot bypass
     # the exact ancestor check, ommers commitment or proof-of-work seal.

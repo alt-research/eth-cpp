@@ -109,10 +109,13 @@ def sync(args):
             raise OSError(f"less than {args.min_free_gib} GiB free on history volume")
 
     def run(*options):
+        base = ["--checkpoint-id", args.checkpoint_id] if args.checkpoint_id else []
         return json.loads(subprocess.check_output(
-            [client, "history", "--genesis", genesis, "--data", args.data, *options],
+            [client, "history", "--genesis", genesis, "--data", args.data, *base, *options],
             timeout=remaining()))
 
+    if args.checkpoint_id and not (args.data / "chain.sqlite").is_file():
+        raise ValueError("mainnet checkpoint database missing")
     args.data.mkdir(parents=True, exist_ok=True)
     with (args.data / "history.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=args.data) as work:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -125,6 +128,8 @@ def sync(args):
         head = 0
         if (args.data / "chain.sqlite").exists():
             status = run("--status")
+            if args.checkpoint_id and status.get("checkpointId") != args.checkpoint_id:
+                raise ValueError("stored history checkpoint differs from --checkpoint-id")
             head = status["number"]
             entry = checkpoints.get(head // SPAN)
             if entry and head == entry.last and status["hash"] != entry.block_hash:
@@ -175,6 +180,7 @@ def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path)
     p.add_argument("--data", type=Path, required=True)
+    p.add_argument("--checkpoint-id", help="trusted ID returned by history --export-checkpoint")
     p.add_argument("--refs", type=Path, default=era1.ROOT / ".cache/refs")
     p.add_argument("--through", type=int, required=True, help="last block to verify, inclusive")
     p.add_argument("--offline", type=Path, help="read existing .era1 files from this directory only")
@@ -187,6 +193,8 @@ def parse_args():
                    help="check space before each stage and each durable block group")
     p.add_argument("--max-seconds", type=int, default=0, help="limit child processes, 0 for unlimited")
     args = p.parse_args()
+    if args.checkpoint_id is not None and not re.fullmatch(r"0x[0-9a-f]{64}", args.checkpoint_id):
+        p.error("invalid --checkpoint-id")
     if args.through < 1 or (args.through > TERMINAL and not args.ere_manifest):
         p.error(f"--through must be positive and needs --ere-manifest above {TERMINAL}")
     if not 1 <= args.batch_eras <= 16 or not 1 <= args.jobs <= 64:

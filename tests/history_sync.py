@@ -86,6 +86,38 @@ def check(client, tmp):
     (fresh,) = sync(130, *flags, source=tmp)
     for key in ("number", "hash", "totalDifficulty", "stateRoot"):
         assert fresh[key] == tip[key]
+
+    # Rotate the checkpoint after three more blocks. Its seven-block
+    # ommer window spans both the previous checkpoint and new imports.
+    genesis = tmp / "genesis.json"
+    subprocess.run([sys.executable, "tools/era1.py", "--genesis", genesis], check=True)
+
+    def history(*args):
+        return json.loads(subprocess.check_output(
+            [client, "history", "--data", db, "--genesis", genesis, *args], timeout=45))
+
+    first_base = tmp / "base-130"
+    base = history("--export-checkpoint", first_base)
+    pin = ["--checkpoint-id", base["checkpointId"]]
+    assert base["hash"] == fresh["hash"]
+    db = first_base
+    sync(133, error="requires --checkpoint-id")
+    sync(133, "--checkpoint-id", "0x" + "aa" * 32, error="wrong mainnet checkpoint")
+    resume, resumed_tip = sync(133, *pin, *flags, source=tmp)
+    assert resume["checkpointId"] == pin[1] and resume["checkpointNumber"] == 130
+    assert all(resumed_tip[k] == v for k, v in extended.items() if k != "seconds")
+    assert history("--audit", *pin) == json.loads(subprocess.check_output(
+        [client, "history", "--data", tmp / "db", "--genesis", genesis, "--audit", "--from", "131"]))
+    second_base = tmp / "base-133"
+    newer = history("--export-checkpoint", second_base, *pin)
+    assert newer["hash"] == extended["hash"] and newer["checkpointId"] != pin[1]
+    db = second_base
+    sync(133, *pin, error="wrong mainnet checkpoint")
+    again, = sync(133, "--checkpoint-id", newer["checkpointId"])
+    assert again["checkpointNumber"] == 133 and again["hash"] == extended["hash"]
+    db = tmp / "absent-base"
+    sync(133, *pin, error="checkpoint database missing")
+    assert not (db / "chain.sqlite").exists()
     db = tmp / "gap"
     listing.write_text(f"15548415 {head} {digest} mainnet-01897-{head[2:10]}-noproofs.ere\n")
     sync(15_537_394, *flags, error="gap between available")

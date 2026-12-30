@@ -4,7 +4,8 @@
 namespace eth {
 class Database;
 int import_history(int argc, char **argv);
-Header open_mainnet_sync(Database &db, const Json &spec);
+Header open_mainnet_sync(Database &db, const Json &spec, const std::optional<Hash> &base = {});
+Hash parse_checkpoint_id(std::string_view value);
 void verify_stored_roots(const Block &block, View encoded_receipts);
 // Only for a single, fully executed historical block before its durable write.
 void retain_block_state(Store &state, const Hash &root);

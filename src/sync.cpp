@@ -1274,6 +1274,7 @@ int sync_chain(int argc, char **argv) {
     int64_t height = -1;
     int64_t max_blocks = Download::max_extension;
     uint64_t min_free_gib = 0;
+    std::optional<Hash> checkpoint_id;
     Hash target{}, safe{}, finalized{};
     unsigned jobs = 1;
     size_t interval = 32, connections = 3;
@@ -1302,6 +1303,8 @@ int sync_chain(int argc, char **argv) {
             max_blocks = decimal(value);
         else if (key == "--min-free-gib")
             min_free_gib = uint64_t(decimal(value));
+        else if (key == "--checkpoint-id")
+            checkpoint_id = parse_checkpoint_id(value);
         else if (key == "--hash")
             target = fixed<Hash>(unhex(value));
         else if (key == "--safe")
@@ -1327,11 +1330,14 @@ int sync_chain(int argc, char **argv) {
                 binary.empty() == peers.empty(),
             "usage: eth-cpp sync [--mainnet] --genesis FILE --db DB --cache DIR --height N --hash HASH "
             "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N] "
-            "[--connections N] [--commit-interval N] [--max-blocks N] [--min-free-gib N] [--progress]");
+            "[--connections N] [--commit-interval N] [--max-blocks N] [--min-free-gib N] [--progress] "
+            "[--checkpoint-id HASH]");
     const bool mainnet = options.contains("--mainnet");
     const bool progress = options.contains("--progress");
     require(!progress || mainnet, "--progress requires --mainnet");
     require(!options.contains("--min-free-gib") || mainnet, "--min-free-gib requires --mainnet");
+    require(!checkpoint_id || mainnet, "--checkpoint-id requires --mainnet");
+    require(!checkpoint_id || fs::is_regular_file(db_path), "mainnet checkpoint database missing");
     const HistorySpace space{db_path, min_free_gib};
     require(!options.contains("--max-blocks") || (mainnet && max_blocks > 0),
             "--max-blocks requires --mainnet and a positive limit");
@@ -1347,7 +1353,7 @@ int sync_chain(int argc, char **argv) {
     if (mainnet) {
         // An archive can only be extended. Prove the whole bounded header path from
         // the operator's hash back to the exact checked tip before importing anything.
-        const auto head = open_mainnet_sync(db, config);
+        const auto head = open_mainnet_sync(db, config, checkpoint_id);
         if (height < head.number || height - head.number > max_blocks)
             throw Invalid("mainnet target must be within " + std::to_string(max_blocks) +
                           " blocks ahead of the archive head");

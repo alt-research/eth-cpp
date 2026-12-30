@@ -43,7 +43,7 @@ the final block root, including referenced code. It stops at inherited
 subtrees. Only objects needed by that block-end state enter the archive
 and the cache shared with subsequent blocks.
 
-Every block-end state remains available for historical RPC. Receipt bytes
+In a full archive every block-end state remains available for historical RPC. Receipt bytes
 are unchanged. A root that appears only between transactions need not have
 a standalone trie in the database. Reconstruct such a state by replaying
 the transaction prefix from its parent block. This applies to new file
@@ -273,6 +273,53 @@ at genesis and at the tip of the earlier range audit. Genesis had 8,893
 accounts. At block 1,442,559 the walker verified 181,063 accounts, 710,573
 storage slots and 21,328 code references. Each scan at that height read
 134,287,671 bytes of objects. Both builds share this C++ traversal.
+
+## Continue from a compact checkpoint
+
+When disk space is limited, export the tip of a stopped, trusted archive
+to a new directory. Keep the original archive for historical queries and
+independent checks. The export opens it read-only. The destination's parent
+must exist and support hard links. Leave space for a temporary SQLite
+journal in addition to the completed database.
+
+```sh
+build/eth-cpp history --genesis .cache/history/genesis.json \
+    --data .cache/history/db --export-checkpoint .cache/history/base \
+    --min-free-gib 20 > .cache/history/base.json
+```
+
+Check the reported number, block hash, state root and total difficulty
+against your verified tip. Keep the returned `checkpointId` separately
+from the database. It is the Keccak-256 hash of the RLP list containing
+the block number, block hash and cumulative difficulty. A database and
+ID supplied together by an untrusted party cannot establish canonicality.
+
+```sh
+id=$(python3 -c 'import json; print(json.load(open(".cache/history/base.json"))["checkpointId"])')
+build/eth-cpp history --genesis .cache/history/genesis.json \
+    --data .cache/history/base --checkpoint-id "$id" --status
+python3 tools/history_sync.py build/eth-cpp --data .cache/history/base \
+    --checkpoint-id "$id" --through 401407 --jobs 6 --min-free-gib 20
+```
+
+The example target assumes a lower starting height. Each reopen requires
+the original ID even as the tip advances. For a subsequent export, supply
+that ID and choose another new directory. Keep the new ID with the new
+export record. File imports and [peer sync](mainnet-sync.md) accept the
+same option.
+
+The exporter walks the reachable accounts, storage and code in bounded
+batches. It retains genesis, up to 256 recent headers for `BLOCKHASH`,
+their cumulative difficulties and up to seven recent block bodies and
+receipt sets for the ommer window and tip checks. It reopens the staged
+database, verifies the state a second time and publishes `chain.sqlite`
+only if both traversals agree. An interrupted export can leave a staging
+directory. Choose a fresh destination for a retry.
+
+The compact database supports forward execution. Use `--audit-state`
+at or above its base and `--audit` for blocks executed after that base.
+The full-history RPC server refuses a compact database. The original
+archive retains its existing history.
 
 ## Continue through the Merge
 

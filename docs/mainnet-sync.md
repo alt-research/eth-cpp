@@ -2,11 +2,16 @@
 
 Use `sync --mainnet` to execute a bounded segment from an independently trusted
 height and block hash. It initializes an empty archive at the pinned mainnet
-genesis or extends the exact tip of an [unpruned history import](era1.md).
+genesis or extends the exact tip of a [history import](era1.md).
 The command never selects a branch by a peer's announced height or total
 difficulty. Choose a trusted canonical checkpoint. After the Merge, obtain
 it from the consensus layer, preferably at finality. The archive only grows
 forward and cannot unwind an incorrectly chosen checkpoint.
+
+For a [compact local database](era1.md#continue-from-a-compact-checkpoint),
+add `--checkpoint-id` with the ID saved at export. This identifies the
+local base. The separate `--height` and `--hash` still select the trusted
+target to fetch. Pass the same base ID to each `history` command.
 
 ## Run a bounded import
 

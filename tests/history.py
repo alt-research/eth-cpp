@@ -124,6 +124,19 @@ def test(client, work, legacy=False):
     run(rows[0], 'wrong genesis')
     genesis.write_text(json.dumps(spec))
     run(b'', 'empty history')
+
+    def history(data, *args, error=None):
+        cmd = [client, 'history', '--genesis', genesis, '--data', data, *args]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+        if error:
+            assert res.returncode and not res.stdout and error in res.stderr, (error, res)
+            return
+        assert res.returncode == 0, res.stderr
+        return json.loads(res.stdout)
+
+    compact = work / 'compact'
+    history(work / 'db', '--export-checkpoint', compact, error='requires a mainnet descendant')
+    assert not compact.exists()
     run(rows[0][:-1], 'truncated block')
     run(b'\xfb\xff\xff\xff\xff', 'invalid block size')
     run(rows[1], 'wrong parent')
@@ -275,6 +288,35 @@ def test(client, work, legacy=False):
     audit_state('0', '--chain', segment, error='usage')
     audit_state('0', '--through', '1', error='audit bounds require')
 
+    # The source remains a full archive. The new database requires an
+    # independently retained ID even when it contains every early header.
+    export = ('--export-checkpoint', compact)
+    history(work / 'db', *export, *limit, error=space_error)
+    history(work / 'db', *export, '--status', error='usage')
+    assert not compact.exists()
+    base = history(work / 'db', *export, '--min-free-gib', '0')
+    pin = ('--checkpoint-id', base['checkpointId'])
+    assert all(base[k] == v for k, v in (tip | summary).items())
+    assert (compact / 'chain.sqlite').stat().st_size == base['databaseBytes']
+    assert not list(compact.glob('building*'))
+    history(work / 'db', *export, error='destination already exists')
+    history(work / 'db', '--status', *pin, error='wrong mainnet checkpoint')
+    history(compact, '--status', error='requires --checkpoint-id')
+    history(compact, '--status', '--checkpoint-id', '0x' + 'aa' * 32, error='wrong mainnet checkpoint')
+    history(compact, '--status', '--checkpoint-id', '0x01', error='invalid checkpoint id')
+    history(compact, '--status', *pin, *pin, error='duplicate')
+    history(compact, '--audit-state', '129', *pin, error='predates mainnet checkpoint')
+    history(compact, '--audit', '--from', '130', *pin, error='predates retained')
+    assert history(compact, '--audit-state', 'latest', *pin) == tip
+    assert history(compact, '--status', *pin) == dict(summary, checkpointId=pin[1], checkpointNumber=130)
+    run(rows[-1], 'requires --checkpoint-id', data=compact)
+    assert run(rows[-1], data=compact, extra=pin)['alreadyPresent'] == 1
+    with closing(sqlite3.connect(compact / 'chain.sqlite')) as db:
+        assert db.execute('UPDATE kv SET v=zeroblob(32) WHERE k=?',
+                          (b'td' + summary['hash'].encode(),)).rowcount == 1
+        db.commit()
+    history(compact, '--status', *pin, error='damaged mainnet checkpoint')
+
     # Detect internal damage away from both ends of a database whose
     # genesis and durable head still pass --status. Restore every test row.
     with closing(sqlite3.connect(database)) as db:
@@ -289,6 +331,9 @@ def test(client, work, legacy=False):
         assert json.loads(subprocess.check_output(status)) == summary
         assert audit('--from', '130')['hash'] == tip['hash']
         audit_state('latest', error='corrupt state object 0x' + child[1:].hex())
+        broken = work / 'broken-export'
+        history(work / 'db', '--export-checkpoint', broken, error='corrupt state object')
+        assert not broken.exists()
         db.execute('DELETE FROM kv WHERE k=?', (child,))
         db.commit()
         audit_state('130', error='cannot read state object 0x' + child[1:].hex())
@@ -343,6 +388,7 @@ def archive(client, work):
         assert res.returncode and error in res.stderr, (args, res.stderr)
 
     reject(base, '--rpc-port')
+    reject([*command, '--data', work / 'compact'], 'requires --checkpoint-id')
     for conflict in (['--testing'], ['--graphql'], ['--rpc-trace'], ['--allow-loopback-admin'],
                      ['--sync', 'snap'], ['--retain-states', '4'], ['--p2p-port', '30303'],
                      ['--wallet-key', 'unavailable'], ['--jwt', 'unavailable']):

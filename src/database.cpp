@@ -1,5 +1,6 @@
 #include "node.hpp"
 #include "filters.hpp"
+#include "history.hpp"
 #include "pool_limits.hpp"
 
 namespace eth {
@@ -422,6 +423,47 @@ void Database::save_snapshot_objects(std::span<const Data::value_type *const> ro
                 put(key('c', hash), bytes{1}, upsert);
         }
     });
+}
+void Database::install_history_base(Database &source, const Header &head, const Hash &checkpoint) {
+    require(head.number > 0 && header(tag("latest")).number == 0, "expected fresh history checkpoint");
+    // BLOCKHASH needs the preceding 256 headers. Ommer validation needs
+    // recent bodies as well, including an ommer previously seen on this path.
+    const auto first = std::max<int64_t>(1, head.number - 255);
+    const auto oldest = std::max<int64_t>(1, head.number - 6);
+    auto id = head.hash;
+    auto total = source.historical_difficulty(head);
+    import_group([&] {
+        for (auto n = head.number; n >= first; --n) {
+            const auto h = source.header(id);
+            require(h.number == n && source.canonical(n) == id &&
+                        source.historical_difficulty(h) == total && total >= uint64_t(h.difficulty),
+                    "disconnected checkpoint history");
+            put(key('h', id), h.encode());
+            mark(height(n), id);
+            record_difficulty(h, total);
+            if (n >= oldest) {
+                auto block = source.block(id);
+                require(block.h.hash == id, "inconsistent checkpoint block");
+                auto encoded = source.receipts(id);
+                verify_stored_roots(block, encoded);
+                put(key('b', id), block.encode());
+                put(key('r', id), encoded);
+            }
+            total -= uint64_t(h.difficulty);
+            id = h.parent_hash;
+        }
+        if (first == 1)
+            require(id == canonical(0) && total == historical_difficulty(header(id)),
+                    "wrong checkpoint genesis");
+        // Older archive readers must also recognize that history is partial.
+        put("snapshot", rlp::encode_tuple(uint64_t(head.number), uint64_t(oldest)));
+        mark("history-base", checkpoint);
+        mark("latest", head.hash);
+    });
+    // Publish a self-contained SQLite file. A read-only WAL connection
+    // can require sidecars even when all frames have been checkpointed.
+    // The next writer switches back to WAL in the normal constructor.
+    sql("PRAGMA journal_mode=DELETE");
 }
 static constexpr int64_t max_genesis_replay = 8192;
 void Database::install_snapshot(const std::vector<Header> &path, size_t count, int64_t oldest,

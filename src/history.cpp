@@ -120,12 +120,37 @@ void Database::record_difficulty(const Header &h, uint256 total) {
     put("td" + hex_data(h.hash), View{raw, 32});
 }
 
+Hash parse_checkpoint_id(std::string_view value) {
+    require(value.size() == 66 && value.starts_with("0x"), "invalid checkpoint id");
+    const auto id = fixed<Hash>(unhex(value));
+    require(id != Hash{} && hex_data(id) == value, "invalid checkpoint id");
+    return id;
+}
+
 namespace {
-Header checked_archive(Database &db, const Json &spec) {
+Hash checkpoint_id(Database &db, const Header &head) {
+    // The block hash commits to the state and ancestry, but not cumulative difficulty.
+    return digest(rlp::encode_tuple(uint64_t(head.number), head.hash, db.historical_difficulty(head)));
+}
+
+Header checked_archive(Database &db, const Json &spec, const std::optional<Hash> &base = {}) {
     require(db.tag("config") != Hash{}, "uninitialized mainnet archive");
     const auto head = open_history(db, spec);
-    require(!db.state_floor && !db.block_floor && !db.receipt_floor,
-            "mainnet archive requires unpruned history");
+    const auto marker = db.tag("history-base");
+    if (base) {
+        require(marker == *base && db.state_floor > 0 && db.state_floor <= head.number &&
+                    db.receipt_floor == db.state_floor + 1 &&
+                    db.block_floor == std::max<int64_t>(1, db.state_floor - 6),
+                "wrong mainnet checkpoint");
+        auto anchor = db.header(db.canonical(db.state_floor));
+        require(anchor.number == db.state_floor && checkpoint_id(db, anchor) == *base,
+                "damaged mainnet checkpoint");
+        db.state().get(anchor.state_root);
+    } else {
+        require(marker == Hash{}, "partial mainnet history requires --checkpoint-id");
+        require(!db.state_floor && !db.block_floor && !db.receipt_floor,
+                "mainnet archive requires unpruned history");
+    }
     const auto total = db.historical_difficulty(head);
     require((total >= terminal) == (head.number >= paris - 1), "invalid archive total difficulty");
     if (head.number) {
@@ -149,11 +174,12 @@ Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
     db.historical_archive = true;
 }
 
-Header open_mainnet_sync(Database &db, const Json &spec) {
+Header open_mainnet_sync(Database &db, const Json &spec, const std::optional<Hash> &base) {
     validate_config(spec.at("config"));
     // A damaged archive missing its configuration must never be reinitialized.
-    if (db.tag("latest") != Hash{} || db.tag("config") != Hash{})
-        return checked_archive(db, spec);
+    if (base || db.tag("latest") != Hash{} || db.tag("config") != Hash{} ||
+        db.tag("history-base") != Hash{})
+        return checked_archive(db, spec, base);
     return open_history(db, spec);
 }
 
@@ -174,10 +200,44 @@ void verify_stored_roots(const Block &b, View encoded_receipts) {
 }
 
 namespace {
+// Commit a bounded batch at a time into a private, unpublished database.
+// Repeated references share a single state row. A code marker can occur
+// after a row has already appeared in its trie role.
+struct CheckpointWriter {
+    Database &db;
+    const HistorySpace &space;
+    Store pending;
+    size_t buffered = 0;
+
+    void flush() {
+        if (pending.writes.empty())
+            return;
+        space.check();
+        std::vector<const Data::value_type *> rows;
+        rows.reserve(pending.writes.size());
+        for (const auto &row : pending.writes)
+            rows.push_back(&row);
+        db.save_snapshot_objects(rows, pending.code_writes);
+        pending.writes.clear();
+        pending.code_writes.clear();
+        buffered = 0;
+    }
+
+    void add(const Hash &id, mpt::Role role, const bytes &raw) {
+        if (pending.writes.try_emplace(id, raw).second)
+            buffered += raw.size();
+        if (role == mpt::Role::Code && !raw.empty() && raw.front() >= 0xc0)
+            pending.code_writes.insert(id);
+        if (buffered >= (4u << 20) || pending.writes.size() >= 16384)
+            flush();
+    }
+};
+
 // Keep only the current traversal path alive. Store::get normally retains
 // every verified object, which is too costly for a full mainnet state walk.
 struct StateAudit {
     Store state;
+    CheckpointWriter *writer = nullptr;
     uint64_t accounts = 0, slots = 0, account_nodes = 0, storage_nodes = 0, codes = 0, bytes_read = 0;
 
     void leaf(mpt::Role role) { ++(role == mpt::Role::State ? accounts : slots); }
@@ -190,6 +250,8 @@ struct StateAudit {
         }
         if (digest(owned) != id)
             throw Missing("corrupt state object " + hex_data(id));
+        if (writer)
+            writer->add(id, role, owned);
         bytes_read += owned.size();
         if (role == mpt::Role::Code)
             ++codes;
@@ -199,7 +261,8 @@ struct StateAudit {
     }
 };
 
-Json audit_state(Database &db, const Header &tip, int64_t number) {
+Json audit_state(Database &db, const Header &tip, int64_t number, CheckpointWriter *writer = nullptr) {
+    require(number >= db.state_floor, "state predates mainnet checkpoint");
     require(number >= 0 && number <= tip.number, "state audit height beyond archive");
     const auto h = db.header(db.canonical(number));
     require(h.number == number &&
@@ -209,7 +272,7 @@ Json audit_state(Database &db, const Header &tip, int64_t number) {
         const auto next = db.header(db.canonical(number + 1));
         require(next.number == number + 1 && next.parent_hash == h.hash, "wrong state audit successor");
     }
-    StateAudit visit{db.state()};
+    StateAudit visit{db.state(), writer};
     mpt::walk_state(h.state_root, visit);
     return Json{{"number", number},
                 {"hash", hex_data(h.hash)},
@@ -222,9 +285,55 @@ Json audit_state(Database &db, const Header &tip, int64_t number) {
                 {"objectBytes", visit.bytes_read}};
 }
 
+Json export_checkpoint(Database &source, const Header &head, const Json &spec,
+                       const std::string &target, uint64_t minimum) {
+    namespace fs = std::filesystem;
+    require(head.number > 0, "checkpoint requires a mainnet descendant");
+    const auto id = checkpoint_id(source, head);
+    const auto stage = fs::path(target) / "building.sqlite";
+    const HistorySpace space{stage.string(), minimum};
+    space.check();
+    require(fs::create_directory(target), "checkpoint destination already exists");
+    // Only remove our private stage. Atomic, no-replace publication comes
+    // after closing and independently reopening the complete state.
+    struct Cleanup {
+        fs::path stage;
+        ~Cleanup() {
+            std::error_code error;
+            for (const auto suffix : {"-shm", "-wal", "-journal", ""})
+                fs::remove(stage.string() + suffix, error);
+            fs::remove(stage.parent_path(), error); // Only succeeds if still empty.
+        }
+    } cleanup{stage};
+    Json result;
+    {
+        Database out(stage.string(), false, Database::Layout::History);
+        open_history(out, spec);
+        CheckpointWriter writer{out, space, {}};
+        result = audit_state(source, head, head.number, &writer);
+        writer.flush();
+        space.check();
+        out.install_history_base(source, head, id);
+    }
+    const auto wal = fs::path(stage.string() + "-wal");
+    require(!fs::exists(wal) || fs::file_size(wal) == 0, "checkpoint WAL still active");
+    {
+        Database saved(stage.string(), true);
+        const auto tip = checked_archive(saved, spec, id);
+        require(tip.hash == head.hash && audit_state(saved, tip, tip.number) == result,
+                "checkpoint state differs after reopening");
+    }
+    result["checkpointId"] = hex_data(id);
+    result["totalDifficulty"] = qty(source.historical_difficulty(head));
+    result["databaseBytes"] = fs::file_size(stage);
+    fs::create_hard_link(stage, fs::path(target) / "chain.sqlite");
+    return result;
+}
+
 // One SQLite reader, with parallel seal and commitment checks on owned blocks.
 // The endpoints bind a requested subrange to the preceding and following headers.
 Json audit_history(Database &db, const Header &tip, int64_t first, int64_t last, unsigned jobs) {
+    require(first > db.state_floor, "range predates retained mainnet execution");
     require(first >= 1 && first <= last && last <= tip.number, "invalid history audit range");
     auto parent = db.header(db.canonical(first - 1));
     require(parent.number == first - 1, "wrong audit parent");
@@ -327,6 +436,8 @@ void HistorySpace::check() const {
 
 int import_history(int argc, char **argv) {
     std::string genesis, dir, path;
+    std::optional<std::string> checkpoint;
+    std::optional<Hash> base;
     unsigned jobs = 1;
     std::optional<unsigned> commit_interval;
     std::optional<uint64_t> min_free_gib;
@@ -356,7 +467,13 @@ int import_history(int argc, char **argv) {
             dir = argv[i];
         else if (opt == "--chain")
             path = argv[i];
-        else if (opt == "--min-free-gib") {
+        else if (opt == "--export-checkpoint") {
+            require(!checkpoint && *argv[i], "expected one checkpoint destination");
+            checkpoint = argv[i];
+        } else if (opt == "--checkpoint-id") {
+            require(!base, "duplicate --checkpoint-id");
+            base = parse_checkpoint_id(argv[i]);
+        } else if (opt == "--min-free-gib") {
             require(!min_free_gib, "duplicate --min-free-gib");
             std::string_view v = argv[i];
             const auto end = v.data() + v.size();
@@ -402,45 +519,60 @@ int import_history(int argc, char **argv) {
             throw Invalid("unknown history option");
     }
     require(!path.empty() || !commit_interval, "--commit-interval requires --chain");
-    require(!path.empty() || !min_free_gib, "--min-free-gib requires --chain");
+    require(!path.empty() || checkpoint || !min_free_gib,
+            "--min-free-gib requires --chain or --export-checkpoint");
     require(!path.empty() || !progress, "--progress requires --chain");
     require(audit || (!first && !last), "audit bounds require --audit");
     require(!genesis.empty() && !dir.empty() &&
-                int(status) + int(audit) + int(state_audit) + int(!path.empty()) == 1,
-            "usage: eth-cpp history --genesis FILE --data DIR "
+                int(status) + int(audit) + int(state_audit) + int(!path.empty()) +
+                        int(bool(checkpoint)) ==
+                    1,
+            "usage: eth-cpp history --genesis FILE --data DIR [--checkpoint-id HASH] "
             "(--status | --audit-state N|latest | --audit [--from N] [--through N] [--jobs N] | "
+            "--export-checkpoint DIR [--min-free-gib N] | "
             "--chain FILE [--jobs N] [--commit-interval N] [--min-free-gib N] [--progress])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
-    if (status || audit || state_audit) {
+    if (status || audit || state_audit || checkpoint) {
         Database db(dir + "/chain.sqlite", true);
-        const auto head = checked_archive(db, spec);
+        const auto head = checked_archive(db, spec, base);
+        if (checkpoint) {
+            const auto result =
+                export_checkpoint(db, head, spec, *checkpoint, min_free_gib.value_or(0));
+            std::cout << result.dump() << '\n';
+            return 0;
+        }
         if (state_audit) {
             const auto result = audit_state(db, head, state_height.value_or(head.number));
             std::cout << result.dump() << '\n';
             return 0;
         }
         if (audit) {
-            const auto result =
-                audit_history(db, head, first.value_or(1), last.value_or(head.number), jobs);
+            const auto result = audit_history(db, head, first.value_or(db.state_floor + 1),
+                                              last.value_or(head.number), jobs);
             std::cout << result.dump() << '\n';
             return 0;
         }
-        std::cout << Json{{"number", head.number},
-                          {"hash", hex_data(head.hash)},
-                          {"stateRoot", hex_data(head.state_root)},
-                          {"totalDifficulty", qty(db.historical_difficulty(head))}}
-                         .dump()
-                  << '\n';
+        Json result{{"number", head.number},
+                    {"hash", hex_data(head.hash)},
+                    {"stateRoot", hex_data(head.state_root)},
+                    {"totalDifficulty", qty(db.historical_difficulty(head))}};
+        if (base) {
+            result["checkpointId"] = hex_data(*base);
+            result["checkpointNumber"] = db.state_floor;
+        }
+        std::cout << result.dump() << '\n';
         return 0;
     }
     std::ifstream in(path, std::ios::binary);
     require(in.good(), "cannot open history file");
+    require(!base || std::filesystem::is_regular_file(dir + "/chain.sqlite"),
+            "mainnet checkpoint database missing");
     std::filesystem::create_directories(dir);
     const HistorySpace space{dir + "/chain.sqlite", min_free_gib.value_or(0)};
     space.check();
     Database db(space.database, false, Database::Layout::History);
-    auto head = open_history(db, spec);
+    auto head = open_mainnet_sync(db, spec, base);
     const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
     return import_mainnet_blocks(
         db, head, [&](bytes &raw) { return read_block(in, raw); }, jobs, commit_interval.value_or(128),
