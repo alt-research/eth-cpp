@@ -1627,39 +1627,39 @@
     }
   },
   "linuxDualPeerSync": {
-    "observed": "2026-12-29T23:09:53.346366+00:00",
+    "observed": "2026-12-30T00:55:38.855217+00:00",
     "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
     "finalized": {
-      "hash": "0xdb675e7c5b1f67e101cd14f8ada0e61ab76f8d0e8ea087da0732854ad7b4faa4",
-      "number": "0x24a8",
-      "slotNumber": "0x267f",
-      "stateRoot": "0xf48230a224c8e795f9441930b2e91019845f818b26f1d37ae55871c2bea9f8d9"
+      "hash": "0xe56add526fae6dfa43db4850b1c5b905da1420e3a4064f51df69740e6001dec6",
+      "number": "0x26bb",
+      "slotNumber": "0x289f",
+      "stateRoot": "0x1fcf9c41aa7bb43df66455edb3e49bc34231803fcc1e364f2109d5ee17c089e7"
     },
     "safe": {
-      "hash": "0xa07ee03a3c85e84c7a2fcce9d334392566cc8cf308b09e7b45b80888cb212f8e",
-      "number": "0x24e7",
-      "slotNumber": "0x26bf",
-      "stateRoot": "0x9867d699c248621bb938bc3d3b49254afbcf83961e72ce59a681bc9b91124130"
+      "hash": "0xb713aee72dfea2cda590c33d9765013c58ecf7ce4e01b3bf1ccdfbd68c2be847",
+      "number": "0x26db",
+      "slotNumber": "0x28bf",
+      "stateRoot": "0xf41d901dd3a6033515352eb094c6129f9ed931665860c8ad96d305afd0aec754"
     },
     "latest": {
-      "hash": "0xb9ef702937fe76899732b0f2605b780965f6fc36ddfc23b2f706a0afb951d636",
-      "number": "0x2500",
-      "slotNumber": "0x26d8",
-      "stateRoot": "0xd47173f7ac7c75bf31499cd2f14eadf9561188c05c8b3f7d772cc0b81bbefeb0"
+      "hash": "0x4f357eddd6a664a3ea68df8d4912e816a9eb1bc18033ebbbe9844f5e34db0772",
+      "number": "0x2703",
+      "slotNumber": "0x28e9",
+      "stateRoot": "0x4743c5875b26ef3214c281c6259db459ecbb37726565931a55bc021e2b947d4b"
     },
-    "rechecked": "2026-12-29T23:09:56.130603+00:00",
-    "blocksAfterGenesis": 9472,
+    "rechecked": "2026-12-30T00:55:41.168061+00:00",
+    "blocksAfterGenesis": 9987,
     "chainId": 708091751,
-    "gasUsed": 173347260028,
-    "keccak256OfOrderedBlockHashes": "0x5ff280c268c924efdb04cfeaa73110a7f771ea05d16f2210fc5bda77fdc8dede",
-    "sha256OfOrderedTransactionHashes": "0x5c5abdd91c3f3b900065928f8a4199032bf64ed66b99f8a174c515d992782b4b",
-    "transactions": 2868320,
-    "source": "59cf09d4feb4e3c04bfd5d8cd1fde6311f80b593",
+    "gasUsed": 182597391363,
+    "keccak256OfOrderedBlockHashes": "0xdfbc9e8a40426ddec04f2886bcfdc4a1949c1f48596d35727ed7b817876abd3d",
+    "sha256OfOrderedTransactionHashes": "0xbf90a008198b390733f8e6d8ebf317591420922ae04a353ccee794f0b7c83b0f",
+    "transactions": 3024117,
+    "source": "e11c7942182effa577fe065ca60a28d6974f0053",
     "platform": "Linux x86-64",
-    "rpcVerifiedThrough": 9472,
-    "matchingImportRowsSha256": "aff5fcf014d4421de8405e20757d8fee77d42d58dca75640356532e2357b5e8f",
-    "levmSHA256": "e345c0f54a7ba7034b58898eb5485029e5c8cdcae900cad37748f96febe0da17",
-    "nativeSHA256": "77445794bfba544390d53bcbc6b3ca74b29396ea766a0eaca22d83b5e2a2e846",
+    "rpcVerifiedThrough": 9987,
+    "matchingImportRowsSha256": "7a6e37466eb663b7539f8f8b50574035c9c2f18fe40659521e9885283e01e040",
+    "levmSHA256": "22569bb161596d7398e31e166838a433bb76fa33dfbda602ebc8388db85c37ce",
+    "nativeSHA256": "1b70faf3c5acffc216728a40d8f53374478af6362e0246182cbc9dad0065b7c6",
     "transportSHA256": "e808d59de5686a38ac0e11e28896d1b4437cd06134e8d70350021c7b76cc0f92"
   },
   "dockerHiveParityRetest": {
