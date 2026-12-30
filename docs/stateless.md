@@ -138,6 +138,16 @@ input under a unique `pending-NUMBER-*.json` name and prints its path
 to standard error. Omit `--stream` to keep new verified files for
 offline use. Omit `--compare-client` for a single binary.
 
+To join the next range, pass the previous range's verified tip as
+`--parent-hash` and set `--count` to the difference in heights.
+This checks the lower boundary as well as the pinned end hash. With
+`--port` and both hashes, add `--oldest-first` when the provider
+prunes recent state. The driver walks headers backwards by hash,
+keeps only their hashes, then executes the oldest inputs first. It
+checks each raw block's hash and parent against that plan. A header
+by itself cannot establish finality. Only advance the saved tip after
+the whole command succeeds, since a failure may leave partial output.
+
 At `9f0407b` the [streaming run](mainnet-rattle-26744757.json) verified
 **26,744,695–26,744,757** on both builds against the same independently
 pinned finalized hash. The 63 blocks added 19,016 transactions and
@@ -145,6 +155,17 @@ pinned finalized hash. The 63 blocks added 19,016 transactions and
 offline. The stream left no files in its separate, initially empty
 directory. The linked ranges through that endpoint cover 420 blocks
 across three revisions, 128,059 transactions and 12,649,279,762 gas.
+
+Both builds at `19eb9a7` checked [122 more blocks](mainnet-rattle-26744879.json)
+through 26,744,879 in descending order, then [17 blocks](mainnet-rattle-26744896.json)
+in ascending order. The ascending run pinned the prior hash, fetched
+headers by hash and verified each raw parent before releasing its
+witness. It also reproduced the ten offline results. Both runs selected
+the public RPC's latest block and rechecked that same numbered block
+after execution. At the last recheck the head was 26,744,898 and the
+finalized height was 26,744,820. The 559 linked blocks through
+**26,744,896** include a provisional suffix and span four revisions,
+169,216 transactions and 16,789,336,468 gas.
 
 ## Reproducing the cross-client check
 

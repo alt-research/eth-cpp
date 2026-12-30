@@ -1,0 +1,64 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Linux x86-64",
+  "client": "19eb9a7a9430fef6c1dbc7f06f911f0ffa3b354b",
+  "previousReport": "mainnet-rattle-26744879.json",
+  "previousReportSHA256": "a13fd3a70ef3ca7b1fec53e0c127c4e785efb68a88ac23256a3be002fd11c339",
+  "builds": {
+    "native": {
+      "clientSHA256": "e9b020425a91e37bf6650dc0d22757a9a12d34066ee1ec438aed4a824d1e44ba",
+      "blocks": 17,
+      "offline": 10
+    },
+    "levm": {
+      "clientSHA256": "079275f4c0d186e5e9aa0216494e050fa1e31ac6a88191121a7dcf45cd7a3985",
+      "blocks": 17,
+      "offline": 10
+    }
+  },
+  "selection": {
+    "selectedAt": "2026-12-30T18:26:51.124017+00:00",
+    "source": "ethereum-rpc.publicnode.com",
+    "tag": "latest",
+    "provider": "eth-rattle/v0.3.0",
+    "first": 26744880,
+    "last": 26744896,
+    "anchor": {
+      "number": "0x1981840",
+      "hash": "0x7a5579eaf6dee7c0db6cc8c940c3a994be69f1f208ae9076471969be403ce0d7",
+      "parentHash": "0xf3dff096b0a28f1e79d41fbc0fe2cf5df03fe1b41fd3b2a408dcd01a7f723d48",
+      "stateRoot": "0xb61f60e6b963208f46da7bc27ef3ac59731f4be717480fe30bf7475b96edf49c",
+      "gasUsed": "0x1649121",
+      "receiptsRoot": "0x9a72328edfa174f05d74027770132784590666012f38484715a37afb17ea8a25"
+    },
+    "parentHash": "0xe90e5e7835816634d05046c718fc25153772e6141724c7150ef5a5c5f64e1efa",
+    "localHeadAtSelection": 26744896,
+    "localFinalizedAtSelection": 26744820
+  },
+  "recheck": {
+    "observedAt": "2026-12-30T18:27:13.831882+00:00",
+    "hashAtEndHeight": "0x7a5579eaf6dee7c0db6cc8c940c3a994be69f1f208ae9076471969be403ce0d7",
+    "observedLatest": 26744898,
+    "observedFinalized": 26744820
+  },
+  "transactions": 5294,
+  "gas": 531250625,
+  "blocks": 17,
+  "rangeOrder": "ascending",
+  "requiresPinnedParent": true,
+  "combinedAcrossRevisions": {
+    "first": 26744338,
+    "last": 26744896,
+    "blocks": 559,
+    "transactions": 169216,
+    "gas": 16789336468
+  },
+  "recordsSHA256": "9082c4a54701a739a4426c4f7e8ed1973d38a71de4e7c682293a541e1bf8c674",
+  "logsSHA256": "403a67d45c5095be1ccdbc6c529718e80bbca08bace7d97023ae9c0cbf4a50c9",
+  "driverSHA256": "d115d64d87d130f0a907f7bb47335a67fc8057075c83ccd5a3c113de72db3212",
+  "testSHA256": "e07c627e152e967e7341430361087401b571675436a33408895f29510c429ebe",
+  "offlineSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+  "unitLogSHA256": "25591760d28c475e729a4adb469bd3568298a144988440a4ad6af11241fc886b",
+  "stream": true,
+  "remainingCacheEntries": 0
+}

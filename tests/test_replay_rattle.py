@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -47,6 +48,9 @@ class Replay(unittest.TestCase):
         self.fetches.append((method, params))
         if method == "eth_chainId":
             return "0x1"
+        if method == "eth_getHeaderByHash":
+            n = int(params[0], 16)
+            return dict(number=hex(n), hash=params[0], parentHash=block_hash(n - 1))
         which = {"debug_getRawBlock": "block", "debug_executionWitness": "witness"}
         return source(int(params[0], 16))[which[method]]
 
@@ -66,7 +70,10 @@ class Replay(unittest.TestCase):
         with patch.object(sys, "argv", argv), patch.object(driver, "request", self.request), \
                 patch.object(subprocess, "run", self.client), patch.object(driver.shutil, "disk_usage") as usage, \
                 redirect_stdout(self.out), redirect_stderr(self.err):
-            usage.return_value.free = free
+            if isinstance(free, list):
+                usage.side_effect = [SimpleNamespace(free=n) for n in free]
+            else:
+                usage.return_value.free = free
             driver.main()
         return [json.loads(line) for line in self.out.getvalue().splitlines()]
 
@@ -110,6 +117,70 @@ class Replay(unittest.TestCase):
         for path in self.cache.iterdir():
             self.assertNotEqual(path.name, "7.json")
             self.assertEqual(path.read_bytes(), encoded(7))
+
+    def test_link_to_verified_range(self):
+        rows = self.invoke(*self.pair, "--parent-hash", block_hash(4), count=3)
+        self.assertEqual(rows[-1]["parentHash"], block_hash(4))
+        self.assertEqual(self.invoke("--parent-hash", block_hash(4), offline=True, count=3), rows)
+        with self.assertRaisesRegex(ValueError, "block 5 does not extend pinned parent 4"):
+            self.invoke("--parent-hash", block_hash(3), offline=True, count=3)
+        self.assertEqual([json.loads(line)["number"] for line in self.out.getvalue().splitlines()], [7, 6])
+        self.assertEqual((self.cache / "5.json").read_bytes(), encoded(5))
+
+    def test_disconnected_stream_retains_oldest_witness(self):
+        with self.assertRaisesRegex(ValueError, "pinned parent 6"):
+            self.invoke("--stream", *self.pair, "--parent-hash", block_hash(5))
+        self.assertEqual(self.out.getvalue(), "")
+        pending, = self.cache.iterdir()
+        self.assertTrue(pending.name.startswith("pending-7-"))
+        self.assertEqual(pending.read_bytes(), encoded(7))
+        self.assertIn(str(pending), self.err.getvalue())
+
+    def test_oldest_first(self):
+        (self.cache / "6.json").write_bytes(encoded(6))
+        rows = self.invoke("--stream", *self.pair, "--oldest-first", "--parent-hash",
+                           block_hash(4), count=3)
+        self.assertEqual([row["number"] for row in rows], [5, 6, 7])
+        self.assertEqual(self.fetches, [("eth_chainId", [])] +
+                         [("eth_getHeaderByHash", [block_hash(n)]) for n in (7, 6, 5)] +
+                         [(method, [block_hash(n)]) for n in (5, 7)
+                          for method in ("debug_getRawBlock", "debug_executionWitness")])
+        self.assertEqual(list(self.cache.iterdir()), [self.cache / "6.json"])
+        self.assertEqual([n for _, n, _ in self.calls], [5, 5, 6, 6, 7, 7])
+
+    def test_wrong_link_in_plan(self):
+        with self.assertRaisesRegex(ValueError, "header range does not extend"):
+            self.invoke("--oldest-first", "--parent-hash", block_hash(3), count=3)
+        self.assertFalse(self.calls)
+        self.assertFalse(list(self.cache.iterdir()))
+        self.assertFalse(any(method.startswith("debug_") for method, _ in self.fetches))
+        request = self.request
+
+        def wrong_header(port, method, params):
+            h = request(port, method, params)
+            if method == "eth_getHeaderByHash":
+                h["number"] = "0x6"
+            return h
+
+        self.request = wrong_header
+        with self.assertRaisesRegex(ValueError, "unexpected header at 7"):
+            self.invoke("--oldest-first", "--parent-hash", block_hash(4), count=3)
+        self.assertFalse(self.calls)
+
+    def test_oldest_first_checks_raw_parent(self):
+        child = source(6)
+        child["block"] = child["block"].replace(block_hash(5)[2:], block_hash(42)[2:])
+        (self.cache / "6.json").write_text(json.dumps(child))
+        with self.assertRaisesRegex(ValueError, "block 6 does not extend pinned parent 5"):
+            self.invoke("--oldest-first", "--stream", "--parent-hash", block_hash(4), count=3)
+        self.assertEqual([n for _, n, _ in self.calls], [5, 6])
+        self.assertEqual(json.loads(self.out.getvalue())["number"], 5)
+
+    def test_free_space_during_fetch(self):
+        with self.assertRaisesRegex(OSError, "free space dropped"):
+            self.invoke("--stream", free=[1 << 40, (20 << 30) + len(encoded(7)) - 1])
+        self.assertFalse(self.calls)
+        self.assertFalse(list(self.cache.iterdir()))
 
     def test_wrong_cached_parent(self):
         # A cache hit at the next height must match the raw child's parent.
@@ -164,6 +235,12 @@ class Replay(unittest.TestCase):
         self.assertFalse((self.cache / "7.json").exists())
 
     def test_guards(self):
+        with self.assertRaises(SystemExit):
+            self.invoke("--oldest-first")
+        with self.assertRaises(SystemExit):
+            self.invoke("--oldest-first", "--parent-hash", block_hash(6), offline=True)
+        with self.assertRaises(SystemExit):
+            self.invoke("--parent-hash", "0x1234")
         with self.assertRaises(SystemExit):
             self.invoke("--stream", offline=True)
         with self.assertRaises(SystemExit):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay a mainnet range backwards from an independently pinned block hash."""
+"""Replay a linked mainnet range from an independently pinned block hash."""
 import argparse
 import hashlib
 import http.client
@@ -61,7 +61,7 @@ def parent_hash(block):
     return "0x" + raw[start + 1:start + 33].hex()
 
 
-def check(args, path, number, expected):
+def check(args, path, number, expected, previous=None):
     before = path.lstat()
     if not stat.S_ISREG(before.st_mode) or before.st_size > LIMIT:
         raise ValueError(f"invalid or oversized witness {path}")
@@ -87,22 +87,54 @@ def check(args, path, number, expected):
     if (not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns
             or len(contents) != before.st_size):
         raise ValueError(f"witness changed during replay: {path}")
-    return dict(number=number, hash=expected, gas=gas,
-                parentHash=parent_hash(json.loads(contents)["block"]),
+    parent = parent_hash(json.loads(contents)["block"])
+    if previous is not None and parent != previous:
+        raise ValueError(f"block {number} does not extend pinned parent {number - 1} "
+                         f"{previous}, got {parent}")
+    return dict(number=number, hash=expected, gas=gas, parentHash=parent,
                 witnessFileSHA256=hashlib.sha256(contents).hexdigest())
+
+
+def header_chain(args):
+    """Plan oldest-first replay by hash. The actual raw blocks must match every link."""
+    hashes = [args.end_hash]
+    for number in range(args.end, args.end - args.count, -1):
+        header = request(args.port, "eth_getHeaderByHash", [hashes[-1]])
+        if (not isinstance(header, dict) or header.get("number") != hex(number) or
+                header.get("hash") != hashes[-1] or
+                not re.fullmatch(HASH, str(header.get("parentHash")))):
+            raise ValueError(f"unexpected header at {number} {hashes[-1]}")
+        hashes.append(header["parentHash"])
+    if hashes[-1] != args.parent_hash:
+        raise ValueError(f"header range does not extend pinned parent {args.parent_hash}")
+    return hashes
 
 
 def replay(args):
     expected = args.end_hash
     connected = False
-    for number in range(args.end, args.end - args.count, -1):
+    first = args.end - args.count + 1
+    heights = range(args.end, first - 1, -1)
+    hashes = None
+    if getattr(args, "oldest_first", False):
+        if request(args.port, "eth_chainId", []) != "0x1":
+            raise ValueError("expected Ethereum mainnet")
+        connected = True
+        hashes = header_chain(args)
+        heights = reversed(heights)
+    for number in heights:
+        previous = getattr(args, "parent_hash", None) if number == first else None
+        if hashes is not None:
+            index = args.end - number
+            expected, previous = hashes[index], hashes[index + 1]
         path = args.cache / f"{number}.json"
         if path.is_symlink():
             raise ValueError(f"refusing symlink {path}")
         if path.exists() or args.offline:
             if not path.is_file():
                 raise ValueError(f"missing witness {path}")
-            row = check(args, path, number, expected)
+            row = check(args, path, number, expected, previous)
+            print(json.dumps(row), flush=True)
         else:
             if not connected:
                 if request(args.port, "eth_chainId", []) != "0x1":
@@ -117,20 +149,24 @@ def replay(args):
             data = json.dumps(dict(block=block, witness=witness), separators=(",", ":")).encode()
             if len(data) > LIMIT:
                 raise ValueError("witness file too large")
+            if shutil.disk_usage(args.cache).free < (args.min_free_gib << 30) + len(data):
+                raise OSError("free space dropped while fetching witness")
             # An unverified input must never be mistaken for a cache hit.
-            with tempfile.NamedTemporaryFile(dir=args.cache, prefix=f"pending-{number}-",
-                                             suffix=".json", delete=False) as tmp:
-                candidate = Path(tmp.name)
-                tmp.write(data)
+            candidate = None
             try:
-                row = check(args, candidate, number, expected)
+                with tempfile.NamedTemporaryFile(dir=args.cache, prefix=f"pending-{number}-",
+                                                 suffix=".json", delete=False) as tmp:
+                    candidate = Path(tmp.name)
+                    tmp.write(data)
+                row = check(args, candidate, number, expected, previous)
                 if not getattr(args, "stream", False):
                     os.link(candidate, path)  # Publish once, never replace a racing writer.
+                print(json.dumps(row), flush=True)
             except BaseException:
-                print(f"Retained witness at {candidate}", file=sys.stderr)
+                if candidate is not None:
+                    print(f"Retained witness at {candidate} (may be incomplete)", file=sys.stderr)
                 raise
             candidate.unlink()
-        print(json.dumps(row), flush=True)
         expected = row["parentHash"]
 
 
@@ -143,6 +179,9 @@ def main():
     p.add_argument("--cache", type=Path, required=True, help="directory of NUMBER.json witnesses")
     p.add_argument("--end", type=int, required=True, help="height of the newest block")
     p.add_argument("--end-hash", required=True, help="independently trusted canonical hash at --end")
+    p.add_argument("--parent-hash", help="require the oldest block to extend this hash at --end minus --count")
+    p.add_argument("--oldest-first", action="store_true",
+                   help="plan by hash with --port and --parent-hash, then replay in ascending order")
     p.add_argument("--count", type=int, default=1, help="number of blocks, including --end")
     p.add_argument("--jobs", type=int, default=2)
     p.add_argument("--min-free-gib", type=int, default=20)
@@ -152,6 +191,10 @@ def main():
     args = p.parse_args()
     if not 1 <= args.count <= args.end or not re.fullmatch(HASH, args.end_hash):
         p.error("expected a positive range and a lowercase 32-byte --end-hash")
+    if args.parent_hash is not None and not re.fullmatch(HASH, args.parent_hash):
+        p.error("expected a lowercase 32-byte --parent-hash")
+    if args.oldest_first and (args.parent_hash is None or args.offline):
+        p.error("--oldest-first requires --port and --parent-hash")
     if args.port is not None and not 1 <= args.port <= 65535:
         p.error("invalid port")
     if args.stream and args.offline:

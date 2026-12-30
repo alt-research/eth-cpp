@@ -1,0 +1,68 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Linux x86-64",
+  "client": "19eb9a7a9430fef6c1dbc7f06f911f0ffa3b354b",
+  "previousReport": "mainnet-rattle-26744757.json",
+  "previousReportSHA256": "e540e0c11d517ff371df0e012e891186175d6dd9d16afd78903695ab33c299ef",
+  "builds": {
+    "native": {
+      "clientSHA256": "e9b020425a91e37bf6650dc0d22757a9a12d34066ee1ec438aed4a824d1e44ba",
+      "blocks": 122,
+      "offline": 10
+    },
+    "levm": {
+      "clientSHA256": "079275f4c0d186e5e9aa0216494e050fa1e31ac6a88191121a7dcf45cd7a3985",
+      "blocks": 122,
+      "offline": 10
+    }
+  },
+  "selection": {
+    "selectedAt": "2026-12-30T18:23:31.790761+00:00",
+    "source": "ethereum-rpc.publicnode.com",
+    "tag": "latest",
+    "provider": "eth-rattle/v0.3.0",
+    "first": 26744758,
+    "last": 26744879,
+    "anchor": {
+      "number": "0x198182f",
+      "hash": "0xe90e5e7835816634d05046c718fc25153772e6141724c7150ef5a5c5f64e1efa",
+      "parentHash": "0xafef691c7304a3949129138b112856581967b1a191692496cf9646df49e4ae42",
+      "stateRoot": "0xeb2837793fc2d1bfba18acd40aa44a5090fe85a6277271526228b6e1161eefff",
+      "gasUsed": "0x15cd3b0",
+      "receiptsRoot": "0x022d99b71064ffb8a173edb4df2ce8fb75ff063e85b570c9c2dd89f37be550fb"
+    },
+    "parentHash": "0xc6fe1ade52ae9def57855bce594663d340c350c8d35f6458e8b5a46ad30e64f8",
+    "localHeadAtSelection": 26744879,
+    "localFinalizedAtSelection": 26744789
+  },
+  "recheck": {
+    "observedAt": "2026-12-30T18:26:10.702429+00:00",
+    "hashAtEndHeight": "0xe90e5e7835816634d05046c718fc25153772e6141724c7150ef5a5c5f64e1efa",
+    "observedLatest": 26744892,
+    "observedFinalized": 26744820
+  },
+  "retainedDepositCheck": {
+    "number": 26744415,
+    "witnessSHA256": "4ca01fe59e4a0140c29f25bb24ec58510fe9c679c22dcd17770d9810f411e8ea",
+    "logSHA256": "ee2188da472baba99d7d287f446d24967e202bbeafd1d3efab529e931a631b9f"
+  },
+  "transactions": 35863,
+  "gas": 3608806081,
+  "blocks": 122,
+  "rangeOrder": "descending",
+  "combinedAcrossRevisions": {
+    "first": 26744338,
+    "last": 26744879,
+    "blocks": 542,
+    "transactions": 163922,
+    "gas": 16258085843
+  },
+  "recordsSHA256": "49df71ac8cf5fb051a506764aa417ca121e44402067619f467e68368f3f77b79",
+  "logsSHA256": "a9ea77968e4e5264d607218d4a5021a1d37d4c2c13b24c82343cfbbed2396e15",
+  "driverSHA256": "9e21b365c394d05dfa1c2ad40e3b69b71746a9dc1a7345da4fa7dcf8a359ddef",
+  "testSHA256": "853f694f9135bb0125fdeec93405c68cb1f8f685e5acffa16fe63ee416840d09",
+  "offlineSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+  "unitLogSHA256": "a5a1e5eb14237d0f778093184484ccb6ebc2adacb12be58f5165c73b06f8a768",
+  "stream": true,
+  "remainingCacheEntries": 0
+}
