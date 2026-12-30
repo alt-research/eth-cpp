@@ -87,10 +87,13 @@ add_test(NAME bogota-tracing COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE
 add_test(NAME opcode-gas COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/opcode_gas.py
     $<TARGET_FILE:eth-cpp>)
 add_test(NAME inclusion COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/inclusion.py $<TARGET_FILE:eth-cpp>)
+add_test(NAME proposal-size COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/block_size.py
+    $<TARGET_FILE:eth-cpp>)
+set_tests_properties(proposal-size PROPERTIES TIMEOUT 90 LABELS integration)
 if(BOGOTA)
     include(cmake/Bogota.cmake)
 else()
-    set_tests_properties(bogota-tracing inclusion opcode-gas PROPERTIES ENVIRONMENT ETHCPP_NATIVE_BOGOTA=1)
+    set_tests_properties(bogota-tracing inclusion opcode-gas proposal-size PROPERTIES ENVIRONMENT ETHCPP_NATIVE_BOGOTA=1)
 endif()
 include(cmake/Kzg.cmake)
 add_test(NAME blobs COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/blobs.py $<TARGET_FILE:eth-cpp>)

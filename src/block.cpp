@@ -1,4 +1,5 @@
 #include "block.hpp"
+#include "block_size.hpp"
 #include "difficulty.hpp"
 #include "payload_reader.hpp"
 #include "stateless.hpp"
@@ -430,34 +431,59 @@ bytes Block::encode() const {
         body += rlp::encode(h.withdrawals);
     return list(body);
 }
-// The transaction body follows the same envelope rules as Block::encode.
-// Counting it avoids materializing a second full RLP block for a size check.
-static size_t block_size(const Block &block, size_t header_size) {
-    const auto width = [](auto n) { return (std::bit_width(n) + 7) / 8; };
-    const auto framed = [&](size_t n) { return 1 + n + (n > rlp::SHORT_LENGTH_LIMIT ? width(n) : 0); };
+namespace {
+size_t width(uint64_t n) {
+    return (std::bit_width(n) + 7) / 8;
+}
+size_t framed(size_t n) {
+    return 1 + n + (n > rlp::SHORT_LENGTH_LIMIT ? width(n) : 0);
+}
+size_t integer_size(uint64_t n) {
+    return n < 0x80 ? 1 : 1 + width(n);
+}
+size_t withdrawal_size(const Header &h) {
+    if (h.rev < R::SHANGHAI)
+        return 0;
+    size_t size = 0;
+    for (const auto &w : h.withdrawals)
+        size += framed(integer_size(w.index) + integer_size(w.validator_index) + 1 +
+                       sizeof(w.recipient.bytes) + integer_size(w.amount_in_gwei));
+    return framed(size);
+}
+size_t tx_size(View tx) {
+    require(!tx.empty(), "empty transaction");
+    // Legacy lists already have their prefix. A single byte below 0x80
+    // is its own RLP string, even if execution will reject the envelope.
+    const bool bare =
+        tx.front() >= rlp::SHORT_LIST_BASE || (tx.size() == 1 && tx.front() < rlp::SHORT_STRING_BASE);
+    return bare ? tx.size() : framed(tx.size());
+}
+size_t block_size(const Block &block, size_t header_size) {
     size_t txs = 0, ommers = 0;
-    for (const auto &tx : block.txs) {
-        require(!tx.empty(), "empty transaction");
-        // Legacy lists already have their prefix. A single byte below 0x80
-        // is its own RLP string, even if execution will reject the envelope.
-        const bool bare = tx.front() >= rlp::SHORT_LIST_BASE ||
-                          (tx.size() == 1 && tx.front() < rlp::SHORT_STRING_BASE);
-        txs += bare ? tx.size() : framed(tx.size());
-    }
+    for (const auto &tx : block.txs)
+        txs += tx_size(tx);
     for (const auto &uncle : block.uncles)
         ommers += uncle.encode().size();
-    auto body = header_size + framed(txs) + framed(ommers);
-    if (block.h.rev >= R::SHANGHAI) {
-        const auto integer = [&](uint64_t n) { return n < 0x80 ? 1 : 1 + width(n); };
-        size_t withdrawals = 0;
-        for (const auto &w : block.h.withdrawals) {
-            const auto recipient = 1 + sizeof(w.recipient.bytes);
-            withdrawals += framed(integer(w.index) + integer(w.validator_index) + recipient +
-                                  integer(w.amount_in_gwei));
-        }
-        body += framed(withdrawals);
-    }
-    return framed(body);
+    return framed(header_size + framed(txs) + framed(ommers) + withdrawal_size(block.h));
+}
+} // namespace
+
+ProposalSize::ProposalSize(const Header &h) {
+    auto bound = h;
+    bound.gas_used = h.gas_limit;
+    bound.blob_gas_used = 0;
+    // PoS ommers are empty. An Osaka or later header always has a two-byte
+    // length field, so the blob gas integer can grow without changing it.
+    fixed = bound.encode().size() - integer_size(0) + framed(0) + withdrawal_size(h);
+}
+bool ProposalSize::append(View raw, size_t blobs) {
+    const auto new_size = transactions + tx_size(raw);
+    const auto new_gas = blob_gas + blobs * GAS_PER_BLOB;
+    if (framed(fixed + integer_size(new_gas) + framed(new_size)) > (8u << 20))
+        return false;
+    transactions = new_size;
+    blob_gas = new_gas;
+    return true;
 }
 size_t Block::encoded_size() const {
     return block_size(*this, h.encode().size());

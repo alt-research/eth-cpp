@@ -1,4 +1,5 @@
 #include "bogota.hpp"
+#include "block_size.hpp"
 #include "dao.hpp"
 #include "frame.hpp"
 #include "interpreter.hpp"
@@ -181,9 +182,11 @@ Transaction signed_transaction(View raw, Revision rev) {
     tx.sender = sender(tx, raw, rev);
     return tx;
 }
+enum class Execution { Import, Build, Pool };
 static Result execute_block(Store &store, History &history, const Header &parent, Block &block,
-                            const Chain &c, unsigned jobs, bool build, StatelessRoots *computed,
+                            const Chain &c, unsigned jobs, Execution mode, StatelessRoots *computed,
                             const EnginePayload *decoded = nullptr) {
+    const bool build = mode != Execution::Import;
     if (computed)
         require(!build && store.witness_only && !store.base && !store.load && !history.parent_of,
                 "stateless execution requires isolated inputs");
@@ -319,11 +322,19 @@ static Result execute_block(Store &store, History &history, const Header &parent
     receipts.reserve(txs.size());
     Result out;
     std::vector<bytes> selected;
+    std::optional<ProposalSize> budget;
+    if (mode == Execution::Pool && h.rev >= Revision::OSAKA && !txs.empty())
+        budget.emplace(h);
     out.receipts.reserve(txs.size());
     for (size_t i = 0; i < txs.size(); ++i) {
         if (overlap && i % stride == 0)
             ready[i / stride].get_future().get();
         auto &tx = txs[i];
+        // Only a transaction accepted into the proposal consumes space.
+        // Keep scanning after a skipped transaction for independent senders.
+        auto projected = budget;
+        if (projected && !projected->append(block.txs[i], tx.blob_hashes.size()))
+            continue;
 #ifndef ETHCPP_BOGOTA
         if (block.txs[i].front() == 6) {
             FrameTransition frame;
@@ -339,6 +350,7 @@ static Result execute_block(Store &store, History &history, const Header &parent
             auto &r = frame.receipt;
             apply(receipts.size() + 1, r.state_diff);
             if (build) {
+                budget = projected;
                 selected.push_back(std::move(block.txs[i]));
                 out.value += frame.tip;
             }
@@ -368,6 +380,7 @@ static Result execute_block(Store &store, History &history, const Header &parent
             vouches->apply(r.state_diff);
         apply(receipts.size() + 1, r.state_diff);
         if (build) {
+            budget = projected;
             selected.push_back(std::move(block.txs[i]));
             out.value += uint256{uint64_t(r.gas_used)} *
                          std::min(tx.max_priority_gas_price, tx.max_gas_price - h.base_fee);
@@ -481,14 +494,20 @@ static Result execute_block(Store &store, History &history, const Header &parent
 
 Result execute(Store &store, History &history, const Header &parent, Block &block, const Chain &chain,
                unsigned jobs, bool build) {
-    return execute_block(store, history, parent, block, chain, jobs, build, nullptr);
+    return execute_block(store, history, parent, block, chain, jobs,
+                         build ? Execution::Build : Execution::Import, nullptr);
+}
+
+Result execute_pool(Store &store, History &history, const Header &parent, Block &block,
+                    const Chain &chain, unsigned jobs) {
+    return execute_block(store, history, parent, block, chain, jobs, Execution::Pool, nullptr);
 }
 
 Result EnginePayload::execute(Store &store, History &history, const Header &parent, const Chain &chain,
                               unsigned jobs) {
     // Only non-encoded execution context (parent timestamp and blob base
     // fee) is populated on import. The builder never gets this object.
-    return execute_block(store, history, parent, input, chain, jobs, false, nullptr, this);
+    return execute_block(store, history, parent, input, chain, jobs, Execution::Import, nullptr, this);
 }
 
 StatelessRoots execute_stateless(Block &block, View witness, const Chain &chain, unsigned jobs) {
@@ -536,7 +555,7 @@ StatelessRoots execute_stateless(Block &block, View witness, const Chain &chain,
     }
     require(fields.empty(), "unexpected witness fields");
     StatelessRoots roots{};
-    execute_block(store, history, parent, block, chain, jobs, false, &roots);
+    execute_block(store, history, parent, block, chain, jobs, Execution::Import, &roots);
     return roots;
 }
 } // namespace eth

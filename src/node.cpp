@@ -1,6 +1,7 @@
 #include "node.hpp"
 #include "access_list.hpp"
 #include "bogota.hpp"
+#include "block_size.hpp"
 #include "cells.hpp"
 #include "inclusion.hpp"
 #include "payload_reader.hpp"
@@ -475,6 +476,13 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule, boo
     auto gas_left = preview ? rpc_gas_budget() : UINT64_MAX;
     const bool check_gas = uint64_t(b.h.gas_limit) > gas_left;
     std::unordered_set<Address> blocked;
+    std::optional<ProposalSize> budget;
+#ifdef ETHCPP_BOGOTA
+    // LEVM takes a complete candidate. Native execution charges size only
+    // after each transaction has passed its state-dependent checks.
+    if (rule.bogota && !db.chain.legacy_queues && !pool.empty())
+        budget.emplace(b.h);
+#endif
     for (auto entry : executable(p)) {
         auto &tx = *entry;
         if (!blocked.empty() && tx.sender && blocked.contains(*tx.sender))
@@ -483,7 +491,8 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule, boo
         // the actual successful transitions determine remaining blob gas.
         // Reserving gas for an ineligible nonce can starve other senders.
         if ((rule.bogota && tx.blobs.size() > available) ||
-            (!tx.blobs.empty() && (b.h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty())) {
+            (!tx.blobs.empty() && (b.h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty()) ||
+            (budget && !budget->append(tx.raw, tx.blobs.size()))) {
             if (tx.sender)
                 blocked.insert(*tx.sender);
             continue;
@@ -513,7 +522,7 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule, boo
 }
 namespace {
 Result assemble(Store &store, History &history, const Header &p, Block &b, const Chain &chain,
-                unsigned jobs, const std::vector<bytes> &listed, bool explicit_list) {
+                unsigned jobs, const std::vector<bytes> &listed, bool explicit_list, bool preview = false) {
     const auto load = store.load;
     auto *programs = store.code_reads;
     const auto ancestry = history;
@@ -534,10 +543,11 @@ Result assemble(Store &store, History &history, const Header &p, Block &b, const
     const auto initial = h;
     for (;;) {
         try {
-            r = execute(store, history, p, b, chain, jobs, true);
+            r = explicit_list ? execute(store, history, p, b, chain, jobs, true)
+                              : execute_pool(store, history, p, b, chain, jobs);
             break;
         } catch (const Invalid &) {
-            if (explicit_list || !chain.at(h.timestamp).bogota || b.txs.empty())
+            if (explicit_list || preview || !chain.at(h.timestamp).bogota || b.txs.empty())
                 throw;
             b.txs.resize(b.txs.size() / 2);
             h = initial;
@@ -740,7 +750,7 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
         select_transactions(p, b, rule, candidate != nullptr);
     const auto initial = h;
     // A read-only sample gets a single bounded execution, without proposal retries.
-    auto r = assemble(store, history, p, b, db.chain, jobs, listed, explicit_list || candidate);
+    auto r = assemble(store, history, p, b, db.chain, jobs, listed, explicit_list, candidate != nullptr);
     if (candidate) {
         candidate->block = std::move(b);
         candidate->result = std::move(r);
