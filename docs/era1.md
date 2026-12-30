@@ -531,6 +531,14 @@ to roughly 64 MiB of page cache in addition to mapped pages. An overlay
 uses two connections per reader. Single-threaded SQLite builds, roots
 without branches and checkpoint exports use the serial walk.
 
+In [four alternating Linux pairs](state-audit-e8210cf.json) on a shared
+GCP VM, the same native executable audited the portable checkpoint at
+2,422,527 in 20.53–21.25 seconds with one reader and 5.90–6.75 seconds
+with eight. The median paired speedup was **3.28×**. The hash, root and
+all traversal counts matched the original export on every pass, including
+the warmup. This measures a warm 788 MB checkpoint on tmpfs. It excludes
+block execution, checkpoint creation and network sync.
+
 The command opens a read-only snapshot and checks the selected header
 and its links to adjacent canonical blocks. Starting at the header's
 state root, the [walker](../src/state_walk.hpp) follows every account,

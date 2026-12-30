@@ -1,0 +1,59 @@
+{
+  "host": "Shared Linux x86-64 GCP VM, Xeon 2.20 GHz, tmpfs",
+  "cpuSet": "0-7",
+  "build": "Native Release, sccache, GCC 13.3.0",
+  "sourceFiles": [
+    "b77e11e8ffcf25e2a26fbcf6014c26e313e61bfb369d5c56fd0739cd6d0b8b36  src/history.cpp",
+    "567c27bffe65921673b221393ba43460df19278c9ea036ada1b80b014da48ace  src/sync.cpp",
+    "a7f93e40e8d46742570f51f1e22915fbccbe44f113a761907651dad227fbe8eb  tests/body_ranges.py",
+    "0a5e7e74d3dc0f12ea32c6f3118561f36e5a696b994bf87a1af03d881870a685  tests/history.py"
+  ],
+  "clientSHA256": "7f0a5d2f114d1ac9816e9d390b8500d571463496e2ca5428b6643e91cb49636d",
+  "databaseSHA256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c",
+  "checkpoint": {
+    "accountNodes": 2010065,
+    "accounts": 1438088,
+    "checkpointId": "0x3c42899c31d347acd4762eedeaca5a4c6b0345de526ca3806311133d44f99c00",
+    "codeReferences": 119710,
+    "databaseBytes": 788049920,
+    "hash": "0x24b3545e6bc004cf9ede0e428a5cee614610c5716bb1535d9c0171203a92a646",
+    "number": 2422527,
+    "objectBytes": 548678036,
+    "stateRoot": "0xc97b90b6e31939dbfd954607f69a5befe96d082587a43e2d1d690f7bad287f53",
+    "storageNodes": 2485570,
+    "storageSlots": 1812521,
+    "totalDifficulty": "0x3f7cb50bdfb88d9dd"
+  },
+  "verifiedFields": [
+    "accountNodes",
+    "accounts",
+    "codeReferences",
+    "hash",
+    "number",
+    "objectBytes",
+    "stateRoot",
+    "storageNodes",
+    "storageSlots"
+  ],
+  "warmup8Ns": 6533185485,
+  "elapsedNsByJobs": [
+    {
+      "1": 21027444472,
+      "8": 6389798338
+    },
+    {
+      "8": 5899759425,
+      "1": 21254071447
+    },
+    {
+      "1": 20652649200,
+      "8": 6335386048
+    },
+    {
+      "8": 6754982992,
+      "1": 20532231005
+    }
+  ],
+  "pairedMedian": 3.275335889429976,
+  "wins": 4
+}
