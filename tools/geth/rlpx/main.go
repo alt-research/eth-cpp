@@ -38,7 +38,8 @@ type hello struct {
 
 const limit = 10 << 20
 const offset = 0x10
-const snapBase = 0x20 // local IPC only, stable across ETH versions
+const snapBase = 0x20   // local IPC only, stable across ETH versions
+const interrupted = 252 // local IPC only, never an ETH or Snap message
 var mux, snapOne, localSession, eth71 bool
 
 type session struct {
@@ -160,7 +161,7 @@ func inbound(identity bool) error {
 	if err != nil {
 		return err
 	}
-	return relay(c)
+	return relay(c, false)
 }
 func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*session, error) {
 	ok := false
@@ -232,7 +233,7 @@ func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*
 
 // IPC framing is one relative message code and a four-byte big endian
 // length, followed by a single RLP payload. The peer never controls a path.
-func relay(c *session) error {
+func relay(c *session, reportLoss bool) error {
 	if mux {
 		// Version metadata is created here, never by a network message.
 		packet := append([]byte{254, 0, 0, 0, 0, c.eth, c.snap}, c.remoteID...)
@@ -306,6 +307,13 @@ func relay(c *session) error {
 		}
 		code, data, _, err := c.Read()
 		if err != nil {
+			// Distinguish a lost socket from a protocol error, an explicit
+			// Disconnect, or an unexpected failure of the helper itself.
+			var network *net.OpError
+			if reportLoss && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+				(errors.As(err, &network) && network.Op == "read" && !network.Timeout())) {
+				_, _ = os.Stdout.Write([]byte{interrupted, 0, 0, 0, 1, 0})
+			}
 			return err
 		}
 		switch code {
@@ -428,7 +436,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err = relay(c); err != nil {
+	if err = relay(c, mux && !localSession); err != nil {
 		log.Fatal(err)
 	}
 }

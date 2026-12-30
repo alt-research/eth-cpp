@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/consensus/ethash"
@@ -34,6 +35,7 @@ var (
 	limit    = flag.Uint("limit", 128, "maximum bodies per reply")
 	rewind   = flag.Uint64("rewind", 0, "announce a lower latest block after the first body request")
 	missing  = flag.Uint64("missing", 0, "serve through Geth with this interior body omitted")
+	dropAt   = flag.Uint64("drop-at", 0, "close the connection before replying to this request")
 	requests = flag.String("requests", "", "write requested and returned body heights to a new JSONL file")
 )
 
@@ -100,13 +102,20 @@ func main() {
 		(*rewind != 0 && (*rewind < first || *rewind >= base+lastAvailable)) {
 		log.Fatal("invalid mainnet body range")
 	}
-	var trace *os.File
+	var trace, sessions *os.File
 	if *requests != "" {
 		trace, err = os.OpenFile(*requests, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer trace.Close()
+		if *dropAt != 0 {
+			sessions, err = os.OpenFile(*requests+".sessions", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			if err != nil {
+				log.Fatal(err)
+			}
+			defer sessions.Close()
+		}
 	}
 	h := blocks[last].Header()
 	switch *mode {
@@ -154,13 +163,41 @@ func main() {
 	if *mode == "future" {
 		version, length = eth.ETH69, 18
 	}
-	serve := func(_ *p2p.Peer, rw p2p.MsgReadWriter) error {
+	var visits atomic.Uint64
+	serve := func(peer *p2p.Peer, rw p2p.MsgReadWriter) error {
 		var remote eth.StatusPacket
 		msg, err := rw.ReadMsg()
 		if err != nil || msg.Code != eth.StatusMsg || msg.Size > 1024 || msg.Decode(&remote) != nil || remote != status(localIndex, version) {
 			return errors.New("unexpected downloader status")
 		}
+		visit := visits.Add(1)
+		var count uint64
+		record := func(code, height uint64) error {
+			if sessions != nil {
+				if err := json.NewEncoder(sessions).Encode([3]uint64{visit, code, height}); err != nil {
+					return err
+				}
+			}
+			if code != eth.StatusMsg {
+				count++
+				if count == *dropAt && *mode != "drop-after" && (visit == 1 || *mode == "repeat-drop") {
+					reason := p2p.DiscNetworkError
+					if *mode == "refuse" {
+						reason = p2p.DiscUselessPeer
+					}
+					peer.Disconnect(reason)
+					return errors.New("interrupted test session")
+				}
+			}
+			return nil
+		}
 		end := lastAvailable
+		if visit > 1 && *mode == "redial-rewind" && *rewind != 0 {
+			end = *rewind - base
+		}
+		if err := record(eth.StatusMsg, base+end); err != nil {
+			return err
+		}
 		reply := status(end, version)
 		reply.EarliestBlock = first
 		switch *mode {
@@ -170,6 +207,10 @@ func main() {
 			reply.Genesis[0] ^= 1
 		case "fork":
 			reply.ForkID.Hash[0] ^= 1
+		case "redial-fork":
+			if visit > 1 {
+				reply.ForkID.Hash[0] ^= 1
+			}
 		case "future":
 			// A later compatible checksum and unrelated tip must neither
 			// reject the peer nor replace the caller's exact anchor.
@@ -198,6 +239,9 @@ func main() {
 				if !ok || at < q.Amount+localIndex {
 					return errors.New("unexpected header range")
 				}
+				if err := record(msg.Code, base+at); err != nil {
+					return err
+				}
 				res := eth.BlockHeadersRLPPacket{RequestId: q.RequestId}
 				// Headers are available below the body floor, but not above the tip.
 				for n := uint64(0); at <= end && n < q.Amount; n++ {
@@ -214,6 +258,9 @@ func main() {
 				var q eth.GetBlockBodiesPacket
 				if msg.Decode(&q) != nil || len(q.GetBlockBodiesRequest) == 0 || len(q.GetBlockBodiesRequest) > 128 {
 					return errors.New("bad body query")
+				}
+				if err := record(msg.Code, base+index[q.GetBlockBodiesRequest[0]]); err != nil {
+					return err
 				}
 				res := eth.BlockBodiesRLPPacket{RequestId: q.RequestId}
 				var requested, delivered []uint64
@@ -271,7 +318,7 @@ func main() {
 						return err
 					}
 				}
-				if *rewind != 0 && end == lastAvailable {
+				if *rewind != 0 && end == lastAvailable && *mode != "redial-rewind" {
 					end = *rewind - base
 					update := eth.BlockRangeUpdatePacket{EarliestBlock: first, LatestBlock: *rewind, LatestBlockHash: hashes[end]}
 					if err := p2p.Send(rw, eth.BlockRangeUpdateMsg, &update); err != nil {
@@ -280,6 +327,10 @@ func main() {
 				}
 				if err := p2p.Send(rw, eth.BlockBodiesMsg, &res); err != nil {
 					return err
+				}
+				if visit == 1 && *mode == "drop-after" && count == *dropAt {
+					peer.Disconnect(p2p.DiscNetworkError)
+					return errors.New("interrupted after body reply")
 				}
 			default:
 				return errors.New("unexpected ETH request")

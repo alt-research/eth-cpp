@@ -74,6 +74,16 @@ slots the importer can keep the header connection open while fetching
 older bodies. If parallel downloads leave gaps, the importer retries
 serially after all workers finish.
 
+If a connected archive provider loses its TCP connection during a
+request, the [RLPx helper](../tools/geth/rlpx/main.go) reports the loss
+to the importer. The importer allows one reconnect per configured
+endpoint across all workers and windows of that command. It authenticates
+the peer again, checks the chain and fork ID and uses the newly announced
+range. Previously validated bodies remain in the cache. An explicit
+[Disconnect](https://github.com/ethereum/devp2p/blob/42ceb27d730e562009d3a18dd0737e334623f356/transport/rlpx.md#disconnect-0x01),
+a timeout or malformed data does not trigger this reconnect. Rebuild
+the helper with the client to enable the notification.
+
 [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L229-L251)
 ends a reply at the first unavailable hash. With multiple providers,
 the range planner can try the next height after an empty reply.
@@ -181,6 +191,11 @@ short reply, a malformed fallback and a single missing block. Three
 providers also serve the 2,323-block import across window boundaries
 and repair separate damaged cache entries. The test compares every
 database row and committed checkpoint with file import.
+
+The reconnect tests interrupt two providers after 17 bodies each.
+Both ranges recover at the first missing body. Controls cover a lost
+connection between replies, a changed range, an interrupted header
+request, a changed fork, an explicit Disconnect and a second drop.
 
 Another fixture uses Geth's `ServiceGetBlockBodiesQuery` against an
 in-memory database missing one body inside its advertised interval.

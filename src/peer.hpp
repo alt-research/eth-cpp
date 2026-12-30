@@ -24,8 +24,13 @@ using Clock = std::chrono::steady_clock;
 constexpr size_t max_message = 10 << 20;
 // Local IPC codes. The transport maps SNAP to the wire offset for the negotiated ETH version.
 constexpr uint8_t snap_base = 0x20;
+constexpr uint8_t interrupted = 252;
 constexpr uint8_t negotiated = 254;
 constexpr auto timeout = std::chrono::seconds(20);
+
+struct Interrupted : Invalid {
+    Interrupted() : Invalid("peer transport interrupted") {}
+};
 
 // ETH/69+ Status and BlockRangeUpdate carry the same availability
 // announcement. The announced head never replaces a forkchoice target.
@@ -59,6 +64,17 @@ class Transport {
             auto n = sending ? write(fd, data, size) : read(fd, data, size);
             if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
                 continue;
+            if (n <= 0 && sending) {
+                // The helper may have reported a socket loss and exited
+                // while we were checking the previous reply. Only its
+                // complete, pending control frame permits a fresh dial.
+                constexpr std::array<uint8_t, 6> loss{interrupted, 0, 0, 0, 1, 0};
+                std::array<uint8_t, 6> pending{};
+                if (recv(fd, pending.data(), pending.size(), MSG_PEEK | MSG_DONTWAIT) ==
+                        std::ssize(pending) &&
+                    pending == loss)
+                    throw Interrupted{};
+            }
             require(n > 0, "peer closed");
             size -= n;
             data += n;
@@ -165,6 +181,9 @@ class Transport {
                 return data;
             require(expected != 0 && expected != negotiated, "expected peer handshake first");
             switch (code) {
+            case interrupted:
+                require(data.size() == 1 && !data[0], "invalid transport interruption");
+                throw Interrupted{};
             case 2:
             case 8: // Transaction announcements.
                 break;

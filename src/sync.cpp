@@ -94,6 +94,17 @@ struct Download {
     unsigned max_snapshot = 2;
     std::vector<std::string> header_misses{};
     const Header *advertised = nullptr;
+    // One extra dial per configured endpoint for the whole mainnet
+    // extension. Parallel workers and subsequent windows share the limit.
+    struct Redials {
+        std::mutex mutex;
+        std::unordered_set<std::string> used;
+        bool claim(const std::string &name) {
+            std::lock_guard guard(mutex);
+            return used.insert(name).second;
+        }
+    };
+    Redials *redials = nullptr;
     // ETH range announcements can lag the actual head. Avoid addition
     // at an untrusted uint64 limit when checking this allowance.
     static constexpr uint64_t slack = 64;
@@ -139,7 +150,8 @@ struct Download {
             return {};
         };
     }
-    template <bool reuse = false, class F> void attempt(F action) {
+    // Return false if a reserved interval needs a new plan after redial.
+    template <bool reuse = false, class F> bool attempt(F action, bool reserved = false) {
         while (current || active || next < peers.size()) {
             if (stop.stop_requested())
                 throw Missing("sync stopped");
@@ -160,11 +172,25 @@ struct Download {
                 if constexpr (reuse) {
                     if (active) {
                         action(*active);
-                        return;
+                        return true;
                     }
                 }
-                action(*current);
-                return;
+                try {
+                    action(*current);
+                    return true;
+                } catch (const wire::Interrupted &) {
+                    if (!redials || !next || !redials->claim(peers[next - 1]))
+                        throw;
+                    // Release the old slot first. Authenticate the same
+                    // configured peer and check its fresh chain and fork.
+                    current.reset();
+                    if (stop.stop_requested())
+                        throw Missing("sync stopped");
+                    std::fprintf(stderr, "reconnecting interrupted mainnet peer\n");
+                    current = connect_peer(peers[next - 1]);
+                    if (reserved)
+                        return false;
+                }
             } catch (const Invalid &err) {
                 std::fprintf(stderr, "switching peer (%s)\n", err.what());
                 current.reset();
@@ -432,7 +458,7 @@ struct Download {
                     (live.last < reserved->last && live.last < uint64_t(path.back().number)))
                     return false;
             }
-            attempt<true>([&](auto &peer) {
+            auto receive = [&](auto &peer) {
                 bytes hashes;
                 const auto begin = i;
                 auto end = i;
@@ -474,7 +500,9 @@ struct Download {
                     ++i;
                 }
                 std::fprintf(stderr, "downloaded through %" PRId64 "\n", path[i - 1].number);
-            });
+            };
+            if (!attempt<true>(receive, reserved != nullptr))
+                return false;
         }
         return true;
     }
@@ -510,7 +538,7 @@ struct Download {
             while (!path.empty() && cached(path.back()))
                 path = path.first(path.size() - 1);
         };
-        auto supply = [&](std::unique_ptr<Peer> &source, bool allow_lag) {
+        auto supply = [&](std::unique_ptr<Peer> &source, const std::string &name, bool allow_lag) {
             bool deferred = false;
             for (unsigned plan = 0; plan < 2 && !path.empty(); ++plan) {
                 const auto available = source->range;
@@ -525,6 +553,13 @@ struct Download {
                 auto span = path.subspan(begin - first, end - begin + 1);
                 Download worker{db, genesis,           cache,   binary, {},
                                 0,  std::move(source), db_lock, stop,   forks};
+                if (archive) {
+                    worker.peers.push_back(name);
+                    worker.next = 1;
+                    worker.advertised = advertised;
+                    worker.max_snapshot = max_snapshot;
+                    worker.redials = redials;
+                }
                 bool complete = false;
                 try {
                     complete = worker.fetch(span, 128, &available, archive ? &deferred : nullptr);
@@ -539,11 +574,11 @@ struct Download {
                 trim();
                 if (complete || !source)
                     return;
-                // A range change interrupted a short reply. Clip again.
+                // A range update or a fresh Status interrupted the transfer.
             }
         };
         trim();
-        supply(current, true);
+        supply(current, peers[primary], true);
         // Preserve the tip connection for any late fork-choice extension
         // when possible. With a single slot, release it before redialing.
         if (connections == 1 && !path.empty())
@@ -556,7 +591,7 @@ struct Download {
                 auto other = connect_peer(name);
                 // A shorter archive is only expected to supply its advertised
                 // history. Keep tip lag tolerance on the primary connection.
-                supply(other, !archive);
+                supply(other, name, !archive);
             } catch (const Invalid &err) {
                 std::fprintf(stderr, "unavailable body provider (%s)\n", err.what());
             }
@@ -706,6 +741,7 @@ struct Download {
             worker.max_snapshot = max_snapshot;
             worker.snap_bootstrap = snap_bootstrap;
             worker.advertised = advertised;
+            worker.redials = redials;
             for (auto i = first + t; i < peers.size(); i += workers)
                 worker.peers.push_back(peers[i]);
             if (!t && (current || active)) {
@@ -1502,6 +1538,8 @@ int sync_chain(int argc, char **argv) {
                           " blocks ahead of the archive head");
         Download dl{db, db.header(db.canonical(0)), cache, binary, wire::peer_list(peers), 0, {}};
         db.configuration(&dl.forks);
+        Download::Redials redials;
+        dl.redials = &redials;
         dl.advertised = &head;
         MainnetCache files(dl);
         std::vector<Header> path;

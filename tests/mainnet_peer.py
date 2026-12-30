@@ -87,6 +87,9 @@ def check(client, refs, work):
             next_height += len(sent)
         assert next_height == last + 1, (log, next_height)
 
+    def sessions(log):
+        return list(map(json.loads, Path(str(log) + ".sessions").read_text().splitlines()))
+
     def run(*argv, error=None, progress=None, diagnostic=None):
         flags = ["--progress"] if progress is not None else []
         result = subprocess.run([client, *argv, "--genesis", genesis, *flags], capture_output=True,
@@ -330,6 +333,71 @@ def check(client, refs, work):
     supplied(logs[0], 1, 136)
     supplied(logs[1], 137, LAST)
     assert rows(data) == rows(baseline)
+
+    # Each of two providers drops the socket after 17 bodies. A fresh
+    # Status on the older provider shrinks its range. Never replay the
+    # checked prefix or ask the new session for the stale interval.
+    data, cache = work / "redial", work / "redial-cache"
+    data.mkdir()
+    with providers("redial", (137, LAST, "normal", "-drop-at", "4"),
+                   (0, 136, "redial-rewind", "-drop-at", "2", "-rewind", "72"),
+                   (73, 136, "normal")) as logs:
+        assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
+    supplied(logs[0], 137, LAST)
+    supplied(logs[1], 1, 72, announced=136)
+    supplied(logs[2], 73, 136)
+    assert sessions(logs[0])[:7] == [[1, 0, LAST], [1, 3, LAST], [1, 3, 83], [1, 5, 137],
+                                     [1, 5, 154], [2, 0, LAST], [2, 5, 154]]
+    assert sessions(logs[1])[:5] == [[1, 0, 136], [1, 5, 1], [1, 5, 18], [2, 0, 72], [2, 5, 18]]
+    assert rows(data) == rows(baseline)
+
+    # The transport can also close while a verified reply is being cached.
+    data, cache = work / "drop-after", work / "drop-after-cache"
+    data.mkdir()
+    with providers("drop-after", (137, LAST, "drop-after", "-drop-at", "3"),
+                   (0, 136, "normal")) as logs:
+        assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
+    assert sessions(logs[0])[3:6] == [[1, 5, 137], [2, 0, LAST], [2, 5, 154]]
+    supplied(logs[0], 137, LAST)
+    supplied(logs[1], 1, 136)
+    assert rows(data) == rows(baseline)
+
+    # An interrupted reverse walk resumes at the unserved parent hash.
+    data, cache = work / "redial-header", work / "redial-header-cache"
+    data.mkdir()
+    with providers("redial-header", (0, LAST, "normal", "-drop-at", "2")) as logs:
+        assert sync(LAST, hashes[-1], online=True) == reference
+    assert sessions(logs[0])[:5] == [[1, 0, LAST], [1, 3, LAST], [1, 3, 83],
+                                     [2, 0, LAST], [2, 3, 83]]
+    supplied(logs[0], 1, LAST)
+    assert rows(data) == rows(baseline)
+
+    # Reject a changed fork on redial. An explicit Disconnect must never
+    # be treated as a transport loss, even after verified header progress.
+    for mode, visits, why in (("redial-fork", 2, "incompatible peer fork ID"),
+                              ("refuse", 1, "peer disconnected")):
+        data, cache = work / mode, work / (mode + "-cache")
+        data.mkdir()
+        with providers(mode, (0, LAST, mode, "-drop-at", "2")) as logs:
+            sync(LAST, hashes[-1], online=True, error="no remaining peers", diagnostic=why)
+        assert sum(code == 0 for _, code, _ in sessions(logs[0])) == visits
+        assert rows(data) == origin and not list(cache.iterdir())
+
+    # A second outage exhausts the retry allowance. No checkpoint escapes.
+    # A provider covering just the outstanding gap completes the restart.
+    data, cache = work / "repeat-drop", work / "repeat-drop-cache"
+    data.mkdir()
+    with providers("repeat-drop", (137, LAST, "normal"),
+                   (0, 136, "repeat-drop", "-drop-at", "2")) as logs:
+        sync(LAST, hashes[-1], "--connections", "1", online=True, error="no remaining peers")
+    assert sessions(logs[1]) == [[1, 0, 136], [1, 5, 1], [1, 5, 18],
+                                 [2, 0, 136], [2, 5, 18], [2, 5, 35]]
+    assert rows(data) == origin
+    with providers("repeat-retry", (35, 136, "normal")) as logs:
+        assert sync(LAST, hashes[-1], online=True) == reference
+    supplied(logs[0], 35, 136)
+    assert rows(data) == rows(baseline)
+    print("Mainnet ETH/71 redial, new range, fork rejection, explicit disconnect and restart passed")
 
     # Geth truncates a reply at the first missing body. Its next reply
     # starting at that hash is empty, even though it has the entire suffix.
