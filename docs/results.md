@@ -42,6 +42,12 @@ The report records the compressed file digest, branch bytes and missing
 hash. The [linked recent blocks](stateless.md#code-produced-during-a-transaction)
 use a separate input set across multiple revisions.
 
+Both [Linux release builds at ebede0b](mainnet-retained-ebede0b.json)
+matched every height, hash and gas count in the same 620-file manifest.
+The extra file at 21,304,397 still returned exit code 1 with the same
+missing node on each build. These results exclude it from the 620
+and record its failure separately.
+
 The [historical storage proofs](mainnet-storage-21304397.json) isolate
 the failure at **21,304,397**. A slot changed from `0xa70` to zero.
 The parent proof shows a two-child storage branch. Removing the slot
