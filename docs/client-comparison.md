@@ -153,6 +153,25 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Snap bytecode collisions
+
+Two contracts that map to the same cache slot used to evict each other
+on every repeated request. The [regression](../tests/core.cpp) finds
+a colliding pair among 65 codes. The first request must query SQLite,
+and the second must return identical bytes without new statement runs.
+The original client failed the second check. With the
+[bounded lookup](../src/snap_serve.cpp) at `ebede0b` it passed. The
+cache still holds 64 entries, retains at most 2 MiB of encoded data and
+discards the entries when the writer's database revision changes.
+
+The [paired Linux runs](peer-snap-probe-19eb9a7.json) used the same
+native Release build at `19eb9a7` and relinked just the serving change
+for the candidate. Both served the same 21 positions ten times per trial
+through the same relay. Both matched the Geth fixture. The median
+throughput ratios were **1.131×** and **1.118×** with 28/28 and 26/28
+wins. They measure warm requests on a fixed head. A full cache miss can
+now inspect up to eight slots.
+
 ### Testing the inbound transport at 9f0407b
 
 An [isolated Linux experiment](peer-poller-9f0407b.json) gave the Go
