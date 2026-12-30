@@ -902,7 +902,10 @@ bytes Database::peer_headers(const Hash &start, uint64_t limit, uint64_t skip, b
         const auto hash = at(target);
         if (hash == Hash{})
             break;
-        header = &require_header(hash, true);
+        // The current canonical index authenticates the target hash. The
+        // height slot can still match after a hash hint collision.
+        const auto &slot = headers[target % header_slots];
+        header = slot && slot->decoded.hash == hash ? &slot->decoded : &require_header(hash, true);
     }
     return out;
 }

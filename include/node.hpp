@@ -51,8 +51,8 @@ class Database {
     // forkchoice labels must always be read from the current DB transaction.
     // Keep adjacent heights in separate slots. A colliding hash hint or a
     // competing header at the same height can only turn a hit into a miss.
-    static constexpr size_t header_slots = 512;
-    // Keep at most 512 KiB of wire bytes, populated only by peer queries.
+    static constexpr size_t header_slots = 1024;
+    // Keep at most 1 MiB of wire bytes, populated only by peer queries.
     static constexpr size_t header_wire_limit = 1024;
     struct HeaderEntry {
         Header decoded;

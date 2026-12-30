@@ -302,7 +302,7 @@ void recent_header_tests() {
         db.save(b, {}, {});
         return h.hash;
     };
-    // Force collisions in both the 512-height ring and the 2048 hash hints.
+    // Exercise repeated height collisions and competing branches.
     std::vector<Hash> ids;
     db.import_group([&] {
         for (int64_t i = 0; i <= 2048; ++i)
@@ -362,6 +362,119 @@ void recent_header_tests() {
         require(db.peer_headers(damaged.h.hash, 1, 0, false, 1 << 20) == damaged.h.encode(),
                 "oversized header encoding");
 }
+void peer_header_scan_tests() {
+    Database db(":memory:");
+    struct Row {
+        Hash id;
+        bytes wire;
+    };
+    auto save = [&](size_t n, Hash parent, uint8_t branch) {
+        Block block{};
+        auto &h = block.h;
+        h.number = n;
+        h.parent_hash = parent;
+        h.timestamp = 12 * n;
+        h.gas_limit = 30'000'000;
+        h.tx_root = h.receipt_root = h.state_root = EMPTY_MPT_HASH;
+        h.extra_data = bytes(1 + n % 32, branch);
+        // Capture the oracle before insertion. Reading it back via header()
+        // would warm the cache and could hide a wrong branch on both sides.
+        auto wire = h.encode();
+        h.hash = digest(wire);
+        db.save(block, {}, {});
+        return Row{h.hash, std::move(wire)};
+    };
+    std::vector<Row> chain;
+    chain.reserve(4097);
+    db.import_group([&] {
+        for (size_t i = 0; i <= 4096; ++i)
+            chain.push_back(save(i, i ? chain.back().id : Hash{}, 0));
+    });
+    db.choose(db.header(chain.back().id), {}, {});
+    constexpr size_t budget = 2 << 20;
+    auto scan = [&](size_t low, size_t count, size_t stride, bool reverse) {
+        auto at = [&](size_t i) -> const Row & {
+            return chain.at(low + (reverse ? count - 1 - i : i) * stride);
+        };
+        for (size_t done = 0; done < count;) {
+            // Match the five 120-header pages in the loopback comparison.
+            // Larger requests must stop at 1,024 and resume at the next item.
+            const auto ask = count == 600 ? size_t{120} : count - done;
+            const auto n = std::min<size_t>(ask, 1024);
+            bytes expected;
+            for (size_t i = 0; i < n; ++i)
+                expected += at(done + i).wire;
+            require(db.peer_headers(at(done).id, ask, stride - 1, reverse, budget) == expected,
+                    "wrong canonical peer header sequence");
+            done += n;
+        }
+    };
+    struct Abort {};
+    for (size_t count : {512, 600, 1024, 1536})
+        for (size_t stride : {1, 2})
+            for (bool reverse : {false, true}) {
+                // Rollback drops all decoded and wire entries. Leave SQLite
+                // warm, then repeat the identical scan without a reset.
+                try {
+                    db.import_group([] { throw Abort{}; });
+                } catch (const Abort &) {
+                }
+                scan(1, count, stride, reverse);
+                scan(1, count, stride, reverse);
+            }
+
+    // Heights 1, 1025, 2049 and 3073 collide in both ring sizes.
+    scan(1, 4, 1024, false);
+    scan(1, 4, 1024, true);
+    // More entries than 4,096 hints guarantee a pair. It also collides
+    // modulo 2,048. Alternate the actual pair instead of assuming a hash.
+    std::vector<size_t> hints(4096, chain.size());
+    bool collided = false;
+    for (size_t i = 0; i < chain.size(); ++i) {
+        auto &other = hints[std::hash<Hash>{}(chain[i].id) % hints.size()];
+        if (other == chain.size()) {
+            other = i;
+            continue;
+        }
+        require(chain[other].id != chain[i].id, "duplicate fixture header");
+        for (auto n : {other, i, other, i})
+            scan(n, 1, 1, false);
+        collided = true;
+        break;
+    }
+    require(collided, "missing header hint collision");
+
+    scan(3497, 600, 1, false);
+    auto old = chain[4095], old_tip = chain[4096];
+    chain[4095] = save(4095, chain[4094].id, 1);
+    chain[4096] = save(4096, chain[4095].id, 1);
+    db.choose(db.header(chain.back().id), {}, {});
+    // Put displaced entries back in the same slots as the canonical suffix.
+    require(db.peer_headers(old_tip.id, 3, 0, true, budget) ==
+                old_tip.wire + old.wire + chain[4094].wire,
+            "wrong retained parent after reorg");
+    scan(4093, 4, 1, false);
+    require(db.peer_headers(old.id, 2, 0, false, budget) == old.wire,
+            "displaced header acquired a canonical child");
+    scan(4093, 2, 2, false);
+    scan(3497, 600, 1, true);
+
+    Hash pending{};
+    try {
+        db.import_group([&] {
+            auto sibling = save(4095, chain[4094].id, 2);
+            pending = sibling.id;
+            require(db.peer_headers(pending, 1, 0, false, budget) == sibling.wire,
+                    "missing provisional sibling");
+            throw Abort{};
+        });
+    } catch (const Abort &) {
+    }
+    require(!db.has(pending) && db.peer_headers(pending, 1, 0, false, budget).empty() &&
+                db.canonical(4095) == chain[4095].id,
+            "rolled-back sibling changed canonical reply");
+    scan(4093, 4, 1, true);
+}
 void forkchoice_path_tests() {
     // The database can attach a branch longer than the header cache in one
     // forkchoice. A path stores the head first and publishes events oldest first.
@@ -388,7 +501,7 @@ void forkchoice_path_tests() {
     });
     auto tip = db.header(ids.back());
     db.choose(tip, ids[1024], ids[512]);
-    // Heights 1, 513 and 1025 share a cache slot. Each reply must
+    // Heights 1 and 1025 share a cache slot in both rings. Each reply must
     // release its borrowed header before another lookup replaces it.
     auto encoded = [&](const Hash &id) { return db.header(id).encode(); };
     const auto backward = encoded(ids[1025]) + encoded(ids[513]) + encoded(ids[1]);
@@ -1926,6 +2039,7 @@ int main() try {
     eth::creation_storage_tests();
     eth::writeback_tests();
     eth::recent_header_tests();
+    eth::peer_header_scan_tests();
     eth::forkchoice_path_tests();
     eth::rpc_read_tests();
     eth::prefetch_tests();
