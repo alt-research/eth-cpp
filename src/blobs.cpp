@@ -425,7 +425,12 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
         // Halve the new bid to avoid overflowing a 256-bit old bid.
         const bool low_blob_fee = tx.raw.front() == 3 && replaced->raw.front() == 3 &&
                                   (tx.blob_fee_cap >> 1) < replaced->blob_fee_cap;
-        if (!raised(tx.fee_cap, replaced->fee_cap) || !raised(tx.tip_cap, replaced->tip_cap) ||
+        // EIP-8141 compares total budgets between frames. Dividing by
+        // their different gas limits can invert the order of the bids.
+        const bool higher_fee = tx.frame && replaced->frame
+                                    ? raised(tx.frame->max_fee, replaced->frame->max_fee)
+                                    : raised(tx.fee_cap, replaced->fee_cap);
+        if (!higher_fee || !raised(tx.tip_cap, replaced->tip_cap) ||
             tx.blobs.empty() != replaced->blobs.empty() || low_blob_fee)
             throw RpcError(-32000, "replacement transaction underpriced");
     }

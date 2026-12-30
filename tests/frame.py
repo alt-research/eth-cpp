@@ -324,6 +324,35 @@ def revalidate(root, client):
         assert pending() == {ordinary}  # pre-Bogota
 
 
+def replacement(root, client):
+    # The same sender can change its verification gas without changing
+    # the nonce. Only the two signed fees determine the replacement bid.
+    sender = bytes([0x40]) * 20
+    g = genesis()
+    g["alloc"]["0x" + sender.hex()] = dict(balance=hex(10**18), code="0x60035f5faa")
+
+    def packet(gas, fee, tip):
+        verify = [1, 3, b"", [gas, 0], 0, b""]
+        return "0x06" + rlp([31337, [], 0, sender, [verify], [fee, tip], []]).hex()
+
+    with start(root, client, g, extra=["--txpool-local-price-bump", "0"]) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        head = install(rpc, parent, attrs(1, []))["hash"]
+        old = packet(50000, 10**16, 10**9)
+        original = rpc("eth_sendRawTransaction", old)
+        fee, tip = 11 * 10**15, 11 * 10**8
+        for low in (packet(20000, fee - 1, tip), packet(20000, fee, tip - 1)):
+            rpc("eth_sendRawTransaction", low, error=-32000)
+            assert rpc("eth_getRawTransactionByHash", original) == old
+        replacement = packet(80000, fee, tip)
+        winner = rpc("eth_sendRawTransaction", replacement)
+        assert rpc("eth_getRawTransactionByHash", original) is None
+    with start(root, client, g) as rpc:
+        assert rpc("txpool_status") == dict(pending="0x1", queued="0x0")
+        assert rpc("eth_getRawTransactionByHash", winner) == replacement
+        assert install(rpc, head, attrs(2, []))["transactions"] == [winner]
+
+
 def policy(root, client):
     # The contracts all end in APPROVE(3). Only the validation trace and
     # deadline distinguish successful and rejected submissions here.
@@ -583,6 +612,8 @@ if __name__ == "__main__":
         integration(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
         policy(Path(path), args.binary)
+    with tempfile.TemporaryDirectory() as path:
+        replacement(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
         revalidate(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
