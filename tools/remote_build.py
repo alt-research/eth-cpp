@@ -14,17 +14,22 @@ import zipfile
 
 def remote():
     # Sent to the SSH host as Python source. Only standard library imports.
+    import atexit
     import fcntl
     import io
     import json
     import os
     from pathlib import Path
+    import socket
     import subprocess
     import sys
     import zipfile
 
     args = json.loads(sys.argv[1])
-    root = Path.home() / ".cache" / "eth-cpp-build" / args["name"]
+    base = Path(args["workspace_root"]).expanduser()
+    if not base.is_absolute():
+        sys.exit("Expected an absolute remote workspace root")
+    root = base / args["name"]
     marker = root / ".eth-cpp-tracked"
     if not root.exists():
         root.mkdir(parents=True, mode=0o700)
@@ -33,6 +38,8 @@ def remote():
         sys.exit(f"Refusing unmanaged workspace {root}")
     lock = marker.open("r+")
     fcntl.flock(lock, fcntl.LOCK_EX)
+    # Keep the lock through private server shutdown, even on an exception.
+    atexit.register(lock.close)
     root = root.resolve()
     src, build = root / "src", root / "build"
     if src.is_symlink() or build.is_symlink():
@@ -73,6 +80,23 @@ def remote():
         if paths:
             prefix = [os.path.expanduser(p) for p in paths]
             os.environ[key] = os.pathsep.join(prefix + ([os.environ[key]] if os.getenv(key) else []))
+    if args["sccache_mib"]:
+        # Keep the compiler cache alongside the stable source and build paths.
+        # Use a private server for the duration of this workspace's lock.
+        for key, name in (("SCCACHE_DIR", "sccache"), ("TMPDIR", "tmp"),
+                          ("XDG_CACHE_HOME", "cache")):
+            directory = root / name
+            if directory.is_symlink():
+                sys.exit(f"Refusing symlinked cache directory {directory}")
+            directory.mkdir(mode=0o700, exist_ok=True)
+            os.environ[key] = str(directory)
+        os.environ["SCCACHE_CACHE_SIZE"] = f"{args['sccache_mib']}M"
+        os.environ.pop("SCCACHE_SERVER_UDS", None)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            os.environ["SCCACHE_SERVER_PORT"] = str(listener.getsockname()[1])
+        subprocess.run(["sccache", "--start-server"], check=True)
+        atexit.register(subprocess.run, ["sccache", "--stop-server"])
     config = ["cmake", "-S", src, "-B", build, "-G", "Ninja", "-DETHCPP_SCCACHE=ON"]
     config.append(f"-DETHCPP_ARCHIVE_REVISION={args['revision']}")
     if args["deps"]:
@@ -97,7 +121,11 @@ def remote():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="SSH host or alias")
-    parser.add_argument("--name", default="dev", help="workspace name under ~/.cache/eth-cpp-build")
+    parser.add_argument("--name", default="dev", help="workspace name under the remote workspace root")
+    parser.add_argument("--workspace-root", default="~/.cache/eth-cpp-build",
+                        help="parent directory on the remote host (default: %(default)s)")
+    parser.add_argument("--sccache-mib", type=int, metavar="N",
+                        help="use a private N MiB compiler cache in the remote workspace")
     parser.add_argument("-j", "--jobs", type=int, default=6)
     parser.add_argument("-D", "--define", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--bin-dir", action="append", default=[], help="prepend remote PATH")
@@ -110,6 +138,8 @@ def main():
         parser.error("expected a workspace name and a positive job count")
     if args.host.startswith("-") or any("=" not in d for d in args.define):
         parser.error("expected an SSH host and NAME=VALUE definitions")
+    if args.sccache_mib is not None and args.sccache_mib < 1:
+        parser.error("--sccache-mib must be positive")
     root = Path(__file__).resolve().parents[1]
     # Send only the parent revision, never Git metadata. Working-tree edits
     # share their local checkout's base, like a local incremental build.

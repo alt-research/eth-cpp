@@ -45,6 +45,20 @@ Use a trusted, current Ninja build for this measurement. The [benchmark](../tool
 
 At `77ba2e9`, 31 translation units with six jobs took 17.522 seconds to recompile without the launcher on arm64 macOS. Warm runs with sccache 0.22.0 took 0.084, 0.076 and 0.075 seconds, with 93 of 93 hits. The median ratio was 229× for unchanged object retrieval. A Linux x86-64 run also returned 31 hits with identical object bytes. The benchmark excludes linking, modified sources, Rust builds and tests. Ninja normally skips up-to-date objects altogether.
 
+With the 40-unit library, three warm runs gave these [measurements](compiler-cache.json).
+All 120 restored objects on each host matched the build byte for byte.
+
+| Host and source | Jobs | sccache | Direct compile | Median warm restore | Direct / warm |
+| --- | ---: | --- | ---: | ---: | ---: |
+| arm64 macOS, a824b7a | 6 | 0.22.0 | 22.350 s | 0.121 s | 184× |
+| x86-64 Linux, dc2ac00 | 4 | 0.7.7 | 141.495 s | 0.312 s | 454× |
+
+The first Mac attempt missed twice and failed the all-hits check. We warmed
+the cache before repeating. A separate Linux build with changed inputs and
+paths found 211 hits among 367 cacheable requests, including 143 Rust hits.
+The warm restore ratios describe only the cost of recreating unchanged C++
+objects. They exclude linking, tests and changes that invalidate objects.
+
 ### Reuse compiled Geth test dependencies
 
 The [trace comparison](../tools/geth_trace_chain.py) and
@@ -71,6 +85,22 @@ python3 tools/remote_build.py build-host --name native -j 6 -D NATIVE=ON --test 
 The script copies the working versions of tracked files, including staged additions and unstaged edits. It skips untracked files and Git metadata. Stage new source files before running it. A deletion removes the corresponding previously synced file. When contents match, the remote file keeps its timestamp so Ninja can skip it. Each run transfers a compressed snapshot. The remote build uses `~/.cache/eth-cpp-build/native/{src,build}` in this example and refuses an existing unmarked workspace. Runs sharing a name take turns.
 
 Repeat `--target` for individual build targets or omit it to build all default targets. Use `--test` alone for the full CTest suite. The helper defaults to `ETHCPP_SCCACHE=ON`. CMake cache settings persist between builds, so reset a setting explicitly with `-D NAME=VALUE`.
+
+Choose a writable, executable remote filesystem with enough free space.
+For an isolated compiler cache, repeat the same root, name and size on
+each invocation. The size limits the sccache object store only. Source,
+build outputs, dependency caches and temporary files need additional space.
+
+```sh
+python3 tools/remote_build.py build-host --workspace-root /work/eth-cpp \
+  --name native --sccache-mib 700 -j 5 -D NATIVE=ON --target eth-cpp
+```
+
+The workspace keeps its objects between runs. Its private sccache server
+runs while the helper holds the workspace lock. In a two-run Linux check
+at `fa93abd`, a cache copied from a previous tree supplied 31 of 96 C/C++
+requests. Repeating in place transferred no changed files, issued zero
+compiler requests and passed the five selected CTest targets.
 
 For a custom toolchain, prepend remote search paths and reuse previously verified FetchContent source trees. Quote remote home paths so the remote machine expands `~`. The helper passes arguments directly to CMake.
 
