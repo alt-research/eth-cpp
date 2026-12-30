@@ -249,6 +249,14 @@ creation gas and the minimum replacement fee.
 
 ## Checking Erigon pricing and Besu genesis responses
 
+The [19eb9a7 retest](linux-upstream-19eb9a7.json) used both Linux
+production binaries after the [Bogota indicator fix](frames.md#code-written-and-replaced-within-a-frame-transaction).
+Each build passed 12,653 client vectors and reproduced all 68 historical
+gas differences, including the exact case diagnostics. Each also passed
+1,959 additional vectors, the 3,202 active Erigon checks and six Besu
+controls. The original vector comparison exited with failure on both
+builds. The controls use separate inputs and counts.
+
 The [Linux controls](linux-upstream-controls-743d0e7.json) keep the original
 fixture failures separate from the following checks.
 

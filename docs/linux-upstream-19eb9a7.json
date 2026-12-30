@@ -1,0 +1,53 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Linux x86-64",
+  "source": "19eb9a7a9430fef6c1dbc7f06f911f0ffa3b354b",
+  "prior": "linux-client-vectors-e85f089.json",
+  "priorSHA256": "0db027a810850ef9044d2c88169f2dd253f0290215d628a32e2cae53e923938d",
+  "controls": "linux-upstream-controls-743d0e7.json",
+  "controlsSHA256": "37dc27c3c8c8915fb5e6ef1e8915cced14d4aa7e7af44f573ed11443e4453fde",
+  "builds": {
+    "native": {
+      "clientSHA256": "e9b020425a91e37bf6650dc0d22757a9a12d34066ee1ec438aed4a824d1e44ba",
+      "elVectorsSHA256": "5d4f535800af68f17971167d6c36466de6156e728ab58760b9a2d554a38d4eaf",
+      "clientVectorsExit": 1,
+      "clientPassed": 12653,
+      "clientFailed": 68,
+      "upstreamPassed": 1959,
+      "upstreamFailed": 0,
+      "erigonControls": 3202,
+      "besuControls": 6,
+      "logSHA256": {
+        "besu_genesis_controls.err": "56219dce317a6ef1ddd41792a44ccec2b7f5085c168466f77df176b8a5cdda75",
+        "besu_genesis_controls.json": "b2f07af3185b10ec68fe8af8f43b6b6717c99ae8fdddc0211e70546e9776612e",
+        "client_vectors.err": "a79d353781acf971e057d20f82890996dc22cb21563325b2da4b0c3786638d5f",
+        "client_vectors.json": "621cc0c54e401054a0232148ad87fa8c04e2dab1cf838d8a396e083fbb7e6002",
+        "erigon_precompile_controls.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "erigon_precompile_controls.json": "c61a77eb9836c6950646a35970e5a3651ed0f8952dd91f2dfeae3e46b538058d",
+        "upstream_vectors.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "upstream_vectors.json": "080fdc683c9918f11aa310827341beedc057a63e0bff9bc6a24e35dad591da19"
+      }
+    },
+    "levm": {
+      "clientSHA256": "079275f4c0d186e5e9aa0216494e050fa1e31ac6a88191121a7dcf45cd7a3985",
+      "elVectorsSHA256": "3c012a428f0dccf4967582d58850e08f30ab89edec81751e74d199499917b759",
+      "clientVectorsExit": 1,
+      "clientPassed": 12653,
+      "clientFailed": 68,
+      "upstreamPassed": 1959,
+      "upstreamFailed": 0,
+      "erigonControls": 3202,
+      "besuControls": 6,
+      "logSHA256": {
+        "besu_genesis_controls.err": "56219dce317a6ef1ddd41792a44ccec2b7f5085c168466f77df176b8a5cdda75",
+        "besu_genesis_controls.json": "b2f07af3185b10ec68fe8af8f43b6b6717c99ae8fdddc0211e70546e9776612e",
+        "client_vectors.err": "a79d353781acf971e057d20f82890996dc22cb21563325b2da4b0c3786638d5f",
+        "client_vectors.json": "621cc0c54e401054a0232148ad87fa8c04e2dab1cf838d8a396e083fbb7e6002",
+        "erigon_precompile_controls.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "erigon_precompile_controls.json": "909f03eafea041c4749d0f01ebccde2a5923de9fe9120c59da97048de5a5dd1f",
+        "upstream_vectors.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "upstream_vectors.json": "080fdc683c9918f11aa310827341beedc057a63e0bff9bc6a24e35dad591da19"
+      }
+    }
+  }
+}

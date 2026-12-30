@@ -38,6 +38,20 @@ Both builds support `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlo
 
 The native tracer uses a private interpreter. It runs the same proof checks as block execution, including the opcode restrictions on contract proofs. Protocol verifiers and default account operations run directly in C++ and produce no EVM steps. A failed atomic batch rolls back the logs from its frames. Independent successful frames can still contribute logs to the transaction.
 
+## Code written and replaced within a frame transaction
+
+In the [stateless regression](../tests/frame.py), `SET_KEY` installs a
+23-byte indicator and `SET_DELEGATE` replaces it before settlement. A
+different account already has the first indicator. A later transaction
+reads its code size. At `9f0407b` native replay could lose the first
+indicator and report missing code when the witness omitted it.
+
+At `19eb9a7` the native executor remembers the bytes at the point of
+the write. Both Linux builds replayed the emitted witness and the version
+without the generated indicator. Reversing the order of the read and
+the write still requires that indicator in the input. Removing the
+external reader's code fails in either order.
+
 ## Reproduction
 
 Run the offline test on either build. It creates disposable chains, verifies signed transfers, rollback, key rotation and delegation, and rejects altered proofs, invalid approval, malformed encoding, stale nonces and wrong chain IDs. It also exercises contract senders and expiry. The optional final two commands read the original signed `KEY_REQUEST` and genesis from an authorized checkout of [eth-rattle](../references.lock) at `ee5e89af87af2d35f2e61c16bd077180de972c59`. They check the ID, exact EIP-8483 execution request, gas used, final block hash and reproduction of the block by simulation.
