@@ -1,13 +1,13 @@
 # orb-devnet-1 execution and peer sync
 
-The [recorded run](orbit-run.json) reached the live execution head at **block 10,584** on December 30, 2026 at 02:56:31 UTC. The node computed genesis from the allocation and executed all 10,584 descendants in order, including **3,203,721 transactions** and **193,267,173,760 block gas**. The beacon API confirmed the finalized execution block at 10,515. Head and safe blocks can reorganize. The report captures one instant on a moving chain.
+The [recorded run](orbit-run.json) reached the live execution head at **block 11,791** on December 30, 2026 at 07:03:18 UTC. The node computed genesis from the allocation and executed all 11,791 descendants in order, including **3,570,523 transactions** and **214,863,586,181 block gas**. The beacon API confirmed the finalized execution block at 11,704. Head and safe blocks can reorganize. The report captures one instant on a moving chain.
 
 | Checkpoint | Execution block | Hash |
 | --- | ---: | --- |
 | Genesis | 0 | `0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6` |
-| Finalized | 10,515 | `0x239f1ae43ec3867ade80a9b4cd89028a6125e142fa3ce4fac0c6b22bb1fb652c` |
-| Safe | 10,546 | `0xabf391d8e56748387e3831205a6253cbec8da645519074c07b7ec7faf23d01a2` |
-| Head | 10,584 | `0x8ceaa4d753810ffe886e3555ab715ded346b47fbe2dd87fba1bf22b7bfd4d17c` |
+| Finalized | 11,704 | `0x6df44d8c151f0b320b79de668474886bf17d8ec52e466e2c84d1f3cea6dbcebf` |
+| Safe | 11,735 | `0xd451a2d34dfcdc9d3d707180f617f77c65975c12e559180ae1df784984f07afb` |
+| Head | 11,791 | `0x703cc061c72b476fb3f6505d287b696c36a82c7302d8cd0c902642d6ca09a9ef` |
 
 ## Run the client
 
@@ -58,7 +58,7 @@ build/eth-cpp serve --orbit --data "$d" --genesis "$d/genesis.json" --jobs 6 \
 2. [The C++ downloader](../src/sync.cpp) verifies [ETH/69–72](https://github.com/ethereum/network-specs/blob/master/execution/eth.md) status, network, fork ID and genesis. It follows the requested hash backward to a known ancestor and validates the headers in forward order. It checks transaction and withdrawal roots before caching bodies. The [transport](../tools/geth/rlpx/main.go) uses Geth libraries for RLPx authentication, encryption, compression, devp2p Hello and optional discovery. Neither a Geth node nor a state snapshot is needed.
 3. The client re-executes from the parent trie. It checks header fields, parent links, signatures or frame authorization, transactions, withdrawals, gas and blob gas, receipt root, bloom, execution requests, block access list and state root. Failed imports cannot become canonical. The public RPC supplies no bodies, receipts, post-state or witnesses to the peer import path.
 4. The optional read-only audit walks all canonical entries, verifies the stored headers, bodies, receipt roots, sender counts, transaction IDs, access list hashes, root trie objects and fork-choice labels. It reports Keccak-256 of the concatenated 32-byte block hashes in height order, including genesis. This storage check complements execution. It does not traverse every stored trie node.
-5. An independent per-height RPC check matched genesis and every imported block hash, parent link, state root, gas total, transaction count and ordered transaction IDs through 10,584. It reused a finalized RPC capture through 10,484 and queried each subsequent block by number. The [signed frame test](../tests/bogota_tracing.py) separately covers EIP-8141.
+5. An independent per-height RPC check matched genesis and every imported block hash, parent link, state root, gas total, transaction count and ordered transaction IDs through 11,791. This run queried every height by number with an empty RPC cache. The [signed frame test](../tests/bogota_tracing.py) separately covers EIP-8141.
 
 ## Repeat the comparison
 
@@ -79,8 +79,8 @@ d=.cache/orbit-node
 for b in build build-native
 do
     "$b/eth-cpp" sync --genesis "$d/genesis.json" --cache "$d/blocks" \
-        --db "$d/$b-replay.sqlite" --jobs 6 --height 10584 \
-        --hash 0x8ceaa4d753810ffe886e3555ab715ded346b47fbe2dd87fba1bf22b7bfd4d17c \
+        --db "$d/$b-replay.sqlite" --jobs 6 --height 11791 \
+        --hash 0x703cc061c72b476fb3f6505d287b696c36a82c7302d8cd0c902642d6ca09a9ef \
         > "$b.rows" || exit 1
 done
 python3 tools/compare_orbit.py docs/orbit-run.json build.rows build-native.rows
@@ -89,7 +89,7 @@ python3 tools/compare_orbit.py docs/orbit-run.json build.rows build-native.rows 
     --check-rpc --rpc-cache .cache/orbit --save-finalized
 ```
 
-The two canonical audit logs matched at every height from 1 through 10,584. The SHA-256 digest of the matching rows was `9e9fbc48835f6f022acc519b2ea9b0cc582632867af824e036d993e7562795bf`. Each line uses a single space between fields and a final LF. The database report separately commits to the sequence of binary block hashes.
+The two canonical audit logs matched at every height from 1 through 11,791. The SHA-256 digest of the matching rows was `6c75a500157b2228c42401514eef09d10411dafd95c20d67374c13551f957730`. Each line uses a single space between fields and a final LF. The database report separately commits to the sequence of binary block hashes.
 Both clients also compute `sha256OfOrderedTransactionHashes` by feeding
 the 32-byte IDs into SHA-256 in canonical block and transaction order,
 excluding genesis. Type 6 uses the frame transaction ID. With `--check-rpc`,
@@ -109,6 +109,14 @@ the standalone C++ backend independently executed 9,987 blocks containing
 logs matched the macOS prefix byte for byte. The public RPC comparison
 also checked every ordered transaction hash. See `linuxDualPeerSync` in
 the [Linux results](conformance.json) for the checkpoints and binary hashes.
+
+The [December 30 Linux continuation](orbit-run.json) started at block
+9,987. The two builds at [0443ced](https://github.com/jiayaoqijia/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
+added 1,804 blocks and 546,406 transactions. The first used three ETH/72
+connections. The second executed the downloaded blocks offline. Both
+audits agreed with the [earlier macOS record](https://github.com/jiayaoqijia/eth-cpp/blob/9ceeb4a/docs/orbit-run.json)
+through 10,584 and with RPC through 11,791. The pinned tip was still
+canonical when the RPC comparison finished at 07:27 UTC.
 
 ### Reorganizations during live sync
 
