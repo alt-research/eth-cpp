@@ -303,7 +303,7 @@ void bogota_calls(Json &tree, Revision rev, const Json &cfg) {
 class Trace final : public Tracer {
     struct Op {
         View code;
-        int64_t gas = 0, returned = 0;
+        int64_t gas = 0, returned = 0, refund = 0, revert_spill = 0;
         Address address;
         size_t index = SIZE_MAX;
         int opcode = -1, height = 0;
@@ -633,6 +633,8 @@ class Trace final : public Tracer {
             op.opcode = byte;
             op.index = steps.size();
             op.gas = gas;
+            if (byte == OP_REVERT)
+                op.revert_spill = st.state_gas.spilled;
             charge(144 + (stack ? height * 72 : 0));
             const char *name = instr::traits[byte].name;
             std::string mnemonic = name && instr::gas_costs[st.rev][byte] != instr::undefined
@@ -665,8 +667,14 @@ class Trace final : public Tracer {
                 charge(2 * st.memory.return_data().size());
                 row["returnData"] = hex_data(st.memory.return_data());
             }
-            if (st.gas_refund > 0)
-                row["refund"] = st.gas_refund;
+            // StructLog reports the transaction counter before the opcode.
+            // evmone tracks only this frame's delta, merging it into the
+            // suspended caller on success and discarding it on rollback.
+            op.refund = st.gas_refund;
+            if (ops.size() > 1)
+                op.refund += ops[ops.size() - 2].refund;
+            if (op.refund > 0)
+                row["refund"] = op.refund;
             if (storage && (byte == 0x54 || byte == 0x55) && height >= (byte == 0x54 ? 1 : 2)) {
                 op.key = hex_data(intx::be::store<Bytes32>(*s));
                 if (byte == 0x55)
@@ -693,7 +701,12 @@ class Trace final : public Tracer {
             if (!calls) {
                 if (r.status_code != EVMC_SUCCESS)
                     last.key.clear();
-                settle(last, r.gas_left);
+                // evmone has already credited spilled state gas on rollback
+                // (EIP-8037). Measure REVERT itself before that frame credit.
+                auto left = r.gas_left;
+                if (r.status_code == EVMC_REVERT && last.opcode == OP_REVERT)
+                    left -= last.revert_spill;
+                settle(last, left);
                 // REVERT completed. The frame reports its rollback independently
                 // of the opcode, which only gets an error on exceptional halt.
                 if (last.index != SIZE_MAX && r.status_code != EVMC_SUCCESS &&

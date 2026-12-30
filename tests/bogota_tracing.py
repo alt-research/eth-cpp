@@ -447,6 +447,19 @@ def test_opcode_faults(rpc):
     *_, clear, stop = trace("5f5f5500")["structLogs"]
     assert "refund" not in clear and stop["refund"] > 0
 
+    # The child inherits the parent's clear of slot zero, then clears slot
+    # two in the same contract. Only a successful child keeps both refunds.
+    delegate = "5f5f5f5f73" + HASH_CONTRACT[2:] + "5af45000"
+    refund = stop["refund"]
+    for halt, retained in (("00", 2), ("5f5ffd", 1), ("fe", 1)):
+        result = trace("5f5f55" + delegate, "5f600255" + halt)
+        assert not result["failed"]
+        rows = result["structLogs"]
+        child = [s for s in rows if s["depth"] == 2]
+        assert child[0]["refund"] == child[2]["refund"] == refund
+        assert child[2]["op"] == "SSTORE" and child[-1]["refund"] == 2 * refund
+        assert rows[-1]["op"] == "STOP" and rows[-1]["refund"] == retained * refund
+
     # REVERT expands memory by one word, then rolls back. Only an actual
     # memory-expansion failure should label the instruction as exceptional.
     reverted = trace("60015ffd")
@@ -456,6 +469,19 @@ def test_opcode_faults(rpc):
         assert step["gasCost"] == 3 and all("error" not in s for s in rows)
     fault, = [s for s in nested("fa", "63ffffffff5ffd") if "error" in s]
     assert fault["op"] == "REVERT" and fault["error"] and fault["gasCost"] == 0
+
+    # With no state-gas reservoir, a new slot spills its entire allocation
+    # into execution gas. Crediting it on rollback must not negate REVERT's
+    # own memory cost. Check both the top-level and caught child rollback.
+    allocate = "600160015560015ffd"
+    direct, caught = trace(allocate), trace(delegate, allocate)
+    assert direct["failed"] and direct["returnValue"] == "0x00"
+    assert not caught["failed"] and caught["structLogs"][-1]["op"] == "STOP"
+    for result, depth in ((direct, 1), (caught, 2)):
+        steps = [s for s in result["structLogs"] if s["depth"] == depth]
+        assert steps[2]["op"] == "SSTORE" and steps[2]["gas"] - steps[3]["gas"] == 12100 + 64 * 1530
+        assert steps[-1]["op"] == "REVERT" and steps[-1]["gasCost"] == 3
+        assert all("error" not in s for s in steps)
 
 
 def test_step_limits(client):
