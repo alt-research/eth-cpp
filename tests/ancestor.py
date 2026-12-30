@@ -77,6 +77,42 @@ def reply(peer, code, expected, item):
     send(peer, code + 1, group(request, group(item)))
 
 
+def buffered(root, client, spec, blocks, case):
+    # Peers only have block one. The CL already supplied both descendants.
+    (one, header), (two, _), (tip, _) = blocks
+    with node(root / case, client, 69, genesis=spec, keep_alive=True) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc('net_peerCount'), '0x1')
+        if case == 'invalid':
+            two, _ = change(rpc, blocks[1], 3, 'stateRoot', ZERO)
+            tip, _ = change(rpc, blocks[2], 0, 'parentHash', two['blockHash'])
+        # A stale, disconnected submission at the same height is not a parent.
+        stale, _ = change(rpc, blocks[1], 0, 'parentHash', '0x' + 'ab' * 32)
+        for block in (stale, tip, two):
+            assert rpc(NEW, block)['status'] == 'SYNCING'
+        choice = dict(fc(tip['blockHash'], one['blockHash']), safeBlockHash=two['blockHash'])
+        assert rpc(FCU, choice, None)['payloadStatus']['status'] == 'SYNCING'
+        key = encode(data(one['blockHash']))
+        reply(peer, 3, group(key, integer(1), integer(0), integer(1)), header)
+        if case == 'switch':
+            # Change forkchoice while the ancestor download is still in flight.
+            choice = fc(two['blockHash'], one['blockHash'])
+            assert rpc(FCU, choice, None)['payloadStatus']['status'] == 'SYNCING'
+        reply(peer, 5, group(key), group(group(), group()))
+        await_value(lambda: rpc('eth_syncing'), False)
+        assert rpc('eth_getBlockByHash', stale['blockHash'], False) is None
+        if case == 'invalid':
+            assert rpc('eth_blockNumber') == '0x0'
+            for block in (two, tip):
+                status = rpc(NEW, block)
+                assert status['status'] == 'INVALID' and status['latestValidHash'] == one['blockHash']
+                assert rpc('eth_getBlockByHash', block['blockHash'], False) is None
+        else:
+            for tag, field in (('latest', 'head'), ('safe', 'safe'), ('finalized', 'finalized')):
+                assert rpc('eth_getBlockByNumber', tag, False)['hash'] == choice[field + 'BlockHash']
+            assert rpc('eth_getBlockByHash', tip['blockHash'], False)['number'] == '0x3'
+
+
 def check(root, client, spec, blocks, case):
     (one, header1), (two, header2), (tip, _) = blocks
     # Wait for the cache error itself before resubmitting the correct body.
@@ -137,6 +173,8 @@ if __name__ == '__main__':
         with start(root, client, genesis) as source:
             blocks = build(source)
         skeleton(root, client, genesis)
+        for case in ('buffered', 'switch', 'invalid'):
+            buffered(root, client, genesis, blocks, case)
         for case in ('state', 'header', 'body'):
             check(root, client, genesis, blocks, case)
     print('Paris invalid ancestor propagation and retryable mismatched body passed')

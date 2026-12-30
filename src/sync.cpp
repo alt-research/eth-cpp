@@ -12,6 +12,7 @@
 #include <sstream>
 #include <thread>
 #include <tuple>
+#include <unordered_map>
 namespace eth {
 namespace {
 namespace fs = std::filesystem;
@@ -624,13 +625,24 @@ void Node::finish_sync(const Hash &target) {
     auto result = choose(Json::array({wanted, nullptr}), wanted_version);
     require(result.at("payloadStatus").at("status") == "VALID", "failed peer forkchoice");
 }
-Hash Node::sync_anchor(const Hash &target) const {
-    // A newPayload received before its parent is already buffered. Its
-    // own block and inclusion list must go through normal payload validation.
+Node::SyncAnchor Node::sync_anchor(const Hash &target) {
+    // The CL can be several blocks ahead of the peers. Capture only the
+    // linked hashes under the node lock. resume_payloads still executes each
+    // submitted block and checks its independent inclusion list.
+    SyncAnchor anchor{target, {}};
+    std::unordered_map<Hash, Hash> parents;
+    parents.reserve(waiting.size());
     for (const auto &item : waiting)
-        if (item.header().hash == target)
-            return item.header().parent_hash;
-    return target;
+        parents.emplace(item.header().hash, item.header().parent_hash);
+    while (!parents.empty()) {
+        auto it = parents.find(anchor.hash);
+        if (it == parents.end() || db.has(anchor.hash))
+            break;
+        anchor.queued.push_back(anchor.hash);
+        anchor.hash = it->second;
+        parents.erase(it);
+    }
+    return anchor;
 }
 static bool committed_body(const Block &b) {
     return ordered_root(b.txs) == b.h.tx_root &&
@@ -654,7 +666,7 @@ void Node::sync_from(const std::function<Block(const Hash &, const Chain &)> &so
     auto target = sync_target();
     require(target != Hash{}, "no pending forkchoice");
     std::vector<Block> path;
-    auto id = sync_anchor(target);
+    auto id = sync_anchor(target).hash;
     while (!db.has(id)) {
         auto b = source(id, db.chain);
         require(b.h.hash == id && b.h.number > 0 &&
@@ -711,12 +723,12 @@ void Node::recover_snapshot_prefix(const std::string &cache) {
 }
 // Recover the executable interval below the Snap pivot from genesis or
 // a verified BAL base, without moving the head.
-bool Node::restore_snapshot(const Hash &target, const Hash &anchor, std::span<const Header> path,
+bool Node::restore_snapshot(const Hash &target, const SyncAnchor &anchor, std::span<const Header> path,
                             std::mutex &lock, std::stop_token stop) {
     std::unique_lock guard(lock);
     if (!db.state_floor)
         return true;
-    const auto junction = db.header(path.empty() ? anchor : path.front().parent_hash);
+    const auto junction = db.header(path.empty() ? anchor.hash : path.front().parent_hash);
     if (junction.number >= db.state_floor)
         return true;
     if (sync_target() != target)
@@ -738,12 +750,17 @@ bool Node::restore_snapshot(const Hash &target, const Hash &anchor, std::span<co
         return refuse(-38006);
     if (db.canonical(junction.number) != junction.hash)
         return refuse(-38002);
-    const auto height = junction.number + int64_t(path.size()) + (target != anchor);
+    // Compare safe and finalized positions by ancestry, without trusting
+    // the advertised heights of as-yet unexecuted Engine submissions.
+    const auto height = junction.number + int64_t(path.size()) + int64_t(anchor.queued.size());
     auto checkpoint = [&](const Hash &id, int64_t fallback) -> int64_t {
         if (id == Hash{})
             return fallback;
         if (id == target)
             return height;
+        auto queued = std::find(anchor.queued.begin(), anchor.queued.end(), id);
+        if (queued != anchor.queued.end())
+            return height - (queued - anchor.queued.begin());
         if (db.has(id)) {
             auto n = db.header(id).number;
             if (n <= junction.number && db.canonical(n) == id)
@@ -818,7 +835,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         dl.peers = wire::peer_list(peers);
     // Only anchored headers can establish that a branch is invalid. An
     // unavailable peer or a mismatched body is retryable on another peer.
-    auto path = dl.headers(-1, anchor, true);
+    auto path = dl.headers(-1, anchor.hash, true);
     size_t valid_headers = 0;
     if (!path.empty()) {
         auto parent = dl.known(path.front().parent_hash);

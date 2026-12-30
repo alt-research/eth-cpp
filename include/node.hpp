@@ -181,7 +181,11 @@ class Node {
     int64_t sync_start = 0, sync_current = 0;
     std::optional<int64_t> sync_height;
     void import_peer_block(Block &);
-    Hash sync_anchor(const Hash &) const;
+    struct SyncAnchor {
+        Hash hash;
+        std::vector<Hash> queued; // Head first, excluding the peer anchor.
+    };
+    SyncAnchor sync_anchor(const Hash &);
     void reject_branch(std::span<const Header>);
     void finish_sync(const Hash &);
     struct RefusedChoice {
@@ -189,7 +193,7 @@ class Node {
         int code;
     };
     std::optional<RefusedChoice> refused_choice;
-    bool restore_snapshot(const Hash &, const Hash &, std::span<const Header>, std::mutex &,
+    bool restore_snapshot(const Hash &, const SyncAnchor &, std::span<const Header>, std::mutex &,
                           std::stop_token);
     struct Waiting {
         std::unique_ptr<EnginePayload> payload;

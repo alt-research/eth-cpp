@@ -269,8 +269,31 @@ def exercise(root, client, helper):
             return args[0]["blockHash"], args
 
         alternate, args = fork(base, BASE + 1)
-        tip, _ = fork(alternate, BASE + 2)
+        tip, tip_args = fork(alternate, BASE + 2)
         assert status(source, tip, ZERO) == "VALID"
+        # The CL already supplied both blocks above the retained base. Check
+        # checkpoint order before a rollback, then recover with a queued safe
+        # block. Neither submitted body should need to come from the peer.
+        queued = clone(root / "queued", replica)
+        with start(queued, client, spec, options, keep_alive=True) as target:
+            assert status(target, original, base) == "VALID"
+            for block in (tip_args, args):
+                assert target(PAYLOAD, *block)["status"] == "SYNCING"
+            wrong = dict(fc(tip, alternate), safeBlockHash=base)
+            assert target(CHOICE, wrong, None)["payloadStatus"]["status"] == "SYNCING"
+            wait(target)
+            target(CHOICE, wrong, None, error=-38002)
+            bounds(target, PIVOT)
+            assert at(target, "latest") == original and at(target, "finalized") == base
+            updated = dict(fc(tip, base), safeBlockHash=alternate)
+            assert target(CHOICE, updated, None)["payloadStatus"]["status"] == "SYNCING"
+            wait(target)
+            assert [at(target, name) for name in ("latest", "safe", "finalized")] == [tip, alternate, base]
+            bounds(target, BASE)
+            assert target("eth_getProof", TO, [], "latest") == source("eth_getProof", TO, [], "latest")
+            for block in (tip, alternate):
+                assert not (queued / "blocks" / (block + ".rlp")).exists()
+
         guarded = clone(root / "guarded", replica)
         with start(guarded, client, spec, options, keep_alive=True) as target:
             final = hashes[BASE + 3]
