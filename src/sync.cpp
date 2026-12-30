@@ -939,7 +939,9 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         if (sync_target() == target)
             sync_current = h.number;
     }
-    guard.lock();
+    // Release the node before Download tears down its peer helper and waits
+    // for the child process. This also applies to errors and early returns.
+    std::lock_guard finalize(lock);
     if (valid_headers < path.size()) {
         reject_branch(std::span(path).subspan(valid_headers));
         return;

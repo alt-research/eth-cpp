@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import select
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -167,6 +168,11 @@ def dedicated(root, head, header, body):
                        encode(data(ZERO if mode == "zero" else head)))
         try:
             send(peer, 17, update)
+            if mode == "valid":
+                # A lagging range keeps the dedicated session for possible
+                # forkchoice extensions. Its body can still be requested.
+                genesis = take(take(header)[1])[0]
+                send(peer, 17, group(integer(0), integer(0), genesis))
             send(peer, 4, group(token, group(header)))
             kind, request = packet(peer)
         except (EOFError, BrokenPipeError, ConnectionResetError):
@@ -175,7 +181,17 @@ def dedicated(root, head, header, body):
         token, ids = code_rows(request)
         assert ids == [encode(data(head))]
         (root / "winner").write_text(mode)
+        # The downloader closes its pipe and signals the helper before
+        # waiting for exit. Hold that last step until an RPC can read the tip.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         send(peer, 6, group(token, group(body)))
+        assert peer.recv(1) == b""
+        (root / "closing").touch()
+        try:
+            await_value(lambda: (root / "release").exists(), True)
+            (root / "release").unlink()
+        except AssertionError:
+            (root / "blocked").touch()
 
 
 def check_dedicated(root, client, genesis, blocks):
@@ -192,9 +208,15 @@ dedicated(Path({str(root)!r}), {hashes[1]!r}, {headers[1]!r}, {bodies[1]!r})
     transport.chmod(0o700)
     peers.write_text("enode://reversed\nenode://zero\nenode://valid\n")
     flags = ["--sync", "snap", "--transport", transport, "--peers", peers]
-    with start(root, client, genesis, flags, keep_alive=True) as call:
+    with start(root, client, genesis, flags) as call:
         call("engine_forkchoiceUpdatedV4", fc(hashes[1]), None)
-        await_value(lambda: call("eth_blockNumber"), "0x1")
+        try:
+            await_value(lambda: (root / "closing").exists(), True)
+            assert call("eth_blockNumber") == "0x1"
+            assert not (root / "blocked").exists(), "RPC blocked on peer teardown"
+        finally:
+            (root / "release").touch()
+        await_value(lambda: not (root / "release").exists(), True)
         assert (root / "winner").read_text() == "valid"
         assert call("eth_getBlockByNumber", "latest", False)["hash"] == hashes[1]
     print("Dedicated ETH/72 rejected reversed bounds and zero range head")
