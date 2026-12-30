@@ -5,6 +5,7 @@
 #include "snap_sync.hpp"
 #include <atomic>
 #include <charconv>
+#include <cstdio>
 #include <filesystem>
 #include <openssl/evp.h>
 #include <span>
@@ -15,6 +16,56 @@ namespace eth {
 namespace {
 namespace fs = std::filesystem;
 using wire::Peer;
+
+// Walk backwards from one operator-selected mainnet anchor. Keep the oldest
+// window in memory and stage newer windows in an anonymous temporary file.
+// Only offsets and the trusted hash at each boundary grow with the range.
+class MainnetWindows {
+    struct Window {
+        long offset;
+        size_t length;
+        Hash tip;
+    };
+    std::vector<Window> saved;
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> file{nullptr, std::fclose};
+
+  public:
+    static constexpr size_t width = 1024;
+    bool empty() const { return saved.empty(); }
+    size_t count() const { return saved.size() * width; }
+    Hash tip() const { return saved.front().tip; }
+    void stage(const std::vector<Header> &path) {
+        if (!file)
+            file.reset(std::tmpfile());
+        const auto offset = file ? std::ftell(file.get()) : -1L;
+        if (offset < 0)
+            throw Missing("cannot open temporary header storage");
+        bytes encoded;
+        for (auto it = path.rbegin(); it != path.rend(); ++it)
+            encoded += it->encode();
+        if (std::fwrite(encoded.data(), 1, encoded.size(), file.get()) != encoded.size())
+            throw Missing("cannot stage mainnet headers");
+        saved.push_back({offset, encoded.size(), path.front().hash});
+    }
+    void restore(std::vector<Header> &path, const Chain &chain) {
+        const auto window = saved.back();
+        bytes encoded(window.length, 0);
+        if (std::fseek(file.get(), window.offset, SEEK_SET) != 0 ||
+            std::fread(encoded.data(), 1, encoded.size(), file.get()) != encoded.size())
+            throw Missing("cannot read staged mainnet headers");
+        auto parent = path.back();
+        path.clear();
+        View input{encoded};
+        while (!input.empty()) {
+            auto h = Header::decode(take(input).raw, chain);
+            validate_header(h, parent, chain);
+            parent = h;
+            path.push_back(std::move(h));
+        }
+        require(path.size() == width && path.back().hash == window.tip, "staged header mismatch");
+        saved.pop_back();
+    }
+};
 
 struct Download {
     struct NoPeers : Missing {
@@ -161,8 +212,18 @@ struct Download {
     // Hashes are walked *backwards* from an external forkchoice anchor.
     // No peer can choose the branch by advertising a taller chain.
     std::vector<Header> headers(int64_t height, Hash id, bool defer_validation = false,
-                                const Header *ancestor = nullptr) {
+                                const Header *ancestor = nullptr, MainnetWindows *windows = nullptr) {
         std::vector<Header> path;
+        auto remember = [&](const Header &h) {
+            if (windows && !path.empty()) {
+                validate_header(path.back(), h, db.chain);
+                if (path.size() == MainnetWindows::width) {
+                    windows->stage(path);
+                    path.clear();
+                }
+            }
+            path.push_back(h);
+        };
         std::optional<Header> found;
         // For a moving Snap target, prove a bounded extension of the exact
         // branch we downloaded. A different branch needs a new pivot.
@@ -173,7 +234,8 @@ struct Download {
         };
         while (!(found = lookup(id))) {
             if (ancestor && !path.empty() &&
-                (height <= ancestor->number || path.front().number - ancestor->number > max_extension))
+                (height <= ancestor->number ||
+                 (!windows && path.front().number - ancestor->number > max_extension)))
                 return {};
             require(height != 0, "chain does not connect to local genesis");
             if (fs::exists(file(id))) {
@@ -193,7 +255,7 @@ struct Download {
                     height = h.number;
                 require(h.number > 0 && (defer_validation || h.number == height),
                         "wrong cached header");
-                path.push_back(h);
+                remember(h);
                 id = h.parent_hash;
                 --height;
                 continue;
@@ -223,7 +285,7 @@ struct Download {
                         height = h.number;
                     require(defer_validation || (h.number == height && h.extra_data.size() <= 32),
                             "disconnected header");
-                    path.push_back(h);
+                    remember(h);
                     id = h.parent_hash;
                     --height;
                     // A reply can extend beyond the common ancestor on a short catch-up.
@@ -232,7 +294,8 @@ struct Download {
                 }
             });
         }
-        if (ancestor && (found->hash != ancestor->hash || path.size() > size_t(max_extension)))
+        if (ancestor &&
+            (found->hash != ancestor->hash || (!windows && path.size() > size_t(max_extension))))
             return {};
         auto parent = *found;
         require(defer_validation || height < 0 || parent.number == height, "wrong anchor height");
@@ -478,7 +541,7 @@ struct Download {
     // Headers already bind each body to a unique position on the requested
     // branch. Sessions write disjoint cache files. Only the importer writes DB
     // state, in chain order, after each body has passed the root checks.
-    void bodies(std::span<const Header> path, size_t connections) {
+    void bodies(std::span<const Header> path, size_t connections, bool keep_session = false) {
         // A shorter chain or another tip can lack the requested head and
         // still cover our shared prefix. Keep sessions that replied empty,
         // excluding malformed responses and disconnected peers.
@@ -494,8 +557,10 @@ struct Download {
         auto workers = std::min({connections, peers.size() - first, (path.size() + chunk - 1) / chunk});
         if (workers < 2) {
             fetch(path);
-            current.reset();
-            active.reset();
+            if (!keep_session) {
+                current.reset();
+                active.reset();
+            }
             return;
         }
         std::atomic_size_t cursor{};
@@ -1101,6 +1166,7 @@ int sync_chain(int argc, char **argv) {
     std::signal(SIGPIPE, SIG_IGN);
     std::string spec, db_path, cache, peers, binary;
     int64_t height = -1;
+    int64_t max_blocks = Download::max_extension;
     Hash target{}, safe{}, finalized{};
     unsigned jobs = 1;
     size_t interval = 32, connections = 3;
@@ -1125,6 +1191,8 @@ int sync_chain(int argc, char **argv) {
             peers = value;
         else if (key == "--height")
             height = decimal(value);
+        else if (key == "--max-blocks")
+            max_blocks = decimal(value);
         else if (key == "--hash")
             target = fixed<Hash>(unhex(value));
         else if (key == "--safe")
@@ -1150,8 +1218,10 @@ int sync_chain(int argc, char **argv) {
                 binary.empty() == peers.empty(),
             "usage: eth-cpp sync [--mainnet] --genesis FILE --db DB --cache DIR --height N --hash HASH "
             "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N] "
-            "[--connections N] [--commit-interval N]");
+            "[--connections N] [--commit-interval N] [--max-blocks N]");
     const bool mainnet = options.contains("--mainnet");
+    require(!options.contains("--max-blocks") || (mainnet && max_blocks > 0),
+            "--max-blocks requires --mainnet and a positive limit");
     if (mainnet) {
         require(!duplicate, "duplicate mainnet sync option");
         require(!options.contains("--safe") && !options.contains("--finalized"),
@@ -1164,26 +1234,37 @@ int sync_chain(int argc, char **argv) {
         // An archive can only be extended. Prove the whole bounded header path from
         // the operator's hash back to the exact checked tip before importing anything.
         const auto head = open_mainnet_sync(db, config);
-        require(height >= head.number && height - head.number <= Download::max_extension,
-                "mainnet target must be within 1024 blocks ahead of the archive head");
+        if (height < head.number || height - head.number > max_blocks)
+            throw Invalid("mainnet target must be within " + std::to_string(max_blocks) +
+                          " blocks ahead of the archive head");
         Download dl{db, db.header(db.canonical(0)), cache, binary, wire::peer_list(peers), 0, {}};
         db.configuration(&dl.forks);
         dl.advertised = &head;
         std::vector<Header> path;
+        MainnetWindows windows;
         if (height == head.number) {
             require(target == head.hash, "mainnet target disagrees with archive head");
             path.push_back(head); // Recheck the existing block without dialing a peer.
         } else {
-            path = dl.headers(height, target, false, &head);
-            require(path.size() == size_t(height - head.number) && path.back().hash == target &&
+            auto staging = height - head.number > Download::max_extension ? &windows : nullptr;
+            path = dl.headers(height, target, false, &head, staging);
+            require(!path.empty() && path.size() + windows.count() == size_t(height - head.number) &&
+                        (windows.empty() ? path.back().hash : windows.tip()) == target &&
                         path.front().parent_hash == head.hash,
                     "mainnet target does not extend archive head");
-            dl.bodies(path, connections);
+            dl.bodies(path, connections, !windows.empty());
         }
         size_t next = 0;
         auto read = [&](bytes &raw) {
-            if (next == path.size())
-                return false;
+            if (next == path.size()) {
+                if (windows.empty())
+                    return false;
+                windows.restore(path, db.chain);
+                if (!dl.current)
+                    dl.next = 0;
+                dl.bodies(path, connections, !windows.empty());
+                next = 0;
+            }
             const auto id = path[next++].hash;
             raw = height == head.number ? db.block(id).encode() : dl.read_block(id);
             // The cache may have changed since the reverse walk.

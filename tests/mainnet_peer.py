@@ -23,7 +23,8 @@ def check(client, refs, work):
     geth = era1.checkout(refs, "ethereum/go-ethereum")
     args = era1.parse_args(["--refs", str(refs), "--chain", str(chain), "--genesis", str(genesis),
                             "--end", str(LAST)])
-    era1.export(args, era1.build(geth, work, timeout=180), timeout=60)
+    converter = era1.build(geth, work, timeout=180)
+    era1.export(args, converter, timeout=60)
     for name in ("rlpx", "mainnet_peer"):
         sources = sorted(p for p in (ROOT / "tools/geth" / name).glob("*.go")
                          if not p.name.endswith("_test.go"))
@@ -147,6 +148,34 @@ def check(client, refs, work):
         assert rows(data) == damaged
     print(f"Mainnet ETH/69+71 matched file import for {LAST} blocks and {reference['ommers']} ommers",
           reference["hash"], reference["totalDifficulty"])
+
+    # Two complete windows and an uneven prefix. The bad terminal seal
+    # must roll back the final commit, including after restoring headers.
+    count = LAST + 2 * 1024
+    args.end = count
+    era1.export(args, converter, timeout=60)
+    reference = run("history", "--data", work / "long-file", "--chain", chain, "--jobs", "2")
+    data, cache = work / "long-sync", work / "long-cache"
+    data.mkdir()
+    limit = ("--max-blocks", str(count))
+    sync(count, reference["hash"], "--max-blocks", "0", error="positive limit")
+    sync(count, reference["hash"], *limit, *limit, error="duplicate mainnet")
+    sync(count, reference["hash"], "--max-blocks", str(count - 1), error=f"within {count - 1}")
+    assert rows(data) == origin and not list(cache.iterdir())
+    with peer("seal", 0) as altered:
+        sync(count, altered[-1], *limit, online=True, error="Ethash seal")
+    durable = count - count % 128
+    assert status()["number"] == durable and status()["hash"] == altered[durable]
+    with peer("normal", durable) as canonical:
+        assert canonical[-1] == reference["hash"]
+        resumed = sync(count, canonical[-1], online=True)
+    assert resumed["imported"] == count - durable and resumed["hash"] == reference["hash"]
+    assert rows(data) == rows(work / "long-file")
+    data = work / "long-replay"
+    data.mkdir()
+    assert sync(count, canonical[-1], *limit) == reference
+    assert rows(data) == rows(work / "long-file")
+    print(f"Mainnet multi-window seal failure, resume and {count}-block cache replay matched file import")
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ Optional `--rpc-port 8545` adds a separate loopback endpoint without JWT for loc
 python3 tests/engine.py build/eth-cpp
 ```
 
-For local applications, see [GraphQL](docs/graphql.md), [development account signing](docs/wallet.md), [pool selection and reorgs](docs/txpool.md) and [tracing](docs/tracing.md). These options leave the default Engine listener authenticated. Mainnet archives can import [checked Era1 and ERE files](docs/era1.md) and extend the verified tip from [ETH peers](docs/mainnet-sync.md) in segments of up to 1,024 blocks.
+For local applications, see [GraphQL](docs/graphql.md), [development account signing](docs/wallet.md), [pool selection and reorgs](docs/txpool.md) and [tracing](docs/tracing.md). These options leave the default Engine listener authenticated. Mainnet archives can import [checked Era1 and ERE files](docs/era1.md) and extend the verified tip from [ETH peers](docs/mainnet-sync.md) using a trusted target and a configurable block limit.
 
 ## Bogota Engine API
 

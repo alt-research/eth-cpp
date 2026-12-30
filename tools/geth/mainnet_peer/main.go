@@ -44,7 +44,7 @@ func main() {
 			break
 		}
 		n := len(blocks)
-		if err != nil || n > 1024 || block.NumberU64() != uint64(n) || block.ParentHash() != blocks[n-1].Hash() {
+		if err != nil || n > 3072 || block.NumberU64() != uint64(n) || block.ParentHash() != blocks[n-1].Hash() {
 			log.Fatalf("bad mainnet input at %d: %v", n, err)
 		}
 		blocks = append(blocks, &block)

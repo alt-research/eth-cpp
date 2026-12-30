@@ -28,9 +28,13 @@ build/eth-cpp history --status --genesis .cache/mainnet/genesis.json --data .cac
 ```
 
 The example hash is from the [pinned Nethermind Era1 samples](https://github.com/NethermindEth/nethermind/tree/c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878/src/Nethermind/Nethermind.Era1.Test/testdata/mainnet).
-A target must equal the current tip or extend it by at most 1,024 blocks.
-For longer histories, use consecutive trusted anchors or first import
-[Era1 and ERE files](era1.md). A repeated tip is idempotent. The command
+A target must equal the current tip or extend it by at most 1,024 blocks
+by default. Set `--max-blocks N` to choose a different positive limit
+on the extension from the stored head. For example, a new archive can
+use `--height 8191 --max-blocks 8191` with the independently checked hash
+`0xa6860fefa339c963e1bb622526cc8dd4344eedd2a9b969e74de5cccc445fbed4`.
+Older ranges may also be available as [Era1 and ERE files](era1.md).
+A repeated tip is idempotent. The command
 rejects `--safe` and `--finalized`. It does not implement an ongoing Engine
 fork choice, beacon finality verification or a Snap pivot.
 
@@ -45,6 +49,16 @@ hash, then rechecks each cached header against that path. The same
 [history importer](../src/history.cpp) checks the fork schedule, difficulty,
 Ethash seals, ommer ancestry, terminal total difficulty and execution roots
 as applicable. A new database may contain genesis after a failed attempt.
+
+For a longer extension, the downloader still checks every parent link
+back to the local tip before it imports any child. It keeps up to 1,024
+headers in the active window and writes newer windows in RLP to a
+temporary file during the reverse walk. Each saved window has an offset,
+length and tip hash in memory. The forward pass checks each restored
+window against its parent and tip hash before fetching its bodies.
+Allow temporary space for the encoded headers of the extension plus
+space for the block cache and growing database. An interrupted command
+must walk the remaining headers again. It can reuse cached blocks.
 
 The output is one JSON history summary. Progress goes to standard error.
 `--commit-interval` selects 1–256 blocks per durable group, default 32.
@@ -70,5 +84,8 @@ including a synthetic later BPO2 announcement, incompatible status fields,
 mismatched anchors, a bad ommer commitment and an invalid Ethash seal.
 It compares every archive key and value to file import after restart and
 cache-only replay. This early Frontier sample has 68 ommers and no user
-transactions. Public network availability and execution through the Merge
-and current head remain unverified.
+transactions. A second test requests 2,323 blocks from one anchor, rejects
+an invalid final seal after restoring two windows, resumes from block 2,304
+and compares the complete database with a direct import and cache replay.
+Public network availability and execution through the Merge and current
+head remain unverified.
