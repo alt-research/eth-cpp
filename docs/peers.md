@@ -214,6 +214,14 @@ The offline restart verified the head, safe and finalized checkpoints.
 All 98 block access lists and 64 receipt lists matched the full node
 byte for byte.
 
+The [native macOS replica](orbit-snap-10239.json) on `63da349` used
+`--advance 5 --restart-every 2`. The download stopped at 10,234, 10,236
+and 10,238 before the replica installed pivot 10,175 and executed
+19,620 transactions in the next 64 blocks. After an offline restart,
+the head at 10,239, safe and finalized checkpoints matched full
+execution. All 101 access lists and 64 receipt lists matched byte
+for byte.
+
 ## Reorgs below the Snap pivot
 
 The running peer sync service can recover a fork whose branch joins the canonical chain below the installed pivot. It requires complete post-Merge body history from genesis and no prior pruning. The branch must respect the previous finalized checkpoint.
