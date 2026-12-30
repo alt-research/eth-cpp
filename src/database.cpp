@@ -3,6 +3,7 @@
 #include "receipt_range.hpp"
 #include "history.hpp"
 #include "pool_limits.hpp"
+#include <cstring>
 #include <exception>
 
 namespace eth {
@@ -27,9 +28,24 @@ uint64_t number(const Json &j, const char *k, uint64_t fallback = 0) {
 }
 // Canonical imports and private prefix replay use the same encodings.
 template <class Write>
-void execution_rows(const Block &b, const Result &result, const Store &s, Write write) {
-    for (auto &[hash, value] : s.writes)
-        write(key('s', hash), value);
+void execution_rows(const Block &b, const Result &result, const Store &s, Write write,
+                    bool archive = false) {
+    if (archive && s.writes.size() >= 4096) {
+        // Keep nearby index keys together when the working set exceeds
+        // SQLite's page cache. Values remain in the ordinary archive table.
+        std::vector<const Data::value_type *> rows;
+        rows.reserve(s.writes.size());
+        for (const auto &row : s.writes)
+            rows.push_back(&row);
+        std::sort(rows.begin(), rows.end(), [](const auto *a, const auto *b) {
+            return std::memcmp(a->first.bytes, b->first.bytes, 32) < 0;
+        });
+        for (const auto *row : rows)
+            write(key('s', row->first), row->second);
+    } else {
+        for (auto &[hash, value] : s.writes)
+            write(key('s', hash), value);
+    }
     for (auto &hash : s.code_writes)
         write(key('c', hash), bytes{1});
     write(key('r', b.h.hash), result.encoded_receipts());
@@ -1074,7 +1090,8 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
         // Avoid rewriting identical state, but repair a damaged value.
         // Receipts and other block records retain their insert semantics.
         execution_rows(b, result, s,
-                       [&](const auto &k, View v) { put(k, v, k.front() == 's' ? upsert : nullptr); });
+                       [&](const auto &k, View v) { put(k, v, k.front() == 's' ? upsert : nullptr); },
+                       historical_archive);
         put(key('h', h.hash), h.encode());
         put(key('b', h.hash), b.encode());
         // Keep the last validated V6 outcome with its block across reorgs.

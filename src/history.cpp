@@ -767,6 +767,7 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
                     auto result = execute(state, history, head, b, chain, exec_jobs);
                     if (b.h.rev < Revision::BYZANTIUM && !b.txs.empty())
                         retain_block_state(state, b.h.state_root);
+                    verified.stage_history(state, &b == &group.back());
                     db.save(b, result, state);
                     if (&b != &group.back())
                         verified.remember(state);

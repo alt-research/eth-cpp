@@ -1465,6 +1465,70 @@ void import_cache_tests() {
     next_group.attach(fresh);
     require(fresh.base->known.empty(), "import cache crossed a transaction boundary");
 }
+void archive_write_tests() {
+    Database db(":memory:");
+    db.historical_archive = true;
+    const bytes code{0xc0, 1}, later{0xc1, 2};
+    const auto key = digest(code), other = digest(later);
+    struct Abort {};
+    auto attempt = [&](bool abort) {
+        db.import_group([&] {
+            ImportCache group;
+            Store small;
+            small.save_code(code);
+            group.stage_history(small, false);
+            require(small.writes.contains(key) && small.code_writes.contains(key),
+                    "small batch should be saved immediately");
+            Store first;
+            group.attach(first);
+            for (uint64_t i = 0; i < 4096; ++i)
+                first.save(rlp::encode(i));
+            first.save_code(code);
+            Block block{};
+            block.h.number = 1;
+            block.h.hash = digest(block.h.encode());
+            group.stage_history(first, false);
+            require(first.writes.empty() && first.code_writes.empty(), "unstaged archive writes");
+            db.save(block, {}, first);
+            group.remember(first);
+            require(!db.bytecode(key), "staged code already visible");
+            auto second = db.state();
+            group.attach(second);
+            require(second.get(key) == code, "lost staged code");
+            second.save_code(code);
+            second.save_code(later);
+            group.stage_history(second, false);
+            group.remember(second);
+            auto last = db.state();
+            group.attach(last);
+            require(last.get(other) == later, "lost later code");
+            last.save_code(code);
+            group.stage_history(last, true);
+            require(last.writes.size() == 4098 && last.code_writes.size() == 2 &&
+                        last.base->writes.empty() && last.base->code_writes.empty(),
+                    "archive write batch not drained");
+            block.h.parent_hash = block.h.hash;
+            block.h.number = 2;
+            block.h.hash = digest(block.h.encode());
+            db.save(block, {}, last);
+            if (abort)
+                throw Abort{};
+        });
+    };
+    try {
+        attempt(true);
+        throw Invalid("expected archive rollback");
+    } catch (const Abort &) {
+    }
+    require(!db.bytecode(key) && !db.bytecode(other), "archive writes survived rollback");
+    attempt(false);
+    require(db.bytecode(key) == code && db.bytecode(other) == later, "missing archive code markers");
+    auto fresh = db.state();
+    for (uint64_t i = 0; i < 4096; ++i) {
+        auto value = rlp::encode(i);
+        require(fresh.get(digest(value)) == value, "missing staged archive object");
+    }
+}
 void block_state_tests() {
     Store s;
     Address a{}, b{}, c{};
@@ -1679,6 +1743,7 @@ int main() try {
     eth::raw_neighbor_tests();
     eth::trie_tests();
     eth::import_cache_tests();
+    eth::archive_write_tests();
     eth::block_state_tests();
     eth::parallel_trie_tests();
     eth::snapshot_staging_tests();
