@@ -45,7 +45,7 @@ restart durability or mainnet sync speed.
 
 ## Reproduction
 
-We used an Apple M3 Pro, [C++ a824b7a](https://github.com/jiayaoqijia/eth-cpp/commit/a824b7a090d24898c26a3835e3d22155ef454428)
+We used an Apple M3 Pro, [C++ a824b7a](https://github.com/alt-research/eth-cpp/commit/a824b7a090d24898c26a3835e3d22155ef454428)
 in Release mode with `-DNATIVE=OFF -DBOGOTA=OFF`, and Geth at the
 revision in `references.lock` built with Go 1.27.4. The runner sets
 `--jobs 2` for C++ and `GOMAXPROCS=2` for Geth. It reads the public

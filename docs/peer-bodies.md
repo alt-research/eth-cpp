@@ -2,7 +2,7 @@
 
 Encoding just the body reduced in-process time on the pinned 600-block Geth fixture. **The end-to-end result was inconclusive.** With the new encoder, the server won 15 of 28 paired loopback trials. The two session medians fell on opposite sides of parity at 0.963× and 1.123×.
 
-[The change](https://github.com/jiayaoqijia/eth-cpp/commit/07073b2763d8f513471346da5177202aac2692a9) avoids re-encoding a header and stripping it from each response. Both versions still check availability, decode the stored block and verify the embedded header hash against the lookup key.
+[The change](https://github.com/alt-research/eth-cpp/commit/07073b2763d8f513471346da5177202aac2692a9) avoids re-encoding a header and stripping it from each response. Both versions still check availability, decode the stored block and verify the embedded header hash against the lookup key.
 
 | Scope | Before, bodies/s | After, bodies/s | Median paired ratio | Middle 50% | After wins |
 | --- | ---: | ---: | ---: | ---: | ---: |

@@ -1,6 +1,6 @@
 # Serving ETH headers from the canonical chain
 
-Reading the canonical tip once per request and borrowing checked headers reduced the median time for 600 contiguous headers from **1.228 to 0.975 ms**. On a warm Apple M3 Pro, [the updated code](https://github.com/jiayaoqijia/eth-cpp/commit/2175a39bf1639220bfc8a18c140fbc6fad2670b2) was faster in all 28 pairs for each of four in-process workloads.
+Reading the canonical tip once per request and borrowing checked headers reduced the median time for 600 contiguous headers from **1.228 to 0.975 ms**. On a warm Apple M3 Pro, [the updated code](https://github.com/alt-research/eth-cpp/commit/2175a39bf1639220bfc8a18c140fbc6fad2670b2) was faster in all 28 pairs for each of four in-process workloads.
 
 | Query pattern | Before headers/s | After headers/s | Paired ratio | Middle 50% |
 | --- | ---: | ---: | ---: | ---: |
@@ -9,7 +9,7 @@ Reading the canonical tip once per request and borrowing checked headers reduced
 | Sparse forward | 478,080 | 595,236 | 1.244× | 1.241–1.248× |
 | Sparse reverse | 478,892 | 595,997 | 1.247× | 1.237–1.257× |
 
-The [driver](../tools/peer_headers_bench.cpp) includes the exact `header_segment` function from [dc2ac00](https://github.com/jiayaoqijia/eth-cpp/commit/dc2ac00c148de1120b3f950881db06d97eb03255) and calls the new `Database::peer_headers` in the same executable. Both share the updated execution library. The node lock pins fork choice during a live query. Each height still resolves through the canonical index and a new request reads the tip again.
+The [driver](../tools/peer_headers_bench.cpp) includes the exact `header_segment` function from [dc2ac00](https://github.com/alt-research/eth-cpp/commit/dc2ac00c148de1120b3f950881db06d97eb03255) and calls the new `Database::peer_headers` in the same executable. Both share the updated execution library. The node lock pins fork choice during a live query. Each height still resolves through the canonical index and a new request reads the tip again.
 
 ## Method and scope
 

@@ -35,7 +35,7 @@ This is a warm, single-peer result on a shared Mac. Small requests are sensitive
 
 ## Reproduction
 
-The measurements used macOS 27.2.1 on an 11-core Apple M3 Pro with 18 GiB of memory, Go 1.27.4 and Python 3.9.6. The [C++ revision](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5) used the portable Release build with the native execution backend. Geth was pinned to `3c308e7c515e72f6494fba4326a60fa1e440f7c5`. The JSON records SHA-256 digests for the exact binaries, fixture and reply bodies. The C++ client had two worker jobs. Each Go process used `GOMAXPROCS=2`.
+The measurements used macOS 27.2.1 on an 11-core Apple M3 Pro with 18 GiB of memory, Go 1.27.4 and Python 3.9.6. The [C++ revision](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5) used the portable Release build with the native execution backend. Geth was pinned to `3c308e7c515e72f6494fba4326a60fa1e440f7c5`. The JSON records SHA-256 digests for the exact binaries, fixture and reply bodies. The C++ client had two worker jobs. Each Go process used `GOMAXPROCS=2`.
 
 Use a built C++ binary and the pinned Geth checkout and dependencies. Run from the repository root.
 

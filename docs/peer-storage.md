@@ -2,7 +2,7 @@
 
 ## Account pages at 950e30d
 
-[The account change](https://github.com/jiayaoqijia/eth-cpp/commit/950e30d28021f32e7c4aea2baef7154d3c98a3f4)
+[The account change](https://github.com/alt-research/eth-cpp/commit/950e30d28021f32e7c4aea2baef7154d3c98a3f4)
 lets account pages borrow the same verified nodes as storage ranges.
 Each request still checks the recent canonical root and constructs its
 own proof. Trie node requests bypass this cache.
@@ -43,7 +43,7 @@ and Ethrex [uses a bounded view of the requested state](https://github.com/lambd
 In C++, each new request used to discard its table of verified trie
 nodes, so overlapping ranges paid to read and hash the same rows again.
 
-[The change](https://github.com/jiayaoqijia/eth-cpp/commit/d7fb9e7bfd60c194b6ffc0ca8b89994fe8bb0166)
+[The change](https://github.com/alt-research/eth-cpp/commit/d7fb9e7bfd60c194b6ffc0ca8b89994fe8bb0166)
 shares the existing [committed read cache](../src/database.cpp) with
 storage range requests. The server checks the root against the recent
 canonical chain and retention floor on every request. It authenticates

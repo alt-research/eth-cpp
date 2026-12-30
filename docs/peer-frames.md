@@ -1,6 +1,6 @@
 # ETH frame serving on loopback
 
-The [local transport change](https://github.com/jiayaoqijia/eth-cpp/commit/242e2ec4f9b5892fe5f861969f646fa4c4a795fe)
+The [local transport change](https://github.com/alt-research/eth-cpp/commit/242e2ec4f9b5892fe5f861969f646fa4c4a795fe)
 improved paired throughput by **1.14% for headers** and **0.81% for bodies**
 across four warm ETH/72 sessions. Geth still served both faster.
 
@@ -59,7 +59,7 @@ Run `python3 tools/peer_frames_bench.py` to check the archived timings,
 binary identities across comparisons, trial order and 39 reply digests.
 
 The measured candidate applied only the four files from `242e2ec` to
-[50acb7d](https://github.com/jiayaoqijia/eth-cpp/commit/50acb7db127840c069af9bb38fcf31b9353cece9).
+[50acb7d](https://github.com/alt-research/eth-cpp/commit/50acb7db127840c069af9bb38fcf31b9353cece9).
 It excludes the intervening Engine and RPC changes. The published
 options reproduce the provider selection and pair counts used by the
 isolated drivers. Start in the repository root with the pinned Geth

@@ -23,7 +23,7 @@ type byte and the complete transaction payload, including its proofs.
 The hash excludes any blob wrapper. RPC, receipts and the pending journal
 use the [transaction ID](frames.md#execution-and-pool-policy), which can
 remain the same when proof bytes change. This follows
-[eth-rattle’s Bogota1 rules](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/transaction.rs#L90-L137).
+[eth-rattle’s Bogota1 rules](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/transaction.rs#L90-L137).
 The [local relay tests](../tests/peers.py) check both a signed frame and
 a frame with a blob sidecar through Engine import and receipt lookup.
 When the local fork, account state or pool policy prevents admission, the
@@ -38,7 +38,7 @@ fields with the stored receipt and check continuation offsets. The
 transaction's `gasPrice` uses the signed reservation. The receipt's
 `effectiveGasPrice` and the rewards in `eth_feeHistory` use the actual
 charge per gas after excluding blob fees, following
-[eth-rattle's settlement calculation](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/frames.rs#L267-L282).
+[eth-rattle's settlement calculation](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/frames.rs#L267-L282).
 
 [GetBlockHeaders](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L469-L488) by number follows the canonical chain. An unavailable origin returns an empty list. Like [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L175-L214) and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L118-L187), the client also serves a retained side branch by exact hash. A reverse request follows its parents. A forward request from a side branch returns just the requested header because it has no unique canonical child.
 

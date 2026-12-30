@@ -319,7 +319,7 @@ recorded checkpoint at **2,416,639** brings the totals to 11,212,857
 transactions and 198,113 ommers. These are pre-Merge mainnet blocks.
 See `mainnetHistoryContinuation` for the client digest and each batch result.
 
-The [upgraded Linux client](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
+The [upgraded Linux client](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
 reopened block 2,416,639 and audited the preceding batch before continuing.
 The driver compared the reconstructed canonical block stream with the
 RLP exported from the verified Era1 files. The results matched the prior
@@ -634,7 +634,7 @@ its existing history.
 ### Checked continuation at block 1,442,559
 
 The [macOS run](mainnet-checkpoint.json) at
-[5897bc4](https://github.com/jiayaoqijia/eth-cpp/commit/5897bc4e8f6cc4cbee07b5c2f00cad489239a1b5)
+[5897bc4](https://github.com/alt-research/eth-cpp/commit/5897bc4e8f6cc4cbee07b5c2f00cad489239a1b5)
 exported the [audited state](mainnet-audit.json) into a 202,342,400-byte
 file. The source database contained 40,589,533,184 bytes plus a
 354,019,272-byte write-ahead log. That difference reflects how much

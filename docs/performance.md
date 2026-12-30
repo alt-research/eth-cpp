@@ -78,7 +78,7 @@ providers still see the same requests in the same sequence. Each
 exchange has one outstanding request. The timer stops on the last
 reply byte, before validation.
 
-On the [new build](https://github.com/jiayaoqijia/eth-cpp/commit/b2d33bf49a45d24a1f4eb92303f21813320cd120)
+On the [new build](https://github.com/alt-research/eth-cpp/commit/b2d33bf49a45d24a1f4eb92303f21813320cd120)
 we tested both schedules at two passes per trial. With a whole stream
 per client, the second starter won 26 of 28 mixed trials. C++/Geth
 throughput ratios had medians of 0.657× with C++ starting and 1.310×
@@ -139,7 +139,7 @@ done
 
 ## Combined retest at fa2f34a
 
-[fa2f34a](https://github.com/jiayaoqijia/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574)
+[fa2f34a](https://github.com/alt-research/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574)
 adds [serialized full block and receipt replies](rpc-blocks.md), larger
 [local peer send buffers](peer-ipc.md) on systems with small defaults and
 a gas estimator that skips data inside PUSH instructions. The tests used
@@ -192,7 +192,7 @@ from fa2f34a. This harness uses a local fixture process and excludes HTTP.
 
 ## Combined retest at 7d7d41c
 
-[7d7d41c](https://github.com/jiayaoqijia/eth-cpp/commit/7d7d41cbc8e80bc50fa11edd9828474eb7066abe)
+[7d7d41c](https://github.com/alt-research/eth-cpp/commit/7d7d41cbc8e80bc50fa11edd9828474eb7066abe)
 adds prepared fork-choice writes and incremental receipt reads to
 `53f8f62`. We repeated all three comparisons against the same pinned
 Geth revision. Both C++ builds used Release, `-DNATIVE=OFF -DBOGOTA=OFF`.
@@ -253,7 +253,7 @@ uses a different workload and revision.
 ### Recent headers
 
 [Ethrex's recent headers](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/storage/recent_headers.rs#L17-L96)
-separate height slots from hash hints. [34b5164](https://github.com/jiayaoqijia/eth-cpp/commit/34b5164ab3c478fb965b9f32ace10ee5bd29f00b)
+separate height slots from hash hints. [34b5164](https://github.com/alt-research/eth-cpp/commit/34b5164ab3c478fb965b9f32ace10ee5bd29f00b)
 keeps 512 headers and adds 2,048 two-byte hints. Every hit checks the
 full hash. A sibling or collision can evict a hit. A miss still decodes
 and verifies the stored header. Ancestor walks borrow the checked header
@@ -318,7 +318,7 @@ measure one serial loopback peer. They exclude discovery and catch-up.
 
 ## Cross-client replay
 
-The [Linux conformance build](conformance.json) at [1c6b3ba](https://github.com/jiayaoqijia/eth-cpp/commit/1c6b3ba432b48a3335110ea907d96b802bea9043) processed 115 mainnet witnesses, blocks 26,687,151 through 26,687,265, with 3,345,712,583 gas. [All timed rounds](replay-vs-clients.json) contain the input and binary digests. Rates are millions of gas per second, calculated from median wall time. Each row is a separate paired measurement.
+The [Linux conformance build](conformance.json) at [1c6b3ba](https://github.com/alt-research/eth-cpp/commit/1c6b3ba432b48a3335110ea907d96b802bea9043) processed 115 mainnet witnesses, blocks 26,687,151 through 26,687,265, with 3,345,712,583 gas. [All timed rounds](replay-vs-clients.json) contain the input and binary digests. Rates are millions of gas per second, calculated from median wall time. Each row is a separate paired measurement.
 
 | Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
 | --- | --- | ---: | ---: | ---: |
@@ -355,7 +355,7 @@ done
 
 ### Same-input retest
 
-On December 29–30, 2026 UTC, the [da53893 Linux build](https://github.com/jiayaoqijia/eth-cpp/commit/da5389311c71ef4f54a4f447a55b64d4538a70c0) replayed the same 115 witnesses on another shared x86-64 Linux VM. The [eight paired results](replay-da53893.json) record the three measured rounds, after one warmup, and the same input and reference binary digests as above. The CPU affinity and worker counts were unchanged. Each round matched height, block hash and gas for all 115 inputs.
+On December 29–30, 2026 UTC, the [da53893 Linux build](https://github.com/alt-research/eth-cpp/commit/da5389311c71ef4f54a4f447a55b64d4538a70c0) replayed the same 115 witnesses on another shared x86-64 Linux VM. The [eight paired results](replay-da53893.json) record the three measured rounds, after one warmup, and the same input and reference binary digests as above. The CPU affinity and worker counts were unchanged. Each round matched height, block hash and gas for all 115 inputs.
 
 | Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
 | --- | --- | ---: | ---: | ---: |
@@ -373,7 +373,7 @@ In the direct comparison with 1c6b3ba, ordered throughput was essentially unchan
 ### Replay at 0443ced
 
 The [Linux binary](conformance.json) built from
-[0443ced](https://github.com/jiayaoqijia/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
+[0443ced](https://github.com/alt-research/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
 completed the same 115 mainnet witnesses on December 30, 2026 UTC.
 All six comparisons matched the height, hash and gas of each block,
 totaling 3,345,712,583 gas per pass. The [paired measurements](replay-0443ced.json)
@@ -400,7 +400,7 @@ relative live sync speed or a gain over a previous C++ release.
 ### Replay at 8f61ab0
 
 The [December 30 retest](replay-8f61ab0.json) used the
-[8f61ab0 Linux build](https://github.com/jiayaoqijia/eth-cpp/commit/8f61ab075b1c4054b0ff9a2232ead2ddcbebc0d6)
+[8f61ab0 Linux build](https://github.com/alt-research/eth-cpp/commit/8f61ab075b1c4054b0ff9a2232ead2ddcbebc0d6)
 that passed both execution-spec releases. It used the same witness and
 reference binaries as the earlier runs. All six comparisons checked
 each height, block hash and gas total for 115 blocks and 3,345,712,583 gas.
@@ -426,7 +426,7 @@ pairs, and these measurements cannot establish live sync performance.
 ### Replay at 5897bc4
 
 The [paired results](replay-5897bc4.json) for
-[5897bc4](https://github.com/jiayaoqijia/eth-cpp/commit/5897bc4e8f6cc4cbee07b5c2f00cad489239a1b5)
+[5897bc4](https://github.com/alt-research/eth-cpp/commit/5897bc4e8f6cc4cbee07b5c2f00cad489239a1b5)
 cover mainnet blocks 26,687,151–26,687,265. All clients agreed on each
 height, block hash and gas total across 115 witnesses and 3,345,712,583 gas.
 The reference executables and witness files were unchanged.
@@ -453,7 +453,7 @@ live sync speed or an improvement over the previous build.
 ### Replay at a6afac1
 
 The [December 30 results](replay-a6afac1.json) compare
-[a6afac1](https://github.com/jiayaoqijia/eth-cpp/commit/a6afac10fea8eb82e1ba5754baff2befabee5b47)
+[a6afac1](https://github.com/alt-research/eth-cpp/commit/a6afac10fea8eb82e1ba5754baff2befabee5b47)
 with the previous build and three other clients. The [runner](../tools/compare.py)
 checked every block number, hash and gas total against the first warmup
 of each pair. All runs agreed on the 115 mainnet witnesses from
@@ -517,7 +517,7 @@ persistent database writes.
 
 ### Replay with equal CPU counts at 50acb7d
 
-[50acb7d](https://github.com/jiayaoqijia/eth-cpp/commit/50acb7db127840c069af9bb38fcf31b9353cece9)
+[50acb7d](https://github.com/alt-research/eth-cpp/commit/50acb7db127840c069af9bb38fcf31b9353cece9)
 finished first in all eight paired passes against Ethrex LEVM. The
 median advantage was 39.2% on one CPU and 31.4% on four. All clients
 matched the block number, hash and gas for every witness in mainnet
@@ -554,7 +554,7 @@ on four CPUs. We did not time the two C++ revisions head to head.
 
 ### Replay with equal CPU counts at fa2f34a
 
-[fa2f34a](https://github.com/jiayaoqijia/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574)
+[fa2f34a](https://github.com/alt-research/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574)
 finished first in all 24 timed pairs. Every pass matched on height, hash
 and gas for mainnet blocks 26,687,151–26,687,265. Each client replayed
 115 witnesses covering 3,345,712,583 gas per pass. The [raw results](replay-fa2f34a.json)
@@ -580,7 +580,7 @@ peer download, state reconstruction from genesis or durable writes.
 
 ### Replay with equal CPU counts at 94dccdf
 
-On December 30, 2026, [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
+On December 30, 2026, [94dccdf](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
 replayed 115 mainnet witnesses from blocks 26,687,151–26,687,265.
 All six comparisons matched block number, hash and gas in input order
 for every pass. Each pass covered 3,345,712,583 gas. The [measurements](replay-94dccdf.json)
@@ -613,7 +613,7 @@ phase makes the two phases unsuitable for measuring scaling.
 
 Use the [reference binaries](results.md#reproduce-the-comparison), the
 same `files` array as above, and the [updated runner](../tools/compare.py)
-from [c385e8e](https://github.com/jiayaoqijia/eth-cpp/commit/c385e8efc91bac48fd09a05b8aba98a321055f9d).
+from [c385e8e](https://github.com/alt-research/eth-cpp/commit/c385e8efc91bac48fd09a05b8aba98a321055f9d).
 For each `ref` and `exe` from the loop above, set `cpu` to 1 for Ethrex,
 2 for eth-rattle and 3 for Geth. Use the following command for each phase.
 
@@ -664,7 +664,7 @@ Median process CPU time fell from 49.802 to 1.432 seconds.
 
 The comparison used the native macOS arm64 build, three workers, one
 warmup pair and three measured pairs with alternating order. The
-[baseline](https://github.com/jiayaoqijia/eth-cpp/commit/da5389311c71ef4f54a4f447a55b64d4538a70c0)
+[baseline](https://github.com/alt-research/eth-cpp/commit/da5389311c71ef4f54a4f447a55b64d4538a70c0)
 and candidate each passed all 1,037 cases from 108 files every time. Other
 builds and tests ran on the same machine. These timings apply to test
 setup and execution on this subset. They give no estimate of live
@@ -680,7 +680,7 @@ Keep each corresponding `pre_alloc` file. Run
 
 ## Persistent Orbit import
 
-With six jobs on arm64 macOS, importing the first 600 Orbit blocks into a fresh SQLite database took **13.10 s** versus **28.33 s** for [442fe25](https://github.com/jiayaoqijia/eth-cpp/commit/442fe25), a **2.16×** throughput increase. Median peak resident memory fell from 452.55 to 334.55 MiB. All import rows were identical across runs, covering 145,984 transactions and 11,092,581,121 gas.
+With six jobs on arm64 macOS, importing the first 600 Orbit blocks into a fresh SQLite database took **13.10 s** versus **28.33 s** for [442fe25](https://github.com/alt-research/eth-cpp/commit/442fe25), a **2.16×** throughput increase. Median peak resident memory fell from 452.55 to 334.55 MiB. All import rows were identical across runs, covering 145,984 transactions and 11,092,581,121 gas.
 
 The [measurements](orbit-import.json) used a populated RLP cache, a new database on each run, one warmup and three timed rounds per version. They predate the last tracing, peer and fixture changes. The candidate groups up to 32 block imports per durable transaction and records the transaction index within each block. Several changes were measured together. The test excludes peer downloads and the later database audit.
 
@@ -747,7 +747,7 @@ and 117,022 database loads before the last block of each group, summed
 over the import. Peak retained entries rose from 32,768 to 46,789 and
 peak buffer capacity from 10,520,912 to 13,980,395 bytes.
 
-The baseline was [742aa14](https://github.com/jiayaoqijia/eth-cpp/commit/742aa14).
+The baseline was [742aa14](https://github.com/alt-research/eth-cpp/commit/742aa14).
 The timed builds differ only in [the cache](../src/import_cache.hpp).
 For each run, start with a fresh copy of the same closed
 [checkpoint](mainnet-checkpoint.json) database at 1,442,559. Use the first
@@ -769,8 +769,8 @@ The same report separates a synthetic read test from block import. For
 
 A [separate Linux run](history-import-linux-94dccdf.json) found no consistent
 speedup on the same 7,424 blocks. It compared Release builds of
-[f6196f1](https://github.com/jiayaoqijia/eth-cpp/commit/f6196f104bdd1f13ab196a2ad85f4ad1093d2d92) and
-[94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
+[f6196f1](https://github.com/alt-research/eth-cpp/commit/f6196f104bdd1f13ab196a2ad85f4ad1093d2d92) and
+[94dccdf](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
 Several files changed between revisions, so this comparison cannot isolate
 the cache change. Both builds used `NATIVE=ON` and `BOGOTA=OFF`. Each
 measure_peer_order ran four jobs on logical CPUs 16–19 of a shared GCP VM with a fresh
@@ -828,7 +828,7 @@ layouts.
 ### Pre-Byzantium receipt roots
 
 Before Byzantium, every transaction receipt commits to a state root.
-[The updated importer](https://github.com/jiayaoqijia/eth-cpp/commit/12ae4e14c67761ff0232e7323f33c776c6cf4728)
+[The updated importer](https://github.com/alt-research/eth-cpp/commit/12ae4e14c67761ff0232e7323f33c776c6cf4728)
 uses each root as the starting point for the next transaction. This avoids
 reapplying earlier transactions' writes for every receipt. The generated
 trie nodes remain in the block's store. Simulated blocks follow the same rule.
@@ -859,7 +859,7 @@ values and the transaction, receipt and state roots for both blocks.
 
 ### Persisting block-end state
 
-The [history importer](https://github.com/jiayaoqijia/eth-cpp/commit/cf79b280f7ddefe5fe85922c6441875510817e58)
+The [history importer](https://github.com/alt-research/eth-cpp/commit/cf79b280f7ddefe5fe85922c6441875510817e58)
 now omits transient trie objects after checking a pre-Byzantium block.
 The [paired measurements](history-writes.json) cover blocks 1,442,560
 through 1,443,583, including 5,292 transactions and 74 ommers. Both
@@ -894,8 +894,8 @@ from each account directly. Earlier code encoded each storage root and
 code hash as a 33-byte RLP string and immediately decoded it again. This
 walk is shared by block-end retention, pruning and state audits.
 
-One macOS arm64 release executable compared [the earlier walker](https://github.com/jiayaoqijia/eth-cpp/blob/1d58193/src/state_walk.hpp)
-with [the direct walk](https://github.com/jiayaoqijia/eth-cpp/blob/9640666/src/state_walk.hpp)
+One macOS arm64 release executable compared [the earlier walker](https://github.com/alt-research/eth-cpp/blob/1d58193/src/state_walk.hpp)
+with [the direct walk](https://github.com/alt-research/eth-cpp/blob/9640666/src/state_walk.hpp)
 on the same in-memory store. Both visitors read each object by hash and
 summed its size. An untimed pass matched the complete ordered sequence of
 hashes and roles before each comparison. Each timed sample included 25
@@ -927,7 +927,7 @@ a speedup on the separate Linux corpus above.
 
 ## Earlier optimization measurements
 
-On 115 mainnet witnesses outside the tuning sample, [dc1e7df](https://github.com/jiayaoqijia/eth-cpp/commit/dc1e7df99ae6904665a94609905e75e2c0d9cd65) processed **40.9% more gas per second in ordered replay** and **23.9% more in batch** than [128bb3a](https://github.com/jiayaoqijia/eth-cpp/commit/128bb3a048bc96d8bbdaf63aa32d87cead00fc33). The two executables reported identical heights, block hashes and gas use for every run. [Raw measurements](performance.json) include per-round results, CPU selection and binary and input digests.
+On 115 mainnet witnesses outside the tuning sample, [dc1e7df](https://github.com/alt-research/eth-cpp/commit/dc1e7df99ae6904665a94609905e75e2c0d9cd65) processed **40.9% more gas per second in ordered replay** and **23.9% more in batch** than [128bb3a](https://github.com/alt-research/eth-cpp/commit/128bb3a048bc96d8bbdaf63aa32d87cead00fc33). The two executables reported identical heights, block hashes and gas use for every run. [Raw measurements](performance.json) include per-round results, CPU selection and binary and input digests.
 
 ## How the changes were chosen
 
@@ -996,9 +996,9 @@ The sender index adds 20 bytes per transaction plus SQLite overhead. Blocks alre
 
 ## Overlapping transaction recovery
 
-The next build, [ee3724a](https://github.com/jiayaoqijia/eth-cpp/commit/ee3724afa485d473a25e5ed5c2b7ac7ee9c0057c), follows [Ethrex's early sender recovery](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/vm/backends/levm/mod.rs#L854). Previously, ordered replay waited for the complete transaction trie and all signature checks before running any transaction. On qualifying blocks, workers now claim groups of eight in ascending order while the caller builds the root. The caller waits for each group before executing it. Every sender is recovered, and one thread applies state changes in transaction order. The receipt task starts after recovery workers join.
+The next build, [ee3724a](https://github.com/alt-research/eth-cpp/commit/ee3724afa485d473a25e5ed5c2b7ac7ee9c0057c), follows [Ethrex's early sender recovery](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/vm/backends/levm/mod.rs#L854). Previously, ordered replay waited for the complete transaction trie and all signature checks before running any transaction. On qualifying blocks, workers now claim groups of eight in ascending order while the caller builds the root. The caller waits for each group before executing it. Every sender is recovered, and one thread applies state changes in transaction order. The receipt task starts after recovery workers join.
 
-[Five paired runs](sender-recovery.json) against [2d2c960](https://github.com/jiayaoqijia/eth-cpp/commit/2d2c9606fce6e957f61186f8b783fa19d113c993) used the same eight logical CPUs, native Release settings and witness digests as the original experiment. Each comparison discarded one warmup per binary and checked every output. The measured build precedes a required hash-field check in the separate Orbit command. That check does not affect mainnet replay.
+[Five paired runs](sender-recovery.json) against [2d2c960](https://github.com/alt-research/eth-cpp/commit/2d2c9606fce6e957f61186f8b783fa19d113c993) used the same eight logical CPUs, native Release settings and witness digests as the original experiment. Each comparison discarded one warmup per binary and checked every output. The measured build precedes a required hash-field check in the separate Orbit command. That check does not affect mainnet replay.
 
 | Mainnet sample | Mode | Previous median Mgas/s | New median Mgas/s | Previous wall time range (s) | New wall time range (s) |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -1099,7 +1099,7 @@ build/forkchoice-bench .cache/branch-65536 65536
 ```
 
 The [measurements](forkchoice-path.json) compare
-[87bd514](https://github.com/jiayaoqijia/eth-cpp/commit/87bd514d37b7ac240505eca2be5d1707f0194bb5)
+[87bd514](https://github.com/alt-research/eth-cpp/commit/87bd514d37b7ac240505eca2be5d1707f0194bb5)
 with that revision plus the compact path. Both use the same helper in
 native Release mode on a shared Apple M3 Pro. Each row shows independent
 medians over five pairs with alternating order.
@@ -1155,7 +1155,7 @@ the node requires evidence of execution for this exact block. A successful
 SQLite commit populates the entry. A snapshot header alone cannot do so.
 
 A changed V6 inclusion list forces another execution, following
-[eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/node.rs#L1220-L1240).
+[eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/node.rs#L1220-L1240).
 The key covers the eligible transactions in order after removing duplicates.
 Witness requests always execute. Restarting clears the table and preserves
 the last durable inclusion result. The [restart and write tests](../tests/inclusion.py)
@@ -1227,7 +1227,7 @@ check detection of a damaged new root and compare a warm witness with
 the result after restart.
 
 A separate paired experiment compared native C++ at
-[13b0850](https://github.com/jiayaoqijia/eth-cpp/commit/13b0850443c1493f3f664075b1074a3e58c15177)
+[13b0850](https://github.com/alt-research/eth-cpp/commit/13b0850443c1493f3f664075b1074a3e58c15177)
 with the same revision plus this cache. Each macOS arm64 process used
 a fresh in-memory SQLite database and one execution worker. The two
 processes alternated first position every 60 Geth or eight Orbit blocks.
@@ -1258,7 +1258,7 @@ The scan uses the same eligibility checks as the verified read cache.
 rows, old tables and witness generation.
 
 The [paired measurements](engine-parent-reads.json) compare
-[7e02472](https://github.com/jiayaoqijia/eth-cpp/commit/7e02472f429c064799ee9c8fb3a470624391b9d2)
+[7e02472](https://github.com/alt-research/eth-cpp/commit/7e02472f429c064799ee9c8fb3a470624391b9d2)
 with that revision plus the range scan. Each native macOS arm64 process
 started at genesis in a fresh SQLite WAL database with full synchronous
 writes. The timer covered payload submission, selecting each block as
@@ -1300,7 +1300,7 @@ process used less CPU time in all seven pairs (median 0.434 s versus
 0.566 s). These results cover 612 transactions on a synthetic chain.
 
 An [11-pair retest](geth-persistent-import.json) used
-[cd710de](https://github.com/jiayaoqijia/eth-cpp/commit/cd710def76193c0d29b9c9c1bb12e671de11a196)
+[cd710de](https://github.com/alt-research/eth-cpp/commit/cd710def76193c0d29b9c9c1bb12e671de11a196)
 and [Geth 3c308e7](https://github.com/ethereum/go-ethereum/commit/3c308e7c515e72f6494fba4326a60fa1e440f7c5)
 on a shared Apple M3 Pro. Both ran with three workers. To repeat this
 run, build the C++ helper in Release mode with `-DNATIVE=ON -DBOGOTA=OFF`
@@ -1348,7 +1348,7 @@ also varied. Compare within a session. The lower CPU time in C++
 includes time on all worker threads. Elapsed time also includes waits
 for storage and synchronization.
 
-The [C++ source](https://github.com/jiayaoqijia/eth-cpp/commit/a80702603ab69240135ae14bee807bc8c0b3bdbc)
+The [C++ source](https://github.com/alt-research/eth-cpp/commit/a80702603ab69240135ae14bee807bc8c0b3bdbc)
 and import helpers were unchanged from 94dccdf. To reproduce each
 session, use the command above with `--pairs 12 --jobs 3`, Release
 mode, `-DBOGOTA=OFF` and the indicated `-DNATIVE` setting. Geth used
@@ -1422,7 +1422,7 @@ open.
 
 In [31 paired trials](checkpoint-benchmark.json) on macOS arm64, an
 ordinary writable node imported the same Geth chain with SQLite 3.54.0,
-4 KiB pages and three workers. The baseline was [09e2b52](https://github.com/jiayaoqijia/eth-cpp/commit/09e2b52411f7ce724a89665153696664f799c502).
+4 KiB pages and three workers. The baseline was [09e2b52](https://github.com/alt-research/eth-cpp/commit/09e2b52411f7ce724a89665153696664f799c502).
 The second build changed the automatic checkpoint trigger from 1,000 to
 4,096 pages. Both kept full synchronous writes. The trials alternated the
 order and excluded one warmup pair in each series of 11 and 20.
@@ -1463,7 +1463,7 @@ signature can be distinguished from an incorrect side input. See
 and [Geth's block importer](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/blockchain.go#L1975-L1976).
 
 On macOS arm64 the native C++ client at
-[22ccbf9](https://github.com/jiayaoqijia/eth-cpp/commit/22ccbf96dde088aa02d651e896d8238d09c0622b)
+[22ccbf9](https://github.com/alt-research/eth-cpp/commit/22ccbf96dde088aa02d651e896d8238d09c0622b)
 and the same code with this change processed identical, parsed Engine
 requests in fresh in-memory databases. After one warmup, the two processes
 alternated first position every eight Orbit or 60 Geth blocks and between
@@ -1491,7 +1491,7 @@ stateless execution against the original roots.
 
 ## Warm RPC latency against Geth
 
-On a shared Apple M3 Pro, [C++ 94dccdfa](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
+On a shared Apple M3 Pro, [C++ 94dccdfa](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
 had lower median paired latency on 14 of 19 workloads. [Geth 3c308e7c](https://github.com/ethereum/go-ethereum/commit/3c308e7c515e72f6494fba4326a60fa1e440f7c5)
 responded faster on proofs, storage reads, code, transactions by hash and
 individual receipts. The [full results](geth-rpc.json) include the means
@@ -1547,7 +1547,7 @@ done
 
 ### RPC retest at 07073b2
 
-[07073b2](https://github.com/jiayaoqijia/eth-cpp/commit/07073b2763d8f513471346da5177202aac2692a9)
+[07073b2](https://github.com/alt-research/eth-cpp/commit/07073b2763d8f513471346da5177202aac2692a9)
 repeated the six starts above against the same Geth executable and its
 default cache. C++ had lower median paired latency in **16 of 19**
 workloads, with 14 ahead in each of the six starts. All 131,328 timed
@@ -1581,7 +1581,7 @@ Pending state and execution witnesses keep their own reads.
 
 ### RPC retest at 53f8f62
 
-The [combined build](https://github.com/jiayaoqijia/eth-cpp/commit/53f8f622415987c98bcf82faad9bb33f41c3b210)
+The [combined build](https://github.com/alt-research/eth-cpp/commit/53f8f622415987c98bcf82faad9bb33f41c3b210)
 had lower median paired latency than the same Geth binary on **19 of 19**
 workloads. It led in every startup order on 18 workloads. The full-block
 ratio ranged from 0.999 to 1.022 across the six starts. The [round
@@ -1655,8 +1655,8 @@ and receipt lookups after separate RLP and Engine imports on both builds,
 including a block whose receipts exceed the cache limit.
 
 The [Linux x86-64 run](rpc-lookup-linux.json) compared
-[c7346f3](https://github.com/jiayaoqijia/eth-cpp/commit/c7346f371dac7c7a902e36f223b875d5b698229b)
-with [aa74f40](https://github.com/jiayaoqijia/eth-cpp/commit/aa74f40536dd8e7bd844550de7630da30f1125d9).
+[c7346f3](https://github.com/alt-research/eth-cpp/commit/c7346f371dac7c7a902e36f223b875d5b698229b)
+with [aa74f40](https://github.com/alt-research/eth-cpp/commit/aa74f40536dd8e7bd844550de7630da30f1125d9).
 Both clients and the driver ran on logical CPUs 4–7. Each cell shows the
 median paired change in requests per second and the number of faster rounds
 out of 16. Each round covered nine sweeps of 128 signed transactions per
@@ -1680,7 +1680,7 @@ eight had just one effective tip. Grouping equal tips by cumulative receipt
 gas let the client retain all eight within the same 512-entry limit per block.
 
 The [paired samples](orbit-fee-history.json) use the fee history code from
-[253a311](https://github.com/jiayaoqijia/eth-cpp/commit/253a311da9dd7ea0ba058414bc4a63a3543bb74c)
+[253a311](https://github.com/alt-research/eth-cpp/commit/253a311da9dd7ea0ba058414bc4a63a3543bb74c)
 as the baseline. Both builds used the same 4c97c25 archive and updated
 node header. Only `src/fees.cpp` differed. Its candidate SHA-256 was
 `039f980bf724d51f86e321cdcfcd18da8e348049297af2e57b99b1d74149c61e`.

@@ -247,7 +247,7 @@ configurations can be empty objects or `null` to use defaults.
 * For ordinary transactions `maxUsedGas` is the greater of total gas used
   before refunds and the calldata floor. This follows
   [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state_transition.go#L1082-L1107)
-  and [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/execute.rs#L656-L675).
+  and [eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/execute.rs#L656-L675).
   From Amsterdam the block tracks regular and state gas separately,
   applying the floor to regular gas alone.
 * The shared RPC gas allowance decreases by each call's `gasUsed` after
@@ -277,7 +277,7 @@ configurations can be empty objects or `null` to use defaults.
   Bogota frame transactions use their own total fee budget.
 * For blob and set-code calls, `gasPrice` sets both `maxFeePerGas` and
   `maxPriorityFeePerGas`, as in
-  [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L141-L157).
+  [eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L141-L157).
   Combining `gasPrice` with either explicit cap is invalid. The pinned
   Bogota LEVM adapter accepts these caps up to the unsigned 64-bit maximum.
   `maxFeePerBlobGas` remains separate. For ordinary Bogota calls, supplying
@@ -285,7 +285,7 @@ configurations can be empty objects or `null` to use defaults.
 * From Cancun, in both validation modes, a nonempty `blobVersionedHashes` list on an
   ordinary call requires an explicit [EIP-4844 recipient](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-4844.md#L100-L109).
   Omitting `to`, setting it to `null`, or combining those hashes with
-  [`authorizationList`](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L134-L148)
+  [`authorizationList`](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L134-L148)
   gives `-32602`. A zero address is valid. Bogota frame transactions carry
   their own targets and can include blob hashes without a top-level `to`.
 * For ordinary simulated transactions, each blob hash must start with
@@ -391,7 +391,7 @@ value and maximum blob fees from the sender's available balance before
 calculating how much execution gas it can afford. It reads the balance
 after state overrides. This follows
 [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasestimator/gasestimator.go#L77-L114)
-and [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L370-L391).
+and [eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L370-L391).
 
 Both backends first execute at the allowed ceiling. Each trial starts
 from the same state. For ordinary EVM estimates the first trial records

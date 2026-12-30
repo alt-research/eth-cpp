@@ -2,7 +2,7 @@
 
 Increasing the send queue between eth-c++ and its RLPx helper cut the median time for six ETH/72 receipt requests from **30.10 to 19.94 ms**. The updated client was faster in all 28 paired loopback trials on an Apple M3 Pro. The separate comparison with Geth was inconclusive.
 
-Both binaries used [ad84776](https://github.com/jiayaoqijia/eth-cpp/commit/ad847766c73e063c57f7118241151fe30916c499). Only the second included the [socket change from 58c4e54](https://github.com/jiayaoqijia/eth-cpp/commit/58c4e546ab9f23444f8aad8a330ca022be9af641). Its two changed files match that commit byte for byte. The published branch also includes the archive cache budget and full RPC reply cache from 05e36bd and 03eefe1. Both are absent from this experiment.
+Both binaries used [ad84776](https://github.com/alt-research/eth-cpp/commit/ad847766c73e063c57f7118241151fe30916c499). Only the second included the [socket change from 58c4e54](https://github.com/alt-research/eth-cpp/commit/58c4e546ab9f23444f8aad8a330ca022be9af641). Its two changed files match that commit byte for byte. The published branch also includes the archive cache budget and full RPC reply cache from 05e36bd and 03eefe1. Both are absent from this experiment.
 
 ## Where the time went
 

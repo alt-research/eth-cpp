@@ -15,7 +15,7 @@ The timer includes the local authenticated HTTP exchange up through reading the 
 
 ## Reproduction
 
-Use two portable Release builds with BOGOTA and NATIVE disabled. The sample's prior executable (be1ab62b) reports f98c2bba and includes the then uncommitted peer shutdown edits in ab8113f. In its saved execution library all 40 object files other than client_revision.cpp.o matched the later build of 5533284 byte for byte. That revision has the same source under src and include as ab8113f. The retained executable (6970f96e) used f98c2bba with the [getPayload response change](https://github.com/jiayaoqijia/eth-cpp/commit/4a299c2840b5404a1aa53e6e38990bdd4d0dd1f7) alone. Neither process opened peers. This source difference outside the measured path and possible binary layout effects limit attribution of small differences.
+Use two portable Release builds with BOGOTA and NATIVE disabled. The sample's prior executable (be1ab62b) reports f98c2bba and includes the then uncommitted peer shutdown edits in ab8113f. In its saved execution library all 40 object files other than client_revision.cpp.o matched the later build of 5533284 byte for byte. That revision has the same source under src and include as ab8113f. The retained executable (6970f96e) used f98c2bba with the [getPayload response change](https://github.com/alt-research/eth-cpp/commit/4a299c2840b5404a1aa53e6e38990bdd4d0dd1f7) alone. Neither process opened peers. This source difference outside the measured path and possible binary layout effects limit attribution of small differences.
 
 To rerun against any matched pair with the same Engine version, install the project's Python test dependencies and substitute the two executable paths.
 

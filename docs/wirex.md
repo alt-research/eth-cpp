@@ -72,7 +72,7 @@ Each path has its own temporary database. For allocation groups over
 checkpoints the WAL and checks SQLite integrity before copying it.
 Every replica must still return the expected genesis hash and state root.
 
-Both macOS builds at [4f74fd3](https://github.com/jiayaoqijia/eth-cpp/commit/4f74fd3efa7413bd586ced08ceb6559fa04e4e41)
+Both macOS builds at [4f74fd3](https://github.com/alt-research/eth-cpp/commit/4f74fd3efa7413bd586ced08ceb6559fa04e4e41)
 agreed on all 6,404 targets from 6,396 graphs in both modes.
 All verdicts and latest valid hashes matched. The two runs per build
 differed only in the recorded Engine mode.

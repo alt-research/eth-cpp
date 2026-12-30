@@ -113,29 +113,29 @@ the same test returned the expected step-limit error. Both limits remain
 in effect. The release and strict case totals above cover the two
 CPU-tuned release binaries only.
 
-Both Linux builds at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 24 CTest targets with two tests in parallel. The [results file](conformance.json) records the executable digests under `linuxBackendRetest`.
+Both Linux builds at [94dccdf](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 24 CTest targets with two tests in parallel. The [results file](conformance.json) records the executable digests under `linuxBackendRetest`.
 
 The native Linux [RPC benchmark revision](performance.md#rpc-retest-at-53f8f62) passed all 24 CTest targets and all 925,991 cases on December 30. No cases failed or were skipped. See `linuxNative53f8f62` in the results file for the executable digest.
 
-On December 30, both Linux builds at [7d7d41c](https://github.com/jiayaoqijia/eth-cpp/commit/7d7d41cbc8e80bc50fa11edd9828474eb7066abe) passed all 24 CTest targets and all 925,991 execution cases. Each also repeated 432,746 of those cases through the strict Engine RPC path. Neither build recorded a failure or a skip. The entry `linuxBackendChecks7d7d41c` records the executable and log digests. The strict reruns overlap the release totals.
+On December 30, both Linux builds at [7d7d41c](https://github.com/alt-research/eth-cpp/commit/7d7d41cbc8e80bc50fa11edd9828474eb7066abe) passed all 24 CTest targets and all 925,991 execution cases. Each also repeated 432,746 of those cases through the strict Engine RPC path. Neither build recorded a failure or a skip. The entry `linuxBackendChecks7d7d41c` records the executable and log digests. The strict reruns overlap the release totals.
 
-Both Linux builds at [fa2f34a](https://github.com/jiayaoqijia/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574) passed the same 24 CTest targets, 925,991 execution cases and 432,746 overlapping strict Engine RPC reruns with zero failures or skips. The native binary digest under `linuxBackendChecksfa2f34a` matches the executable used in all six [equal-CPU replay comparisons](performance.md#replay-with-equal-cpu-counts-at-fa2f34a).
+Both Linux builds at [fa2f34a](https://github.com/alt-research/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574) passed the same 24 CTest targets, 925,991 execution cases and 432,746 overlapping strict Engine RPC reruns with zero failures or skips. The native binary digest under `linuxBackendChecksfa2f34a` matches the executable used in all six [equal-CPU replay comparisons](performance.md#replay-with-equal-cpu-counts-at-fa2f34a).
 
-We repeated the Linux run after the block body cache change at [dc2ac00](https://github.com/jiayaoqijia/eth-cpp/commit/dc2ac00c148de1120b3f950881db06d97eb03255). Native and LEVM each passed all 24 CTest targets and 925,991 execution cases with zero failures or skips. The 432,746 strict Engine RPC checks per build repeat cases in that total. See `linuxBackendChecksdc2ac00` in the [run record](conformance.json) for binary hashes and counts.
+We repeated the Linux run after the block body cache change at [dc2ac00](https://github.com/alt-research/eth-cpp/commit/dc2ac00c148de1120b3f950881db06d97eb03255). Native and LEVM each passed all 24 CTest targets and 925,991 execution cases with zero failures or skips. The 432,746 strict Engine RPC checks per build repeat cases in that total. See `linuxBackendChecksdc2ac00` in the [run record](conformance.json) for binary hashes and counts.
 
-Linux native and LEVM at [8f4b644](https://github.com/jiayaoqijia/eth-cpp/commit/8f4b6441cabbbd93a701c6f7d871d1fddde064f4) each passed 24 CTest targets, 925,991 execution cases and 432,746 overlapping strict Engine RPC reruns. No cases failed or were skipped. The two backends produced identical release and strict summaries. The build identifiers and log digests are in `linuxBackendChecks8f4b644`.
+Linux native and LEVM at [8f4b644](https://github.com/alt-research/eth-cpp/commit/8f4b6441cabbbd93a701c6f7d871d1fddde064f4) each passed 24 CTest targets, 925,991 execution cases and 432,746 overlapping strict Engine RPC reruns. No cases failed or were skipped. The two backends produced identical release and strict summaries. The build identifiers and log digests are in `linuxBackendChecks8f4b644`.
 
 The first macOS shutdown run at `f98c2bb` failed the five-peer cell test on both release builds and the sanitized build. A peer waiting on Status could outlive the ten-second server shutdown deadline. A focused regression test reproduced this with an open socket. After [interrupting pending peer I/O](../src/peer.hpp) at `ab8113f`, all 24 tests passed with both release backends and with the native AddressSanitizer and UndefinedBehaviorSanitizer build. The test deadlines were unchanged. Both release backends also passed 470 upstream RPC checks and 26 Nimbus trace checks.
 
-The subsequent [Linux sweep](https://github.com/jiayaoqijia/eth-cpp/commit/ab8113f0c1dcb878c2756706c769ff27f1d722d0) passed all 24 CTest targets, 925,991 execution cases and 432,746 overlapping strict Engine RPC reruns per backend with zero failures or skips. See `linuxBackendChecksab8113f` for the native and LEVM binary and log digests.
+The subsequent [Linux sweep](https://github.com/alt-research/eth-cpp/commit/ab8113f0c1dcb878c2756706c769ff27f1d722d0) passed all 24 CTest targets, 925,991 execution cases and 432,746 overlapping strict Engine RPC reruns per backend with zero failures or skips. See `linuxBackendChecksab8113f` for the native and LEVM binary and log digests.
 
-After the later proposal lifetime, live peer timeout and ordered trie changes at [637f5f2](https://github.com/jiayaoqijia/eth-cpp/commit/637f5f2544256dbaf7b97fb233f315c67a496178), both macOS release builds passed 24 CTest targets, 470 upstream RPC checks and 26 Nimbus trace checks. Each checked 600 Geth witnesses in both directions, both eth-rattle Hegotá schedules, the signature vectors and an inbound RLPx reorg with restart. The native AddressSanitizer and UndefinedBehaviorSanitizer build passed all 24 targets, 416 reorg cases and four mainnet witnesses containing 993 transactions. The Linux native build at `a30b54d` passed all 24 targets with the same C++ sources and tests.
+After the later proposal lifetime, live peer timeout and ordered trie changes at [637f5f2](https://github.com/alt-research/eth-cpp/commit/637f5f2544256dbaf7b97fb233f315c67a496178), both macOS release builds passed 24 CTest targets, 470 upstream RPC checks and 26 Nimbus trace checks. Each checked 600 Geth witnesses in both directions, both eth-rattle Hegotá schedules, the signature vectors and an inbound RLPx reorg with restart. The native AddressSanitizer and UndefinedBehaviorSanitizer build passed all 24 targets, 416 reorg cases and four mainnet witnesses containing 993 transactions. The Linux native build at `a30b54d` passed all 24 targets with the same C++ sources and tests.
 
-The [50acb7d Linux build](https://github.com/jiayaoqijia/eth-cpp/commit/50acb7db127840c069af9bb38fcf31b9353cece9) passed all 24 targets, 925,991 execution cases and 432,746 overlapping strict Engine RPC reruns on each backend. Neither skipped or failed a case. Both backends produced identical suite summaries. The native binary in `linuxBackendChecks50acb7d` also ran the [equal-CPU replay comparison](replay-50acb7d.json).
+The [50acb7d Linux build](https://github.com/alt-research/eth-cpp/commit/50acb7db127840c069af9bb38fcf31b9353cece9) passed all 24 targets, 925,991 execution cases and 432,746 overlapping strict Engine RPC reruns on each backend. Neither skipped or failed a case. Both backends produced identical suite summaries. The native binary in `linuxBackendChecks50acb7d` also ran the [equal-CPU replay comparison](replay-50acb7d.json).
 
-After the notification, peer transport, Engine response and RPC argument changes at [27cac28](https://github.com/jiayaoqijia/eth-cpp/commit/27cac28eeb56405c8c46ef2296229069530f54e5), both macOS builds passed all 24 targets, 470 upstream RPC requests, 26 Nimbus trace cases and the 600-block Geth witness checks in both directions. Both also passed inbound RLPx reorg and restart, the two eth-rattle schedules and frame signature tests. The native sanitizer run passed all 24 targets, 416 reorg checks and four mainnet witnesses. The Linux native run at `3893c45` passed all 24 targets with identical C++ and test sources.
+After the notification, peer transport, Engine response and RPC argument changes at [27cac28](https://github.com/alt-research/eth-cpp/commit/27cac28eeb56405c8c46ef2296229069530f54e5), both macOS builds passed all 24 targets, 470 upstream RPC requests, 26 Nimbus trace cases and the 600-block Geth witness checks in both directions. Both also passed inbound RLPx reorg and restart, the two eth-rattle schedules and frame signature tests. The native sanitizer run passed all 24 targets, 416 reorg checks and four mainnet witnesses. The Linux native run at `3893c45` passed all 24 targets with identical C++ and test sources.
 
-After the state address and block access list changes at [d25d972](https://github.com/jiayaoqijia/eth-cpp/commit/d25d97288e90fddfaca31be2c32673a69f312c05), both Linux builds passed all 24 CTest targets, all 470 execution-apis files and all 26 Nimbus trace cases. Each also checked 600 witnesses in each direction with Geth and 600 proposal witnesses, including the empty Prague control at height 12. The [Linux report](linux-rpc-d25d972.json) records the binary and log hashes. Its case digest covers sorted test names, each followed by a newline. The Go 1.26.0 checker used a fresh OpenRPC schema from the pinned sources and an existing Linux RLPx helper. These fixture results cover the upstream API. The three additional [Reth methods](rpc.md#reth-block-access-list-methods) have separate regression tests based on Reth's source.
+After the state address and block access list changes at [d25d972](https://github.com/alt-research/eth-cpp/commit/d25d97288e90fddfaca31be2c32673a69f312c05), both Linux builds passed all 24 CTest targets, all 470 execution-apis files and all 26 Nimbus trace cases. Each also checked 600 witnesses in each direction with Geth and 600 proposal witnesses, including the empty Prague control at height 12. The [Linux report](linux-rpc-d25d972.json) records the binary and log hashes. Its case digest covers sorted test names, each followed by a newline. The Go 1.26.0 checker used a fresh OpenRPC schema from the pinned sources and an existing Linux RLPx helper. These fixture results cover the upstream API. The three additional [Reth methods](rpc.md#reth-block-access-list-methods) have separate regression tests based on Reth's source.
 
 The same two Linux binaries at `d25d972` each passed 925,991 execution cases and 432,746 overlapping strict Engine RPC reruns. Neither suite reported any failures or skips. The [suite record](conformance.json) under `linuxBackendChecksd25d972` identifies the binaries and log digests. Both backends produced identical summaries.
 
@@ -183,7 +183,7 @@ requires the corresponding declared exception, an unchanged canonical
 head and another pair of `SYNCING` responses. These cases supply no
 evidence of a final sync verdict. The runner checks each count.
 
-Linux sync retest at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
+Linux sync retest at [94dccdf](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
 confirmed every count on both builds. The [results file](conformance.json)
 records the binary hashes and counts in `linuxEngineSyncRetest`.
 
@@ -228,7 +228,7 @@ The standard seven-suite run continues to exercise the direct execution
 path. Counts from the extra pass overlap those tests. See the
 [Engine X timing comparison](performance.md#engine-x-fixtures).
 
-Both Linux backends at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
+Both Linux backends at [94dccdf](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
 passed **432,746 Engine RPC cases each** with no failures or skips.
 Each backend ran 83,694 Engine and 83,694 Engine X cases from v21,
 then 132,679 of each from Hegotá. The ordinary Engine inputs included
@@ -238,7 +238,7 @@ then 132,679 of each from Hegotá. The ordinary Engine inputs included
 ## Docker Hive
 
 The [Linux Docker runner](hive.md) exercises HTTP, authenticated Engine calls
-and peer traffic on a private bridge. At [681ff9f](https://github.com/jiayaoqijia/eth-cpp/commit/681ff9f3a9378a90e74dd421c542913b2482d94e),
+and peer traffic on a private bridge. At [681ff9f](https://github.com/alt-research/eth-cpp/commit/681ff9f3a9378a90e74dd421c542913b2482d94e),
 Hive passed **973 of 978 entries** across all nine suites. All 20 peer
 pairings involving eth-cpp reached the target head at block 3,000. Of its
 nine Snap-mode pairings, seven transferred snapshots and two used full
@@ -346,8 +346,8 @@ All four Reth failures report an extra `blockTimestamp` in `eth_getLogs`. The [p
 
 The eth-rattle Engine target drives real HTTP clients with a [CLI translator](../tools/rattle_client.py). It selects the earlier Engine dialect and metrics prefix, and leaves RPC responses unchanged. Passing cases include peer catch-up, Snap range proofs, invalid ancestry, reorgs, subscriptions, inclusion lists, [synchronous transaction receipts](https://eips.ethereum.org/EIPS/eip-7966) and blob exchange.
 
-macOS reruns at `aa37269` and [835cecf](https://github.com/jiayaoqijia/eth-cpp/commit/835cecfb5965fcc5be0f2ba2354de3e56dea6679) repeated all 42 outcomes from `99888f3`. The native and LEVM builds
-at [0443ced](https://github.com/jiayaoqijia/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
+macOS reruns at `aa37269` and [835cecf](https://github.com/alt-research/eth-cpp/commit/835cecfb5965fcc5be0f2ba2354de3e56dea6679) repeated all 42 outcomes from `99888f3`. The native and LEVM builds
+at [0443ced](https://github.com/alt-research/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
 again matched all 42 outcomes on macOS arm64, including the same
 four failures. See `ethRattleEngine.macosDualRetest` in the
 [results file](conformance.json) for the executable hashes.
@@ -357,7 +357,7 @@ four failures. See `ethRattleEngine.macosDualRetest` in the
 * `snap::starts_again_after_a_crash` expects at least 14 interrupted downloads. With `--sync snap --snap-version 1`, the C++ client cached blocks through 64, 192 and 199 and installed pivot 135 on the eighth start. The next peer session also negotiated Snap/1. The upstream test still timed out waiting for additional requests. A [separate regression](peers.md) uses short replies to exercise 18 forced interruptions, proof reuse and damaged body recovery in both Snap and full modes.
 * `trouble::starts_after_a_power_cut` tries to truncate eth-rattle's flat files. The C++ client uses SQLite. Its [live sync test](../tests/sync.py) covers interrupted imports, restarts and corrupted cached blocks.
 
-Both macOS builds of [eb58ba7](https://github.com/jiayaoqijia/eth-cpp/commit/eb58ba7c0d0b7c75237795e1bf92dd3e821cfb2e) reproduced all 42 outcomes with the updated outbound Snap negotiation. The independent interruption test passed on each build. The four upstream failures remain in the totals. See `ethRattleEngine.outboundSnapRetest` in the [results file](conformance.json).
+Both macOS builds of [eb58ba7](https://github.com/alt-research/eth-cpp/commit/eb58ba7c0d0b7c75237795e1bf92dd3e821cfb2e) reproduced all 42 outcomes with the updated outbound Snap negotiation. The independent interruption test passed on each build. The four upstream failures remain in the totals. See `ethRattleEngine.outboundSnapRetest` in the [results file](conformance.json).
 
 ## Client and legacy vectors
 

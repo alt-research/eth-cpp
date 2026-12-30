@@ -117,7 +117,7 @@ A separate x86-64 Linux dev VM started with a fresh database and an empty block 
 
 A second Linux sync used the standalone C++ build at `2ae4356`, with an empty cache and database. It independently downloaded and executed 8,433 blocks and 2,553,616 transactions over ETH/72. Every audited row matched the two local histories. The [Linux report](conformance.json) includes this run under `linuxNativePeerSync`.
 
-At [`e11c794`](https://github.com/jiayaoqijia/eth-cpp/commit/e11c7942182effa577fe065ca60a28d6974f0053), a Linux VM
+At [`e11c794`](https://github.com/alt-research/eth-cpp/commit/e11c7942182effa577fe065ca60a28d6974f0053), a Linux VM
 resumed both its genesis sync and its offline replay after separate
 reboots. The client reused blocks downloaded during the same run. LEVM and
 the standalone C++ backend independently executed 9,987 blocks containing
@@ -126,83 +126,83 @@ logs matched the macOS prefix byte for byte. The public RPC comparison
 also checked every ordered transaction hash. See `linuxDualPeerSync` in
 the [Linux results](conformance.json) for the checkpoints and binary hashes.
 
-The [December 30 Linux continuation](https://github.com/jiayaoqijia/eth-cpp/blob/c8efb0d/docs/orbit-run.json) started at block
-9,987. The two builds at [0443ced](https://github.com/jiayaoqijia/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
+The [December 30 Linux continuation](https://github.com/alt-research/eth-cpp/blob/c8efb0d/docs/orbit-run.json) started at block
+9,987. The two builds at [0443ced](https://github.com/alt-research/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
 added 1,804 blocks and 546,406 transactions. The first used three ETH/72
 connections. The second executed the downloaded blocks offline. Both
-audits agreed with the [earlier macOS record](https://github.com/jiayaoqijia/eth-cpp/blob/9ceeb4a/docs/orbit-run.json)
+audits agreed with the [earlier macOS record](https://github.com/alt-research/eth-cpp/blob/9ceeb4a/docs/orbit-run.json)
 through 10,584 and with RPC through 11,791. The pinned tip was still
 canonical when the RPC comparison finished at 07:27 UTC.
 
-The [next Linux run](https://github.com/jiayaoqijia/eth-cpp/blob/cb907a0/docs/orbit-run.json) used both builds at
-[cf79b28](https://github.com/jiayaoqijia/eth-cpp/commit/cf79b280f7ddefe5fe85922c6441875510817e58).
+The [next Linux run](https://github.com/alt-research/eth-cpp/blob/cb907a0/docs/orbit-run.json) used both builds at
+[cf79b28](https://github.com/alt-research/eth-cpp/commit/cf79b280f7ddefe5fe85922c6441875510817e58).
 It added 169 blocks and 53,526 transactions. A second read of all
 canonical rows matched the previous 11,791 rows byte for byte and the
 two executions agreed through block 11,960. The public RPC comparison
 finished at 07:43 UTC. The report records both binary digests.
 
-The [following comparison](https://github.com/jiayaoqijia/eth-cpp/blob/e8147b3/docs/orbit-run.json) used the two Linux builds at
-[24a212a](https://github.com/jiayaoqijia/eth-cpp/commit/24a212aa6f9e0f1a804407ff324dc7ed39c8ac4f).
+The [following comparison](https://github.com/alt-research/eth-cpp/blob/e8147b3/docs/orbit-run.json) used the two Linux builds at
+[24a212a](https://github.com/alt-research/eth-cpp/commit/24a212aa6f9e0f1a804407ff324dc7ed39c8ac4f).
 It added 77 blocks, 22,583 transactions and 1,344,212,640 gas. All 11,960
 prior rows remained byte-identical. The beacon API confirmed block 11,954
 at slot 12,479. The RPC comparison completed at 07:54 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/837c7eb/docs/orbit-run.json) used both Linux builds at
-[1d58193](https://github.com/jiayaoqijia/eth-cpp/commit/1d5819345b82efc49d195caef5c09fdaf85c4358).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/837c7eb/docs/orbit-run.json) used both Linux builds at
+[1d58193](https://github.com/alt-research/eth-cpp/commit/1d5819345b82efc49d195caef5c09fdaf85c4358).
 It added 103 blocks, 30,513 transactions and 1,796,648,691 gas.
 All 12,037 prior rows remained byte-identical. The beacon API confirmed
 block 12,050 at slot 12,575. The RPC comparison completed at 08:19 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/792f152/docs/orbit-run.json) resumed from block 12,140 with
-both Linux builds at [5897bc4](https://github.com/jiayaoqijia/eth-cpp/commit/5897bc4e8f6cc4cbee07b5c2f00cad489239a1b5).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/792f152/docs/orbit-run.json) resumed from block 12,140 with
+both Linux builds at [5897bc4](https://github.com/alt-research/eth-cpp/commit/5897bc4e8f6cc4cbee07b5c2f00cad489239a1b5).
 They added 168 blocks, 50,970 transactions and 3,023,909,906 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 12,240 at slot 12,767. The RPC comparison finished at 08:56 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/c564e41/docs/orbit-run.json) resumed from block 12,308 with
-both Linux builds at [eb58ba7](https://github.com/jiayaoqijia/eth-cpp/commit/eb58ba7c0d0b7c75237795e1bf92dd3e821cfb2e).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/c564e41/docs/orbit-run.json) resumed from block 12,308 with
+both Linux builds at [eb58ba7](https://github.com/alt-research/eth-cpp/commit/eb58ba7c0d0b7c75237795e1bf92dd3e821cfb2e).
 They added 171 blocks, 51,744 transactions and 3,069,907,875 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 12,399 at slot 12,927. The RPC comparison finished at 09:31 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/912752a/docs/orbit-run.json) resumed from block 12,479 with
-both Linux builds at [6ee3009](https://github.com/jiayaoqijia/eth-cpp/commit/6ee3009082c928e5adaff2c019d4cf44c4fca66f).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/912752a/docs/orbit-run.json) resumed from block 12,479 with
+both Linux builds at [6ee3009](https://github.com/alt-research/eth-cpp/commit/6ee3009082c928e5adaff2c019d4cf44c4fca66f).
 They added 235 blocks, 70,689 transactions and 4,174,235,911 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 12,648 at slot 13,183. The RPC comparison finished at 10:25 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/6bdf0a7/docs/orbit-run.json) resumed from block 12,714 with
-both Linux builds at [f6196f1](https://github.com/jiayaoqijia/eth-cpp/commit/f6196f104bdd1f13ab196a2ad85f4ad1093d2d92).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/6bdf0a7/docs/orbit-run.json) resumed from block 12,714 with
+both Linux builds at [f6196f1](https://github.com/alt-research/eth-cpp/commit/f6196f104bdd1f13ab196a2ad85f4ad1093d2d92).
 They added 226 blocks, 69,102 transactions and 4,077,828,680 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 12,864 at slot 13,407. The RPC comparison finished at 11:07 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/05e0f5d/docs/orbit-run.json) resumed from block 12,940 with
-both Linux builds at [bf2ee76](https://github.com/jiayaoqijia/eth-cpp/commit/bf2ee76a5185d9dc45baf833f3606a2ab6bb7614).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/05e0f5d/docs/orbit-run.json) resumed from block 12,940 with
+both Linux builds at [bf2ee76](https://github.com/alt-research/eth-cpp/commit/bf2ee76a5185d9dc45baf833f3606a2ab6bb7614).
 They added 64 blocks, 19,034 transactions and 1,119,476,725 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 12,928 at slot 13,471. The RPC comparison finished at 11:11 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/a26c842/docs/orbit-run.json) resumed from block 13,004 with
-both Linux builds at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/a26c842/docs/orbit-run.json) resumed from block 13,004 with
+both Linux builds at [94dccdf](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
 They added 100 blocks, 31,203 transactions and 1,845,815,832 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 13,019 at slot 13,567. The RPC comparison finished at 11:41 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/ccd2858/docs/orbit-run.json) resumed from block 13,104 with
-both Linux builds at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/ccd2858/docs/orbit-run.json) resumed from block 13,104 with
+both Linux builds at [94dccdf](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
 They added 113 blocks, 33,887 transactions and 2,001,790,191 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 13,143 at slot 13,695. The RPC comparison finished at 12:07 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/e88b8af/docs/orbit-run.json) resumed from block 13,217 with
-both Linux builds at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/e88b8af/docs/orbit-run.json) resumed from block 13,217 with
+both Linux builds at [94dccdf](https://github.com/alt-research/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
 They added 122 blocks, 36,859 transactions and 2,189,378,335 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 13,271 at slot 13,823. The RPC comparison finished at 12:30 UTC.
 
-The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/acac515/docs/orbit-run.json) resumed from block 13,339 with
-both Linux builds at [7d7d41c](https://github.com/jiayaoqijia/eth-cpp/commit/7d7d41cbc8e80bc50fa11edd9828474eb7066abe).
+The [next comparison](https://github.com/alt-research/eth-cpp/blob/acac515/docs/orbit-run.json) resumed from block 13,339 with
+both Linux builds at [7d7d41c](https://github.com/alt-research/eth-cpp/commit/7d7d41cbc8e80bc50fa11edd9828474eb7066abe).
 They added 219 blocks, 66,723 transactions and 3,890,578,036 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 13,487 at slot 14,047. The RPC comparison finished at 13:23 UTC.
@@ -210,7 +210,7 @@ block 13,487 at slot 14,047. The RPC comparison finished at 13:23 UTC.
 The [latest comparison](orbit-run.json) resumed using copies of the two
 databases at block 13,558 on tmpfs. Both closed databases matched the
 originals byte for byte before the run. We used
-both Linux builds at [dc2ac00](https://github.com/jiayaoqijia/eth-cpp/commit/dc2ac00c148de1120b3f950881db06d97eb03255).
+both Linux builds at [dc2ac00](https://github.com/alt-research/eth-cpp/commit/dc2ac00c148de1120b3f950881db06d97eb03255).
 They added 312 blocks, 94,042 transactions and 5,600,268,567 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 13,797 at slot 14,367. The RPC comparison finished at 14:10 UTC.

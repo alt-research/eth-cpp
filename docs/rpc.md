@@ -96,7 +96,7 @@ request outside its fork window returns `-38005` before the node compares
 its timestamp to the parent. Within the window the timestamp must advance
 or the request returns `-38003`. Forkchoice V2 still accepts V1 attributes
 before Shanghai. The version checks follow
-[eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/engine/src/lib.rs#L409-L451)
+[eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/engine/src/lib.rs#L409-L451)
 and the timestamp ordering matches
 [Ethrex V3](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/fork_choice.rs#L1288-L1316).
 
@@ -150,7 +150,7 @@ the fork check precedes the Amsterdam block access list check.
 on payload import and stateless execution with `-32602`. The parser
 compares decoded names, including escaped spellings, and handles each
 member of a batch independently. See the
-[eth-rattle request checks](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/engine/src/lib.rs#L219-L337)
+[eth-rattle request checks](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/engine/src/lib.rs#L219-L337)
 and [Engine regression tests](../tests/engine.py).
 
 For [Amsterdam `engine_newPayloadV5`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#L124-L126)
@@ -312,7 +312,7 @@ The [range benchmark](../tools/log_range_bench.py) builds a disposable chain wit
 python3 tools/log_range_bench.py build/eth-cpp /path/to/baseline --blocks 2048 --rounds 11 --repeat 16
 ```
 
-On macOS arm64 the command above compared the change against [5666d0e](https://github.com/jiayaoqijia/eth-cpp/commit/5666d0e8e71f8496205eaffb8493af73ef160946). Each cell gives the previous and updated median time in milliseconds. The first scan runs once per process. The other samples each average 16 requests before taking the median of 11 rounds. Both builds ran with background work on the host.
+On macOS arm64 the command above compared the change against [5666d0e](https://github.com/alt-research/eth-cpp/commit/5666d0e8e71f8496205eaffb8493af73ef160946). Each cell gives the previous and updated median time in milliseconds. The first scan runs once per process. The other samples each average 16 requests before taking the median of 11 rounds. Both builds ran with background work on the host.
 
 | Query | LEVM enabled | Native |
 | --- | ---: | ---: |

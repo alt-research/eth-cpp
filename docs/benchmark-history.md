@@ -20,7 +20,7 @@ three process wall times in seconds with the median in bold.
 | 65,536–73,727 | 5,821 | 693 | 2.794, 2.568, **2.612** | **3.193**, 2.918, 3.566 |
 
 Use comparisons within a session. In an earlier session on the same
-machine with the [previous layout](https://github.com/jiayaoqijia/eth-cpp/commit/9a82c05),
+machine with the [previous layout](https://github.com/alt-research/eth-cpp/commit/9a82c05),
 the second range took 8.958 s in C++ and 6.639 s in Geth.
 The C++ executable SHA-256 for the table is
 `4fb4c6e1dd928eee0c92ac25b21e125fc7e6d8921f4d2193b33404c568e9028e`.
@@ -239,7 +239,7 @@ failed publication, seal errors and an interval change after restart.
 On mainnet blocks **2,422,528–2,422,655**, increasing the SQLite writer
 cache target from 64 MiB to 1,024 MiB reduced repeated reads and writes
 within each 64-block commit. We used the same Linux native executable
-at [05e36bd](https://github.com/jiayaoqijia/eth-cpp/commit/05e36bd7af784ecdaa27505eadbee782117432fd)
+at [05e36bd](https://github.com/alt-research/eth-cpp/commit/05e36bd7af784ecdaa27505eadbee782117432fd)
 for both settings. The [raw trials](history-pager-05e36bd.json) include
 the warmup pair numbered zero. Medians below exclude that pair.
 
