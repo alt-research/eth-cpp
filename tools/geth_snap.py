@@ -49,18 +49,17 @@ def observe(root, helper, blocks=False):
                 while True:
                     for sock in select.select([node, parent], [], [])[0]:
                         code, raw = packet(sock)
-                        if blocks:
-                            log = code in ((3, 5) if sock == node else (0, 4, 6, 17, 254))
-                        else:
-                            log = 0x20 <= code <= 0x29 or code == 254
-                        if log:
-                            print(json.dumps([code, raw.hex()]), file=stream, flush=True)
                         if sock == node and code == 5 and (root / "interrupt").exists():
                             bodies += 1
                             if bodies == 2:
                                 (root / "waiting").touch()
                                 node.recv(1)
                                 return
+                        # Log only forwarded packets. An interrupted request
+                        # never reaches the transport.
+                        eth = blocks and code in ((3, 5) if sock == node else (0, 4, 6, 17))
+                        if eth or 0x20 <= code <= 0x29 or code == 254:
+                            print(json.dumps([code, raw.hex()]), file=stream, flush=True)
                         send(node if sock == parent else parent, code, raw)
         except (EOFError, BrokenPipeError, ConnectionResetError):
             pass
@@ -136,15 +135,16 @@ def sync(client, helper, providers, root, genesis, payloads, codes, missing):
     return folder, reference, reports
 
 
-def wire(frames, payloads, reference, height, holes, alternate, codes, gap):
+def wire(frames, payloads, reference, height, holes, alternate, codes, gap, *, fresh_base=None):
     """Correlate actual requests, BAL bytes and base roots with the replay."""
     if len(frames) < 3 or len(frames) % 2 == 0:
         raise ValueError("incomplete Snap exchange")
     code, caps = frames[0]
     check("Snap/2 negotiated", (code, caps[1:]), (254, b"\x02"))
     counts = Counter()
-    first = height == FIRST
-    begin = BASE + 1 if first else INITIAL + 1
+    first = height == FIRST or fresh_base is not None
+    base = BASE if fresh_base is None else fresh_base
+    begin = base + 1 if first else INITIAL + 1
     wanted = holes if alternate else range(begin, height - TAIL + 1)
     code_requests = []
     missing = encode(data(gap)) if gap else None
@@ -169,7 +169,7 @@ def wire(frames, payloads, reference, height, holes, alternate, codes, gap):
         rows = code_rows(response)[1]
         if kind in (0x20, 0x22):
             _, root, _ = take(fields)
-            check("base root", root, data(payloads[BASE]["stateRoot"]))
+            check("base root", root, data(payloads[base]["stateRoot"]))
             if kind == 0x20:
                 if not take(proof)[1]:
                     raise ValueError("missing account proof")
@@ -318,7 +318,7 @@ def binaries(repo):
                GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
 
     def git(*commands):
-        return subprocess.check_output(["git", *commands], text=True, cwd=repo, env=env).strip()
+        return subprocess.check_output(["git", *commands], text=True, cwd=repo, env=env, timeout=20).strip()
 
     check("Geth revision", git("rev-parse", "HEAD"), pin)
     check("clean Geth tree", git("status", "--porcelain"), "")
@@ -328,7 +328,7 @@ def binaries(repo):
         for name, exe in (("rlpx", helper), ("snappeer", geth)):
             sources = sorted((ROOT / "tools" / "geth" / name).glob("*.go"))
             subprocess.run(["go", "build", "-mod=readonly", "-p", "3", "-o", exe, *sources],
-                           cwd=repo, env=env, check=True)
+                           cwd=repo, env=env, check=True, timeout=120)
         yield root, pin, helper, geth, env
 
 

@@ -1,7 +1,9 @@
 """Exercise ETH/69–72 block range updates, full body scheduling and recovery."""
+import fcntl
 import json
 from pathlib import Path
 import select
+import shlex
 import socket
 import subprocess
 import sys
@@ -196,6 +198,149 @@ dedicated(Path({str(root)!r}), {hashes[1]!r}, {headers[1]!r}, {bodies[1]!r})
     print("Dedicated ETH/72 rejected reversed bounds and zero range head")
 
 
+def unavailable(root, mode):
+    """A dedicated provider with no pivot state and partial body history."""
+    assert sys.argv[2:] == (["--mux"] if mode == "full" else ["--mux-one"])
+    provider = sys.argv[1].split("://")[1]
+    rows = json.loads((root / "chain.json").read_text())
+    numbers = {encode(data(row[0])): n for n, row in enumerate(rows) if n}
+    first, last = (SPLIT + 1, HEIGHT) if provider == "tip" else (0, SPLIT)
+    high = last
+    if mode == "lag" and first:
+        high -= 1
+    if mode == "gap" and not first:
+        high = last = SPLIT - 1
+    if mode == "moving" and not first:
+        high = last = HEIGHT - 11
+
+    def availability(start):
+        return integer(start) + integer(high) + encode(data(rows[high][0]))
+
+    def event(*values):
+        with (root / "events").open("a") as events:
+            print(json.dumps([provider, *values]), file=events)
+
+    with socket.socket(fileno=0) as peer, (root / "slot").open("a") as slot:
+        try:
+            fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            (root / "overlap").touch()
+            raise
+        peer.settimeout(5)
+        send(peer, 254, bytes((72, 2) if mode == "full" else (71, 1)))
+        _, fields, _ = take(receive(peer, 0))
+        prefix = b""
+        for _ in range(4):
+            field, _, fields = take(fields)
+            prefix += field
+        send(peer, 0, group(prefix, availability(first)))
+        while True:
+            try:
+                kind, raw = packet(peer)
+            except (EOFError, ConnectionResetError):
+                return
+            token, _, fields = take(take(raw)[1])
+            if kind == 3:
+                key, _, args = take(take(fields)[1])
+                count = int.from_bytes(take(args)[1], "big")
+                n = numbers[key]
+                want = range(n, max(0, n - count), -1) if n <= last else ()
+                send(peer, 4, group(token, group(*(data(rows[i][1]) for i in want))))
+            elif kind == 0x20:
+                event("pivot")
+                accounts = encode(b"bad") if mode == "malformed" else group()
+                send(peer, 0x21, group(token, accounts, group()))
+            else:
+                assert kind == 5, kind
+                want = [numbers[h] for h in code_rows(raw)[1]]
+                assert 0 < len(want) <= 128 and want[0] >= first, want
+                served = [n for n in want if n <= last]
+                if mode == "moving" and first == SPLIT + 1:
+                    first = HEIGHT - 10
+                    send(peer, 17, group(availability(first)))
+                    served = served[:17]
+                if mode == "bad-body" and provider == "old":
+                    assert served[:2] == [1, 2]
+                    event("body", want, [1])
+                    send(peer, 6, group(token, group(data(rows[1][2]), data(rows[3][2]))))
+                else:
+                    event("body", want, served)
+                    send(peer, 6, group(token, group(*(data(rows[i][2]) for i in served))))
+
+
+def check_fallback(root, client, genesis, blocks, mode):
+    """Full execution must verify every body, even across a history cutoff."""
+    root.mkdir()
+    hashes, headers, bodies = blocks
+    rows = [None] + [[hashes[n], "0x" + headers[n].hex(), "0x" + bodies[n].hex()] for n in hashes]
+    (root / "chain.json").write_text(json.dumps(rows))
+    transport, peers = root / "transport", root / "peers"
+    transport.write_text(f"""#!{sys.executable}
+import sys
+from pathlib import Path
+sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
+from body_ranges import unavailable
+unavailable(Path({str(root)!r}), {mode!r})
+""")
+    transport.chmod(0o700)
+    seeds = ["tip", "old"]
+    if mode in ("older", "full"):
+        seeds.reverse()
+    elif mode == "bad-body":
+        seeds.append("spare")
+    elif mode == "solo":
+        seeds.pop()
+    peers.write_text("".join(f"enode://{name}\n" for name in seeds))
+    log, wrapper = root / "errors", root / "client"
+    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(client))} "$@" 2>{shlex.quote(str(log))}\n')
+    wrapper.chmod(0o700)
+    flags = ["--connections", "1", "--transport", transport, "--peers", peers]
+    if mode == "full":
+        spec = root / "genesis.json"
+        spec.write_text(json.dumps(genesis))
+        for extra, message in (([], "peer mode requires"),
+                               (["--sync", "full", "--history", "256"], "--history requires --sync snap"),
+                               (["--sync", "full", "--snap-version", "1"], "--snap-version requires --sync snap")):
+            result = subprocess.run([client, "serve", "--genesis", spec, "--data", root / "invalid",
+                                     "--port", "0", *flags, *extra], capture_output=True, text=True, timeout=5)
+            assert result.returncode and message in result.stderr, result.stderr
+        flags += ["--sync", "full"]
+    else:
+        flags += ["--sync", "snap", "--snap-version", "1"]
+    with start(root, wrapper, genesis, flags, keep_alive=True) as call:
+        result = call("engine_forkchoiceUpdatedV4", fc(hashes[HEIGHT]), None)
+        assert result["payloadStatus"]["status"] == "SYNCING"
+        if mode in ("gap", "malformed", "solo"):
+            def exhausted():
+                # Check isolation throughout the bounded wait and keep the
+                # test connection active while transports change hands.
+                assert call("eth_blockNumber") == "0x0"
+                return "no remaining peers" in log.read_text()
+
+            await_value(exhausted, True)
+            assert call("debug_getRawHeader", hex(HEIGHT - 64)) is None
+        else:
+            await_value(lambda: call("eth_blockNumber"), hex(HEIGHT))
+            assert call("eth_getBlockByNumber", "latest", False)["hash"] == hashes[HEIGHT]
+            assert call("eth_capabilities")["state"]["oldestBlock"] == "0x0"
+            assert call("debug_getRawReceipts", "0x1") == []
+        assert call("debug_getBadBlocks") == []
+    assert not (root / "overlap").exists(), "single slot used by two simultaneous connections"
+    events = [json.loads(line) for line in (root / "events").read_text().splitlines()]
+    assert any(kind == "pivot" for _, kind, *_ in events) == (mode != "full")
+    requests = [(name, *rest) for name, kind, *rest in events if kind == "body"]
+    if mode in ("malformed", "solo"):
+        assert not requests and "executing from genesis" not in log.read_text()
+    else:
+        assert ("executing from genesis" in log.read_text()) == (mode != "full")
+        delivered = sorted(n for _, _, got in requests for n in got)
+        wanted = [n for n in hashes if mode != "gap" or n != SPLIT]
+        assert delivered == wanted, (mode, len(delivered), len(wanted))
+        if mode == "bad-body":
+            assert next(q for name, q, _ in requests if name == "spare")[0] == 2
+    print(f"Dedicated {mode} body requests {[(n, len(q)) for n, q, _ in requests]}", flush=True)
+
+
 if __name__ == "__main__":
     client = Path(sys.argv[1]).resolve()
     spec = extended_genesis()
@@ -211,3 +356,5 @@ if __name__ == "__main__":
                               (72, "bridge"), (72, "limit"), (72, "fault"), (72, "rewind"),
                               (72, "older"), (72, "partial")):
             check(root / mode, client, spec, blocks, version, mode)
+        for mode in ("tip", "older", "moving", "bad-body", "gap", "malformed", "solo", "lag", "full"):
+            check_fallback(root / ("fallback-" + mode), client, spec, blocks, mode)

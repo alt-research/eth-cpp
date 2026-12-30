@@ -33,6 +33,9 @@ struct Download {
     std::shared_ptr<wire::Queries> active{};
     std::optional<unsigned> snap_bootstrap{};
     std::vector<std::string> header_misses{};
+    // ETH range announcements can lag the actual head. Avoid addition
+    // at an untrusted uint64 limit when checking this allowance.
+    static constexpr uint64_t slack = 64;
     std::unique_lock<std::mutex> guard() const {
         if (stop.stop_requested())
             throw Missing("sync stopped");
@@ -242,17 +245,19 @@ struct Download {
     // peer returned only part of a batch. Return false to request a replan.
     bool fetch(std::span<const Header> path, size_t limit = 64,
                const wire::BlockRange *reserved = nullptr) {
+        // A Snap pivot skips execution of older bodies. A dedicated
+        // full-sync restart can also encounter the same interrupted cache.
+        // Check staged files while the provider can still replace them.
+        const bool verify_cache = snap_bootstrap || (reserved && current);
         size_t i = 0;
         while (i < path.size()) {
-            // A Snap pivot skips execution of earlier bodies. Verify staged
-            // files now so the same session can replace any damaged entries.
-            if (fs::exists(file(path[i].hash)) && (!snap_bootstrap || recover(path[i].hash))) {
+            if (fs::exists(file(path[i].hash)) && (!verify_cache || recover(path[i].hash))) {
                 ++i;
                 continue;
             }
-            if (reserved && active) {
+            if (reserved && (active || current)) {
                 auto lock = guard();
-                const auto &live = active->range;
+                const auto &live = active ? active->range : current->range;
                 if (live.first > uint64_t(path[i].number) ||
                     (live.last < reserved->last && live.last < uint64_t(path.back().number)))
                     return false;
@@ -279,6 +284,89 @@ struct Download {
                 std::cerr << "downloaded through " << path[i - 1].number << "\n";
             });
         }
+        return true;
+    }
+
+    // A dedicated Snap peer can prove the pivot while retaining bodies
+    // only from a later height. Visit the configured ETH providers once,
+    // including shorter chains that could not serve the target header.
+    bool dedicated_bodies(std::span<const Header> path, size_t connections) {
+        if (!db_lock || !current || peers.size() < 2 || path.empty())
+            return false; // Excludes an operator's one-shot sync cache.
+        if (sessions) {
+            auto lock = guard();
+            if (!sessions->empty())
+                return false; // No competing dials during persistent sync.
+        }
+        if (current->range.first <= uint64_t(path.front().number) &&
+            current->range.last >= uint64_t(path.back().number))
+            return false;
+        const auto primary = next - 1;
+        auto verified = [&](const Header &h) {
+            if (stop.stop_requested())
+                throw Missing("sync stopped");
+            return fs::exists(file(h.hash)) && recover(h.hash).has_value();
+        };
+        // Only trim verified edges. A hole in an interrupted transfer,
+        // including a corrupt file, still needs to be filled by hash.
+        auto trim = [&] {
+            while (!path.empty() && verified(path.front()))
+                path = path.subspan(1);
+            while (!path.empty() && verified(path.back()))
+                path = path.first(path.size() - 1);
+        };
+        auto supply = [&](std::unique_ptr<Peer> &source) {
+            for (unsigned plan = 0; plan < 2 && !path.empty(); ++plan) {
+                const auto available = source->range;
+                auto first = uint64_t(path.front().number), last = uint64_t(path.back().number);
+                auto begin = std::max(first, available.first), end = std::min(last, available.last);
+                // Only extend an initial estimate. A subsequent update
+                // that moved the boundary overrides a stale tip estimate.
+                if (!plan && last - end <= slack)
+                    end = last;
+                if (begin > end)
+                    return;
+                auto span = path.subspan(begin - first, end - begin + 1);
+                Download worker{db, genesis,           cache,   binary, {},
+                                0,  std::move(source), db_lock, stop,   forks};
+                bool complete = false;
+                try {
+                    complete = worker.fetch(span, 128, &available);
+                } catch (const NoPeers &) {
+                    // Only the already checked prefix can survive this failure.
+                }
+                source = std::move(worker.current);
+                if (complete && first == begin)
+                    path = path.subspan(span.size());
+                else if (complete && last == end)
+                    path = path.first(path.size() - span.size());
+                trim();
+                if (complete || !source)
+                    return;
+                // A range change interrupted a short reply. Clip again.
+            }
+        };
+        trim();
+        supply(current);
+        // Preserve the tip connection for any late fork-choice extension
+        // when possible. With a single slot, release it before redialing.
+        if (connections == 1 && !path.empty())
+            current.reset();
+        for (size_t n = 1; n < peers.size() && !path.empty(); ++n) {
+            if (stop.stop_requested())
+                throw Missing("sync stopped");
+            const auto &name = peers[(primary + n) % peers.size()];
+            try {
+                auto other = connect_peer(name);
+                supply(other);
+            } catch (const Invalid &err) {
+                std::cerr << "unavailable body provider (" << err.what() << ")\n";
+            }
+        }
+        if (!current)
+            next = primary;
+        if (!path.empty())
+            throw NoPeers{};
         return true;
     }
 
@@ -314,7 +402,6 @@ struct Download {
         // Prefer an exact advertised range. If all heads lag, allow the
         // same 64-block delay as Geth. Neither status nor a range update
         // authorizes a block hash. All requests use the anchored headers.
-        constexpr uint64_t slack = 64;
         while (!path.empty()) {
             if (stop.stop_requested())
                 throw Missing("sync stopped");
@@ -396,7 +483,7 @@ struct Download {
             peers.insert(peers.end(), header_misses.begin(), header_misses.end());
             next = 1;
         }
-        if (ranged_bodies(path, connections))
+        if (dedicated_bodies(path, connections) || ranged_bodies(path, connections))
             return;
         constexpr size_t chunk = 64;
         auto first = current || active ? next - 1 : next;
@@ -687,9 +774,12 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             db.save_snapshot_objects(objects);
         };
         // A short chain may have only a recent state and no pivot in the
-        // server's cache. Prefer another Snap provider. Keep one ETH session
-        // for full execution only after an explicit unavailable response.
+        // server's cache. Prefer another Snap provider. Only an explicit
+        // unavailable response can authorize a bounded full replay. If
+        // another candidate needs the only connection, remember this
+        // provider's position for redial outside the node lock.
         std::unique_ptr<wire::Peer> full;
+        size_t fallback = 0;
         try {
             dl.attempt([&](wire::Peer &peer) {
                 try {
@@ -697,18 +787,25 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
                     snapshot = fetch_snapshot(peer, std::span(path).first(pivot), pages, stop, load,
                                               save, dl.snap_peers(spare));
                 } catch (const SnapshotUnavailable &) {
-                    if (!full && path.size() <= 8192 && peer.range.first <= 1)
-                        full = std::move(dl.current);
+                    if (!fallback && path.size() <= 8192 &&
+                        (peer.range.first <= 1 || dl.peers.size() > 1)) {
+                        fallback = dl.next;
+                        if (connections > 1 || dl.next == dl.peers.size())
+                            full = std::move(dl.current);
+                    }
                     throw;
                 }
             });
         } catch (const Download::NoPeers &) {
-            if (!full || stop.stop_requested())
+            if (!fallback || stop.stop_requested())
                 throw;
-            std::lock_guard read(lock);
-            if (sync_target() != target)
-                return;
-            dl.current = std::move(full);
+            {
+                std::lock_guard read(lock);
+                if (sync_target() != target)
+                    return;
+            }
+            dl.next = fallback;
+            dl.current = full ? std::move(full) : dl.connect_peer(dl.peers[fallback - 1]);
             pivot = 0;
             std::cerr << "snapshot pivot unavailable, executing from genesis\n";
         }
@@ -724,7 +821,9 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
                 db.stage_snapshot(path);
         }
         // Reuse the Snap session. A single remote may not accept two dials.
-        dl.fetch(std::span(path).subspan(first));
+        auto bodies = std::span(path).subspan(first);
+        if (!dl.dedicated_bodies(bodies, connections))
+            dl.fetch(bodies);
         std::unique_lock write(lock);
         auto confirmed = target;
         auto parent = path.back();

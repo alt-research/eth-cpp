@@ -405,7 +405,7 @@ int serve(int argc, char **argv) {
     std::vector<std::string> seeds, trees;
     unsigned jobs = 1, connections = 3;
     int port = 8551, public_port = -1, peer_port = -1;
-    bool snap = false;
+    bool snap = false, explicit_sync = false;
     unsigned snap_version = 0;
     uint64_t history = UINT64_MAX, retain = 0, prune_interval = 0, builder_limit = 0;
     for (int i = 2; i < argc; ++i) {
@@ -484,6 +484,7 @@ int serve(int argc, char **argv) {
         else if (arg == "--sync") {
             require(std::string_view(value) == "snap" || std::string_view(value) == "full",
                     "sync must be full or snap");
+            explicit_sync = true;
             snap = std::string_view(value) == "snap";
         } else if (arg == "--snap-version") {
             auto text = std::string_view(value);
@@ -569,8 +570,8 @@ int serve(int argc, char **argv) {
     }
     require(!trees.empty() || (peer_port >= 0 && !transport.empty() && peers.empty() && !gossip) ||
                 (peer_port < 0 && !gossip && peers.empty() && transport.empty()) ||
-                ((orbit || gossip || snap) && !peers.empty() && !transport.empty()),
-            "peer mode requires --orbit or --gossip, --peers FILE and --transport PATH");
+                ((orbit || gossip || explicit_sync) && !peers.empty() && !transport.empty()),
+            "peer mode requires --sync, --orbit or --gossip with --peers FILE and --transport PATH");
     std::unique_ptr<Node> instance;
     if (archive) {
         instance = std::make_unique<Node>(spec, data + "/chain.sqlite", jobs);

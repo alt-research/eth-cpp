@@ -51,6 +51,23 @@ python3 tools/geth_ranges.py build/eth-cpp --geth .cache/refs/go-ethereum --olde
 
 The [loopback test](../tools/geth_ranges.py) starts two real Geth ETH services. One replays through block 306. The other replays through 600 with a custom history cutoff at 307. To model missing history, the test removes earlier non-genesis bodies from its disposable database and checks that Geth's normal lookup misses. It records the ETH requests and replies without rewriting them. After a full sync and restart, the test compares all 600 raw blocks, the Amsterdam access lists, the head state root and the pinned account and storage values. The providers negotiate ETH/71 because the replica starts before Osaka. The [deterministic test](../tests/body_ranges.py) covers all four versions, including updates during header and body download.
 
+### Dedicated downloads and restart
+
+To let an Engine fork choice trigger downloads from a static list without enabling persistent gossip, use `serve --sync full --peers FILE --transport build/eth-rlpx`. Use `--sync snap` for a verified state pivot. A static peer file by itself does not enable networking. Both modes need the matching genesis and data directory. The [sync options](../src/server.cpp) keep `--snap-version` and `--history` specific to Snap.
+
+A Snap provider can prove a recent state while retaining only newer bodies. If its range covers just part of the chain, the dedicated [downloader](../src/sync.cpp) asks it for the overlapping segment and visits other configured sources for the remaining heights. This includes shorter peers that lacked the tip header. It handles an updated boundary during a partial reply and limits a stale upper estimate to 64 blocks. With `--connections 1`, it releases the current session before switching providers. A higher limit lets it keep the tip session for a late fork-choice change.
+
+The client checks cached bodies against their headers on restart and can replace a damaged body independently. An explicit unavailable-state reply can still trigger full execution on a chain of up to 8,192 blocks when no Snap provider succeeds. Multiple providers may supply that history. Missing bodies prevent completion. A malformed proof alone cannot trigger fallback.
+
+Run the following [Geth checks](../tools/geth_ranges.py) with the same prerequisites as above. Each command has a 180-second deadline. The interrupted runs stage a batch, damage one body and then verify the exact replacement request and every retained block. The full restart executes from genesis. The limited-history run keeps bodies from block 280 onward and checks the earlier headers.
+
+```sh
+python3 tools/geth_ranges.py build/eth-cpp --snap --restart --connections 1
+python3 tools/geth_ranges.py build/eth-cpp --snap --restart --connections 1 --older-first
+python3 tools/geth_ranges.py build/eth-cpp --snap --restart full --connections 1 --older-first
+python3 tools/geth_ranges.py build/eth-cpp --snap --history 256
+```
+
 ## ETH packet checks
 
 The [downloader](../src/sync.cpp) matches block bodies to consecutive headers. The server stops at the first unavailable body, following [Geth's gap cases](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handler_test.go#L426-L447). [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L429-L455) skips the gap. Missing pooled transactions can safely be skipped because the recipient can identify each signed transaction. The [recommended request size](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L547-L581) is 256 hashes. Like [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handler.go#L65-L69), the server examines at most 4,096 hashes, subject to the 2 MiB soft response limit.
