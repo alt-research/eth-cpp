@@ -249,6 +249,95 @@ def queued(root):
                 assert found == (i >= 2), i
 
 
+def proposal_recovery(root):
+    from engine import LOG_CALLS
+    from frame import signed
+    from wallet import AUTH, DEV_FILE, DYNAMIC, PREFIX
+
+    second, other = LOG_CALLS[1]
+    key = root / "dev.wallet"
+    key.touch(mode=0o600)
+    key.write_text(PREFIX + format(2, "064x") + "\n")
+    # Sign nonce one of the second public development account for the
+    # EIP-7702 case. Its pooled nonce zero will be consumed by an authorization.
+    with start(root, genesis=genesis(), extra=("--wallet-key", key)) as rpc:
+        successor = dict(DYNAMIC, nonce="0x1", value="0x0")
+        successor["from"] = second
+        next_other = rpc("eth_signTransaction", successor)["raw"]
+    key.write_text(DEV_FILE)
+
+    for case in ("gas", "funds", "revert", "refund", "frame", "boundary", "authorization"):
+        directory = root / case
+        directory.mkdir()
+        spec = dict(genesis(), gasLimit=hex(100_000))
+        if case == "refund":
+            spec["alloc"]["0x" + "09" * 20]["code"] = "0x5f5f5500"  # Clear an existing slot.
+        if case in ("frame", "authorization"):
+            spec["gasLimit"] = hex(1_000_000)
+            spec["config"]["bogotaTime"] = 0
+        with start(directory, genesis=spec, extra=("--testing", "--wallet-key", key),
+                   keep_alive=True) as rpc:
+            head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+
+            def bid(nonce, gas, amount=0, to=second, **extra):
+                tx = dict(DYNAMIC, nonce=hex(nonce), gas=hex(gas), value=hex(amount), to=to, **extra)
+                return rpc("eth_signTransaction", tx)["raw"]
+
+            if case == "authorization":
+                first = bid(0, 500_000, to=TO, authorizationList=[AUTH])
+                order = [first, other, next_other]
+                expected = [first, next_other]
+                listed = [other]
+            else:
+                if case == "funds":
+                    # Both transfers are affordable against the parent alone.
+                    first, middle = bid(0, 30_000, 6 * 10**17), bid(1, 30_000, 5 * 10**17)
+                elif case == "frame":
+                    # The frame uses 183600 state gas. The middle nonce
+                    # still fits in regular gas but not the state dimension.
+                    first, middle = signed(0)[0], bid(1, 900_000)
+                elif case == "refund":
+                    # EIP-7778 reserves 27104 pre-refund gas. Using the 21684
+                    # from the receipt would incorrectly admit the next nonce.
+                    first, middle = bid(0, 30_000, to="0x" + "09" * 20), bid(1, 75_000)
+                elif case == "revert":
+                    first, middle = bid(0, 25_000, to="0x" + "0a" * 20), bid(1, 90_000)
+                else:
+                    # The first call uses 15000 gas. At exactly 85000 remaining
+                    # the second fits, but the last sender cannot fit after three.
+                    first, middle = bid(0, 25_000), bid(1, 85_000 if case == "boundary" else 90_000)
+                later = bid(2, 25_000)
+                order = [first, middle, later, other]
+                expected = order[:3] if case == "boundary" else [first, other]
+                listed = [] if case == "boundary" else [middle, later]
+
+            ids = [rpc("eth_sendRawTransaction", raw) for raw in order]
+            a = dict(attrs(1, listed), targetGasLimit=spec["gasLimit"])
+            made = build(rpc, head, a)
+            block = made["executionPayload"]
+            assert block["transactions"] == expected, case
+            assert rpc("txpool_status") == dict(pending=hex(len(order)), queued="0x0")
+            # Exact replay must produce the same BAL, roots, fees and requests.
+            # The original explicit list must still be rejected in full.
+            del a["inclusionListTransactions"]
+            rpc("testing_buildBlockV1", head, a, order, error=-32000)
+            assert rpc("testing_buildBlockV1", head, a, expected) == made
+            result = payload(rpc, made, listed)
+            assert result["status"] == "VALID" and result["inclusionListSatisfied"]
+            tip = block["blockHash"]
+            assert rpc("engine_forkchoiceUpdatedV5", fc(tip), None)["payloadStatus"]["status"] == "VALID"
+            if case == "revert":
+                assert rpc("eth_getTransactionReceipt", ids[0])["status"] == "0x0"
+            if case == "refund":
+                assert int(rpc("eth_getTransactionReceipt", ids[0])["gasUsed"], 16) == 21_684
+                assert int(block["gasUsed"], 16) == 27_104 + 16_517
+            if case == "gas":
+                assert rpc("txpool_status")["pending"] == "0x2"
+                retry = build(rpc, tip, attrs(2, []))
+                assert retry["executionPayload"]["transactions"] == [middle, later]
+                assert payload(rpc, retry, [])["status"] == "VALID"
+
+
 def proposal_limits(root):
     from engine import LOG_CALLS
     from wallet import DEV_FILE, DYNAMIC
@@ -409,6 +498,6 @@ def selection(root):
 
 
 if __name__ == "__main__":
-    for test in [proposal_limits, selection, check, withdrawals, restart, retry, queued]:
+    for test in [proposal_recovery, proposal_limits, selection, check, withdrawals, restart, retry, queued]:
         with tempfile.TemporaryDirectory() as path:
             test(Path(path))

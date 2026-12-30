@@ -14,6 +14,7 @@ void replay_bogota_prefix(Store &, const Hash &, World &, History &, Block &, si
 Json trace_bogota(Store &, History &, const Hash &, const Block &, const BlobParams &, const Json &,
                   const Json *, std::optional<size_t> index = {}, bool opcode_gas = false);
 void validate_frame(Store &, History &, const Header &, const BlobParams &, const bytes &);
+bool reselect_bogota_pool(Store &, History &, const Hash &, Block &, const BlobParams &);
 struct StatelessRoots;
 Result execute_bogota(Store &, History &, const Header &, Block &, const Chain &, unsigned, bool,
                       StatelessRoots *, const EnginePayload *);

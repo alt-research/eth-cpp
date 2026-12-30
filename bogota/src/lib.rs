@@ -99,13 +99,14 @@ pub struct Call {
     deposit: [u8; 20],
     // Matches Mode in src/bogota.cpp. From zero: block, state case, pool
     // prefix, call, estimate, trace, replay prefix, simulation, access list,
-    // then a single Parity trace against an already positioned state.
+    // a Parity trace against positioned state, then pool proposal recovery.
     mode: u8,
     rpc: *const u8,
     rpc_len: usize,
 }
 impl Call {
     const PARITY: u8 = 9;
+    const RESELECT: u8 = 10;
 
     fn send(&self, kind: u32, data: &[u8]) {
         (self.emit)(self.context, kind, data.as_ptr(), data.len())
@@ -294,6 +295,9 @@ impl Call {
                 blobs.extend_from_slice(blob.as_bytes())
             }
         }
+        if self.mode == Self::RESELECT {
+            return self.reselect(&mut vm, &block, &senders);
+        }
         if self.mode == 7 {
             self.simulate_block(&mut vm, block)?;
         } else if self.mode == 6 {
@@ -375,6 +379,48 @@ impl Call {
             self.send(8, &value.to_big_endian());
         }
         self.emit_updates(&mut vm)
+    }
+
+    // Recover a rejected pool candidate on disposable state. Only the selection
+    // mask crosses the ABI. The caller executes the selected block from scratch.
+    fn reselect(
+        &self,
+        vm: &mut Evm,
+        block: &Block,
+        senders: &[Address],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use ethrex_vm::check_2d_gas_allowance;
+
+        let h = &block.header;
+        vm.apply_system_calls(h)?;
+        let (mut regular, mut state, mut cumulative) = (0u64, 0u64, 0u64);
+        let mut keep = vec![0u8; senders.len()];
+        for (i, (tx, &sender)) in block.body.transactions.iter().zip(senders).enumerate() {
+            // Read the evolving nonce. A skipped predecessor leaves a gap,
+            // but a previous EIP-7702 authorization can also consume a nonce.
+            if tx.nonce() != vm.get_account_nonce(sender)? {
+                continue;
+            }
+            let attempt = check_2d_gas_allowance(tx, regular, state, h.gas_limit)
+                .and_then(|()| vm.execute_tx(tx, h, &mut cumulative, sender));
+            let report = match attempt {
+                Ok((_, report)) => report,
+                // LEVM rolls back failed transaction validation. A local
+                // failure must abort the pass, never count as a skipped bid.
+                Err(EvmError::Transaction(_)) => continue,
+                Err(e) => return Err(e.into()),
+            };
+            // Reverted executions still consume gas and nonce. Block budgets
+            // use pre-refund gas, independent of the receipt's cumulative gas.
+            regular = regular.saturating_add(report.gas_used.saturating_sub(report.state_gas_used));
+            state = state.saturating_add(report.state_gas_used);
+            if regular.max(state) > h.gas_limit {
+                return Err("pool selection gas overflow".into());
+            }
+            keep[i] = 1;
+        }
+        self.send(12, &keep);
+        Ok(())
     }
 
     fn emit_updates(&self, vm: &mut Evm) -> Result<(), Box<dyn std::error::Error>> {

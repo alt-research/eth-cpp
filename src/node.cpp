@@ -649,9 +649,12 @@ Result assemble(Store &store, History &history, const Header &p, Block &b, const
         }
         history = ancestry;
     };
-    // A pool entry can become invalid between admission and proposal. LEVM
-    // validates an entire candidate at once. Bound retries logarithmically
-    // and rebuild each smaller candidate from the unmodified parent.
+    // A pool entry can become invalid after an earlier transaction. Only on
+    // failure, give LEVM one ordered selection pass before the bounded prefix
+    // fallback. Rebuild every candidate strictly from the unmodified parent.
+#ifdef ETHCPP_BOGOTA
+    bool can_reselect = b.txs.size() > 1 && !chain.legacy_queues;
+#endif
     Result r;
     const auto initial = h;
     for (;;) {
@@ -662,7 +665,16 @@ Result assemble(Store &store, History &history, const Header &p, Block &b, const
         } catch (const Invalid &) {
             if (explicit_list || preview || !chain.at(h.timestamp).bogota || b.txs.empty())
                 throw;
-            b.txs.resize(b.txs.size() / 2);
+            bool selected = false;
+#ifdef ETHCPP_BOGOTA
+            if (can_reselect) {
+                can_reselect = false;
+                selected =
+                    reselect_bogota_pool(store, history, p.state_root, b, chain.at(h.timestamp).blob);
+            }
+#endif
+            if (!selected)
+                b.txs.resize(b.txs.size() / 2);
             h = initial;
             reset();
         }

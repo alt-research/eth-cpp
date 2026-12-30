@@ -23,7 +23,8 @@ enum class Mode : uint8_t {
     Prefix,
     Simulate,
     AccessList,
-    Parity
+    Parity,
+    Reselect
 };
 struct Call {
     void *context;
@@ -792,6 +793,33 @@ void validate_frame(Store &store, History &history, const Header &h, const BlobP
     b.txs.push_back(raw);
     ctx.run(b, bp, Mode::Pool);
     history.check();
+}
+bool reselect_bogota_pool(Store &store, History &history, const Hash &root, Block &b,
+                          const BlobParams &bp) {
+    Context ctx(store, history, root);
+    try {
+        ctx.run(b, bp, Mode::Reselect);
+    } catch (const Invalid &) {
+        history.check();
+        return false;
+    }
+    history.check();
+    if (!ctx.output || ctx.output->size() != b.txs.size())
+        throw Missing("incomplete LEVM pool selection");
+    size_t kept = 0;
+    for (size_t i = 0; i < b.txs.size(); ++i) {
+        if (!(*ctx.output)[i])
+            continue;
+        if ((*ctx.output)[i] != 1)
+            throw Missing("invalid LEVM pool selection");
+        if (kept != i)
+            b.txs[kept] = std::move(b.txs[i]);
+        ++kept;
+    }
+    if (kept == b.txs.size())
+        return false;
+    b.txs.resize(kept);
+    return true;
 }
 Result execute_bogota(Store &s, History &history, const Header &parent, Block &b, const Chain &c,
                       unsigned jobs, bool build, StatelessRoots *computed,
