@@ -182,7 +182,14 @@ RLP blocks in height order and can be compared with the converter's output.
 The counters cover only the requested range. A failed check exits nonzero
 without printing a success record.
 
-Both macOS builds checked 25,344 blocks from 1,417,216 to 1,442,559,
+The [macOS audit](mainnet-audit.json) covered blocks 1 through 1,442,559
+in 23 contiguous ranges. The LEVM build checked 3,968,375 transactions,
+110,230 ommers and 1,552,789 Ethash seals. Each range starts at the
+previous range's head hash, beginning with mainnet genesis. The totals,
+last block hash, state root and total difficulty matched the reopened
+archive. The report includes each range digest for independent checks.
+
+Both macOS builds checked the final 25,344 blocks from 1,417,216 to 1,442,559,
 including 169,920 transactions and 1,813 ommers. The 27,157 Ethash seals
 passed. The range digest matched the [earlier independent archive
 scans](conformance.json) on Linux and macOS,
