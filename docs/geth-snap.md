@@ -65,4 +65,9 @@ database. Heights 421 through 429 were absent. Four consecutive reruns
 with the same binary stored all 565. The comparison fails on any missing
 height even if both clients report the expected chain head.
 
+A second unpaced run with `--roll --sparse-code` reproduced the same
+nine missing heights. The peer received 565 distinct ETH and 60 distinct
+Snap BALs, and persisted 556. Three more runs with identical flags and
+binary persisted all 565 each time.
+
 The diagnostic queues the ETH request containing the selected block hash for 50 ms. Bodies, receipts and Snap messages proceed normally. In a local run Geth received 513 exact ETH BALs and all 60 Snap BALs but omitted heights 421 through 536 from its database. The unpaced run stored all 565 BALs. The missing range depends on scheduling. The diagnostic keeps the same checks and never repairs stored results.
