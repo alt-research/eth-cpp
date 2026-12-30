@@ -13,7 +13,19 @@ The Engine listener requires JWT. The optional application listener accepts HTTP
 
 The authenticated listener checks forkchoice hashes, payload attributes and payload body requests against the Engine [DATA and QUANTITY formats](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md). For example, a 32-byte hash needs its `0x` prefix, and the quantity zero is `"0x0"`.
 
-Malformed forkchoice hashes return `-32602` before the head can change. For a known, valid head the node applies forkchoice first. Malformed proposal attributes then return `-38003` and leave that head in place. An unknown head can return `SYNCING` without validating proposal attributes. The [Engine tests](../tests/engine.py) check this ordering and verify that a malformed request leaves an existing proposal usable.
+For `engine_forkchoiceUpdatedV1` through `V5`, the
+[second parameter](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/openrpc/methods/forkchoice.yaml)
+can be absent, `null` or an object. Other types, malformed forkchoice hashes
+and duplicate forkchoice state fields return `-32602` before the head,
+checkpoints or sync target can change.
+
+The node checks fields inside the attributes object after applying a valid
+choice. Malformed or duplicate fields, including withdrawal fields, then
+return `-38003` and leave the new head in place. An unknown head can return
+`SYNCING` without checking these fields. This ordering follows
+[Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/fork_choice.rs#L468-L536).
+The [Engine tests](../tests/engine.py) cover both error paths and mixed
+batches.
 
 A pending sync target survives an invalid safe or finalized checkpoint,
 a rejected reorg and an ignored update to a finalized ancestor. A

@@ -305,7 +305,7 @@ class Node {
     Json erigon_logs(const Json &, const Json *options = nullptr);
     Json logs_by_hash(const Hash &);
     Json submit(const Json &, unsigned, std::string *raw_witness = nullptr);
-    Json choose(const Json &, unsigned, bool with_witness = false);
+    Json choose(const Json &, unsigned, bool with_witness = false, bool duplicate_attributes = false);
     Json build(const Header &, const Json &, unsigned, bool with_witness,
                const Json *transactions = nullptr, bytes extra = {}, bool commit = false,
                PendingBlock *candidate = nullptr);
@@ -376,7 +376,7 @@ class Node {
     size_t graph_pool_size() const { return pool.size(); }
     Json graph_pool_tx(size_t index) const;
     Transaction prepare_transaction(const Json &params, TransactionSidecar &);
-    Json request(const std::string &method, const Json &params);
+    Json request(const std::string &method, const Json &params, bool duplicate_attributes = false);
     Json filter_request(const std::string &, const Json &, FilterSet *connection = nullptr);
     std::vector<std::string> notifications(FilterSet &connection);
 };

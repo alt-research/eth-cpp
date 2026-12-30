@@ -355,6 +355,11 @@ def check_pending_forkchoice(directory):
         assert rpc(method, fc(parent), None)["payloadStatus"]["status"] == "SYNCING"
         pending = rpc("eth_syncing")
         assert pending and pending["highestBlock"] is None
+        # Bad argument types must not replace the deferred choice. Submitting
+        # its payload below still advances the head without another FCU.
+        rpc(method, fc(alternate), [], error=-32602)
+        rpc(method, fc(origin), False, error=-32602)
+        assert rpc("eth_syncing") == pending
         # An invalid checkpoint on a different choice cannot cancel this target.
         for key in ("safeBlockHash", "finalizedBlockHash"):
             bad = dict(fc(origin), **{key: "0x" + "ab" * 32})
@@ -738,6 +743,12 @@ def amsterdam_genesis():
     return spec
 
 
+def choice_request(method, state, attrs):
+    # Place params before method so duplicate detection cannot depend on key order.
+    return ('{"jsonrpc":"2.0","id":7,"params":[' + state + ',' + attrs +
+            '],"method":"' + method + '"}')
+
+
 def check_attribute_versions(directory):
     from inclusion import attrs, genesis
 
@@ -755,6 +766,13 @@ def check_attribute_versions(directory):
             future = {k: fields.pop(k) for k, v in introduced.items() if v > version}
             for method_version in ((1, 2) if slot == 1 else (version,)):
                 method = f"engine_forkchoiceUpdatedV{method_version}"
+                for bad in (False, 0, "0x", [], list(fields.values())):
+                    rpc(method, state, bad, error=-32602)
+                # A duplicate field inside a valid attributes object is
+                # rejected after processing the head, across FCU versions.
+                repeated = json.dumps(fields).replace('{', '{"timestamp":"0x1",', 1)
+                response = rpc.post(choice_request(method, json.dumps(state), repeated))
+                assert response["error"]["code"] == -38003, response
                 pid = rpc(method, state, fields)["payloadId"]
                 nulls = dict(fields, **dict.fromkeys(future))
                 assert pid and rpc(method, state, nulls)["payloadId"] == pid
@@ -785,14 +803,46 @@ def check_forkchoice_envelope(directory):
         def latest():
             return rpc("eth_getBlockByNumber", "latest", False)["hash"]
 
-        # Invalid forkchoice state must have no effect. Malformed attributes
-        # are examined only after a valid update and cannot roll it back.
+        # An invalid parameter type cannot apply a fork choice or start sync.
+        # Malformed fields inside an object are examined only after a valid
+        # update and cannot roll it back.
+        for update in (method, witness_method):
+            rpc(update, fc("0x" + "ab" * 32), False, None, error=-32602)
+            rpc(update, fc(head, head), [], None, error=-32602)
+            assert latest() == origin and rpc("eth_syncing") is False
+            for tag in ("safe", "finalized"):
+                assert rpc("eth_getBlockByNumber", tag, False) is None
         for key in fc(head):
             bad = fc(head)
             bad[key] = bad[key][2:]
             rpc(method, bad, None, error=-32602)
             assert latest() == origin
         future = dict(attrs, timestamp="0x18", slotNumber="0x2")
+        # Distinguish an ambiguous choice from a duplicate nested inside
+        # the attributes. The former must win when both occur in a request.
+        state = json.dumps(fc(head))
+        ambiguous = state.replace('{', r'{"h\u0065adBlockHash":"' + origin + '",', 1)
+        repeated = json.dumps(future).replace('"withdrawals": [{', '"withdrawals": [{"amount":"0x9",')
+        for update in (method, witness_method):
+            first = choice_request(update, ambiguous, "null")
+            both = choice_request(update, ambiguous, repeated)
+            replies = rpc.post("[" + first + "," + both + "]")
+            assert [r["error"]["code"] for r in replies] == [-32602, -32602], replies
+            assert latest() == origin
+
+        unknown = json.dumps(fc("0x" + "ab" * 32))
+        skip = choice_request(method, unknown, repeated)
+        apply = choice_request(witness_method, state, repeated)
+        current = '{"jsonrpc":"2.0","id":8,"method":"eth_blockNumber","params":[]}'
+        clean = choice_request(method, state, "null")
+        replies = rpc.post("[" + ",".join([skip, apply, current, clean]) + "]")
+        assert replies[0]["result"]["payloadStatus"]["status"] == "SYNCING", replies
+        assert replies[1]["error"]["code"] == -38003, replies
+        assert replies[2]["result"] == block["blockNumber"], replies
+        assert replies[3]["result"]["payloadStatus"]["status"] == "VALID", replies
+        assert latest() == head
+        rpc(method, fc(origin), None)
+        assert latest() == origin
         bad = dict(future, prevRandao=ZERO[2:])
         assert rpc(method, fc("0x" + "ab" * 32), bad)["payloadStatus"]["status"] == "SYNCING"
         assert latest() == origin

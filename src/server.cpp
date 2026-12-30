@@ -229,10 +229,10 @@ bool archive_method(std::string_view method) {
                                                  "debug_getRawBlockAccessList"};
     return std::find(std::begin(reads), std::end(reads), method) != std::end(reads);
 }
-Json dispatch(Node &node, const Json &req, bool repeated = false, bool authenticated_api = true,
-              const ReceiptWait *wait = nullptr, FilterSet *subscriptions = nullptr,
-              bool loopback_admin = false, const Wallet *wallet = nullptr, bool rpc_trace = false,
-              bool archive = false) {
+Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInput::Duplicate::None,
+              bool authenticated_api = true, const ReceiptWait *wait = nullptr,
+              FilterSet *subscriptions = nullptr, bool loopback_admin = false,
+              const Wallet *wallet = nullptr, bool rpc_trace = false, bool archive = false) {
     Json response = {{"jsonrpc", "2.0"}, {"id", nullptr}};
     auto error = [&](int code, const char *msg) {
         response["error"] = {{"code", code}, {"message", msg}};
@@ -264,9 +264,12 @@ Json dispatch(Node &node, const Json &req, bool repeated = false, bool authentic
             method != "erigon_getLogsByHash" && method != "testing_buildBlockV1" &&
             method != "testing_commitBlockV1")
             throw RpcError(-32601, "Method not found");
-        if (repeated && (method.starts_with("engine_newPayload") ||
-                         method.starts_with("engine_executeStatelessPayload")))
+        if (repeated != RpcInput::Duplicate::None &&
+            (method.starts_with("engine_newPayload") ||
+             method.starts_with("engine_executeStatelessPayload")))
             throw RpcError(-32602, "Duplicate payload member");
+        if (repeated == RpcInput::Duplicate::Request && method.starts_with("engine_forkchoiceUpdated"))
+            throw RpcError(-32602, "Duplicate forkchoice member");
         static const Json empty = Json::array();
         auto args = req.find("params");
         const auto &params = args == req.end() ? empty : *args;
@@ -280,7 +283,8 @@ Json dispatch(Node &node, const Json &req, bool repeated = false, bool authentic
         else if (wait && method == "eth_sendRawTransactionSync")
             response["result"] = wait->submit(node, req.at("params"));
         else
-            response["result"] = node.request(method, params);
+            response["result"] =
+                node.request(method, params, repeated == RpcInput::Duplicate::SecondArgument);
     } catch (const RpcError &e) {
         error(e.code, e.what());
         if (!e.data.is_null())

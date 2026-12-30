@@ -943,10 +943,13 @@ void Node::run_builder(std::mutex &lock, std::stop_token stop) {
         }
     }
 }
-Json Node::choose(const Json &params, unsigned version, bool with_witness) {
+Json Node::choose(const Json &params, unsigned version, bool with_witness, bool duplicate_attributes) {
     auto &f = params.at(0);
     const Json empty = nullptr;
     auto &a = params.size() > 1 ? params.at(1) : empty;
+    // The wire parameter is object|null. Only errors inside an attributes
+    // object are deferred until after fork choice (Paris, FCU step 8).
+    require(a.is_null() || a.is_object(), "payloadAttributes must be an object or null");
     const PayloadReader read{true};
     auto head = read.field<Hash>(f.at("headBlockHash"));
     auto safe = read.field<Hash>(f.at("safeBlockHash"));
@@ -1010,6 +1013,8 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness) {
     }
     response["payloadStatus"] = status("VALID", hex_data(head));
     if (!a.is_null()) {
+        if (duplicate_attributes)
+            throw RpcError(-38003, "Invalid payload attributes");
         try {
             response["payloadId"] = build(h, a, version, with_witness);
         } catch (const Json::exception &) {
@@ -1092,7 +1097,7 @@ std::string Node::metrics(const std::string &prefix) {
     out << prefix << "block_seconds_sum " << std::setprecision(9) << block_seconds << '\n';
     return out.str();
 }
-Json Node::request(const std::string &method, const Json &params) {
+Json Node::request(const std::string &method, const Json &params, bool duplicate_attributes) {
     if (polling)
         polling->expire();
     // Testing methods can advance forkchoice. They require an isolated
@@ -1223,9 +1228,9 @@ Json Node::request(const std::string &method, const Json &params) {
     if (auto v = version("engine_newPayloadV", '6'))
         return submit(params, v);
     if (auto v = version("engine_forkchoiceUpdatedWithWitnessV", '4'))
-        return choose(params, v, true);
+        return choose(params, v, true, duplicate_attributes);
     if (auto v = version("engine_forkchoiceUpdatedV", '5')) {
-        auto response = choose(params, v);
+        auto response = choose(params, v, false, duplicate_attributes);
         if (v == 5) {
             auto &s = response.at("payloadStatus");
             s["inclusionListSatisfied"] = nullptr;

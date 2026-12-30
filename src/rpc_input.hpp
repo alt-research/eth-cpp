@@ -1,15 +1,16 @@
 #pragma once
 #include "core.hpp"
-#include <bitset>
+#include <array>
 
 namespace eth {
 // Use the same JSON lexer as ordinary RPC. Record a duplicate when inserting
-// the decoded key, before the DOM would lose that fact. Each batch item has
-// its own bit. No second parse or per-payload copy of the key set is needed.
+// the decoded key, before the DOM would lose that fact. Preserve the location
+// for FCU, where malformed attributes are handled only after a valid choice.
 struct RpcInput final : Json::json_sax_t {
     static constexpr size_t batch_limit = 32;
     Json request;
-    std::bitset<batch_limit> repeated;
+    enum class Duplicate : uint8_t { None, SecondArgument, Request };
+    std::array<Duplicate, batch_limit> repeated{};
 
     explicit RpcInput(const std::string &text, bool authenticated) {
         if (!authenticated)
@@ -55,14 +56,25 @@ struct RpcInput final : Json::json_sax_t {
     bool start_array(size_t) override { return enter(Json::array()); }
     bool end_object() override { return leave(); }
     bool end_array() override { return leave(); }
+    bool inside_second_argument() const {
+        // The current object may be nested, e.g. a withdrawal. While
+        // reading it the active argument is the last element of params.
+        const size_t root = request.is_array() ? 1 : 0;
+        if (parents.size() < root + 3)
+            return false;
+        auto &item = *parents[root];
+        auto params = item.find("params");
+        return params != item.end() && &*params == parents[root + 1] && params->is_array() &&
+               params->size() == 2;
+    }
     bool key(string_t &name) override {
         auto &fields = parents.back()->get_ref<Json::object_t &>();
         auto [it, inserted] = fields.try_emplace(std::move(name));
         member = &it->second;
         if (!inserted) {
             const auto i = request.is_array() ? request.size() - 1 : 0;
-            if (i < batch_limit)
-                repeated.set(i);
+            if (i < batch_limit && repeated[i] != Duplicate::Request)
+                repeated[i] = inside_second_argument() ? Duplicate::SecondArgument : Duplicate::Request;
         }
         return true;
     }
