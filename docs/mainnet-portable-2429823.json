@@ -1,0 +1,41 @@
+{
+  "dateUTC": "2026-12-30",
+  "source": "94dccdfa040b42261c4926841fccf5de67fad9e5",
+  "exporterSHA256": "2796f4772111dc5dfbe564ff705b19dd56b3c354114a816e40e7467c724b03b5",
+  "prior": "mainnet-audit-2429823.json",
+  "priorSHA256": "91377080fa35034c851cd61670f5d1b252cbb74954e2f0411122a818288b4aba",
+  "checkpoint": {
+    "accountNodes": 14191514,
+    "accounts": 10611744,
+    "checkpointId": "0xc1af89ff561ecc12d30c929cca1dc713f7e698093edc241efc7b56614e9a75ed",
+    "codeReferences": 119779,
+    "databaseBytes": 3371126784,
+    "hash": "0x9f9a50d79e3a4f65ee6fbf9f878fa12b53567f2b6ab1bfba7594c9b18a8d042c",
+    "number": 2429823,
+    "objectBytes": 1953023187,
+    "stateRoot": "0x2bcf3b0cedac104eaf26e7eb260ac49b552b2fb74ad773e6ab123f065e9fdfca",
+    "storageNodes": 2486523,
+    "storageSlots": 1813220,
+    "totalDifficulty": "0x4005fac021bfcbe84"
+  },
+  "databaseSHA256": "2f381f76faa16d2c47559f7c0dcfa2a63fe67fc08be57be5a0483f21aa0bc98b",
+  "reopened": {
+    "checkpointId": "0xc1af89ff561ecc12d30c929cca1dc713f7e698093edc241efc7b56614e9a75ed",
+    "checkpointNumber": 2429823,
+    "hash": "0x9f9a50d79e3a4f65ee6fbf9f878fa12b53567f2b6ab1bfba7594c9b18a8d042c",
+    "number": 2429823,
+    "stateRoot": "0x2bcf3b0cedac104eaf26e7eb260ac49b552b2fb74ad773e6ab123f065e9fdfca",
+    "totalDifficulty": "0x4005fac021bfcbe84"
+  },
+  "reopenedStateAudit": {
+    "accountNodes": 14191514,
+    "accounts": 10611744,
+    "codeReferences": 119779,
+    "hash": "0x9f9a50d79e3a4f65ee6fbf9f878fa12b53567f2b6ab1bfba7594c9b18a8d042c",
+    "number": 2429823,
+    "objectBytes": 1953023187,
+    "stateRoot": "0x2bcf3b0cedac104eaf26e7eb260ac49b552b2fb74ad773e6ab123f065e9fdfca",
+    "storageNodes": 2486523,
+    "storageSlots": 1813220
+  }
+}

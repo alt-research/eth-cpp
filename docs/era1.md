@@ -313,6 +313,15 @@ of those blocks from the pinned Era1 archive produced the same SHA-256
 digest as the stored blocks. This brings the totals since genesis to
 11,290,229 transactions and 199,895 ommers.
 
+We exported a [portable checkpoint](mainnet-portable-2429823.json)
+at that height to a separate Linux tmpfs. We reopened it with the
+new checkpoint ID, checked the tip against the prior audit and walked
+the state trie again. Both walks counted 10,611,744 accounts,
+1,813,220 storage slots and 119,779 code references. The 3,371,126,784-byte
+database contains the state at 2,429,823. The original database remains
+on persistent storage. The portable copy is volatile and requires a
+new export if the VM restarts.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
