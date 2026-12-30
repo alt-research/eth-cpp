@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import platform
 import socket
+import signal
 import statistics
 import subprocess
 import tempfile
@@ -78,8 +79,31 @@ def ports():
         return [s.getsockname()[1] for s in sockets]
 
 
+def stop_with_usage(proc, usage, timeout=15):
+    """Reap just this child. No Popen.wait/poll between signalling it and wait4."""
+    os.kill(proc.pid, signal.SIGTERM)
+    deadline = time.monotonic() + timeout
+    while True:
+        pid, status, stats = os.wait4(proc.pid, os.WNOHANG)
+        if pid == proc.pid:
+            # wait4 has reaped the process on Popen's behalf.
+            proc.returncode = os.waitstatus_to_exitcode(status)
+            if proc.returncode not in (0, -signal.SIGTERM):
+                raise subprocess.CalledProcessError(proc.returncode, proc.args)
+            usage.update(exit_code=proc.returncode, user_s=stats.ru_utime,
+                         system_s=stats.ru_stime, cpu_s=stats.ru_utime + stats.ru_stime,
+                         peak_rss_bytes=stats.ru_maxrss)
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            proc.kill()
+            proc.wait()
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+        time.sleep(min(.01, remaining))
+
+
 @contextmanager
-def launch(executable, name, root, genesis, pin, geth_cache):
+def launch(executable, name, root, genesis, pin, geth_cache, *, usage=None):
     work = root / name
     work.mkdir()
     auth, public = ports()
@@ -125,7 +149,9 @@ def launch(executable, name, root, genesis, pin, geth_cache):
     finally:
         engine.conn.close()
         api.conn.close()
-        if proc.poll() is None:
+        if usage is not None and proc.returncode is None:
+            stop_with_usage(proc, usage)
+        elif proc.poll() is None:
             proc.terminate()
             try:
                 proc.wait(timeout=15)

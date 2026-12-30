@@ -56,3 +56,36 @@ python3 tools/geth_engine_bench.py --cpp build-portable/eth-cpp \
   --geth /path/to/geth --source .cache/refs/go-ethereum \
   --geth-cache 64 --proposals 64 --rounds 12 > results.json
 ```
+
+## Server process measurements
+
+A separate [12-pair run](geth-engine-usage-a824b7a.json) used the same
+binaries, commands, fixture and checks. We added `--process-usage` to
+the command above. The executable and proposal envelope digests matched
+the latency run. After each server exited, macOS `wait4` returned the
+user and system CPU time and peak resident set size (RSS) for its PID.
+The values below are medians across the 12 measured processes per client.
+
+| Server process | C++ | Geth |
+| --- | ---: | ---: |
+| User CPU seconds | 0.186 | 4.047 |
+| System CPU seconds | 0.220 | 0.125 |
+| Total CPU seconds | 0.405 | 4.175 |
+| Peak RSS in MiB | 76.00 | 235.23 |
+| Exit status in all 12 runs | Terminated by SIGTERM | 0 |
+
+**The shutdown work differed.** The launcher sent SIGTERM to both
+servers. Geth handled the signal and completed its shutdown. SIGTERM
+ended the C++ process directly. Geth's totals therefore include graceful
+cleanup with no equivalent C++ cleanup. The two CPU totals cannot
+establish a ranking of execution efficiency. Peak RSS is the maximum
+resident size during this short run with Geth's 64 MiB cache setting.
+It does not predict memory use during sustained operation.
+
+The accounting window spans server startup through exit, including
+background work, API checks, the 1,328 timed requests and 128 additional
+proposal validations per process. Those validations replayed each
+client's 64 proposals on both servers outside the request timers. The
+Python driver and the separate `geth init` process are excluded. C++
+initializes its database inside the measured server. The runner keeps
+the 15-second shutdown deadline and discards a run on timeout.
