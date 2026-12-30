@@ -48,40 +48,6 @@ Json changes(View &row, Change kind) {
     return out;
 }
 
-// Both BAL getters take BlockNumberOrTagOrHash. Validate the entire
-// EIP-1898 object before resolving its hash, including on a storage miss.
-// Return false for well-formed queries which cannot name a stored block.
-bool check_bal_selector(const Json &block) {
-    const bool object = block.is_object();
-    const bool hash_field = object && block.contains("blockHash");
-    if (object) {
-        if (block.contains("requireCanonical"))
-            require(hash_field && block.size() == 2 && block.at("requireCanonical").is_boolean(),
-                    "expected blockHash and boolean requireCanonical");
-        else
-            require(block.size() == 1 && (hash_field || block.contains("blockNumber")),
-                    "expected one of blockNumber or blockHash");
-    }
-
-    const auto &value = object ? block.at(hash_field ? "blockHash" : "blockNumber") : block;
-    require(value.is_string(), "expected block number, tag or hash");
-    const auto &s = str(value);
-    if (!object && !s.starts_with("0x"))
-        return s != "pending"; // resolve_tag checks the other named tags.
-
-    require(s.starts_with("0x") && s.size() > 2 &&
-                s.find_first_not_of("0123456789abcdef", 2) == std::string::npos,
-            "expected lowercase hex block number or hash");
-    if (hash_field || (!object && s.size() == 66)) {
-        require(s.size() == 66, "expected 32-byte block hash");
-        return true;
-    }
-    require(s.size() == 3 || s[2] != '0', "leading zero in block number");
-    // The API uses uint without a bit limit. An out-of-range height is
-    // unknown. Never truncate it to an existing block number.
-    return s.size() <= 18;
-}
-
 // EIP-7928 uses minimal RLP integers for storage keys and values. The
 // execution API returns both as 32-byte DATA, unlike balances and nonces.
 Json decoded_access_list(View data) {
@@ -133,7 +99,7 @@ uint256 fee_cap(uint256 base, uint256 tip = {}) {
 
 Json Node::block_access_list(const Json &params, bool raw) {
     require(params.size() == 1, "expected one block");
-    auto id = check_bal_selector(params[0]) ? resolve_tag(params[0]) : Hash{};
+    auto id = params[0] == "pending" ? Hash{} : resolve_tag(params[0]);
     if (!db.has(id)) {
         if (raw)
             throw RpcError(-32001, "Resource not found");

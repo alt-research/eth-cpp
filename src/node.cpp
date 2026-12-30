@@ -168,23 +168,41 @@ Hash Node::resolve_tag(const Json &j) {
     }
     if (j == "earliest")
         return db.canonical(0);
-    if (j.is_object() && j.contains("blockNumber")) {
-        require(j.size() == 1, "ambiguous block number");
-        auto n = u64(j.at("blockNumber"));
-        return n <= INT64_MAX ? db.canonical(n) : Hash{};
+    // Validate the entire EIP-1898 selector before looking up a block.
+    // An unknown hash cannot hide a malformed requireCanonical flag.
+    const bool object = j.is_object();
+    const bool by_hash = object && j.contains("blockHash");
+    if (object) {
+        if (j.contains("requireCanonical"))
+            require(by_hash && j.size() == 2 && j.at("requireCanonical").is_boolean(),
+                    "expected blockHash and boolean requireCanonical");
+        else
+            require(j.size() == 1 && (by_hash || j.contains("blockNumber")),
+                    "expected one of blockNumber or blockHash");
     }
-    if (j.is_object() && j.contains("blockHash")) {
-        auto hash = field<Hash>(j.at("blockHash"));
-        if (!db.has(hash))
-            return {};
-        if (j.value("requireCanonical", false) && db.canonical(db.header(hash).number) != hash)
-            throw RpcError(-32000, "noncanonical block");
+    const auto &value = object ? j.at(by_hash ? "blockHash" : "blockNumber") : j;
+    require(value.is_string(), "expected block number, tag or hash");
+    const auto &hex = str(value);
+    require(hex.starts_with("0x") && hex.size() > 2 &&
+                hex.find_first_not_of("0123456789abcdef", 2) == std::string::npos,
+            "expected lowercase hex block number or hash");
+    if (by_hash || (!object && hex.size() == 66)) {
+        require(hex.size() == 66, "expected 32-byte block hash");
+        auto hash = field<Hash>(value);
+        if (by_hash) {
+            if (!db.has(hash))
+                return {};
+            if (j.value("requireCanonical", false) && db.canonical(db.header(hash).number) != hash)
+                throw RpcError(-32000, "noncanonical block");
+        }
         return hash;
     }
-    require(j.is_string() && str(j).starts_with("0x"), "expected hex block number or hash");
-    if (str(j).size() == 66)
-        return field<Hash>(j);
-    auto n = u64(j);
+    require(hex.size() == 3 || hex[2] != '0', "leading zero in block number");
+    // uint in the schema has no bit limit. An oversized height is
+    // unknown. Never truncate it to an existing block number.
+    if (hex.size() > 18)
+        return {};
+    auto n = u64(value);
     return n <= INT64_MAX ? db.canonical(n) : Hash{};
 }
 static unsigned payload_arguments(const Json &params, unsigned version, const Chain &chain,

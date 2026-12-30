@@ -285,6 +285,23 @@ or a malformed key returns `-32602`. Exceeding the slot limit returns
 `-32005`. For [`eth_getProof`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L165-L180),
 the limit error is `-32602`.
 
+## Selecting a state by number or hash
+
+State reads, simulations, block receipts and access lists share the
+[execution API block selector](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/block.yaml#L246-L276).
+For an EIP-1898 object pass either `{"blockNumber":"0x1"}` or
+`{"blockHash":"…","requireCanonical":true}` with a full 32-byte hash.
+The optional flag defaults to false and only applies to a hash.
+Use a minimal lowercase hex quantity for the block number. Pass
+`latest`, `safe`, `finalized`, `earliest` or `pending` as a string
+outside the object.
+
+Malformed selectors return `-32602` even for unknown hashes. A
+well-formed hash can select a retained side branch. An explicit
+canonicality requirement on that branch returns `-32000`. Unknown
+state yields `-32001`. A missing block yields `null` for
+`eth_getBlockReceipts` and `eth_getBlockAccessList`.
+
 ## Account and transaction lookups
 
 These read-only [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs) work on the Engine, application and mainnet archive listeners.

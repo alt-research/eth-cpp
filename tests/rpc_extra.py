@@ -562,6 +562,7 @@ def overrides(directory):
     genesis["config"].update(pragueTime=12)
     with start(directory, genesis=genesis) as rpc:
         head = rpc("eth_getBlockByNumber", "latest", False)
+        state_selectors(rpc, head["hash"])
         tag = dict(blockHash=head["hash"], requireCanonical=True)
         reader = "0x" + "09" * 20
         call = {"from": SENDER, "to": reader}
@@ -781,17 +782,44 @@ def check(directory):
         rpc("eth_getFilterChanges", heads, error=-32000)
 
 
-def check_bal_selectors(rpc, origin, block, rows):
+def invalid_selectors(origin):
     # execution-apis BlockNumberOrTagOrHash and Geth's
     # TestBlockNumberOrHash_UnmarshalJSON reject padded quantities.
-    invalid = ["0x", "0x00", "0x01", "0xA", "invalidtag", 0, True, None, [], {},
-               {"blockNumber": 0}, {"blockNumber": "0"}, {"blockNumber": "0x00"},
-               {"blockNumber": "0x0", "requireCanonical": False},
-               {"blockHash": origin, "blockNumber": "0x0"}, {"blockHash": origin, "extra": 0},
-               {"blockHash": origin[2:]}, {"blockHash": "0x" + "AA" * 32},
-               {"blockHash": origin, "requireCanonical": False, "extra": 0},
-               {"blockHash": ZERO, "requireCanonical": "false"},
-               {"blockHash": ZERO, "requireCanonical": 0}, {"blockHash": ZERO, "requireCanonical": None}]
+    return ["0x", "0x00", "0x01", "0xA", "invalidtag", 0, True, None, [], {},
+            {"blockNumber": 0}, {"blockNumber": "0"}, {"blockNumber": "latest"}, {"blockNumber": "0x00"},
+            {"blockNumber": "0x0", "requireCanonical": False},
+            {"blockHash": origin, "blockNumber": "0x0"}, {"blockHash": origin, "extra": 0},
+            {"blockHash": origin[2:]}, {"blockHash": "0x1"}, {"blockHash": "0x" + "AA" * 32},
+            {"blockHash": origin, "requireCanonical": False, "extra": 0},
+            {"blockHash": ZERO, "requireCanonical": "false"},
+            {"blockHash": ZERO, "requireCanonical": 0}, {"blockHash": ZERO, "requireCanonical": None}]
+
+
+def state_selectors(rpc, origin):
+    # Exercise the same selector across direct reads, proof construction,
+    # call simulation and receipt lookup. Malformed input wins over a miss.
+    methods = [("eth_getBalance", [SENDER]), ("eth_getCode", [TO]),
+               ("eth_getTransactionCount", [SENDER]), ("eth_getStorageAt", [TO, "0x0"]),
+               ("eth_getStorageValues", [{TO: [ZERO]}]), ("eth_getProof", [TO, []]),
+               ("eth_call", [{"to": TO}]), ("eth_getBlockReceipts", [])]
+    for name, args in methods:
+        expected = rpc(name, *args, "latest")
+        for tag in (origin, {"blockHash": origin, "requireCanonical": True}, {"blockNumber": "0x0"}):
+            assert rpc(name, *args, tag) == expected
+        for tag in invalid_selectors(origin):
+            if name == "eth_call" and tag is None:  # Positional placeholder for overrides.
+                continue
+            rpc(name, *args, tag, error=-32602)
+        for tag in ({"blockNumber": "0x10000000000000000"}, {"blockHash": ZERO}):
+            if name == "eth_getBlockReceipts":
+                assert rpc(name, *args, tag) is None
+            else:
+                rpc(name, *args, tag, error=-32001)
+    print("EIP-1898 selectors, unknown blocks and invalid params matched across state RPCs")
+
+
+def check_bal_selectors(rpc, origin, block, rows):
+    invalid = invalid_selectors(origin)
     methods = [("eth_getBlockAccessList", [], rows),
                ("debug_getRawBlockAccessList", "0xc0", block["blockAccessList"])]
     side = dict(blockHash=block["blockHash"])
