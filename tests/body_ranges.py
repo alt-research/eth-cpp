@@ -62,7 +62,7 @@ def check(folder, client, genesis, blocks, version, mode):
         return integer(low) + integer(high) + encode(data(hashes[min(HEIGHT, high) - 1]))
 
     ranges = [(SPLIT + 1, HEIGHT), (0, SPLIT)]
-    if mode in ("fault", "rewind", "partial", "sparse", "holes"):
+    if mode in ("fault", "rewind", "partial", "sparse", "holes", "tails"):
         ranges = [(0, HEIGHT), (0, HEIGHT)]
     elif mode == "revisit":
         ranges = [(0, HEIGHT)] * 3
@@ -149,7 +149,7 @@ def check(folder, client, genesis, blocks, version, mode):
                         # A short response also changes the destination
                         # of the unserved suffix within this batch.
                         send(peer, 17, group(status(0, 17 if mode == "partial" else 128)))
-                elif mode not in ("fault", "sparse", "holes", "revisit"):
+                elif mode not in ("fault", "sparse", "holes", "revisit", "tails"):
                     assert all((n > SPLIT) == (i == 0) for n in want), (version, mode, i, want)
                 counts[i].append(len(want))
                 if mode == "fault" and i == 0:
@@ -177,6 +177,20 @@ def check(folder, client, genesis, blocks, version, mode):
                     # Two gaps, one consecutive. Neither can be filled by
                     # guessing a body from its position in the reply.
                     want = [n for n in want if n not in (2, 5, 6)]
+                elif mode == "tails":
+                    # Both providers return a prefix followed by an empty
+                    # reply for its last hash. Each holds the other's tail.
+                    if want == [128 * (i + 1)]:
+                        want = []
+                    elif len(want) == 1:
+                        assert len(received) >= HEIGHT - 2
+                        assert call("eth_blockNumber") == "0x0"
+                        repairs.append((i, want[0]))
+                    elif want[0] == 257:
+                        assert i == 0 and want == list(range(257, HEIGHT + 1))
+                    else:
+                        assert want == list(range(128 * i + 1, 128 * (i + 1) + 1))
+                        want = want[:-1]
                 elif mode == "revisit":
                     if len(want) > 1:
                         start = 128 * i + 1
@@ -206,6 +220,9 @@ def check(folder, client, genesis, blocks, version, mode):
             assert counts == [[128, 125, 14, 1], [128, 127, 126, 1]], counts
         if mode == "holes":
             assert counts == [[128, 14], [128, 1, 2]], counts
+        if mode == "tails":
+            assert repairs == [(1, 128), (0, 256)], repairs
+            assert counts == [[128, 1, 14, 1], [128, 1, 1]], counts
         if mode == "revisit":
             assert repairs == [(1, 2), (2, 2), (2, 5), (1, 5)], repairs
             assert counts == [[128], [128, 1, 1], [14, 1, 1]], counts
@@ -214,6 +231,8 @@ def check(folder, client, genesis, blocks, version, mode):
         assert call("eth_getBlockByNumber", "latest", False)["hash"] == hashes[HEIGHT]
         assert call("debug_getBadBlocks") == [] and call("eth_syncing") is False
         gaps = (3, 5, 6, 130) if mode in ("sparse", "holes", "revisit") else ()
+        if mode == "tails":
+            gaps = (128, 256, 257)
         for n in (1, 2, *gaps, SPLIT, SPLIT + 1, HEIGHT):
             _, payload, _ = take(bodies[n])
             assert data(call("debug_getRawBlock", hex(n))) == group(headers[n], payload)
@@ -483,7 +502,7 @@ if __name__ == "__main__":
         for version, mode in ((69, "static"), (70, "short"), (71, "lag"), (72, "update"),
                               (72, "bridge"), (72, "limit"), (72, "fault"), (72, "rewind"),
                               (72, "older"), (72, "partial"), (72, "fragmented"),
-                              (71, "sparse"), (72, "holes"), (72, "revisit")):
+                              (70, "tails"), (71, "sparse"), (72, "holes"), (72, "revisit")):
             check(root / mode, client, spec, blocks, version, mode)
         prepare_fallback(root / "fallback", client, blocks)
         for mode in ("tip", "older", "moving", "bad-body", "gap", "malformed", "solo", "lag", "full",

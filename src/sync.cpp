@@ -519,11 +519,11 @@ struct Download {
                     empty = true;
                     repair->miss(i, active);
                 }
-                // Geth stops at the first unavailable hash. An empty
-                // response says nothing about the rest of this range.
-                // Allow one fresh suffix request per scheduled provider.
-                // Keep the hole uncached for the next provider.
-                if (data.empty() && deferred && !*deferred && i + 1 < path.size()) {
+                // Geth stops at the first unavailable hash. A live session
+                // missing even the last body of its batch can still serve
+                // another batch or repair a different provider's gap.
+                // A dedicated archive dial only needs the suffix retry.
+                if (data.empty() && deferred && !*deferred && (active || i + 1 < path.size())) {
                     *deferred = true;
                     ++i;
                     return;

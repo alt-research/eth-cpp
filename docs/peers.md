@@ -85,6 +85,13 @@ body. After making progress, the downloader can revisit up to four such
 sessions across the whole window. It requires every body before beginning
 execution.
 
+An empty reply for the **last hash** in a batch also keeps the live
+session eligible for other requests. In the [ETH/70 regression](../tests/body_ranges.py),
+one peer lacks block 128 and the other lacks block 256. Each supplies the
+other's missing body, and the first peer also serves blocks 257–270.
+The test checks both request sequences and confirms that the canonical
+head stays at genesis during repair.
+
 Run the deterministic ETH/69–72 tests and the two Geth seed orders with the pinned checkout and cached Go modules.
 
 ```sh
