@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [99888f3](https://github.com/jiayaoqijia/eth-cpp/commit/99888f35899b74e0a03ba9ac57ea68c585d67fb7). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [b0a747a](https://github.com/jiayaoqijia/eth-cpp/commit/b0a747a2ffe9e6116f638364dd0760484ee786cc). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -17,6 +17,25 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 | Sync | 18 | 27 |
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
+
+The [Linux test record](linux-b0a747a.json) identifies the four binaries,
+the revised sibling-frame gas test at `402eb9e` and the log digests.
+Each release build also passed 432,746 overlapping strict Engine RPC
+reruns, 470 execution-apis requests, 26 Nimbus traces, 600 Geth witnesses
+in each direction and 600 proposal witnesses. Both passed all 24 peer
+archive orderings, including restart and range recovery checks. The
+[Besu comparisons](upstream-vectors.md#matching-besus-builder-gas-limit)
+still failed on both builds. They matched 45/81 literal responses,
+58/81 with payload IDs bound and 69/81 with the 60M target also set.
+
+All four builds passed 24/24 CTest targets. The portable build also
+passed history and checkpoint sync tests. The native sanitizer build
+used ASan and UBSan. At `d25d972` the sanitizer run hit the five-second
+deadline before detecting a Bogota trace exceeding 100,000 steps.
+After [deferring JSON construction](performance.md#shared-peer-downloads-and-parity-traces)
+the same test returned the expected step-limit error. Both limits remain
+in effect. The release and strict case totals above cover the two
+CPU-tuned release binaries only.
 
 Both Linux builds at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 24 CTest targets with two tests in parallel. The [results file](conformance.json) records the executable digests under `linuxBackendRetest`.
 

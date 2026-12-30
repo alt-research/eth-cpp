@@ -1,0 +1,192 @@
+{
+  "dateUTC": "2026-12-30",
+  "source": "b0a747a2ffe9e6116f638364dd0760484ee786cc",
+  "bogotaTracingTest": "402eb9e7fc9deced841d52292d530030392eb672",
+  "platform": "Linux x86-64",
+  "pins": {
+    "ethereum/execution-apis": "074c220c6a19b89f5c75642c23a44e036c35a60c",
+    "ethereum/go-ethereum": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+    "besu-eth/besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+    "NethermindEth/nethermind": "c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878",
+    "status-im/nimbus-eth1": "3aff763823ae669b5f832daabe73abe4c985f773"
+  },
+  "fixtureHead": "0x52bccfc9c4d4874b1898c0fbd0ae3b598a0edc7b94d9b796857dbbe1093c32e0",
+  "sortedCaseNamesSHA256": "55c95c2bcd1b8a7d4b3830579114125d7c1c22d04491cbe14ca82efa1782f33a",
+  "testFilesSHA256": {
+    "api.tar": "73b202d3043febc2ed0b3eafde86d21b2d8719767c272b1288ada5bc294d2498",
+    "check": "24abc31d599f254f7b73f6461383df96e6b54083973968025578c2bc8c2b1e25",
+    "refs-openrpc.json": "eea1c4ace5dfdaaa7112a7ee6af825b80be0db17c7813d96db8f721df2cb577f",
+    "rlpx": "97e69d1d0f98e1c9e40e4d8cf1fdb9cb2bc387b89c3f186c30684dfc42451b03",
+    "bogota_tracing.py": "5228fb099b9a4a34d9f3bf34a164f2583037a9c72f9b13c39ed77f13c5714551"
+  },
+  "releaseCache": {
+    "hits": 211,
+    "misses": 158
+  },
+  "builds": {
+    "native": {
+      "NATIVE": true,
+      "BOGOTA": false,
+      "clientSHA256": "c733e4fcc56b79dca6668b9de6e14bb5ae4462ee5952df2c71176ad5acfc9d34",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "f00bece8b70879ee372dbc6d1f4096257f69aa2d324f6fc67b30745cb554f03d",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "56ffd071f525f49dc978d52f77b286af416496cf3230e3aca947d6adacf78583",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "7196c6800540795b9db681f3538b5c7a15d1714e80b43c05e3e2d7f7280dd15b",
+        "witness": "3e83e6d53725f0a3654448fae5f23c95cfff2dda0e859366777e0fe2f232e8b6",
+        "literal": "62dd07b3555b3fd6afe122bc37e5d2796019ace27b38308da82df7db7ab44d55",
+        "bound": "55a9d72e76cc1e1e0c97a72e585e53c19fda821ad5246d29cb7385f1b1f6921c",
+        "target": "51e895fbc38eab3bf3fa612c6c8626aaf586145cf056a1f5d81c4270071917f7",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 45,
+          "failed": 36,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 58,
+          "failed": 23,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 69,
+          "failed": 12,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      }
+    },
+    "levm": {
+      "NATIVE": true,
+      "BOGOTA": true,
+      "clientSHA256": "5c148577e9a18c715b807c5dba062f6d97a9523ec47d9b0cd80784437a978222",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "6b2f2f1e0587de9e014aadc3a12ffab8f65a0d461865645d0bfad71ba39e5e8d",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "56ffd071f525f49dc978d52f77b286af416496cf3230e3aca947d6adacf78583",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "b68a1d76863fa1a87a2f0ee77df7c512b6dd880cfd4fb32ca49c5fb769d6bf3d",
+        "witness": "010487eab75c6e866c639ede7adbf620ea7301638022589c3e477cecf0239d00",
+        "literal": "62dd07b3555b3fd6afe122bc37e5d2796019ace27b38308da82df7db7ab44d55",
+        "bound": "55a9d72e76cc1e1e0c97a72e585e53c19fda821ad5246d29cb7385f1b1f6921c",
+        "target": "51e895fbc38eab3bf3fa612c6c8626aaf586145cf056a1f5d81c4270071917f7",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 45,
+          "failed": 36,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 58,
+          "failed": 23,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 69,
+          "failed": 12,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      }
+    },
+    "portable": {
+      "NATIVE": false,
+      "BOGOTA": false,
+      "clientSHA256": "09d4e036881fdabc64afcc9b2235821f918122e8e900e11c3757da6f5d2fd703",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "22f4a671771c75001b85d02fad3a782db0c3e610c4f7fba05d2e37f37371353a",
+        "history": "92587ed34c51aaefcfe5db970055a6c760d5e0accf53cc61661c28943acf2a7a",
+        "sync": "aa3980342c8b3059fe2cee951dd3df1910b7c8ce89f69ba0810bb9470538ea11"
+      }
+    },
+    "asanUbsan": {
+      "NATIVE": true,
+      "BOGOTA": false,
+      "clientSHA256": "d9e8ddef3fa79e8a8b4f42feea88675e618df42f928ada74bc14dd90a96b9a3c",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "ad7bde16584018d28aba56f8317f01dad95aeca6543e4a1aaebd1328e0ecb165"
+      }
+    }
+  },
+  "besuTargetMismatches": [
+    "06_update_forkchoice_invalid_payload_attributes.json .error.data missing",
+    "05_shanghai_prepare_payload_invalid_null_withdrawals.json .error.data missing",
+    "11_cancun_tx_count.json .result.maxSize got 4096 expected -1",
+    "00_get_genesis_block_info.json .error extra leading zero in quantity",
+    "08_prague_invalid_null_deposit_request_execute_payload.json .error.data missing",
+    "01_get_genesis_block_info.json .error extra leading zero in quantity",
+    "03_prague_send_raw_blob-v1.json .error.code got -32602 expected -32603 expected list",
+    "08_prague_getPayloadV5.json .error.data missing",
+    "10_osaka_getPayloadV4.json .error.data missing",
+    "15_osaka_getBlobsV1.json .error.data missing",
+    "25_osaka_forkchoiceUpdatedV4_with_attributes.json .error.data missing",
+    "26_osaka_getPayloadV6.json .error.data missing"
+  ]
+}
