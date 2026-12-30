@@ -226,6 +226,38 @@ passed. The range digest matched the [earlier independent archive
 scans](conformance.json) on Linux and macOS,
 `0xdbccee21c94d4493855ffdea07c08feb751e37bf4e35bc729c837961752256c6`.
 
+## Audit all state at one height
+
+Stop the writer and use a decimal block number, `0` for genesis or
+`latest` for the archive tip.
+
+```sh
+build/eth-cpp history --genesis .cache/history/genesis.json --data .cache/history/db \
+    --audit-state latest
+```
+
+The command opens a read-only snapshot and checks the selected header
+and its links to adjacent canonical blocks. Starting at the header's
+state root, the [walker](../src/state_walk.hpp) follows every account,
+storage trie and nonempty code reference. It recomputes the Keccak hash
+of each fetched object before using it. Embedded children are part of
+their parent's authenticated bytes. A missing or damaged object stops
+the scan with a nonzero exit and no success record.
+
+The JSON result identifies the block and state root. `accounts` and
+`storageSlots` count leaves, including embedded leaves. `accountNodes`,
+`storageNodes` and `codeReferences` count hashed objects read in each
+role. `objectBytes` sums the lengths of those reads. Shared objects count
+once per reference. This lets the walker release a subtree when it finishes
+and keep memory proportional to traversal depth. Large states can require
+many random reads.
+
+This checks the availability of the selected block's execution state.
+Use the range audit for chain history and replay for state transitions.
+The scope is similar to [Geth's state verification](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/cmd/geth/snapshot.go#L260-L302).
+The C++ check visits objects reachable from the selected root and leaves
+unreferenced rows and secondary indexes alone.
+
 ## Continue through the Merge
 
 Use `--ere-manifest FILE` to switch to locally stored ERE files starting

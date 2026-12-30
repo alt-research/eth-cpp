@@ -34,6 +34,8 @@ template <class Visit> void walk_state(View ref, Role role, size_t depth, Visit 
         walk_state(node.tail, role, depth + node.path.size(), visit);
     else {
         require(depth + node.path.size() == 64, "invalid leaf depth");
+        if constexpr (requires { visit.leaf(role); })
+            visit.leaf(role);
         if (role != Role::State)
             return;
         auto fields = single_list(take(node.tail).payload);

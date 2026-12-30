@@ -231,10 +231,56 @@ def test(client, work, legacy=False):
     audit('--chain', segment, error='usage')
     audit('--commit-interval', '1', error='requires --chain')
     run(rows[0], 'audit bounds require --audit', extra=('--through', '1'))
+
+    def audit_state(height, *args, error=None):
+        cmd = [client, 'history', '--genesis', genesis, '--data', work / 'db',
+               '--audit-state', height, *args]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        if error:
+            assert res.returncode and not res.stdout and error in res.stderr, res
+            return
+        assert res.returncode == 0, res.stderr
+        return json.loads(res.stdout)
+
+    allocation = audit_state('0')
+    assert allocation['number'] == 0 and allocation['hash'] == '0x' + table[b'n0'].hex()
+    assert allocation['accounts'] == len(spec['alloc']) == 8893
+    assert allocation['storageSlots'] == allocation['storageNodes'] == allocation['codeReferences'] == 0
+    assert allocation['accountNodes'] == 12356 and allocation['objectBytes'] == 1483023
+    assert audit_state('23')['hash'] == '0x' + table[b'n23'].hex()
+    tip = audit_state('latest')
+    assert tip == audit_state('130')
+    assert all(tip[k] == summary[k] for k in ('number', 'hash', 'stateRoot'))
+    assert tip['accounts'] > allocation['accounts']
+    for bad_height in ('-1', '-0', '0x1', '1.5', '', '9223372036854775808'):
+        audit_state(bad_height, error='invalid state audit height')
+    audit_state('131', error='state audit height beyond archive')
+    audit_state('0', '--audit-state', 'latest', error='duplicate')
+    audit_state('0', '--audit', error='usage')
+    audit_state('0', '--status', error='usage')
+    audit_state('0', '--chain', segment, error='usage')
+    audit_state('0', '--through', '1', error='audit bounds require')
+
     # Detect internal damage away from both ends of a database whose
     # genesis and durable head still pass --status. Restore every test row.
     with closing(sqlite3.connect(database)) as db:
         assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == expected
+        # The first hashed child of the full branch under the tip is never
+        # read by --status or the block audit's root-only check.
+        root = table[b's' + bytes.fromhex(tip['stateRoot'][2:])]
+        assert root.startswith(b'\xf9\x02\x11\xa0')
+        child = b's' + root[4:36]
+        assert db.execute('UPDATE kv SET v=? WHERE k=?', (b'\xc0', child)).rowcount == 1
+        db.commit()
+        assert json.loads(subprocess.check_output(status)) == summary
+        assert audit('--from', '130')['hash'] == tip['hash']
+        audit_state('latest', error='corrupt state object 0x' + child[1:].hex())
+        db.execute('DELETE FROM kv WHERE k=?', (child,))
+        db.commit()
+        audit_state('130', error='cannot read state object 0x' + child[1:].hex())
+        db.execute('INSERT INTO kv(k,v) VALUES(?,?)', (child, table[child]))
+        db.commit()
+        assert audit_state('latest') == tip
         mid = table[b'n23']
         for key, value, error in [
             (b'n23', table[b'n22'], 'inconsistent canonical block'),

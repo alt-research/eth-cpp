@@ -173,6 +173,54 @@ void verify_stored_roots(const Block &b, View encoded_receipts) {
 }
 
 namespace {
+// Keep only the current traversal path alive. Store::get normally retains
+// every verified object, which is too costly for a full mainnet state walk.
+struct StateAudit {
+    Store state;
+    uint64_t accounts = 0, slots = 0, account_nodes = 0, storage_nodes = 0, codes = 0, bytes_read = 0;
+
+    void leaf(mpt::Role role) { ++(role == mpt::Role::State ? accounts : slots); }
+
+    std::optional<View> operator()(const Hash &id, mpt::Role role, bytes &owned) {
+        try {
+            owned = state.load(id);
+        } catch (const Missing &e) {
+            throw Missing("cannot read state object " + hex_data(id) + ": " + e.what());
+        }
+        if (digest(owned) != id)
+            throw Missing("corrupt state object " + hex_data(id));
+        bytes_read += owned.size();
+        if (role == mpt::Role::Code)
+            ++codes;
+        else
+            ++(role == mpt::Role::State ? account_nodes : storage_nodes);
+        return View{owned};
+    }
+};
+
+Json audit_state(Database &db, const Header &tip, int64_t number) {
+    require(number >= 0 && number <= tip.number, "state audit height beyond archive");
+    const auto h = db.header(db.canonical(number));
+    require(h.number == number &&
+                (!number ? h.hash == genesis_hash : h.parent_hash == db.canonical(number - 1)),
+            "inconsistent state audit block");
+    if (number < tip.number) {
+        const auto next = db.header(db.canonical(number + 1));
+        require(next.number == number + 1 && next.parent_hash == h.hash, "wrong state audit successor");
+    }
+    StateAudit visit{db.state()};
+    mpt::walk_state(rlp::encode(h.state_root), mpt::Role::State, 0, visit);
+    return Json{{"number", number},
+                {"hash", hex_data(h.hash)},
+                {"stateRoot", hex_data(h.state_root)},
+                {"accounts", visit.accounts},
+                {"storageSlots", visit.slots},
+                {"accountNodes", visit.account_nodes},
+                {"storageNodes", visit.storage_nodes},
+                {"codeReferences", visit.codes},
+                {"objectBytes", visit.bytes_read}};
+}
+
 // One SQLite reader, with parallel seal and commitment checks on owned blocks.
 // The endpoints bind a requested subrange to the preceding and following headers.
 Json audit_history(Database &db, const Header &tip, int64_t first, int64_t last, unsigned jobs) {
@@ -265,8 +313,8 @@ int import_history(int argc, char **argv) {
     std::string genesis, dir, path;
     unsigned jobs = 1;
     std::optional<unsigned> commit_interval;
-    bool status = false, audit = false, progress = false;
-    std::optional<int64_t> first, last;
+    bool status = false, audit = false, progress = false, state_audit = false;
+    std::optional<int64_t> first, last, state_height;
     for (int i = 2; i < argc; ++i) {
         std::string_view opt = argv[i];
         if (opt == "--progress") {
@@ -291,7 +339,19 @@ int import_history(int argc, char **argv) {
             dir = argv[i];
         else if (opt == "--chain")
             path = argv[i];
-        else if (opt == "--from" || opt == "--through") {
+        else if (opt == "--audit-state") {
+            require(!state_audit, "duplicate --audit-state");
+            state_audit = true;
+            std::string_view v = argv[i];
+            if (v == "latest")
+                continue;
+            const auto end = v.data() + v.size();
+            int64_t n{};
+            auto [ptr, ec] = std::from_chars(v.data(), end, n);
+            require(ec == std::errc{} && ptr == end && n >= 0 && v.front() != '-',
+                    "invalid state audit height");
+            state_height = n;
+        } else if (opt == "--from" || opt == "--through") {
             auto &bound = opt == "--from" ? first : last;
             std::string_view v = argv[i];
             const auto end = v.data() + v.size();
@@ -319,15 +379,21 @@ int import_history(int argc, char **argv) {
     require(!path.empty() || !commit_interval, "--commit-interval requires --chain");
     require(!path.empty() || !progress, "--progress requires --chain");
     require(audit || (!first && !last), "audit bounds require --audit");
-    require(!genesis.empty() && !dir.empty() && int(status) + int(audit) + int(!path.empty()) == 1,
+    require(!genesis.empty() && !dir.empty() &&
+                int(status) + int(audit) + int(state_audit) + int(!path.empty()) == 1,
             "usage: eth-cpp history --genesis FILE --data DIR "
-            "(--status | --audit [--from N] [--through N] [--jobs N] | "
+            "(--status | --audit-state N|latest | --audit [--from N] [--through N] [--jobs N] | "
             "--chain FILE [--jobs N] [--commit-interval N] [--progress])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
-    if (status || audit) {
+    if (status || audit || state_audit) {
         Database db(dir + "/chain.sqlite", true);
         const auto head = checked_archive(db, spec);
+        if (state_audit) {
+            const auto result = audit_state(db, head, state_height.value_or(head.number));
+            std::cout << result.dump() << '\n';
+            return 0;
+        }
         if (audit) {
             const auto result =
                 audit_history(db, head, first.value_or(1), last.value_or(head.number), jobs);
