@@ -64,13 +64,13 @@ foreach(path IN LISTS state_files)
             # The default view needs no such record (e.g. RPC simulations).
             patch_evmone("virtual ~StateView() = default;"
                 "virtual ~StateView() = default;
-    virtual void remember_delegation(evmc::bytes_view) const noexcept {}"
+    virtual void remember_code(const Hash&, evmc::bytes_view) const noexcept {}"
                 header "${header}")
         else()
             patch_evmone("explicit State(const StateView& state_view)"
-                "void remember_delegation(evmc::bytes_view code) const noexcept
+                "void remember_code(const Hash& hash, evmc::bytes_view code) const noexcept
     {
-        m_initial.remember_delegation(code);
+        m_initial.remember_code(hash, code);
     }
 
     explicit State(const StateView& state_view)" header "${header}")
@@ -179,6 +179,12 @@ patch_evmone("const bytes_view code{result.output_data, result.output_size};"
     host_source "${host_source}")
 patch_evmone("m_rev >= Revision::LONDON && code.starts_with(0xEF)"
     "m_rev >= Revision::LONDON && indicator.empty() && code.starts_with(0xEF)"
+    host_source "${host_source}")
+# CREATE and CREATE2 share this deposit path. Only after initcode, validation
+# and deposit charges succeed can the bytes satisfy another account's hash.
+patch_evmone("new_acc.code_changed = true;"
+    "new_acc.code_changed = true;
+        m_state.remember_code(new_acc.code_hash, new_acc.code);"
     host_source "${host_source}")
 set(delegation_path "${evm}/lib/evmone/delegation.cpp")
 file(READ "${delegation_path}" delegation_source)
@@ -297,7 +303,7 @@ function(adapt_state unit before after)
         # Another account may need the same bytes before this tx is finalized.
         patch_evmone("authority.code_hash = keccak256(designation);"
             "authority.code_hash = keccak256(designation);
-                state.remember_delegation(designation);" adapted "${adapted}")
+                state.remember_code(authority.code_hash, designation);" adapted "${adapted}")
         # EIP-7702 credits the transaction before the first opcode, including
         # when the designation stays unchanged. Observe the accepted amount
         # before host.call without changing authorization or settlement.

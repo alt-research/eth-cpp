@@ -40,7 +40,7 @@ class World final : public StateView {
     World(Store &s, Hash r) : store(s), root(r) {}
     std::optional<Account> get_account(const Address &) const noexcept override;
     bytes get_account_code(const Address &) const noexcept override;
-    void remember_delegation(View code) const noexcept override;
+    void remember_code(const Hash &hash, View code) const noexcept override;
     Bytes32 get_storage(const Address &, const Bytes32 &) const noexcept override;
     void check() const {
         if (failure)

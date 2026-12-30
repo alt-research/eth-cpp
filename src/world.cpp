@@ -85,13 +85,14 @@ bytes World::get_account_code(const Address &a) const noexcept {
         return store.get(r->info.code_hash);
     });
 }
-void World::remember_delegation(View code) const noexcept {
+void World::remember_code(const Hash &hash, View code) const noexcept {
     if (!store.witness_only || failure)
         return;
-    // Like a supplied witness entry, this can satisfy only an exact code
-    // hash. Never change the account, its nonce, or the persistent write set.
+    // The EVM just computed this hash. The bytes stay valid evidence even
+    // if an enclosing call reverts. Account changes still follow the journal.
     try {
-        store.known.try_emplace(digest(code), code);
+        if (!store.writes.contains(hash))
+            store.known.try_emplace(hash, code);
     } catch (...) {
         failure = std::current_exception();
     }

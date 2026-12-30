@@ -165,6 +165,22 @@ def transactions(rpc):
         assert pending["nonce"] == hex(nonce) and pending["type"] == "0x2"
 
 
+def witness_block(rpc, tx):
+    parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+    sent = rpc("eth_sendTransaction", tx)
+    attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                 parentBeaconBlockRoot=ZERO, withdrawals=[])
+    choice = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)
+    built = rpc("engine_getPayloadV4", choice["payloadId"])
+    block = built["executionPayload"]
+    status = rpc("engine_newPayloadV4", block, [], ZERO, built["executionRequests"])
+    assert status["status"] == "VALID", status
+    head = block["blockHash"]
+    rpc("engine_forkchoiceUpdatedV3", fc(head), None)
+    assert rpc("eth_getTransactionReceipt", sent)["status"] == "0x1"
+    return head
+
+
 def shared_delegation_witness(directory, key, genesis, authorize):
     # eth-rattle omits identical code generated earlier in this transaction.
     # The destination already delegates to TO, independently of AUTH's signer.
@@ -176,25 +192,64 @@ def shared_delegation_witness(directory, key, genesis, authorize):
     alloc[destination] = dict(balance="0x1", code=indicator)
     alloc[TO] = dict(balance="0x0", code=target)
     with start(directory, genesis=dict(genesis, alloc=alloc), extra=("--wallet-key", str(key))) as rpc:
-        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         tx = dict(DYNAMIC, to=destination, gas="0x186a0", nonce="0x0")
         if authorize:
             tx["authorizationList"] = [AUTH]
-        sent = rpc("eth_sendTransaction", tx)
-        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
-                     parentBeaconBlockRoot=ZERO, withdrawals=[])
-        choice = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)
-        built = rpc("engine_getPayloadV4", choice["payloadId"])
-        block = built["executionPayload"]
-        status = rpc("engine_newPayloadV4", block, [], ZERO, built["executionRequests"])
-        assert status["status"] == "VALID", status
-        head = block["blockHash"]
-        rpc("engine_forkchoiceUpdatedV3", fc(head), None)
-        assert rpc("eth_getTransactionReceipt", sent)["status"] == "0x1"
+        head = witness_block(rpc, tx)
         assert rpc("eth_getCode", LOG_CALLS[1][0], "latest") == (indicator if authorize else "0x")
         raw = rpc("debug_getRawBlock", head)
         witness = rpc("debug_executionWitness", head)
-        assert indicator in witness["codes"] and target in witness["codes"]
+    check_code_witness(directory, head, raw, witness, indicator, authorize, target)
+
+
+def shared_create_witness(directory, key, genesis, mode):
+    # A factory deposits the exact runtime of a different contract. A
+    # reverted constructor returns those bytes too, without depositing them.
+    directory.mkdir()
+    caller, factory, twin = ("0x" + pair * 20 for pair in ("ab", "bc", "cd"))
+    runtime = "0x5f546001015f5500"  # Increment slot 0.
+    init = "67" + runtime[2:] + "5f5260086018" + ("fd" if mode == "failed-init" else "f3")
+
+    def call(to):
+        return "5f5f5f5f5f73" + to[2:] + "5af1"
+
+    # Store the sixteen-byte constructor at memory [16, 32), deploy,
+    # and save its return address. CREATE2 uses a zero salt.
+    create = "5f601060105ff5" if mode == "create2" else "601060105ff0"
+    deploy = "0x6f" + init + "5f52" + create + "5f55"
+    if mode == "rollback":
+        deploy += call(twin) + "505f5ffd"
+    outer = "0x" + call(factory) + "5f55" + call(twin) + "60015500"
+    alloc = dict(genesis["alloc"])
+    for addr, code in ((caller, outer), (factory, deploy), (twin, runtime)):
+        alloc[addr] = dict(balance="0x0", nonce="0x1", code=code)
+    with start(directory, genesis=dict(genesis, alloc=alloc), extra=("--wallet-key", str(key))) as rpc:
+        head = witness_block(rpc, dict(DYNAMIC, to=caller, gas="0x493e0", nonce="0x0"))
+        if mode == "create2":
+            init_hash = rpc("web3_sha3", "0x" + init)
+            address_input = "0xff" + factory[2:] + ZERO[2:] + init_hash[2:]
+        else:
+            address_input = "0xd694" + factory[2:] + "01"
+        created = "0x" + rpc("web3_sha3", address_input)[-40:]
+        persisted = mode in ("success", "create2")
+
+        def slot(address, n=0):
+            return int(rpc("eth_getStorageAt", address, hex(n), "latest"), 16)
+
+        assert slot(caller) == int(mode != "rollback") and slot(caller, 1) == 1
+        assert slot(factory) == (int(created, 16) if persisted else 0)
+        assert rpc("eth_getCode", created, "latest") == (runtime if persisted else "0x")
+        assert rpc("eth_getTransactionCount", factory, "latest") == ("0x1" if mode == "rollback" else "0x2")
+        # In rollback the inner increment disappeared. The same code runs
+        # again against the original account after the reverted call.
+        assert slot(twin) == 1
+        raw = rpc("debug_getRawBlock", head)
+        witness = rpc("debug_executionWitness", head)
+    check_code_witness(directory, head, raw, witness, runtime, mode != "failed-init", deploy)
+
+
+def check_code_witness(directory, head, raw, witness, shared, generated, required):
+    assert shared in witness["codes"] and required in witness["codes"]
 
     def replay(omit, valid):
         codes = [code for code in witness["codes"] if code != omit]
@@ -208,8 +263,8 @@ def shared_delegation_witness(directory, key, genesis, authorize):
             assert result.returncode == 1 and "unchecked: missing node or code" in result.stderr, result
 
     replay(None, True)
-    replay(indicator, authorize)
-    replay(target, False)
+    replay(shared, generated)
+    replay(required, False)
 
 
 def proposal(rpc, parent, slot):
@@ -406,6 +461,8 @@ def main(directory):
     assert path.read_text() == DEV_FILE
     shared_delegation_witness(directory / "shared", path, chain, True)
     shared_delegation_witness(directory / "absent", path, chain, False)
+    for mode in ("success", "create2", "failed-init", "rollback"):
+        shared_create_witness(directory / mode, path, chain, mode)
     displaced_nonce(directory / "reorg", path)
     pending_promotions(directory / "promotions", path)
     fee_selection(directory / "fees", path)
