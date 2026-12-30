@@ -870,7 +870,7 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness) {
     const bool known = db.has(head);
     const auto h = known ? db.header(head) : Header{};
     if (!known || (h.number < db.state_floor && h.number >= db.header(db.tag("finalized")).number &&
-                   db.can_replay_snapshot())) {
+                   h.number >= db.snapshot_replay_floor())) {
         require(head != Hash{}, "zero head");
         if (sync_target() != head) {
             sync_start = sync_current = db.header(db.tag("latest")).number;

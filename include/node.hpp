@@ -92,7 +92,9 @@ class Database {
     void install_snapshot(const std::vector<Header> &, size_t count, int64_t oldest,
                           const std::function<bytes(const Hash &)> &read,
                           std::span<const bytes> access_lists = {});
-    bool can_replay_snapshot();
+    static constexpr size_t snapshot_window = 256;
+    // The current floor if no earlier verified state can be recovered.
+    int64_t snapshot_replay_floor();
     int64_t replay_snapshot_batch(unsigned jobs, std::stop_token);
     std::optional<bytes> bytecode(const Hash &);
     bool has(const Hash &id);

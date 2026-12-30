@@ -404,10 +404,12 @@ void Database::save_snapshot_objects(const Store &objects) {
             put(key('c', hash), bytes{1});
     });
 }
+static constexpr int64_t max_genesis_replay = 8192;
 void Database::install_snapshot(const std::vector<Header> &path, size_t count, int64_t oldest,
                                 const std::function<bytes(const Hash &)> &read,
                                 std::span<const bytes> access_lists) {
-    require(access_lists.size() <= count, "unexpected snapshot access lists");
+    require(access_lists.size() <= std::min(count, snapshot_window),
+            "unexpected snapshot access lists");
     const auto first_list = count - access_lists.size();
     auto &pivot = path.at(count - 1);
     require(path.front().number == 1 && !state_floor && header(tag("latest")).number == 0,
@@ -435,6 +437,17 @@ void Database::install_snapshot(const std::vector<Header> &path, size_t count, i
                     "cached snapshot body mismatch");
             put(key('b', h.hash), raw);
         }
+        // The downloader persisted the proven range root and every
+        // intermediate root. Only a successfully installed, untrimmed BAL
+        // suffix can authorize later full execution from its parent.
+        if (!oldest && pivot.number > max_genesis_replay && first_list && !access_lists.empty()) {
+            const auto &base = path[first_list - 1];
+            require(base.number == pivot.number - int64_t(access_lists.size()),
+                    "unexpected snapshot recovery height");
+            if (base.state_root != EMPTY_MPT_HASH)
+                state().get(base.state_root);
+            put("snap-base", rlp::encode_tuple(uint64_t(base.number), base.hash, pivot.hash));
+        }
         put("snapshot", rlp::encode_tuple(uint64_t(pivot.number), uint64_t(oldest)));
         sql("DELETE FROM kv WHERE k=CAST('snap-path' AS BLOB)");
     });
@@ -442,24 +455,55 @@ void Database::install_snapshot(const std::vector<Header> &path, size_t count, i
     receipt_floor = state_floor + 1;
     block_floor = oldest;
 }
-bool Database::can_replay_snapshot() {
-    // Pruning may have removed the genesis trie. Only an untrimmed, original
-    // Snap pivot on a short post-Merge chain has a bounded local replay.
-    return state_floor > 0 && state_floor <= 8192 && !block_floor && receipt_floor == state_floor + 1 &&
-           !historical_archive && !get("pruned") && get("snapshot").has_value();
+int64_t Database::snapshot_replay_floor() {
+    if (!state_floor || block_floor || historical_archive || get("pruned") ||
+        receipt_floor != state_floor + 1 || !get("snapshot"))
+        return state_floor;
+    if (state_floor <= max_genesis_replay)
+        return 0;
+    // Neither a cached trie node nor BAL presence alone authenticates a
+    // complete parent state. Require the installation record for this pivot.
+    auto record = get("snap-base");
+    if (!record)
+        return state_floor;
+    uint64_t number;
+    Hash base, pivot;
+    try {
+        auto fields = single_list(*record);
+        if (!rlp::decode_multi(fields, number, base, pivot) || !fields.empty() ||
+            number >= uint64_t(state_floor) || uint64_t(state_floor) - number > snapshot_window)
+            return state_floor;
+    } catch (const Invalid &) {
+        return state_floor;
+    }
+    if (canonical(state_floor) != pivot || canonical(int64_t(number)) != base)
+        return state_floor;
+    const auto h = header(base);
+    if (h.number != int64_t(number) || header(pivot).number != state_floor)
+        return state_floor;
+    if (h.state_root != EMPTY_MPT_HASH) {
+        auto root = get(key('s', h.state_root));
+        if (!root || digest(*root) != h.state_root)
+            return state_floor;
+    }
+    return h.number;
 }
 void Database::clear_snapshot_replay() {
     sql("DELETE FROM kv WHERE k>=x'58' AND k<x'59' AND length(k)=34;"
-        "DELETE FROM kv WHERE k=CAST('snap-replay' AS BLOB)");
+        "DELETE FROM kv WHERE k IN (CAST('snap-replay' AS BLOB), CAST('snap-base' AS BLOB))");
 }
 int64_t Database::replay_snapshot_batch(unsigned jobs, std::stop_token stop) {
-    require(can_replay_snapshot() && !prune_arrivals, "cannot replay this state boundary");
+    constexpr int64_t batch_size = 8;
+    const auto start = snapshot_replay_floor();
+    require(start < state_floor && !prune_arrivals, "cannot replay this state boundary");
     auto progress = get("snap-replay");
-    auto parent = header(progress ? fixed<Hash>(*progress) : canonical(0));
-    require(parent.number >= 0 && parent.number < state_floor &&
-                canonical(parent.number) == parent.hash,
+    auto parent = header(progress ? fixed<Hash>(*progress) : canonical(start));
+    require(parent.number >= start && parent.number < state_floor &&
+                canonical(parent.number) == parent.hash &&
+                (!progress || (parent.number > start && (parent.number - start) % batch_size == 0 &&
+                               get("X" + key('r', parent.hash)))),
             "snapshot replay checkpoint left the canonical branch");
-    const auto end = std::min(parent.number + 8, state_floor);
+    const auto end = parent.number + std::min(batch_size, state_floor - parent.number);
     import_group([&] {
         // A private key prefix keeps intermediate trie objects, receipts and
         // access lists invisible to all readers, even after a crash.
@@ -488,17 +532,21 @@ int64_t Database::replay_snapshot_batch(unsigned jobs, std::stop_token stop) {
             mark("snap-replay", parent.hash);
             return;
         }
-        // Publish the entire verified prefix and retire the pivot together.
+        // Publish the verified interval and move its boundary together.
         // Only X-prefixed execution rows (s, c, r, f, a) can be promoted.
         // No head, finality or canonical index changes occur in this step.
         sql("INSERT OR REPLACE INTO kv(k,v) SELECT substr(k,2),v FROM kv "
             "WHERE k>=x'58' AND k<x'59' AND length(k)=34 "
             "AND substr(k,2,1) IN (x'73',x'63',x'72',x'66',x'61');"
             "DELETE FROM kv WHERE k=CAST('snapshot' AS BLOB)");
+        if (start)
+            put("snapshot", rlp::encode_tuple(uint64_t(start), uint64_t{0}));
         clear_snapshot_replay();
     });
-    if (end == state_floor)
-        receipt_floor = state_floor = 0;
+    if (end == state_floor) {
+        state_floor = start;
+        receipt_floor = start ? start + 1 : 0;
+    }
     return end;
 }
 Store Database::state() {

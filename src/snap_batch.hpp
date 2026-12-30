@@ -4,7 +4,7 @@
 
 namespace eth::snap {
 inline constexpr size_t window_bytes = 32 << 20;
-inline constexpr size_t window_blocks = 256;
+inline constexpr size_t window_blocks = Database::snapshot_window;
 
 // An honest peer can lack an older snapshot or a BAL in the requested
 // window. That is distinct from serving data that fails verification.

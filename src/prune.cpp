@@ -215,7 +215,7 @@ Json Database::prune(uint64_t retain, const std::function<void()> &yield) {
         }
         sql("DROP TABLE reachable");
         // An interrupted Snap replay cannot resume after pruning its base.
-        if (get("snap-replay"))
+        if (get("snap-replay") || get("snap-base"))
             clear_snapshot_replay();
         put("pruned", rlp::encode(next));
         sql("COMMIT");

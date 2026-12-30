@@ -599,8 +599,8 @@ void Node::recover_snapshot_prefix(const std::string &cache) {
         std::cerr << "re-executed cached snapshot prefix through " << parent.number << "\n";
     }
 }
-// A Snap prefix has authenticated headers and bodies, but no executable
-// parent state below the pivot. Rebuild that prefix without moving the head.
+// Recover the executable interval below the Snap pivot from genesis or
+// a verified BAL base, without moving the head.
 bool Node::restore_snapshot(const Hash &target, const Hash &anchor, std::span<const Header> path,
                             std::mutex &lock, std::stop_token stop) {
     std::unique_lock guard(lock);
@@ -623,7 +623,8 @@ bool Node::restore_snapshot(const Hash &target, const Hash &anchor, std::span<co
         wanted = nullptr;
         return false;
     };
-    if (junction.number < finalized.number || !db.can_replay_snapshot())
+    const auto start = db.snapshot_replay_floor();
+    if (junction.number < finalized.number || junction.number < start)
         return refuse(-38006);
     if (db.canonical(junction.number) != junction.hash)
         return refuse(-38002);
@@ -646,22 +647,22 @@ bool Node::restore_snapshot(const Hash &target, const Hash &anchor, std::span<co
     const auto next_final = checkpoint(final_id, finalized.number);
     if (next_final < finalized.number || checkpoint(safe_id, next_final) < next_final)
         return refuse(-38002);
-    sync_start = 0;
+    sync_start = start;
     const auto pivot = db.state_floor;
     sync_height = pivot;
     const auto pivot_hash = db.canonical(pivot);
-    while (db.state_floor) {
+    for (;;) {
         if (stop.stop_requested() || wanted != choice || db.tag("finalized") != finalized.hash ||
             db.state_floor != pivot || db.canonical(pivot) != pivot_hash)
             return false;
         sync_current = db.replay_snapshot_batch(jobs, stop);
-        if (db.state_floor) {
-            guard.unlock();
-            std::this_thread::yield();
-            guard.lock();
-        }
+        if (sync_current == pivot)
+            break;
+        guard.unlock();
+        std::this_thread::yield();
+        guard.lock();
     }
-    std::cerr << "verified retained snapshot prefix through " << pivot << "\n";
+    std::cerr << "verified retained snapshot blocks " << start + 1 << " through " << pivot << "\n";
     return true;
 }
 void Node::sync_network(const std::string &cache, const std::string &peers, const std::string &binary,
