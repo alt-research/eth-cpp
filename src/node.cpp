@@ -575,6 +575,21 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule, boo
     const bool check_gas = uint64_t(b.h.gas_limit) > gas_left;
     std::unordered_set<Address> blocked;
     std::optional<ProposalSize> budget;
+    // Admission checked the parent. A lower child target or rising fees can
+    // invalidate one sender and force LEVM to discard unrelated transactions
+    // when it retries a shorter prefix. Check before reserving size or blobs.
+    std::optional<uint256> blob_base_fee;
+    auto fits_child = [&](const PoolTx &tx) {
+        if (!rule.bogota || preview || tx.raw.front() == 6)
+            return true;
+        if (tx.gas_limit > b.h.gas_limit || tx.fee_cap < b.h.base_fee)
+            return false;
+        if (tx.blobs.empty())
+            return true;
+        if (!blob_base_fee)
+            blob_base_fee = compute_blob_gas_price(rule.blob, *b.h.excess_blob_gas);
+        return tx.blob_fee_cap >= *blob_base_fee;
+    };
 #ifdef ETHCPP_BOGOTA
     // LEVM takes a complete candidate. Native execution charges size only
     // after each transaction has passed its state-dependent checks.
@@ -588,7 +603,7 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule, boo
         // LEVM consumes a complete candidate. For incremental execution
         // the actual successful transitions determine remaining blob gas.
         // Reserving gas for an ineligible nonce can starve other senders.
-        if ((rule.bogota && tx.blobs.size() > available) ||
+        if (!fits_child(tx) || (rule.bogota && tx.blobs.size() > available) ||
             (!tx.blobs.empty() && (b.h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty()) ||
             (budget && !budget->append(tx.raw, tx.blobs.size()))) {
             if (tx.sender)

@@ -49,6 +49,13 @@ before Shanghai. The version checks follow
 and the timestamp ordering matches
 [Ethrex V3](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/fork_choice.rs#L1288-L1316).
 
+When building or refreshing a Bogota proposal, the client checks ordinary
+pool transactions against the proposed block's gas limit, base fee and
+blob base fee before reserving space. If a transaction no longer fits,
+it and its higher nonces stay in the pool. The builder can still include
+transactions from other senders. The [proposal tests](../tests/inclusion.py)
+cover all three limits, including a fee change between parent and child.
+
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
 [Cancun’s ordered blob hash check](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#L115-L119)

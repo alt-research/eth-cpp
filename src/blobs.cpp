@@ -352,6 +352,7 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
         World state(store, head.state_root);
         tx.sender = signed_tx.sender;
         tx.nonce = signed_tx.nonce;
+        tx.gas_limit = signed_tx.gas_limit;
         tx.fee_cap = signed_tx.max_gas_price;
         tx.tip_cap = signed_tx.max_priority_gas_price;
         tx.blob_fee_cap = signed_tx.max_blob_gas_price;

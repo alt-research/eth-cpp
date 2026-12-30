@@ -249,6 +249,80 @@ def queued(root):
                 assert found == (i >= 2), i
 
 
+def proposal_limits(root):
+    from engine import LOG_CALLS
+    from wallet import DEV_FILE, DYNAMIC
+
+    wallet = root / "dev.wallet"
+    wallet.touch(mode=0o600)
+    wallet.write_text(DEV_FILE)
+    other = LOG_CALLS[1][1]
+    for reason in ("gas", "fee", "blob"):
+        directory = root / reason
+        directory.mkdir()
+        spec = dict(genesis(), gasLimit=hex(100_000))
+        a = dict(attrs(1, []), targetGasLimit=hex(100_000))
+        first = dict(DYNAMIC, nonce="0x0", value="0x0")
+        if reason == "gas":
+            a["targetGasLimit"] = hex(5000)
+            first.update(gas=spec["gasLimit"], maxFeePerGas=hex(875_000_000))
+        elif reason == "fee":
+            spec["gasUsed"] = hex(75_000)
+            first["maxFeePerGas"] = spec["baseFeePerGas"]
+        else:
+            # BPO2 and EIP-7918 raise the blob fee from 1 to 2 wei.
+            spec.update(excessBlobGas=hex(61 * 131072), blobGasUsed=hex(21 * 131072))
+            first.update(maxFeePerBlobGas="0x1", blobs=["0x" + "00" * 131072])
+
+        with start(directory, genesis=spec, extra=("--wallet-key", wallet), keep_alive=True) as rpc:
+            head = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            low = rpc("eth_signTransaction", first)["raw"]
+            next_tx = dict(DYNAMIC, nonce="0x1", gas=hex(25_000), value="0x0")
+            later = rpc("eth_signTransaction", next_tx)["raw"]
+            low_id = rpc("eth_sendRawTransaction", low)
+            rpc("eth_sendRawTransaction", later)
+            rpc("eth_sendRawTransaction", other)
+            listed = [rpc("eth_getRawTransactionByHash", low_id), later]
+            # The child cannot include nonce zero. Its successor must not
+            # hide a later independent sender or be removed from the pool.
+            made = build(rpc, head, dict(a, inclusionListTransactions=listed))
+            block = made["executionPayload"]
+            assert block["transactions"] == [other], reason
+            assert made["blobsBundle"]["blobs"] == []
+            assert rpc("txpool_status") == dict(pending="0x3", queued="0x0")
+            result = payload(rpc, made, listed)
+            assert result["status"] == "VALID" and result["inclusionListSatisfied"]
+            if reason == "gas":
+                assert int(block["gasLimit"], 16) == 99_904
+                # Same parent, gas limit and base fee exactly match both caps.
+                retry = build(rpc, head, dict(a, targetGasLimit=spec["gasLimit"]))
+                assert retry["executionPayload"]["transactions"] == [low, later, other]
+                assert payload(rpc, retry, [])["status"] == "VALID"
+            elif reason == "fee":
+                assert int(block["baseFeePerGas"], 16) == 1_062_500_000
+                head = block["blockHash"]
+                assert rpc("engine_forkchoiceUpdatedV5", fc(head), None)["payloadStatus"]["status"] == "VALID"
+                assert rpc("txpool_status")["pending"] == "0x2"
+                retry = build(rpc, head, attrs(2, []))
+                assert retry["executionPayload"]["transactions"] == [low, later]
+                assert payload(rpc, retry, [])["status"] == "VALID"
+            else:
+                assert rpc("eth_blobBaseFee") == "0x2"
+                bid = dict(first, maxFeePerGas=hex(4_000_000_000),
+                           maxPriorityFeePerGas="0x2", maxFeePerBlobGas="0x2")
+                signed = rpc("eth_signTransaction", bid)
+                txid = rpc("eth_sendRawTransaction", signed["raw"])
+                bare = rpc("eth_getRawTransactionByHash", txid)
+                retry = build(rpc, head, a)
+                # Replacement moves this sender's second pool slot after the other sender.
+                assert retry["executionPayload"]["transactions"] == [bare, other, later]
+                assert retry["blobsBundle"]["blobs"] == first["blobs"]
+                hashes = signed["tx"]["blobVersionedHashes"]
+                status = rpc("engine_newPayloadV6", retry["executionPayload"], hashes,
+                             ZERO, retry["executionRequests"], [])
+                assert status["status"] == "VALID"
+
+
 def selection(root):
     from bogota_tracing import install
     from engine import LOG_CALLS
@@ -335,6 +409,6 @@ def selection(root):
 
 
 if __name__ == "__main__":
-    for test in [selection, check, withdrawals, restart, retry, queued]:
+    for test in [proposal_limits, selection, check, withdrawals, restart, retry, queued]:
         with tempfile.TemporaryDirectory() as path:
             test(Path(path))

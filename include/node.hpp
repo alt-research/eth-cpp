@@ -144,6 +144,7 @@ struct PoolTx {
     bytes raw, wrapper;
     std::optional<Address> sender;
     uint64_t nonce = 0;
+    int64_t gas_limit = 0; // Ordinary envelopes. Frames reserve gas per dimension.
     uint256 fee_cap{}, tip_cap{}, blob_fee_cap{};
     std::vector<BlobData> blobs;
     PoolOrigin origin = PoolOrigin::Local;
