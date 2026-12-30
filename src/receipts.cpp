@@ -71,19 +71,33 @@ template <class T> struct Group {
                std::any_of(choices.begin(), choices.end(), [&](auto &c) { return c.value == v; });
     }
 };
+constexpr size_t max_logs = 10'000;
+void require_log_history(const Database &db, int64_t height) {
+    if (height < db.block_floor || height < db.receipt_floor)
+        throw RpcError(4444, "Pruned history unavailable");
+}
 struct LogFilter {
     Group<Address> addresses;
     std::vector<Group<Bytes32>> topics;
-    explicit LogFilter(const Json &j) {
+    bool ignore_order;
+    explicit LogFilter(const Json &j, bool unordered = false) : ignore_order(unordered) {
         if (j.contains("address") && !j.at("address").is_null())
             addresses.parse(j.at("address"));
         if (j.contains("topics") && !j.at("topics").is_null()) {
             auto &list = j.at("topics");
-            require(list.is_array() && list.size() <= 4, "bad topics");
+            require(list.is_array() && (ignore_order || list.size() <= 4), "bad topics");
             for (auto &item : list) {
                 auto &group = topics.emplace_back();
                 if (!item.is_null())
                     group.parse(item);
+            }
+            // Erigon treats all concrete positions as a single OR group
+            // in unordered mode. A filter without topics also matches LOG0.
+            if (ignore_order && !topics.empty()) {
+                auto &all = topics.front().choices;
+                for (size_t i = 1; i < topics.size(); ++i)
+                    all.insert(all.end(), topics[i].choices.begin(), topics[i].choices.end());
+                topics.resize(all.empty() ? 0 : 1);
             }
         }
     }
@@ -101,6 +115,9 @@ struct LogFilter {
     bool matches(const Address &a, const std::vector<Bytes32> &values) const {
         if (!addresses.matches(a) || values.size() < topics.size())
             return false;
+        if (ignore_order && !topics.empty())
+            return std::any_of(values.begin(), values.end(),
+                               [&](const auto &t) { return topics.front().matches(t); });
         for (size_t i = 0; i < topics.size(); ++i)
             if (!topics[i].matches(values[i]))
                 return false;
@@ -236,6 +253,64 @@ Json transaction_json(View raw, const Transaction &tx, const Header *header, siz
     return out;
 }
 namespace {
+Json receipt_fields(const Block &block, size_t i) {
+    return {{"transactionHash", hex_data(transaction_id(block.txs[i]))},
+            {"transactionIndex", qty(i)},
+            {"blockHash", hex_data(block.h.hash)},
+            {"blockNumber", qty(block.h.number)}};
+}
+Json event_json(Json row, const Log &event, size_t index, uint64_t timestamp, bool stamp) {
+    if (stamp)
+        row["blockTimestamp"] = qty(timestamp);
+    row.update({{"logIndex", qty(index)},
+                {"address", hex_data(event.addr)},
+                {"topics", hashes(event.topics)},
+                {"data", hex_data(event.data)},
+                {"removed", false}});
+    return row;
+}
+
+// Scan a block forwards for exact global indices. Keep the matching tail
+// as decoded events so a small page only pays for the JSON it returns.
+struct LogPage {
+    size_t log_count = 0;
+    bool grouped = false;
+    struct Match {
+        size_t tx, index;
+        Log event;
+    };
+    std::deque<Match> matches{};
+
+    void add(size_t previous, size_t tx, size_t index, Log &&event) {
+        if (grouped) {
+            if (matches.size() == max_logs)
+                throw RpcError(-32005, "too many logs");
+        } else if (log_count && previous + matches.size() == log_count) {
+            require(!matches.empty(), "log page already full");
+            matches.pop_front();
+        } else
+            require(previous + matches.size() < max_logs, "too many logs");
+        matches.push_back({tx, index, std::move(event)});
+    }
+    void flush(Json &out, const Block &block) {
+        // Descending transactions, original emission order within each
+        // transaction. A grouped response uses the transaction's own slot.
+        while (!matches.empty()) {
+            const auto tx = matches.back().tx;
+            const auto row = receipt_fields(block, tx);
+            auto &target = grouped ? out[tx] : out;
+            auto start = matches.size() - 1;
+            while (start && matches[start - 1].tx == tx)
+                --start;
+            for (auto i = start; i < matches.size(); ++i) {
+                auto &m = matches[i];
+                target.push_back(event_json(row, m.event, m.index, block.h.timestamp, true));
+            }
+            matches.resize(start);
+        }
+    }
+};
+
 // Position immediately after a decoded receipt. Offsets refer only to the
 // original RLP list. Skipping a prefix also needs its gas and event counts.
 struct ReceiptPosition {
@@ -243,7 +318,8 @@ struct ReceiptPosition {
     uint64_t gas;
 };
 void decode_receipts(Json &out, const Block &b, View raw, View senders, std::optional<size_t> selected,
-                     const LogFilter *filter, std::vector<ReceiptPosition> *positions = nullptr) {
+                     const LogFilter *filter, std::vector<ReceiptPosition> *positions = nullptr,
+                     LogPage *page = nullptr) {
     auto items = single_list(raw);
     size_t log_index = 0, start = 0;
     uint64_t previous = 0;
@@ -326,39 +402,31 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
                 positions->push_back({items.size(), log_index, gas});
             continue;
         }
-        Json row = {{"transactionHash", hex_data(transaction_id(b.txs[i]))},
-                    {"transactionIndex", qty(i)},
-                    {"blockHash", hex_data(b.h.hash)},
-                    {"blockNumber", qty(b.h.number)}};
+        Json row;
+        if (!page)
+            row = receipt_fields(b, i);
         auto logs = Json::array();
         while (!events.empty()) {
             auto event = sublist(events);
-            Address a;
-            std::vector<Bytes32> topics;
-            bytes data;
-            require(rlp::decode_multi(event, a, topics, data) && event.empty(), "bad event");
+            Log entry;
+            require(rlp::decode_multi(event, entry.addr, entry.topics, entry.data) && event.empty(),
+                    "bad event");
             auto position = log_index++;
-            if (filter && !filter->matches(a, topics))
+            if (filter && !filter->matches(entry.addr, entry.topics))
                 continue;
-            Json log = row;
+            if (page) {
+                page->add(out.size(), i, position, std::move(entry));
+                continue;
+            }
             // Older JSON-RPC consumers use the pre-blockTimestamp log schema.
             static const bool legacy_logs = [] {
                 auto value = std::getenv("ETHCPP_LEGACY_LOGS");
                 return value && std::string_view(value) == "1";
             }();
-            if (!legacy_logs)
-                log["blockTimestamp"] = qty(uint64_t(b.h.timestamp));
-            log.update({{"logIndex", qty(position)},
-                        {"address", hex_data(a)},
-                        {"topics", hashes(topics)},
-                        {"data", hex_data(data)},
-                        {"removed", false}});
-            if (filter) {
-                if (out.size() >= 10000)
-                    throw RpcError(-32005, "too many logs");
-                out.push_back(std::move(log));
-            } else
-                logs.push_back(std::move(log));
+            if (filter && out.size() >= max_logs)
+                throw RpcError(-32005, "too many logs");
+            (filter ? out : logs)
+                .push_back(event_json(row, entry, position, b.h.timestamp, !legacy_logs));
         }
         if (filter)
             continue;
@@ -584,10 +652,6 @@ Json Node::logs(const Json &filter) {
     const auto range = log_range(filter);
     Json out = Json::array();
     LogFilter query(filter);
-    auto retained = [&](int64_t first) {
-        if (first < db.block_floor || first < db.receipt_floor)
-            throw RpcError(4444, "Pruned history unavailable");
-    };
     auto collect = [&](const Hash &h) {
         decode_receipts(out, db.block(h), db.receipts(h), {}, {}, &query);
     };
@@ -596,7 +660,7 @@ Json Node::logs(const Json &filter) {
         if (range.block && !db.has(hash))
             throw RpcError(-32001, "Unknown block");
         const auto header = db.header(hash);
-        retained(header.number);
+        require_log_history(db, header.number);
         if (query.possible(header.bloom))
             collect(hash);
     } else {
@@ -616,7 +680,7 @@ Json Node::logs(const Json &filter) {
         require(from <= to, "invalid block range params");
         require(to <= tip, "block range extends beyond current head block");
         require(to - from < LogWindow::capacity, "invalid log range");
-        retained(from);
+        require_log_history(db, from);
         auto hash = db.canonical(to);
         if (hash == Hash{})
             throw RpcError(-32602, "block range extends beyond current head block");
@@ -643,6 +707,117 @@ Json Node::logs(const Json &filter) {
             throw Missing("disconnected log range");
         for (auto it = hits.rbegin(); it != hits.rend(); ++it)
             collect(*it);
+    }
+    return out;
+}
+
+Json Node::logs_by_hash(const Hash &hash) {
+    if (!db.has(hash))
+        return nullptr;
+    const auto header = db.header(hash);
+    if (db.canonical(header.number) != hash)
+        throw RpcError(-32603, "block hash is not currently canonical");
+    require_log_history(db, header.number);
+    const auto block = db.block(hash);
+    if (block.txs.size() > max_logs)
+        throw RpcError(-32005, "too many transaction groups");
+    // One array per transaction, even when its receipt has no events.
+    Json out = Json::array_t(block.txs.size(), Json::array());
+    const LogFilter query(Json::object());
+    if (query.possible(header.bloom)) {
+        LogPage page{.grouped = true};
+        decode_receipts(out, block, db.receipts(hash), {}, {}, &query, nullptr, &page);
+        page.flush(out, block);
+    }
+    return out;
+}
+
+Json Node::latest_logs(const Json &filter, const Json &options) {
+    auto count = [&](const char *key) -> uint64_t {
+        auto it = options.find(key);
+        if (it == options.end())
+            return 0;
+        require(it->is_number_unsigned(), "expected unsigned count");
+        return it->get<uint64_t>();
+    };
+    const auto log_count = count("logCount");
+    auto block_count = count("blockCount");
+    if (log_count && block_count)
+        throw RpcError(-32000, "logCount and blockCount are mutually exclusive");
+    require(log_count <= max_logs && block_count <= LogWindow::capacity, "log page too large");
+    const bool limited = log_count || block_count;
+    if (!limited)
+        block_count = 1;
+    const bool unordered = options.value("ignoreTopicsOrder", false);
+    const auto range = log_range(filter);
+    constexpr size_t max_terms = 1024;
+    if (auto it = filter.find("address"); it != filter.end())
+        require(it->size() <= max_terms, "too many addresses");
+    if (auto it = filter.find("topics"); it != filter.end() && it->is_array()) {
+        size_t terms = 0;
+        for (const auto &group : *it) {
+            terms += std::max<size_t>(1, group.size());
+            require(terms <= max_terms, "too many topic alternatives");
+        }
+    }
+    const LogFilter query(filter, unordered);
+
+    int64_t first, last;
+    Hash hash;
+    if (range.block) {
+        hash = *range.block;
+        if (!db.has(hash))
+            throw RpcError(-32000, "block not found");
+        first = last = db.header(hash).number;
+        if (db.canonical(last) != hash)
+            throw RpcError(-32000, "block not found");
+    } else {
+        const auto tip = db.header(db.tag("latest")).number;
+        auto height = [&](const char *key, std::optional<int64_t> n, int64_t fallback) {
+            if (n)
+                return *n;
+            auto it = filter.find(key);
+            if (it == filter.end())
+                return fallback;
+            require(*it == "latest", "expected a height, earliest or latest");
+            return tip;
+        };
+        first = height("fromBlock", range.first, 0);
+        last = height("toBlock", range.last, tip);
+        require(first <= last, "invalid log range");
+        if (last - first >= LogWindow::capacity) {
+            require(limited, "log range too large");
+            first = last - LogWindow::capacity + 1;
+        }
+        // Erigon scans the overlap with the current chain, including
+        // when an explicit upper bound is in the future.
+        if (first > tip)
+            return Json::array();
+        last = std::min(last, tip);
+        hash = db.canonical(last);
+        if (hash == Hash{})
+            throw RpcError(-32000, "block not found");
+    }
+    if (!log_window)
+        log_window = std::make_shared<LogWindow>();
+    Json out = Json::array();
+    LogPage page{.log_count = log_count};
+    for (auto n = last;; --n) {
+        // A complete page can end before the pruned portion of its range.
+        require_log_history(db, n);
+        const auto &entry = log_window->read(db, hash, n);
+        if (query.possible(entry.bloom)) {
+            const auto block = db.block(hash);
+            decode_receipts(out, block, db.receipts(hash), {}, {}, &query, nullptr, &page);
+            if (!page.matches.empty()) {
+                page.flush(out, block);
+                if (log_count ? out.size() == log_count : --block_count == 0)
+                    break;
+            }
+        }
+        if (n == first)
+            break;
+        hash = entry.parent;
     }
     return out;
 }

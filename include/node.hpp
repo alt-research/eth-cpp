@@ -296,6 +296,8 @@ class Node {
     Json parity_trace(std::string_view, const Json &);
     Json bodies(const Json &, bool, unsigned);
     Json logs(const Json &);
+    Json latest_logs(const Json &, const Json &);
+    Json logs_by_hash(const Hash &);
     Json submit(const Json &, unsigned, std::string *raw_witness = nullptr);
     Json choose(const Json &, unsigned, bool with_witness = false);
     Json build(const Header &, const Json &, unsigned, bool with_witness,

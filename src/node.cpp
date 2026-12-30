@@ -1340,6 +1340,15 @@ Json Node::request(const std::string &method, const Json &params) {
         result["size"] = qty(uncle.encode().size());
         return result;
     }
+    if (method == "erigon_getLatestLogs") {
+        require(params.is_array() && params.size() == 2 && params[1].is_object(),
+                "expected log filter and options");
+        return latest_logs(params[0], params[1]);
+    }
+    if (method == "erigon_getLogsByHash") {
+        require(params.is_array() && params.size() == 1, "expected one block hash");
+        return logs_by_hash(rpc_hash(params[0]));
+    }
     if (method == "eth_getLogs") {
         require(params.is_array() && params.size() == 1, "expected one log filter");
         return logs(params[0]);

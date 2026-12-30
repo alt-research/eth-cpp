@@ -17,6 +17,7 @@ from engine import (HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, RAW, SENDER, TO, ZER
                     extended_genesis, fc, start)
 from inclusion import genesis as fork_genesis
 from prune import head as set_head, proposal, submit
+from wallet import DEV_FILE, LEGACY
 
 
 def listener_ports(directory):
@@ -191,6 +192,7 @@ def fee_retention(directory):
         pivot = submit(rpc, proposal(rpc, origin, 1))
         set_head(rpc, pivot)
         set_head(rpc, submit(rpc, proposal(rpc, pivot, 2)))
+        assert rpc("erigon_getLogsByHash", pivot) == [[]]
         headers = rpc("eth_feeHistory", "0x3", "latest", [])
         newest = rpc("eth_feeHistory", "0x1", "latest", [50])
         assert newest["oldestBlock"] == "0x2" and newest["reward"] == [["0x0"]]
@@ -213,6 +215,9 @@ def fee_retention(directory):
         rpc("eth_feeHistory", "0x1", "0x1", [50], error=4444)
         # Missing receipt history takes precedence over a negative bloom,
         # even when a later block in the requested range is available.
+        rpc("erigon_getLogsByHash", pivot, error=4444)
+        rpc("erigon_getLatestLogs", {}, {"blockCount": 1}, error=4444)
+        assert rpc("erigon_getLatestLogs", {"fromBlock": "0x2"}, {}) == []
         rpc("eth_getLogs", dict(blockHash=pivot, topics=[ZERO]), error=4444)
         rpc("eth_getLogs", dict(fromBlock="0x1", toBlock="latest"), error=4444)
         rpc("eth_getLogs", dict(fromBlock="0x1", toBlock="0x3"), error=-32602)
@@ -491,6 +496,103 @@ def log_criteria(directory):
     print("Log bounds, mixed-case addresses, wildcards, polling and WebSocket criteria passed")
 
 
+def erigon_logs(directory):
+    directory.mkdir()
+    genesis = extended_genesis()
+    # Each transaction emits LOG0, LOG1(caller), LOG2(caller, 2), LOG1(3).
+    genesis["alloc"][LOG_CONTRACT]["code"] = (
+        "0x60006000a03360006000a160023360006000a2600360006000a1")
+    latest, grouped = "erigon_getLatestLogs", "erigon_getLogsByHash"
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        address = reservation.getsockname()
+    with start(directory, genesis=genesis, keep_alive=True,
+               extra=("--rpc-port", str(address[1]))) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        assert rpc(grouped, origin) == []
+        assert rpc(grouped, ZERO) is None
+        assert rpc(latest, {}, {}) == []
+        for args in ((), (origin[2:],), (origin, 0)):
+            rpc(grouped, *args, error=-32602)
+        for args in ((), ({},), ({}, None), ([], {}), ({}, {}, {})):
+            rpc(latest, *args, error=-32602)
+        for opts in (dict(logCount="0x1"), dict(logCount=10001), dict(blockCount=2049),
+                     dict(blockCount=-1), dict(ignoreTopicsOrder="true")):
+            rpc(latest, {}, opts, error=-32602)
+        rpc(latest, {}, dict(logCount=1, blockCount=1), error=-32000)
+        rpc(latest, dict(blockHash=ZERO), {}, error=-32000)
+        for bad in (dict(blockHash=origin, toBlock="latest"), dict(fromBlock="0x00"),
+                    dict(toBlock="safe"), dict(fromBlock="finalized"), dict(toBlock="pending"),
+                    dict(fromBlock="0x1", toBlock="0x0"), dict(address=[TO] * 1025),
+                    dict(topics=[[ZERO] * 1025])):
+            rpc(latest, bad, {}, error=-32602)
+
+        ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
+        block = submit(rpc, proposal(rpc, origin, 1))
+        set_head(rpc, block)
+        rows = [rpc("eth_getTransactionReceipt", tx)["logs"] for tx in ids]
+        assert [len(group) for group in rows] == [4, 4]
+        assert rpc(grouped, block) == rows
+        # Newest transaction first, ascending emission order within
+        # each transaction. A partial last transaction keeps its tail.
+        desc = rows[1] + rows[0]
+        assert [int(x["logIndex"], 16) for x in desc] == [4, 5, 6, 7, 0, 1, 2, 3]
+        assert rpc(latest, dict(blockHash=block), {}) == desc
+        assert rpc(latest, {}, dict(logCount=1)) == rows[1][-1:]
+        assert rpc(latest, {}, dict(logCount=5)) == rows[1] + rows[0][-1:]
+        assert rpc(latest, {}, dict(blockCount=0, logCount=0)) == desc
+        two, three = (f"0x{n:064x}" for n in (2, 3))
+        assert rpc(latest, dict(topics=[two]), {}) == []
+        unordered = dict(ignoreTopicsOrder=True)
+        assert rpc(latest, dict(topics=[two]), unordered) == desc[2::4]
+        assert rpc(latest, dict(topics=[None]), unordered) == desc
+        assert rpc(latest, dict(address=TO, topics=[two]), unordered) == []
+        wide = dict(topics=[[ZERO], [three], None, None, two])
+        assert rpc(latest, wide, unordered) == rows[1][2:] + rows[0][2:]
+        rpc(latest, wide, {}, error=-32602)
+        # An empty tip does not count toward a page of matching blocks.
+        tip = submit(rpc, proposal(rpc, block, 2))
+        set_head(rpc, tip)
+        assert rpc(grouped, tip) == []
+        assert rpc(latest, {}, {}) == desc
+        assert rpc(latest, dict(fromBlock="latest"), {}) == []
+        assert rpc(latest, dict(fromBlock="earliest", toBlock="0x1"), {}) == desc
+        # A future upper bound scans the available overlap. Omitting
+        # that bound defaults to the tip, so fromBlock alone can reverse it.
+        assert rpc(latest, dict(toBlock="0x5"), {}) == desc
+        assert rpc(latest, dict(fromBlock="0x3", toBlock="0x5"), {}) == []
+        rpc(latest, dict(fromBlock="0x3"), {}, error=-32602)
+        with websocket(address) as ws:
+            assert ws(grouped, block)["result"] == rows
+            assert ws(latest, {}, {"logCount": 1})["result"] == rows[1][-1:]
+            assert ws("erigon_unknown")["error"]["code"] == -32601
+    print("Erigon grouped logs, newest pages, transaction tails and unordered topics passed")
+
+
+def log_page_limit(directory):
+    directory.mkdir()
+    key = directory / "dev.key"
+    key.write_text(DEV_FILE)
+    key.chmod(0o400)
+    genesis = extended_genesis()
+    # A loop that emits 10,001 LOG0 events tests both the output cap
+    # and the last page without transferring the full receipt.
+    genesis["alloc"][LOG_CONTRACT]["code"] = "0x6127115b60006000a0600190038060035700"
+    with start(directory, genesis=genesis, extra=("--wallet-key", str(key))) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        rpc("eth_sendTransaction", dict(LEGACY, to=LOG_CONTRACT, value="0x0", gas=hex(5_000_000)))
+        block = submit(rpc, proposal(rpc, origin, 1, amount=0))
+        set_head(rpc, block)
+        latest = "erigon_getLatestLogs"
+        tail = rpc(latest, {}, dict(logCount=3))
+        assert [int(row["logIndex"], 16) for row in tail] == [9998, 9999, 10000]
+        assert rpc(latest, {}, dict(logCount=1)) == tail[-1:]
+        rpc(latest, {}, dict(blockCount=1), error=-32602)
+        rpc("erigon_getLogsByHash", block, error=-32005)
+        rpc("eth_getLogs", dict(blockHash=block), error=-32005)
+    print("Log pages keep the last matching events past the full response cap")
+
+
 def log_reorg(directory):
     directory.mkdir()
     alt = directory / "other"
@@ -536,6 +638,16 @@ def log_reorg(directory):
             assert rpc("eth_getFilterLogs", sub) == expected
             assert rpc("eth_getLogs", dict(blockHash=first)) == a[-2:]
             assert rpc("eth_getLogs", dict(blockHash=second)) == b
+            # Erigon checks canonicality even after a cache hit. Its
+            # block limit counts only blocks with matching logs.
+            old = second if tip == first else first
+            assert rpc("erigon_getLogsByHash", tip) == [expected[-2:]]
+            rpc("erigon_getLogsByHash", old, error=-32603)
+            rpc("erigon_getLatestLogs", dict(blockHash=old), {}, error=-32000)
+            latest = "erigon_getLatestLogs"
+            assert rpc(latest, query, {}) == expected[-2:]
+            assert rpc(latest, query, dict(blockCount=2)) == expected[-2:] + expected[:-2]
+            assert rpc(latest, query, dict(logCount=3)) == expected[-2:] + expected[-3:-2]
             # A detached hash used as a range endpoint must never return
             # the canonical branch's logs at the same block number.
             rpc("eth_getLogs", dict(fromBlock=second), error=-32602)
@@ -1299,6 +1411,8 @@ if __name__ == "__main__":
         storage_values(Path(folder) / "storage-values")
         pending_sample(Path(folder) / "pending-sample")
         log_criteria(Path(folder) / "log-criteria")
+        erigon_logs(Path(folder) / "erigon")
+        log_page_limit(Path(folder) / "log-page-limit")
         log_reorg(Path(folder) / "log-reorg")
         pool_origins(Path(folder) / "origins")
         besu_pending(Path(folder) / "besu-pending")

@@ -218,6 +218,8 @@ bool archive_method(std::string_view method) {
                                                  "eth_getUncleByBlockHashAndIndex",
                                                  "eth_getUncleByBlockNumberAndIndex",
                                                  "eth_getLogs",
+                                                 "erigon_getLatestLogs",
+                                                 "erigon_getLogsByHash",
                                                  "debug_getRawHeader",
                                                  "debug_getRawBlock",
                                                  "debug_getRawReceipts",
@@ -257,6 +259,7 @@ Json dispatch(Node &node, const Json &req, bool repeated = false, bool authentic
             method != "debug_executionWitness" && method != "debug_executionWitnessByBlockHash" &&
             !method.starts_with("eth_") && !method.starts_with("net_") &&
             !method.starts_with("web3_") && !method.starts_with("txpool_") &&
+            method != "erigon_getLatestLogs" && method != "erigon_getLogsByHash" &&
             method != "testing_buildBlockV1" && method != "testing_commitBlockV1")
             throw RpcError(-32601, "Method not found");
         if (repeated && (method.starts_with("engine_newPayload") ||

@@ -192,6 +192,43 @@ On macOS arm64 the command above compared the change against [5666d0e](https://g
 
 The sparse chain exercises header filtering. A dense filter still pays for receipt decoding and JSON serialization.
 
+## Erigon log queries
+
+The HTTP and WebSocket listeners and the read-only archive listener support
+two Erigon methods. Both include `blockTimestamp` even in legacy log mode.
+
+[`erigon_getLogsByHash`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/erigon_receipts.go#L43-L95)
+takes one canonical block hash. Each transaction has an array in block
+order, including an empty array for a transaction with no events. An
+empty block returns `[]`. An unknown hash returns `null` and a known
+noncanonical hash returns `-32603`. The response allows up to 10,000
+transaction groups and 10,000 logs.
+
+[`erigon_getLatestLogs`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/erigon_receipts.go#L192-L403)
+takes a filter and an [options object](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/filters/api.go#L73-L85).
+Use a canonical `blockHash` or an inclusive range of heights, `earliest`
+or `latest`. The default range runs from genesis to the head. An explicit
+future upper bound includes only the available portion of the range.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"erigon_getLatestLogs","params":[{},{"logCount":5}]}
+```
+
+* Set one positive JSON integer, either `logCount` for individual events
+  or `blockCount` for blocks with matches. Zero or omitted counts default
+  to one matching block when neither count is positive.
+* The newest block and transaction come first. Within a transaction,
+  events keep their emission order. A partial transaction contributes
+  its last matching events. For two transactions with four events each,
+  the request above returns log indices `4, 5, 6, 7, 3`.
+* Set `ignoreTopicsOrder` to `true` to match any supplied topic in any
+  position. Address filtering still applies. Each request accepts up to
+  1,024 addresses and 1,024 topic alternatives.
+* The client caps a page at 10,000 events and scans at most 2,048 block
+  heights. A wider range needs a positive count, which selects its newest
+  2,048 heights. A page completed before reaching pruned history succeeds.
+  A scan requiring unavailable history returns `4444`.
+
 ## Transaction pool origins
 
 Two read-only Besu methods take no parameters. Both include pending and queued transactions. Use `txpool_status` for the breakdown by readiness.
