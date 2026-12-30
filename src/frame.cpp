@@ -924,11 +924,10 @@ FrameTransition execute_frame(const StateView &world, const BlockInfo &h, const 
     execution.execute(false);
     return execution.settle(cumulative);
 }
-#ifdef ETHCPP_BOGOTA
 bool frame_fits_pool_gas(View raw, uint64_t limit) {
     return decode_frame(raw, nullptr).fits(limit);
 }
-#else
+#ifndef ETHCPP_BOGOTA
 void validate_frame(Store &store, History &history, const Header &h, const BlobParams &,
                     const bytes &raw) {
     auto tx = decode_frame(raw, &h);

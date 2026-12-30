@@ -103,6 +103,12 @@ Each request now shares one instruction recording budget across all calls or blo
 
 ## Bogota execution
 
+For type 6, the block limit applies to the execution reservation and the
+state reservation separately. A [regression test](../tests/frame.py)
+replays a transaction with a 3 million execution grant and a 12 million
+state grant in a 12 million gas block. An explicit call allowance or
+operator RPC gas cap still limits the combined reservation.
+
 The eleven methods support Bogota on the configured Hegotá devnet 1 chain, including `trace` and `stateDiff` for signed EIP-8141 frame transactions. A type-6 call uses its supplied approval program and frame gas budgets. Its nonce keys and access list must be empty on this devnet. The top-level gas limit and gas used follow the Bogota [debug call tracer](tracing.md), including the receipt charge across both gas dimensions. Both builds support `vmTrace` for ordinary and EIP-8141 transactions.
 
 In the LEVM build, a request for `vmTrace` or individual EIP-8141

@@ -172,7 +172,8 @@ Transaction decode_trace_tx(View raw, const Header &h, bool bogota) {
     require(!raw.empty(), "empty transaction");
     if (bogota && raw.front() == 6) {
         const auto info = frame_info(raw, &h);
-        require(info.chain == h.chain_id && info.gas <= uint64_t(h.gas_limit),
+        const auto limit = uint64_t(h.gas_limit);
+        require(info.chain == h.chain_id && (info.gas <= limit || frame_fits_pool_gas(raw, limit)),
                 "invalid frame chain or gas limit");
         Transaction tx{};
         tx.sender = info.sender;
@@ -493,9 +494,9 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
                             "unsupported call field");
                 if (rules.bogota && call.contains("chainId") && u64(call.at("chainId")) != h.chain_id)
                     throw RpcError(-32000, "wrong chain id");
-                auto gas = std::min<uint64_t>(remaining, h.gas_limit);
-                if (h.rev >= Revision::OSAKA && !rules.bogota)
-                    gas = std::min<uint64_t>(gas, MAX_TX_GAS_LIMIT);
+                // The caller and RPC budget cap the total. For frames the
+                // block limit applies separately to each grant (EIP-8141).
+                auto gas = remaining;
                 if (call.contains("gas"))
                     gas = std::min(gas, u64(call.at("gas")));
                 if (rules.bogota && (call.contains("frames") || call.contains("maxFee") ||
@@ -507,6 +508,9 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
                     tx = decode_trace_tx(wire, h, true);
                     require(uint64_t(tx.gas_limit) <= gas, "frame budgets exceed call gas limit");
                 } else {
+                    gas = std::min<uint64_t>(gas, h.gas_limit);
+                    if (h.rev >= Revision::OSAKA && !rules.bogota)
+                        gas = std::min<uint64_t>(gas, MAX_TX_GAS_LIMIT);
                     tx = parse_call(call, h, world, false);
                     if (!tx.max_gas_price && !tx.max_priority_gas_price)
                         h.base_fee = 0;

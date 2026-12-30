@@ -55,10 +55,9 @@ bool frame_sphincs(View key, View message, View signature);
 bool frame_sphincs_devnet0(View key_hash, View message, View proof);
 // Bind the sidecar commitments to the hashes in the authenticated payload.
 std::vector<Hash> check_frame_peer_payload(View raw, uint64_t chain);
-#ifdef ETHCPP_BOGOTA
-// The LEVM frame metadata reports only the sum of both reservations.
+// FrameInfo reports only the sum of both reservations. Check the two
+// dimensions separately when that sum exceeds the block gas limit.
 bool frame_fits_pool_gas(View raw, uint64_t limit);
-#endif
 struct FrameTransition {
     TransactionReceipt receipt;
     bytes encoded;

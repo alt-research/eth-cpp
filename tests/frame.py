@@ -9,6 +9,7 @@ import re
 import sqlite3
 import subprocess
 import tempfile
+from unittest.mock import patch
 
 from blobs import data, encode, group
 from bogota_tracing import install
@@ -374,13 +375,22 @@ def frame_reservations(root, client):
         assert rpc("eth_getBlockByHash", lower, False)["gasLimit"] == hex(limit - 1)
         # One over the state limit, or one full execution grant before
         # intrinsic gas, cannot fit even in an otherwise empty block.
+        flags = ["trace"]
         for raw in (packet(10000, limit + 1), packet(limit, 0)):
             rpc("eth_sendRawTransaction", raw, error=-32602)
+            rpc("trace_rawTransaction", raw, flags, error=-32602)
         raw = packet(3_000_000, limit)
         made = rpc("testing_buildBlockV1", head, attributes(2), [raw])
         assert made["executionPayload"]["transactions"] == [raw]
         txid = rpc("eth_sendRawTransaction", raw)
-        assert int(rpc("eth_getTransactionByHash", txid)["gas"], 16) > limit
+        tx = rpc("eth_getTransactionByHash", txid)
+        total = int(tx["gas"], 16)
+        assert total > limit
+        call = {k: tx[k] for k in ("from", "nonce", "frames", "maxFee", "maxPriorityFeePerGas")}
+        traced = rpc("trace_rawTransaction", raw, flags)
+        assert rpc("trace_call", call, flags) == traced
+        assert rpc("trace_callMany", [[dict(call, gas=hex(total)), flags]]) == [traced]
+        rpc("trace_call", dict(call, gas=hex(total - 1)), flags, error=-32602)
         choose(same)
         assert rpc("eth_getRawTransactionByHash", txid) == raw
         choose(lower)
@@ -388,6 +398,16 @@ def frame_reservations(root, client):
         choose(same)
         assert rpc("eth_getRawTransactionByHash", txid) == raw
         assert install(rpc, same, attributes(4))["transactions"] == [txid]
+        rows = rpc("trace_transaction", txid)
+        assert rows == rpc("trace_block", "latest") and rows[0]["action"]["gas"] == tx["gas"]
+        replay = rpc("trace_replayTransaction", txid, flags)
+        assert replay["trace"] == traced["trace"]
+        assert rpc("trace_replayBlockTransactions", "latest", flags) == [replay]
+
+    # An operator's cap on call gas still applies to the combined reservation.
+    with patch.dict(os.environ, ETHCPP_RPC_GAS_CAP=str(total - 1)), start(root, client, spec) as rpc:
+        rpc("trace_call", call, flags, "0x1", error=-32602)
+        rpc("trace_rawTransaction", raw, flags, "0x1", error=-32000)
 
 
 def revalidate(root, client):
