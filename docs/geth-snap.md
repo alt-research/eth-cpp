@@ -58,4 +58,11 @@ python3 tests/geth_bal_observer.py
 python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum --sparse-code --delay-eth-bal 421
 ```
 
+The gap also occurred without an artificial delay. In one native
+`--sparse` run, Geth received all 565 distinct ETH BALs and 60 distinct
+Snap BALs with matching bytes. After sync, 556 remained in Geth’s
+database. Heights 421 through 429 were absent. Four consecutive reruns
+with the same binary stored all 565. The comparison fails on any missing
+height even if both clients report the expected chain head.
+
 The diagnostic queues the ETH request containing the selected block hash for 50 ms. Bodies, receipts and Snap messages proceed normally. In a local run Geth received 513 exact ETH BALs and all 60 Snap BALs but omitted heights 421 through 536 from its database. The unpaced run stored all 565 BALs. The missing range depends on scheduling. The diagnostic keeps the same checks and never repairs stored results.
