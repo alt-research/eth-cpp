@@ -352,7 +352,11 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     // The session owns the descriptor. Sync callers can outlive the
     // session, so only this scoped callback may touch its transport.
     std::stop_callback retire(active.queries->retired.get_token(), wire::Peer::Interrupt{stream});
-    std::unordered_map<Hash, uint8_t> known;
+    struct Seen {
+        uint8_t kind;
+        bool omitted = false;
+    };
+    std::unordered_map<Hash, Seen> known;
     std::deque<Announcement> offers;
     bool cell_proofs = tip.rev >= Revision::OSAKA;
     bool requested_cell_proofs = cell_proofs;
@@ -361,17 +365,28 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         if (current != cell_proofs) {
             // ETH/69–71 carry either format. An identical transaction hash
             // may now refer to a new wrapper with a different announced size.
-            std::erase_if(known, [](const auto &item) { return item.second == 3; });
+            std::erase_if(known, [](const auto &item) { return item.second.kind == 3; });
             std::erase_if(offers, [](const auto &item) { return item.kind == 3; });
             cell_proofs = current;
         }
     };
     std::optional<uint64_t> announced_generation;
     auto &requested = active.requested;
+    // An omission releases the download but the peer still knows the hash.
+    // Suppress echoes until the peer explicitly offers it again.
+    auto omitted = [&](const Announcement &a) {
+        if (auto it = known.find(a.id); it != known.end() && it->second.kind == a.kind)
+            it->second.omitted = true;
+    };
     auto retry_tail = [&](size_t index) {
         // Gaps through the final returned hash are unavailable here. Only
         // a nonempty answer can have stopped early at the provider's limit.
-        if (!index || index == requested.size())
+        if (!index) {
+            for (const auto &a : requested)
+                omitted(a);
+            return;
+        }
+        if (index == requested.size())
             return;
         auto first = requested.begin() + index;
         if (std::any_of(first, requested.end(), [](const auto &a) { return a.kind == 3; })) {
@@ -594,9 +609,12 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                         "short transaction announcement");
                 // Leave room for a size-limited reply's unserved tail.
                 if (!size || size > max_tx || kind > 6 || (kind == 3 && !useful) ||
-                    offers.size() + requested.size() >= max_offers ||
-                    !known.try_emplace(hash, kind).second)
+                    offers.size() + requested.size() >= max_offers)
                     continue;
+                auto [entry, fresh] = known.try_emplace(hash, kind);
+                if (!fresh && (!entry->second.omitted || entry->second.kind != kind))
+                    continue;
+                entry->second.omitted = false;
                 offers.push_back({kind, size, hash, custody});
             }
             require(sizes.empty() && ids.empty(), "extra transaction announcements");
@@ -626,7 +644,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     // Missing transactions can be omitted, but replies must
                     // remain an ordered subset of the actual request.
                     while (index < requested.size() && requested[index].id != hash)
-                        ++index;
+                        omitted(requested[index++]);
                     if (index >= requested.size() || requested[index].kind != kind ||
                         (requested[index].size != raw.size() &&
                          !(peer.version == 72 && kind == 3 &&

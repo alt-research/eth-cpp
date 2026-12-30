@@ -153,7 +153,16 @@ def short_replies(root, client, version):
         assert rpc("txpool_status") == {"pending": "0x0", "queued": "0x4"}
         answer(alternate, other, 0)
         await_value(lambda: rpc("txpool_status")["pending"], "0x2")
-        send(primary, 2, group(wire[2], wire[6]))
+        # A fresh offer can fill both an interior gap and an empty reply.
+        # Repeated hashes and transactions already in the pool stay suppressed.
+        announce(primary, [1, 2, 2, 3, 6])
+        send(primary, 3, barrier)
+        fresh = request(primary, 2, 6)
+        assert receive(primary, 4) == done
+        announce(primary, [2, 6])
+        answer(primary, fresh, 2, 6)
+        send(primary, 3, barrier)
+        assert receive(primary, 4) == done
         await_value(lambda: rpc("txpool_status"), {"pending": "0x7", "queued": "0x0"})
         assert rpc("txpool_besuStatistics") == dict(maxSize=4096, localCount=0, remoteCount=7)
 
