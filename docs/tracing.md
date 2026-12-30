@@ -396,8 +396,9 @@ always derives it from the header. This avoids the rounding inherent in
 
 ## Bogota limits
 
-* Moving `debug_traceCall`, `eth_call` or `eth_estimateGas` across Bogota
-  requires the same underlying EVM revision and blob schedule on both sides.
+* Moving `debug_traceCall`, `eth_call`, `eth_estimateGas`, `trace_call` or
+  `trace_callMany` across Bogota requires the same underlying EVM revision
+  and blob schedule on both sides.
   Use `eth_simulateV1` to advance across other forks. Its block numbers and
   timestamps must increase.
 * The simulator uses zeroed signature scalars for ordinary call envelopes.

@@ -537,14 +537,12 @@ Rules override_call_block(Database &db, Header &h, History &history, const Rules
     }
     override_block(h, overrides);
     const auto target = db.chain.at(h.timestamp);
-    // A single call can switch between Amsterdam and Bogota on the same
-    // header layout and blob schedule. Parity sequences keep their original
-    // backend and shared overlay for every transaction in the sequence.
+    // A call or a Parity sequence can switch between Amsterdam and
+    // Bogota on the same header layout and blob schedule.
     const bool crossing = target.bogota != rules.bogota;
     if (!crossing && mode == CallOverride::Debug)
         return rules;
-    if ((crossing && mode == CallOverride::Parity) ||
-        db.chain.revision(h.timestamp, h.number) != h.rev || target.blob.target != rules.blob.target ||
+    if (db.chain.revision(h.timestamp, h.number) != h.rev || target.blob.target != rules.blob.target ||
         target.blob.max != rules.blob.max ||
         target.blob.base_fee_update_fraction != rules.blob.base_fee_update_fraction)
         throw RpcError(-32000, "block override crosses fork activation");

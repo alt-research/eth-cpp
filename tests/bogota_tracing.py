@@ -107,7 +107,6 @@ def test_calls(rpc, backend):
     block = install(rpc, parent["hash"], attrs(1, [raw for _, raw in LOG_CALLS]))
     from tracing import check_parity_overrides
     check_parity_overrides(rpc, opcodes=backend is not None)
-    rpc("trace_call", {"to": TO}, [], "latest", None, {"time": "0xb"}, error=-32000)
     txs = block["transactions"]
     assert len(txs) == 2
     with_logs = dict(tracer="callTracer", tracerConfig={"withLog": True})
@@ -222,6 +221,7 @@ def test_time_overrides(rpc):
     action = dict(verify, mode="0x0", flags="0x0", executionGas="0xc350", target=TO)
     frame = {"type": "0x6", "from": sender, "frames": [verify, action]}
     state = {sender: dict(balance=hex(10**18), code="0x600360006000aa"), TO: dict(code="0x6005545000")}
+    flags = ["trace", "stateDiff", "vmTrace"]
     for tag, env in (("earliest", {"timestamp": "0xc"}), ("latest", {"time": "0xb"})):
         opts = dict(stateOverrides=state, blockOverrides=env)
         if tag == "earliest":
@@ -229,10 +229,81 @@ def test_time_overrides(rpc):
             assert rpc("eth_estimateGas", frame, tag, state, env) == hex(100000)
             trace = rpc("debug_traceCall", frame, tag, opts)
             assert not trace["failed"] and "APPROVE" in [s["op"] for s in trace["structLogs"]]
+            one = rpc("trace_call", frame, flags, tag, state, env)
+            assert one["vmTrace"]["ops"][0]["sub"]["ops"][-1]["op"] == "APPROVE"
+            assert rpc("trace_callMany", [[frame, flags]], tag, state, env) == [one]
         else:
             for method in ("eth_call", "eth_estimateGas"):
                 rpc(method, frame, tag, state, env, error=-32602)
             rpc("debug_traceCall", frame, tag, opts, error=-32602)
+            rpc("trace_call", frame, flags, tag, state, env, error=-32602)
+            rpc("trace_callMany", [[frame, flags]], tag, state, env, error=-32602)
+
+
+def test_parity_time_overrides(rpc):
+    def word(n):
+        return f"0x{n:064x}"
+
+    # Increment the shared slot and return its value with TIMESTAMP,
+    # BLOBBASEFEE, BASEFEE and NUMBER. VOUCH distinguishes Amsterdam from Bogota.
+    code = "0x5f54600101805f555f52426020524a604052486060524360805260a05ff3"
+    identity = "0x" + "00" * 19 + "04"
+    recipient = "0x" + "dd" * 20
+    state = {LOG_CONTRACT: dict(code=code, stateDiff={ZERO: word(41)}),
+             HASH_CONTRACT: dict(code="0x60015fa5425f5260205ff3"),
+             identity: dict(movePrecompileToAddress=TO)}
+    call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x20000", "gasPrice": "0xc"}
+    echo = dict(call, to=TO, input="0x123456")
+    flags = ["trace", "stateDiff", "vmTrace"]
+    calls = [call, dict(call, to=HASH_CONTRACT), echo, dict(echo, to=identity), call]
+    batch = [[tx, flags] for tx in calls]
+    fee = (1 << 192) + 42
+    for tag, stamp in (("earliest", 12), ("latest", 11), ("pending", 11)):
+        nonce = rpc("eth_getTransactionCount", SENDER, tag)
+        env = dict(time=hex(stamp), blobBaseFee=hex(fee), baseFeePerGas="0xb",
+                   number="0x1234", feeRecipient=recipient)
+        one = rpc("trace_call", call, flags, tag, state, env)
+        first, vouch, moved, source, last = rpc("trace_callMany", batch, tag, state, env)
+        assert first == one
+        assert first["stateDiff"][SENDER]["nonce"]["*"]["from"] == nonce
+        # One wei tip per gas. The sender also pays the overridden base fee.
+        tip = int(first["stateDiff"][recipient]["balance"]["+"], 16)
+        paid = first["stateDiff"][SENDER]["balance"]["*"]
+        assert int(paid["from"], 16) - int(paid["to"], 16) == 12 * tip
+        for i, row in enumerate((first, last), 41):
+            assert row["output"] == word(i + 1) + f"{stamp:064x}{fee:064x}{11:064x}{0x1234:064x}"
+            assert row["vmTrace"]["code"] == code
+            assert row["stateDiff"][LOG_CONTRACT]["storage"][ZERO] == {
+                "*": {"from": word(i), "to": word(i + 1)}}
+        assert moved["output"] == echo["input"] and source["output"] == "0x"
+        if stamp == 12:
+            assert vouch["output"] == word(stamp) and vouch["vmTrace"]["ops"][2]["op"] == "VOUCH"
+        else:
+            assert vouch["output"] == "0x" and vouch["trace"][0]["error"] == "Bad instruction"
+        # An invalid later call aborts the request and leaves no moves or writes.
+        rpc("trace_callMany", batch + [[dict(call, gasPrice="0x1"), flags]], tag, state, env, error=-32000)
+        rpc("trace_call", call, flags, tag, {**state, TO: dict(code="0x00")}, env, error=-32000)
+        rpc("trace_rawTransaction", LOG_CALLS[0][1], flags, tag, state, env, error=-32602)
+        assert rpc("trace_call", echo, [], tag, None, env)["output"] == "0x"
+        assert rpc("eth_getTransactionCount", SENDER, tag) == nonce
+        assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, tag) == ZERO
+
+
+def test_override_bounds(client):
+    for key in ("amsterdamTime", "bpo2Time"):
+        for selected, target in ((0, 12), (12, 11)):
+            spec = genesis()
+            spec["timestamp"] = hex(selected)
+            spec["config"][key] = 12
+            with tempfile.TemporaryDirectory() as d, start(Path(d), client, spec, keep_alive=True) as rpc:
+                call, env = dict(to=TO), dict(time=hex(target))
+                batch = [[call, []]]
+                for method, args in (("eth_call", [call]), ("eth_estimateGas", [call]),
+                                     ("trace_call", [call, []]), ("trace_callMany", [batch])):
+                    err = rpc(method, *args, "latest", None, env, error=-32000)
+                    assert err["message"] == "block override crosses fork activation"
+                err = rpc("debug_traceCall", call, "latest", dict(blockOverrides=env), error=-32000)
+                assert err["message"] == "block override crosses fork activation"
 
 
 def test_override_prefix(client):
@@ -268,6 +339,11 @@ def test_override_prefix(client):
                 opts = dict(txIndex=hex(index), blockOverrides=env, stateOverrides=state)
                 trace = rpc("debug_traceCall", dict(to=LOG_CONTRACT), "latest", opts)
                 assert trace["returnValue"] == f"0x{slot:064x}{target:064x}" + head["hash"][2:]
+            # Parity calls always begin at the selected post-state.
+            batch = [[dict(to=LOG_CONTRACT), []]] * 2
+            pair = rpc("trace_callMany", batch, "latest", state, env)
+            expected = f"0x{stored:064x}{target:064x}" + head["hash"][2:]
+            assert [row["output"] for row in pair] == [expected, expected]
             assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, "latest") == f"0x{stored:064x}"
             assert rpc("eth_getBlockByNumber", "latest", False) == head
 
@@ -628,6 +704,13 @@ def test_simulation_refund(client):
         with start(Path(tmp), client, genesis(), keep_alive=True) as rpc:
             head = rpc("eth_getBlockByNumber", "latest", False)
             install(rpc, head["hash"], attrs(1, []))
+            # Two 15,000-gas transfers fit the shared Parity budget in
+            # either direction. A third must fail even without vmTrace.
+            for tag, stamp in (("earliest", 12), ("latest", 11)):
+                block = dict(time=hex(stamp))
+                pair = [[transfer, ["trace", "vmTrace"]]] * 2
+                assert len(rpc("trace_callMany", pair, tag, None, block)) == 2
+                rpc("trace_callMany", pair + [[transfer, []]], tag, None, block, error=-32000)
             # The first pass has >0x5000 gas after SLOAD. Charging the new
             # list under the same RPC cap takes the revert on the next run.
             capped = dict(clear, gas="0x200000")
@@ -1509,6 +1592,7 @@ if __name__ == "__main__":
         with start(Path(root), args.binary, genesis(), keep_alive=True) as rpc:
             test_calls(rpc, args.backend)
             test_time_overrides(rpc)
+            test_parity_time_overrides(rpc)
             check_mux(rpc, bogota=True)
             check_budgets(rpc, bogota=True)
             print("Bogota block, transaction, call, overrides and transaction index passed")
@@ -1532,6 +1616,7 @@ if __name__ == "__main__":
             print("Bogota precompile relocation, nested calls and override isolation passed")
         check_response_budget(Path(root), args.binary, genesis())
         test_override_prefix(args.binary)
+        test_override_bounds(args.binary)
         print("Amsterdam and Bogota time overrides, frame validation and signed prefix replay passed")
         test_simulation_refund(args.binary)
         print("Bogota simulation base fees, refunds and request gas cap passed")

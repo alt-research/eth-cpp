@@ -435,13 +435,26 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
         const auto &tag =
             args.size() == required || args.at(required).is_null() ? Json("latest") : args.at(required);
         auto [header, store] = state_at(tag);
-        const auto rules = db.chain.at(header.timestamp);
+        auto rules = db.chain.at(header.timestamp);
         auto history = prepare(db, header, rules);
         World world(store, header.state_root);
         // One private overlay for the entire sequence. Each stateDiff is
         // measured against the preceding call or this initial override.
         std::optional<SimulationHashes> hashes;
         Json environment;
+        // Choose the sequence's execution rules before installing any
+        // precompile moves. The selected post-state stays the same.
+        if (args.size() > required + 2 && !args.at(required + 2).is_null()) {
+            const auto &opts = args.at(required + 2);
+            rules = override_call_block(db, header, history, rules, opts, tag == "pending",
+                                        CallOverride::Direct);
+            if (header.rev < Revision::PARIS)
+                header.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(header.difficulty)});
+#ifdef ETHCPP_BOGOTA
+            if (rules.bogota && opts.contains("blobBaseFee"))
+                environment["blobBaseFee"] = qty(*header.blob_base_fee);
+#endif
+        }
         if (args.size() > required + 1 && !args.at(required + 1).is_null()) {
             Json *moves = nullptr;
 #ifdef ETHCPP_BOGOTA
@@ -453,17 +466,6 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
 #ifdef ETHCPP_BOGOTA
             if (!dispatch.empty())
                 environment["dispatch"] = std::move(dispatch);
-#endif
-        }
-        if (args.size() > required + 2 && !args.at(required + 2).is_null()) {
-            const auto &opts = args.at(required + 2);
-            override_call_block(db, header, history, rules, opts, tag == "pending",
-                                CallOverride::Parity);
-            if (header.rev < Revision::PARIS)
-                header.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(header.difficulty)});
-#ifdef ETHCPP_BOGOTA
-            if (rules.bogota && opts.contains("blobBaseFee"))
-                environment["blobBaseFee"] = qty(*header.blob_base_fee);
 #endif
         }
         uint64_t remaining = rpc_gas_budget();
