@@ -47,7 +47,7 @@ class Endpoint:
         self.headers = {"Content-Type": "application/json", "Accept-Encoding": "identity"}
         self.key = key
 
-    def rpc(self, body):
+    def exchange(self, body):
         if self.key:
             self.headers["Authorization"] = token(self.key)
         start = time.perf_counter_ns()
@@ -58,6 +58,10 @@ class Endpoint:
         check("HTTP status", response.status, 200)
         obj = json.loads(data)
         check("RPC identifier", obj["id"], 1)
+        return obj, elapsed
+
+    def rpc(self, body):
+        obj, elapsed = self.exchange(body)
         if "result" not in obj:
             raise ValueError(f"{body[:100]!r} failed with {str(obj)[:280]}")
         return obj["result"], elapsed
@@ -202,25 +206,45 @@ def validate(nodes, plans):
             results = {name: api.rpc(body)[0] for name, api in nodes.items()}
             if results["cpp"] is None:
                 raise ValueError(f"unexpected null for {label}")
-            if label == "eth_estimateGas" and results["cpp"] != results["geth"]:
-                # Estimates can differ. Check both allowances on both clients.
-                call = json.loads(body)["params"][0]
+            if label == "eth_estimateGas":
+                # Replay every distinct quote on both clients, even if they agree.
+                call, tag = json.loads(body)["params"]
+                check("callenv request", [call, tag], json.loads(plans["eth_call"][0])["params"])
                 for api in nodes.values():
-                    for gas in results.values():
-                        check("estimate replay", api.call("eth_call", dict(call, gas=gas), "latest"),
+                    for gas in dict.fromkeys(results.values()):
+                        check("estimate replay", api.call("eth_call", dict(call, gas=gas), tag),
                               expected[plans["eth_call"][0]])
-                excluded[label] = results
-                del plans[label]
-                continue
+                if results["cpp"] != results["geth"]:
+                    excluded[label] = results
+                    del plans[label]
+                    continue
             check(label, results["cpp"], results["geth"])
             expected[body] = results["cpp"]
     return expected, excluded
+
+
+def callenv_boundary(nodes, plans, expected):
+    # The pinned callenv bytecode is straight-line code without refunds,
+    # subcalls or access-list entries. Its measured cost can fund the call.
+    # Test the boundary before timing. This is not a general estimate rule.
+    body = plans["eth_call"][0]
+    call, tag = json.loads(body)["params"]
+    measured = expected[plans["eth_createAccessList"][0]]
+    check("callenv access list", measured["accessList"], [])
+    gas = int(measured["gasUsed"], 16)
+    for name, api in nodes.items():
+        check(name + " callenv at cost", api.call("eth_call", dict(call, gas=hex(gas)), tag),
+              expected[body])
+        below, _ = api.exchange(request("eth_call", dict(call, gas=hex(gas - 1)), tag))
+        check(name + " callenv one below", below.get("error"), dict(code=-32000, message="out of gas"))
+    return dict(minimum=hex(gas), out_of_gas=hex(gas - 1))
 
 
 def measure(args, nodes, plans):
     for api in nodes.values():
         api.conn.close()
     expected, excluded = validate(nodes, plans)
+    boundary = callenv_boundary(nodes, plans, expected)
     labels = list(plans)
     samples = {k: {n: [] for n in nodes} for k in labels}
     reconnects = {n: 0 for n in nodes}
@@ -264,7 +288,7 @@ def measure(args, nodes, plans):
     return dict(rounds=args.rounds, repeat=args.repeat, client_order=names,
                 calls_per_client=len(plans) * args.rounds * args.repeat,
                 reconnects=reconnects, log_counts=hit_count,
-                expected_sha256=digest.hexdigest(), excluded=excluded,
+                expected_sha256=digest.hexdigest(), excluded=excluded, callenv_boundary=boundary,
                 workloads=summaries, round_mean_us=samples)
 
 

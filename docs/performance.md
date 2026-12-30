@@ -1299,6 +1299,18 @@ and no timed request reconnected. As in the earlier run, the separate
 contract estimate returned 15,125 gas in C++ and 15,285 in Geth. Both
 estimates executed successfully. That call stays outside the timing table.
 
+For this fixture, both clients return the same 224 bytes at 15,125 gas
+and report out of gas at 15,124. The straight-line program writes seven
+words and costs 125 gas above Amsterdam's 15,000 intrinsic gas. The
+[RPC specification](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L57-L61)
+asks for a sufficient allowance. [Geth's search](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasestimator/gasestimator.go#L150-L184)
+stops when its remaining bracket is narrower than
+[1.5% of its upper bound](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L53-L55).
+Here that bracket is 15,124 through 15,285. C++ verifies the measured
+peak and the preceding allowance. [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/transaction.rs#L1211-L1239)
+also tries the measured cost before bisection. The benchmark now checks
+both sides of this fixture's gas boundary before timing.
+
 | Warm lookup | C++ µs | Geth µs | Median paired Geth / C++ | C++ lower |
 | --- | ---: | ---: | ---: | ---: |
 | Transaction by hash | 84.7 | 90.5 | 1.082× | 72/72 |

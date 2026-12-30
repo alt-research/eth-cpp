@@ -1066,6 +1066,16 @@ def exact_estimates(directory, *, amsterdam=False):
                 assert rpc("eth_estimateGas", dict(tx, gas=hex(gas))) == hex(12000)
             assert rpc("eth_estimateGas", dict(tx, to=TO, gas=hex(11999))) == hex(base)
             rpc("eth_estimateGas", dict(tx, to=TO, gas=hex(12000)), error=-32000)
+        # Geth's devp2p callenv fixture stores seven environment words.
+        # Two initial/final pushes, seven 14-gas steps and seven new
+        # memory words cost 6 + 7 * 14 + 7 * 3 = 125 gas beyond intrinsic.
+        fields = ("43", "46", "41", "48", "44", "32", "34")
+        code = "0x6000" + "".join(op + "8152602001" for op in fields) + "6000f3"
+        output = rpc("eth_call", dict(to=TO), "latest", {TO: dict(code=code)})
+        assert len(output) == 2 + 7 * 64
+        assert int(output[66:130], 16) == genesis["config"]["chainId"]
+        verify(dict(to=TO), base + 125, output, code=code)
+
         create = 24000 + 120 * 1530 if amsterdam else 53000
         verify({}, create)
         verify(dict(data="0x00"), create + 6)
