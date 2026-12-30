@@ -1,18 +1,47 @@
 """Resume a mainnet import using pinned Nethermind and Nimbus samples, without HTTP."""
+from contextlib import closing
 import fcntl
 import hashlib
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from history_sync import TERMINAL, check_audit
 
 SAMPLES = Path(".cache/refs/nethermind/src/Nethermind/Nethermind.Era1.Test/testdata/mainnet")
 ERE = Path(".cache/refs/nimbus-eth1/tests/replay/mainnet-00000-a6860fef.ere")
 
 
+def check_comparison(tmp):
+    chain = tmp / "source.rlp"
+    chain.write_bytes(b"source bytes")
+    tip = dict(number=TERMINAL + 2, hash="head", stateRoot="root", totalDifficulty="td")
+    counts = dict(transactions=12, ommers=1)
+    # The first two blocks and one ommer have seals. The two PoS blocks do not.
+    row = dict(**tip, **counts, parentHash="parent", first=TERMINAL - 1, blocks=4, seals=3,
+               sha256OfBlocks="0x" + hashlib.sha256(chain.read_bytes()).hexdigest())
+    args = (chain, row["first"], tip["number"], "parent", tip, counts)
+    check_audit(row, *args)
+    for name, value in row.items():
+        bad = {**row, name: value + 1 if isinstance(value, int) else "wrong"}
+        if name == "ommers":
+            bad["seals"] += 1
+        try:
+            check_audit(bad, *args)
+        except ValueError as exc:
+            assert f"on {name} at" in str(exc), exc
+        else:
+            raise AssertionError(f"accepted inconsistent {name}")
+    chain.unlink()
+
+
 def check(client, tmp):
+    check_comparison(tmp)
     db = tmp / "db"
 
     (tmp / "local-client").symlink_to(Path(client).resolve(strict=True))
@@ -36,6 +65,9 @@ def check(client, tmp):
         return [json.loads(line) for line in result.stdout.splitlines()]
 
     sync(15_537_394, error="--through")
+    for invalid in ("0", "4"):
+        sync(3, "--audit-from", invalid, error="--audit-from")
+    sync(3, "--audit-from", "2", error="leave no gap")
     for value in ("0", "513"):
         sync(1, "--commit-interval", value, error="--commit-interval")
     sync(1, "--min-free-gib", "1000000000", error="free on history volume")
@@ -43,8 +75,21 @@ def check(client, tmp):
     bad.write_bytes(b"damaged")
     sync(1, source=tmp, error="SHA-256 mismatch")
     assert not (db / "chain.sqlite").exists()
-    first, = sync(127, "--commit-interval", "512")
+    first, = sync(127, "--commit-interval", "512", "--audit-from", "1")
     assert first["first"] == 1 and first["number"] == first["imported"] == 127
+    assert first["audit"]["first"] == 1 and first["audit"]["blocks"] == 127
+    assert first["audit"]["seals"] == 127 + first["ommers"]
+    assert first["audit"]["hash"] == first["hash"]
+    # A completed target still requires the source file when rechecking.
+    sync(127, "--audit-from", "1", source=tmp, error="SHA-256 mismatch")
+    # A damaged earlier mapping must stop the driver before any new writes.
+    with closing(sqlite3.connect(db / "chain.sqlite")) as conn, conn:
+        original = conn.execute("SELECT v FROM kv WHERE k=?", (b"n23",)).fetchone()[0]
+        conn.execute("UPDATE kv SET v=(SELECT v FROM kv WHERE k=?) WHERE k=?", (b"n22", b"n23"))
+    sync(130, "--audit-from", "1", error="inconsistent canonical block")
+    with closing(sqlite3.connect(db / "chain.sqlite")) as conn, conn:
+        assert conn.execute("SELECT v FROM kv WHERE k=?", (b"latest",)).fetchone()[0].hex() == first["hash"][2:]
+        conn.execute("UPDATE kv SET v=? WHERE k=?", (original, b"n23"))
     sync(130, source=tmp, error="SHA-256 mismatch")
     commits = []
     floor = "1" if shutil.disk_usage(db).free >= 2 * 1024**3 else "0"
@@ -59,6 +104,8 @@ def check(client, tmp):
     again, = sync(130, source=tmp)
     for key in ("number", "hash", "totalDifficulty", "stateRoot"):
         assert again[key] == tip[key]
+    _, verified = sync(127, "--audit-from", "1")
+    assert verified == dict(imported=0, audit=first["audit"])
     # The entire Nimbus ERE must match the trusted checkpoint, even when
     # importing only the first few blocks or resuming a partial Era1 import.
     listing = tmp / "checkpoints.txt"
@@ -80,9 +127,12 @@ def check(client, tmp):
         sync(131, *flags, source=tmp, error=error)
     listing.write_text(row)
     sync(8192, *flags, error="does not cover")
-    resumed, extended = sync(133, *flags, "--batch-eras", "4", source=tmp)
+    resumed, prior, extended = sync(133, *flags, "--batch-eras", "4", "--audit-from", "128", source=tmp)
     assert resumed["hash"] == tip["hash"] and resumed["number"] == 130
     assert extended["first"] == 131 and extended["number"] == 133 and extended["imported"] == 3
+    assert prior["imported"] == 0 and prior["audit"]["blocks"] == 3
+    assert prior["audit"]["parentHash"] == first["hash"] and prior["audit"]["hash"] == tip["hash"]
+    assert extended["audit"]["parentHash"] == tip["hash"]
     db = tmp / "ere-db"
     (fresh,) = sync(130, *flags, source=tmp)
     for key in ("number", "hash", "totalDifficulty", "stateRoot"):
@@ -117,12 +167,14 @@ def check(client, tmp):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         sync(133, *attached, error="history sync failed")
     assert history("--status", *attached)["number"] == 130
-    resumed_layer, from_layer = sync(133, *attached, *flags, source=tmp)
+    sync(133, *attached, *flags, "--audit-from", "130", source=tmp, error="must follow the checkpoint")
+    resumed_layer, from_layer = sync(133, *attached, *flags, "--audit-from", "131", source=tmp)
     assert resumed_layer["number"] == 130 and resumed_layer["requiresStateSource"]
     assert all(from_layer[k] == v for k, v in extended.items() if k != "seconds")
     again, = sync(133, *attached, source=tmp)
     assert again["hash"] == extended["hash"] and again["requiresStateSource"]
     layer_audit = history("--audit", *attached)
+    assert layer_audit == extended["audit"]
     layer_state = history("--audit-state", "latest", *attached)
     portable = tmp / "exported-from-layer"
     packed = history("--export-checkpoint", portable, *attached)
@@ -133,7 +185,7 @@ def check(client, tmp):
     db = first_base
     sync(133, error="requires --checkpoint-id")
     sync(133, "--checkpoint-id", "0x" + "aa" * 32, error="wrong mainnet checkpoint")
-    resume, resumed_tip = sync(133, *pin, *flags, source=tmp)
+    resume, resumed_tip = sync(133, *pin, *flags, "--audit-from", "131", source=tmp)
     assert resume["checkpointId"] == pin[1] and resume["checkpointNumber"] == 130
     assert all(resumed_tip[k] == v for k, v in extended.items() if k != "seconds")
     assert history("--audit", *pin) == json.loads(subprocess.check_output(

@@ -84,6 +84,31 @@ record per completed range and a resume record when reopening existing
 data. `--status` checks an existing archive against its genesis and needs
 no network or archive input. It does not re-execute historical blocks.
 
+Add `--audit-from N` to compare the stored canonical blocks from N through
+`--through`, inclusive, with the verified archive files. For example,
+to check from the first child and resume any missing imports, run
+
+```sh
+python3 tools/history_sync.py build/eth-cpp --data .cache/history/db \
+    --through 401407 --audit-from 1 --jobs 6 --batch-eras 4
+```
+
+Choose a start after the base checkpoint and no later than the first
+missing block. The driver checks the existing part of the range before
+writing any new blocks. It emits `imported: 0` with a nested `audit`
+for each existing segment, even when the target was already reached.
+Each new import also gets an `audit` after the database reopens. The
+[range audit](#audit-a-stored-mainnet-range) checks canonical links and
+seals. The driver compares its block stream digest against the uncompressed
+archive RLP and checks each new range against the import counts and tip.
+
+Reusing the same start after an interruption also checks any commits
+that reached disk before their audit finished. A failed audit stops the
+driver and leaves durable commits in place. Rechecking requires the source
+archives and extra time for the reads and seal checks. Once a range passes,
+you can move the start to the next block. Omit the option for the usual
+tip check. Use `--audit-state` separately to walk the state trie.
+
 The driver checks `--min-free-gib` between stages and passes it to the
 client. Use matching versions of the driver and client. The default is
 20 GiB in the driver. Direct `history --chain` and `sync --mainnet`
@@ -395,6 +420,14 @@ The block hash, state root and total difficulty matched a separate
 full archive at 1,449,983 and 1,482,751. The final state traversal
 covered 193,763 accounts, 743,504 storage slots and 22,290 code
 references.
+
+On macOS, both builds used `--audit-from 1442560` with separate copies
+of the original checkpoint. They first stopped at 1,443,071. On restart
+the driver rechecked the first 512 blocks, imported the next 6,912 and
+audited that extension. The 29 commit reports matched the Linux replay
+after accounting for the per-process counters. A final run against the
+completed target wrote no new blocks and reproduced the first Linux
+range audit, including 47,927 transactions, 530 ommers and 7,954 seals.
 
 For a shorter timing comparison, one macOS LEVM executable imported
 blocks 1,442,560–1,443,071 into fresh APFS clones of the full archive

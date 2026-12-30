@@ -68,6 +68,14 @@ def manifest(geth):
     return result
 
 
+def file_sha256(path):
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def verified_file(entry, folder, offline, timeout):
     digest, name = entry
     path = (offline or folder) / name
@@ -75,13 +83,26 @@ def verified_file(entry, folder, offline, timeout):
         subprocess.run(["curl", "-q", "-fsSL", "--proto", "=https", "--retry", "3",
                         "--connect-timeout", "20", "--max-time", "600", "--max-filesize",
                         str(2 * GIB), "-o", path, SOURCE + name], check=True, timeout=timeout())
-    hasher = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            hasher.update(chunk)
-    if hasher.hexdigest() != digest:
+    if file_sha256(path) != digest:
         raise ValueError(f"SHA-256 mismatch in {name}")
     return path
+
+
+def check_audit(audit, chain, first, last, parent, tip, imported):
+    # The reopened database must reconstruct the exact canonical RLP stream.
+    # Include ommers in the count of proof-of-work seals up to the Merge.
+    expected = dict(first=first, number=last, blocks=last - first + 1,
+                    seals=max(0, min(last, TERMINAL) - first + 1) + audit["ommers"],
+                    sha256OfBlocks="0x" + file_sha256(chain))
+    if parent is not None:
+        expected["parentHash"] = parent
+    if last == tip["number"]:
+        expected.update({k: tip[k] for k in ("hash", "stateRoot", "totalDifficulty")})
+    if imported is not None:
+        expected.update({k: imported[k] for k in ("transactions", "ommers")})
+    for key, value in expected.items():
+        if audit.get(key) != value:
+            raise ValueError(f"archive audit disagrees on {key} at {first}-{last}")
 
 
 def sync(args):
@@ -136,6 +157,7 @@ def sync(args):
         helper = era1.build(geth, work, timeout=remaining())
         genesis = work / "genesis.json"
         era1.export(era1.parse_args(["--genesis", str(genesis)]), helper, timeout=remaining())
+        status = None
         head = 0
         if (args.data / "chain.sqlite").exists():
             status = run("--status")
@@ -146,13 +168,19 @@ def sync(args):
             if entry and head == entry.last and status["hash"] != entry.block_hash:
                 raise ValueError("stored head differs from trusted ERE checkpoint")
             print(json.dumps(dict(status, resumed=True)), flush=True)
-        if head < args.through and min(args.through, cutover - 1) > max(head, TERMINAL):
+        # A previous run may have committed part of an era before reporting
+        # its audit. Recheck the requested prefix before extending that tip.
+        cursor = head if args.audit_from is None else args.audit_from - 1
+        if cursor > head or (status and cursor < status.get("checkpointNumber", 0)):
+            raise ValueError("--audit-from must follow the checkpoint and leave no gap before new blocks")
+        parent = status["hash"] if status and cursor == head else None
+        if cursor < args.through and min(args.through, cutover - 1) > max(cursor, TERMINAL):
             raise ValueError("gap between available mainnet history and ERE manifest")
-        while head < args.through:
-            first = (head + 1) // SPAN
+        while cursor < args.through:
+            first = (cursor + 1) // SPAN
             anchor = []
             source = args.offline
-            if head + 1 >= cutover:
+            if cursor + 1 >= cutover:
                 # Keep each ERE's checkpoint independent, even for a partial
                 # import. The helper validates the whole file before publication.
                 entry = checkpoints[first]
@@ -170,10 +198,33 @@ def sync(args):
                 with ThreadPoolExecutor(min(4, len(files))) as pool:
                     paths = list(pool.map(lambda e: verified_file(e, batch, source, remaining), files))
                 space()
-                chain = batch / "chain.rlp"
-                export = era1.parse_args(["--chain", str(chain), "--start", str(head + 1), "--end",
-                                          str(end), *anchor, *map(str, paths)])
-                era1.export(export, helper, timeout=remaining())
+
+                def export_range(begin, last):
+                    chain = batch / "chain.rlp"
+                    export = era1.parse_args(["--chain", str(chain), "--start", str(begin), "--end",
+                                              str(last), *anchor, *map(str, paths)])
+                    era1.export(export, helper, timeout=remaining())
+                    return chain
+
+                def audit_range(begin, last, chain, imported=None):
+                    audit = run("--audit", "--from", str(begin), "--through", str(last),
+                                "--jobs", str(args.jobs))
+                    check_audit(audit, chain, begin, last, parent, status, imported)
+                    return audit
+
+                if cursor < head:
+                    old_end = min(head, end)
+                    chain = export_range(cursor + 1, old_end)
+                    audit = audit_range(cursor + 1, old_end, chain)
+                    print(json.dumps(dict(audit=audit, imported=0)), flush=True)
+                    parent = audit["hash"]
+                    cursor = old_end
+                    if cursor == end:
+                        continue
+                    # Reuse the checked input files for the remainder of this batch.
+                    chain.unlink()
+                    space()
+                chain = export_range(head + 1, end)
                 space()
                 result = run("--chain", chain, "--jobs", str(args.jobs), *interval)
                 if (result["number"] != end or result["imported"] != end - head
@@ -182,9 +233,12 @@ def sync(args):
                 status = run("--status")
                 if any(status[k] != result[k] for k in ("number", "hash", "stateRoot", "totalDifficulty")):
                     raise ValueError(f"reopened archive disagrees at {end}")
+                if args.audit_from is not None:
+                    result["audit"] = audit_range(head + 1, end, chain, result)
+                    parent = result["hash"]
                 print(json.dumps(dict(result, first=head + 1, seconds=round(time.monotonic() - start_time, 3))),
                       flush=True)
-                head = end
+                cursor = head = end
 
 
 def parse_args():
@@ -195,6 +249,8 @@ def parse_args():
     p.add_argument("--state-source", type=Path, help="read-only full archive behind an overlay")
     p.add_argument("--refs", type=Path, default=era1.ROOT / ".cache/refs")
     p.add_argument("--through", type=int, required=True, help="last block to verify, inclusive")
+    p.add_argument("--audit-from", type=int,
+                   help="check stored blocks against archive RLP from this height through the target")
     p.add_argument("--offline", type=Path, help="read existing .era1 files from this directory only")
     p.add_argument("--ere-manifest", type=Path, help="trusted LAST HASH SHA256 NAME list beside local ERE files")
     p.add_argument("--batch-eras", type=int, default=1, help="combine up to 16 eras per import")
@@ -211,6 +267,8 @@ def parse_args():
         p.error("--state-source requires --checkpoint-id")
     if args.through < 1 or (args.through > TERMINAL and not args.ere_manifest):
         p.error(f"--through must be positive and needs --ere-manifest above {TERMINAL}")
+    if args.audit_from is not None and not 1 <= args.audit_from <= args.through:
+        p.error("--audit-from must be in 1..--through")
     if not 1 <= args.batch_eras <= 16 or not 1 <= args.jobs <= 64:
         p.error("use 1..16 eras and 1..64 jobs")
     if args.commit_interval is not None and not 1 <= args.commit_interval <= 512:
