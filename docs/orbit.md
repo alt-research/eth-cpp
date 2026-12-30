@@ -1,13 +1,13 @@
 # orb-devnet-1 execution and peer sync
 
-The [recorded run](orbit-run.json) reached the live execution head at **block 13,217** on December 30, 2026 at 11:54:58 UTC. The node computed genesis from the allocation and executed all 13,217 descendants in order, including **4,003,774 transactions** and **240,402,933,638 block gas**. The beacon API confirmed the finalized execution block at 13,143. Head and safe blocks can reorganize. The report captures one instant on a moving chain.
+The [recorded run](orbit-run.json) reached the live execution head at **block 13,339** on December 30, 2026 at 12:19:49 UTC. The node computed genesis from the allocation and executed all 13,339 descendants in order, including **4,040,633 transactions** and **242,592,311,973 block gas**. The beacon API confirmed the finalized execution block at 13,271. Head and safe blocks can reorganize. The report captures one instant on a moving chain.
 
 | Checkpoint | Execution block | Hash |
 | --- | ---: | --- |
 | Genesis | 0 | `0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6` |
-| Finalized | 13,143 | `0xc9f8fa9e98840a2eac936a2b97fe91b02e696dcd6c5aa9e61927e44d06901c4c` |
-| Safe | 13,175 | `0xaaf4773f2be3d3292acbdbb8e56e6dfd6f0c6148e2dabb27fa1171848969fefa` |
-| Head | 13,217 | `0x1772d8b290c614db9b7ed0e08353c45e34fe2e47cd5b96741faaa17f1b3a5b0e` |
+| Finalized | 13,271 | `0xb573c5a9f179c487ea48eb377032cee12bbc8e2aaf5b55daf25fe2f3e429b06b` |
+| Safe | 13,302 | `0x686026e97e58cba0785bc073e59fac74066b5cdbcdc4311c326380de64340a6b` |
+| Head | 13,339 | `0xf4a992aeb981b5180d61114e276999a372600f2339bbc8da90d7edf92f5c3148` |
 
 ## Run the client
 
@@ -54,11 +54,11 @@ build/eth-cpp serve --orbit --data "$d" --genesis "$d/genesis.json" --jobs 6 \
 
 ## What the run checks
 
-1. The [public EL RPC](https://rpc.orb-devnet-1.ethpandaops.io/) supplies chain ID 708091751, genesis identity and the finalized, safe and latest anchors. The wrapper rechecks the selected height and latest hash after import. The default is six catch-up rounds. The recorded run allowed 16 rounds for the local catch-up and 40 for the fresh Linux sync. It also checks the finalized slot, height, hash, state root and finalized/non-optimistic flags in the [beacon payload envelope](https://beacon.orb-devnet-1.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/13695).
+1. The [public EL RPC](https://rpc.orb-devnet-1.ethpandaops.io/) supplies chain ID 708091751, genesis identity and the finalized, safe and latest anchors. The wrapper rechecks the selected height and latest hash after import. The default is six catch-up rounds. The recorded run allowed 16 rounds for the local catch-up and 40 for the fresh Linux sync. It also checks the finalized slot, height, hash, state root and finalized/non-optimistic flags in the [beacon payload envelope](https://beacon.orb-devnet-1.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/13823).
 2. [The C++ downloader](../src/sync.cpp) verifies [ETH/69–72](https://github.com/ethereum/network-specs/blob/master/execution/eth.md) status, network, fork ID and genesis. It follows the requested hash backward to a known ancestor and validates the headers in forward order. It checks transaction and withdrawal roots before caching bodies. The [transport](../tools/geth/rlpx/main.go) uses Geth libraries for RLPx authentication, encryption, compression, devp2p Hello and optional discovery. Neither a Geth node nor a state snapshot is needed.
 3. The client re-executes from the parent trie. It checks header fields, parent links, signatures or frame authorization, transactions, withdrawals, gas and blob gas, receipt root, bloom, execution requests, block access list and state root. Failed imports cannot become canonical. The public RPC supplies no bodies, receipts, post-state or witnesses to the peer import path.
 4. The optional read-only audit walks all canonical entries, verifies the stored headers, bodies, receipt roots, sender counts, transaction IDs, access list hashes, root trie objects and fork-choice labels. It reports Keccak-256 of the concatenated 32-byte block hashes in height order, including genesis. This storage check complements execution. It does not traverse every stored trie node.
-5. An independent per-height RPC check matched genesis and every imported block hash, parent link, state root, gas total, transaction count and ordered transaction IDs through 13,217. It reused checked finalized RPC responses through 13,019 and queried every later height by number. The [signed frame test](../tests/bogota_tracing.py) separately covers EIP-8141.
+5. An independent per-height RPC check matched genesis and every imported block hash, parent link, state root, gas total, transaction count and ordered transaction IDs through 13,339. It reused checked finalized RPC responses through 13,143 and queried every later height by number. The [signed frame test](../tests/bogota_tracing.py) separately covers EIP-8141.
 
 ## Repeat the comparison
 
@@ -79,8 +79,8 @@ d=.cache/orbit-node
 for b in build build-native
 do
     "$b/eth-cpp" sync --genesis "$d/genesis.json" --cache "$d/blocks" \
-        --db "$d/$b-replay.sqlite" --jobs 6 --height 13217 \
-        --hash 0x1772d8b290c614db9b7ed0e08353c45e34fe2e47cd5b96741faaa17f1b3a5b0e \
+        --db "$d/$b-replay.sqlite" --jobs 6 --height 13339 \
+        --hash 0xf4a992aeb981b5180d61114e276999a372600f2339bbc8da90d7edf92f5c3148 \
         > "$b.rows" || exit 1
 done
 python3 tools/compare_orbit.py docs/orbit-run.json build.rows build-native.rows
@@ -89,7 +89,7 @@ python3 tools/compare_orbit.py docs/orbit-run.json build.rows build-native.rows 
     --check-rpc --rpc-cache .cache/orbit --save-finalized
 ```
 
-The two canonical audit logs matched at every height from 1 through 13,217. The SHA-256 digest of the matching rows was `bf56deaf00f03f0cb992ab3eb9fe24efe2a14a6a98d4d06a3fc4cfefcb07ee98`. Each line uses a single space between fields and a final LF. The database report separately commits to the sequence of binary block hashes.
+The two canonical audit logs matched at every height from 1 through 13,339. The SHA-256 digest of the matching rows was `e4c0cc0b23b224fea0950df8b8c680ff05e5b822ba4228339768d99ac6ddfb48`. Each line uses a single space between fields and a final LF. The database report separately commits to the sequence of binary block hashes.
 Both clients also compute `sha256OfOrderedTransactionHashes` by feeding
 the 32-byte IDs into SHA-256 in canonical block and transaction order,
 excluding genesis. Type 6 uses the frame transaction ID. With `--check-rpc`,
@@ -173,11 +173,17 @@ They added 100 blocks, 31,203 transactions and 1,845,815,832 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 13,019 at slot 13,567. The RPC comparison finished at 11:41 UTC.
 
-The [latest comparison](orbit-run.json) resumed from block 13,104 with
+The [next comparison](https://github.com/jiayaoqijia/eth-cpp/blob/ccd2858/docs/orbit-run.json) resumed from block 13,104 with
 both Linux builds at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
 They added 113 blocks, 33,887 transactions and 2,001,790,191 gas.
 Both audit logs preserved every previous row. The beacon API confirmed
 block 13,143 at slot 13,695. The RPC comparison finished at 12:07 UTC.
+
+The [latest comparison](orbit-run.json) resumed from block 13,217 with
+both Linux builds at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
+They added 122 blocks, 36,859 transactions and 2,189,378,335 gas.
+Both audit logs preserved every previous row. The beacon API confirmed
+block 13,271 at slot 13,823. The RPC comparison finished at 12:30 UTC.
 
 ### Reorganizations during live sync
 
