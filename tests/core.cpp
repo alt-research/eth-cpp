@@ -349,6 +349,33 @@ void forkchoice_path_tests() {
     require(rejected && db.tag("latest") == child && db.canonical(1026) == Hash{} &&
                 db.canonical(1027) == Hash{} && journal->next == 1029,
             "accepted nonconsecutive headers");
+
+    // An immediate extension may supply the same checkpoint for both
+    // labels. Resolve it on the candidate path and report the old tip.
+    auto extension = db.header(save(1026, child, 3));
+    auto attached = db.choose(extension, extension.hash, extension.hash, true);
+    require(!attached.stale && attached.previous == child && attached.detached.empty() &&
+                db.tag("latest") == extension.hash && db.tag("safe") == extension.hash &&
+                db.tag("finalized") == extension.hash && journal->next == 1030,
+            "direct extension checkpoints");
+    auto repeat = db.choose(extension, extension.hash, extension.hash, true);
+    require(!repeat.stale && repeat.previous == extension.hash && journal->next == 1030,
+            "duplicate extension published");
+    // Only Engine calls can ignore a stale canonical ancestor. A competing
+    // block at the same height still conflicts with the finalized branch.
+    auto stale = db.choose(next, {}, {}, true);
+    require(stale.stale && stale.previous == extension.hash && stale.detached.empty(),
+            "forgot stale canonical ancestor");
+    for (bool engine : {false, true}) {
+        rejected = false;
+        try {
+            db.choose(engine ? tip : next, {}, {}, engine);
+        } catch (const RpcError &e) {
+            rejected = e.code == -38006;
+        }
+        require(rejected && db.tag("latest") == extension.hash && journal->next == 1030,
+                "accepted reorg past finality");
+    }
 }
 
 void rpc_read_tests() {

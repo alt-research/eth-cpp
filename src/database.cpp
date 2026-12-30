@@ -736,15 +736,24 @@ bool Database::has(const Hash &id) {
     auto &slot = header_slot(id);
     return (slot && slot->hash == id) || get(key('h', id)).has_value();
 }
-Header Database::header(const Hash &id) {
+std::optional<Header> Database::find_header(const Hash &id) {
     auto &slot = header_slot(id);
     if (slot && slot->hash == id)
         return *slot;
-    auto h = Header::decode(object(key('h', id)), chain);
+    auto encoded = get(key('h', id));
+    if (!encoded)
+        return {};
+    auto h = Header::decode(*encoded, chain);
     if (h.hash != id)
         throw Missing("damaged header");
     slot = std::make_unique<Header>(h);
     return h;
+}
+Header Database::header(const Hash &id) {
+    auto h = find_header(id);
+    if (!h)
+        throw Missing("object unavailable in database");
+    return std::move(*h);
 }
 Block Database::block(const Hash &id) {
     auto b = Block::decode(object(key('b', id)), chain);
@@ -868,10 +877,16 @@ Hash Database::transaction_block(const Hash &id, std::optional<size_t> *index) {
         return {};
     return hash;
 }
-std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const Hash &finalized) {
+Database::Choice Database::choose(const Header &head, const Hash &safe, const Hash &finalized,
+                                  bool ignore_finalized_ancestor) {
     // Walk the candidate branch only as far as the common canonical ancestor.
     const auto previous = header(tag("latest"));
     const auto old_final = header(tag("finalized"));
+    // Use the same durable labels for the Engine stale-head check, branch
+    // validation and the caller's reorg accounting. Never cache them across requests.
+    if (ignore_finalized_ancestor && head.number < old_final.number && head.number <= previous.number &&
+        tag(height(head.number)) == head.hash)
+        return {previous.hash, {}, true};
     // Store only hashes from head down to (but excluding) the common
     // ancestor. Check every height before using its distance from the head.
     std::vector<Hash> path;
@@ -885,16 +900,16 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
             throw Missing("nonconsecutive forkchoice headers");
     }
     auto ancestor = [&](const Hash &id) {
-        require(has(id), "unknown forkchoice checkpoint");
-        auto h = header(id);
-        require(h.number <= head.number, "checkpoint ahead of head");
+        auto h = find_header(id);
+        require(h.has_value(), "unknown forkchoice checkpoint");
+        require(h->number <= head.number, "checkpoint ahead of head");
         auto candidate =
-            h.number <= common.number ? tag(height(h.number)) : path.at(head.number - h.number);
+            h->number <= common.number ? tag(height(h->number)) : path.at(head.number - h->number);
         require(id == candidate, "checkpoint off branch");
-        return h;
+        return std::move(*h);
     };
     auto f = finalized == Hash{} ? old_final : ancestor(finalized);
-    auto a = safe == Hash{} ? f : ancestor(safe);
+    auto a = safe == Hash{} || safe == finalized ? f : ancestor(safe);
     if (state_floor &&
         (head.number < state_floor || (previous.number >= state_floor && common.number < state_floor)))
         throw RpcError(-38006, "forkchoice predates retained state");
@@ -912,7 +927,7 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
         previous.hash == head.hash && f.hash == old_final.hash && a.hash == tag("safe") &&
         (!safe_genesis || tag("safe-genesis") == a.hash) &&
         (!finalized_genesis || tag("finalized-genesis") == f.hash))
-        return {};
+        return {previous.hash, {}};
     // Save old branch identities before replacing the canonical index.
     // Listeners only see these changes after the forkchoice commit.
     auto journal = events.lock();
@@ -992,6 +1007,6 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
         while (added)
             journal->add({ChainEvent::Added, path[--added], {}});
     }
-    return detached;
+    return {previous.hash, std::move(detached)};
 }
 } // namespace eth

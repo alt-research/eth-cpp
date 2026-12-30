@@ -1023,10 +1023,9 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness, bool 
         refused_choice->finalized == finalized && refused_choice->previous == db.tag("finalized"))
         throw RpcError(refused_choice->code,
                        refused_choice->code == -38006 ? "Too deep reorg" : "Invalid forkchoice state");
-    const bool known = db.has(head);
-    const auto h = known ? db.header(head) : Header{};
-    if (!known || (h.number < db.state_floor && h.number >= db.header(db.tag("finalized")).number &&
-                   h.number >= db.snapshot_replay_floor())) {
+    const auto h = db.find_header(head);
+    if (!h || (h->number < db.state_floor && h->number >= db.header(db.tag("finalized")).number &&
+               h->number >= db.snapshot_replay_floor())) {
         require(head != Hash{}, "zero head");
         if (sync_target() != head) {
             sync_start = sync_current = db.header(db.tag("latest")).number;
@@ -1040,22 +1039,22 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness, bool 
     // prove inconsistent. A different choice supersedes it only on commit.
     if (!wanted.is_null() && wanted == f)
         wanted = nullptr;
-    // A stale FCU on a finalized ancestor must never initiate a build.
-    if (h.number < db.header(db.tag("finalized")).number && db.canonical(h.number) == head) {
-        response["payloadStatus"] = status("VALID", hex_data(head));
-        return response;
-    }
     try {
-        auto previous = db.tag("latest");
-        auto removed = db.choose(h, safe, finalized);
+        auto choice = db.choose(*h, safe, finalized, true);
+        // A stale FCU on a finalized ancestor must never initiate a build.
+        if (choice.stale) {
+            response["payloadStatus"] = status("VALID", hex_data(head));
+            return response;
+        }
+        const auto previous = choice.previous;
         wanted = nullptr;
-        if (previous != head && previous != h.parent_hash &&
+        if (previous != head && previous != h->parent_hash &&
             db.canonical(db.header(previous).number) != previous)
             ++reorgs;
         if (parent_reads &&
-            (parent_reads->block != head || (previous != head && previous != h.parent_hash)))
+            (parent_reads->block != head || (previous != head && previous != h->parent_hash)))
             parent_reads.reset();
-        pool_remove(std::move(removed));
+        pool_remove(std::move(choice.detached));
     } catch (const Invalid &) {
         throw RpcError(-38002, "Invalid forkchoice state");
     } catch (const RpcError &e) {
@@ -1068,7 +1067,7 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness, bool 
         if (duplicate_attributes)
             throw RpcError(-38003, "Invalid payload attributes");
         try {
-            response["payloadId"] = build(h, a, version, with_witness);
+            response["payloadId"] = build(*h, a, version, with_witness);
         } catch (const Json::exception &) {
             throw RpcError(-38003, "Invalid payload attributes");
         } catch (const Invalid &) {

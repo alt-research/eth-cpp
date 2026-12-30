@@ -126,6 +126,7 @@ class Database {
     int64_t replay_snapshot_batch(unsigned jobs, std::stop_token);
     std::optional<bytes> bytecode(const Hash &);
     bool has(const Hash &id);
+    std::optional<Header> find_header(const Hash &id);
     Header header(const Hash &id);
     Block block(const Hash &id);
     bytes receipts(const Hash &id);
@@ -145,7 +146,13 @@ class Database {
     Hash tag(const std::string &name);
     Hash canonical(int64_t n);
     Hash transaction_block(const Hash &tx, std::optional<size_t> *index = nullptr);
-    std::vector<bytes> choose(const Header &head, const Hash &safe, const Hash &finalized);
+    struct Choice {
+        Hash previous;
+        std::vector<bytes> detached;
+        bool stale = false;
+    };
+    Choice choose(const Header &head, const Hash &safe, const Hash &finalized,
+                  bool ignore_finalized_ancestor = false);
 };
 struct RpcError : std::runtime_error {
     int code;
