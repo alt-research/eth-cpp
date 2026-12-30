@@ -449,10 +449,12 @@ def frame_relay(root, client, version, blob, *, elided=False):
         from cells import BLOB, FIXTURE, ODD
 
         sender = bytes([0x42]) * 20
-        spec["alloc"]["0x" + sender.hex()] = dict(balance=hex(10**18), code="0x60035f5faa")
+        # Exercise a binding fee budget with a settled price above 64 bits.
+        balance, fee, priority = (10**30, 10**28, 2**96) if elided else (10**18, 10**16, 10**9)
+        spec["alloc"]["0x" + sender.hex()] = dict(balance=hex(balance), code="0x60035f5faa")
         verify = [1, 3, b"", [20000, 0], 0, b""]
         hashes = [FIXTURE["blobHash"]]
-        body = rlp([31337, [], 0, sender, [verify], [10**16, 10**9], [data(hashes[0])]])
+        body = rlp([31337, [], 0, sender, [verify], [fee, priority], [data(hashes[0])]])
         raw = "0x06" + body.hex()
         txid = "0x" + hashlib.shake_256(data(raw)).hexdigest(32)
         commitments = group(encode(data(FIXTURE["commitment"])))
@@ -531,6 +533,8 @@ def frame_relay(root, client, version, blob, *, elided=False):
             assert data(entry["blob"]) == BLOB and entry["proofs"] == FIXTURE["proofs"]
             send(observer, 9, request)
             assert receive(observer, 10) == group(token, group(encode(wire)))
+            pending, = b("eth_getBlockReceipts", "pending")
+            rewards = b("eth_feeHistory", "0x1", "pending", [50])["reward"]
         assert b("eth_getRawTransactionByHash", txid) == raw
         assert b("eth_getRawTransactionByHash", key) is None
 
@@ -540,7 +544,16 @@ def frame_relay(root, client, version, blob, *, elided=False):
         result = b("engine_newPayloadV6", block, hashes, ZERO, made["executionRequests"], [])
         assert result["status"] == "VALID" and result["inclusionListSatisfied"] is True
         assert b("engine_forkchoiceUpdatedV5", fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
-        frame_receipts(b, observer, block["blockHash"], version)
+        receipt, = frame_receipts(b, observer, block["blockHash"], version)
+        if elided:
+            used = int(receipt["gasUsed"], 16)
+            charged = balance - int(b("eth_getBalance", receipt["payer"], "latest"), 16)
+            burn = int(receipt["blobGasUsed"], 16) * int(receipt["blobGasPrice"], 16)
+            paid = (charged - burn) // used
+            assert charged == fee and charged // used > paid > 2**64
+            assert receipt["effectiveGasPrice"] == pending["effectiveGasPrice"] == hex(paid)
+            assert rewards == [[hex(paid - int(block["baseFeePerGas"], 16))]]
+            assert b("eth_feeHistory", "0x1", "latest", [50])["reward"] == rewards
         assert b("eth_getTransactionReceipt", txid)["transactionHash"] == txid
         assert b("eth_getTransactionReceipt", key) is None
         assert b("txpool_status")["pending"] == "0x0"
