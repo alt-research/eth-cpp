@@ -247,6 +247,36 @@ one storage slot across the transition to status receipts. Pinned Geth
 independently executed all eight calls and matched gas usage, returned
 values and the transaction, receipt and state roots for both blocks.
 
+### Persisting block-end state
+
+The [history importer](https://github.com/jiayaoqijia/eth-cpp/commit/cf79b280f7ddefe5fe85922c6441875510817e58)
+now omits transient trie objects after checking a pre-Byzantium block.
+The [paired measurements](history-writes.json) cover blocks 1,442,560
+through 1,443,583, including 5,292 transactions and 74 ommers. Both
+macOS arm64 builds used six jobs, 256 blocks per commit and SQLite
+`synchronous=FULL`. Each run started from a fresh APFS copy of the same
+indexed database and WAL. The run order was old, new, new, old.
+
+| Measurement | Earlier build | Filtered writes |
+| --- | ---: | ---: |
+| Elapsed time in seconds | 60.20, 62.84 | 43.80, 48.14 |
+| Database growth in bytes per run | 51,466,240 | 27,463,680 |
+| Peak sampled WAL size in bytes | 544,742,312 | 626,676,752 |
+| New state and code keys | 95,087 | 47,689 |
+
+Mean elapsed time fell 25.3% and database growth fell 46.6%. Peak
+sampled WAL size rose 15.0%. Timing includes startup, reading inputs,
+verification, execution, commits and close. Cloning and post-run audits
+were outside the timer. Other jobs were active. These two pairs describe
+one historical range, so they cannot predict full sync time or disk use.
+
+Both pairs matched all 1,024 block-end roots, receipts and 47,689
+reachable new objects byte for byte. The first pair also checked 52,526
+inherited objects where the walk reached existing subtrees. The walk
+stopped there. The receipts still contain all 5,292 transaction post-state
+hashes. Reading those intermediate states now requires replaying the
+[transaction prefix](era1.md#state-retained-during-early-mainnet-import).
+
 ### Partitioning witness updates
 
 For a full root branch and at least 256 account edits, the

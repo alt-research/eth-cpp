@@ -1,0 +1,298 @@
+{
+  "benchmark": "eth-cpp history, 1442560-1443583",
+  "source": {
+    "hash": "0x7b35012c0478710eb9f08acbaf6502eee12848eb70168ea98d78144b9b98ca36",
+    "number": 1442559,
+    "stateRoot": "0x4b22fcf61c48ba2a042300ebe6c2c8f7308801fa2bf47b8aaed31c9af3fdcf4a",
+    "totalDifficulty": "0xeaa84ec582fa9a71",
+    "first": 1442560,
+    "last": 1443583,
+    "target": "0xd2caea5faca21ce04b777189d527000d72755197c77414a300fe96a3aacce6e6",
+    "targetstate": "0xe8bf335b1fa0a18c84c56d7ea7459ee56f43fa306e3f791c97f3c9f1de6ca43f",
+    "txs": 5292
+  },
+  "samples": [
+    {
+      "variant": "old1",
+      "client_sha256": "d88790b3f181126c601d120257d31fe96d779ca12e367371e42b4edc2ecd808f",
+      "jobs": 6,
+      "interval": 256,
+      "elapsed": 60.1954,
+      "user": 3.2293,
+      "sys": 35.0108,
+      "rss": 149372928,
+      "peakwal": 544742312,
+      "start": {
+        "page": 4096,
+        "allocated": 40619425792,
+        "unused": 0,
+        "live": 40619425792
+      },
+      "end": {
+        "page": 4096,
+        "allocated": 40670892032,
+        "unused": 0,
+        "live": 40670892032
+      },
+      "live_incr": 51466240,
+      "result": {
+        "alreadyPresent": 0,
+        "hash": "0xd2caea5faca21ce04b777189d527000d72755197c77414a300fe96a3aacce6e6",
+        "imported": 1024,
+        "number": 1443583,
+        "ommers": 74,
+        "stateRoot": "0xe8bf335b1fa0a18c84c56d7ea7459ee56f43fa306e3f791c97f3c9f1de6ca43f",
+        "totalDifficulty": "0xeb1b2b24ab1c26e3",
+        "transactions": 5292
+      }
+    },
+    {
+      "variant": "new1",
+      "client_sha256": "c6b8cc95f7c524e1e0b3da71d7086da8769a1d6c210df01ac9208d513ea8f1f5",
+      "jobs": 6,
+      "interval": 256,
+      "elapsed": 43.7951,
+      "user": 3.1687,
+      "sys": 22.9852,
+      "rss": 140804096,
+      "peakwal": 626676752,
+      "start": {
+        "page": 4096,
+        "allocated": 40619425792,
+        "unused": 0,
+        "live": 40619425792
+      },
+      "end": {
+        "page": 4096,
+        "allocated": 40646889472,
+        "unused": 0,
+        "live": 40646889472
+      },
+      "live_incr": 27463680,
+      "result": {
+        "alreadyPresent": 0,
+        "hash": "0xd2caea5faca21ce04b777189d527000d72755197c77414a300fe96a3aacce6e6",
+        "imported": 1024,
+        "number": 1443583,
+        "ommers": 74,
+        "stateRoot": "0xe8bf335b1fa0a18c84c56d7ea7459ee56f43fa306e3f791c97f3c9f1de6ca43f",
+        "totalDifficulty": "0xeb1b2b24ab1c26e3",
+        "transactions": 5292
+      }
+    },
+    {
+      "variant": "new2",
+      "client_sha256": "c6b8cc95f7c524e1e0b3da71d7086da8769a1d6c210df01ac9208d513ea8f1f5",
+      "jobs": 6,
+      "interval": 256,
+      "elapsed": 48.1382,
+      "user": 2.8597,
+      "sys": 22.5678,
+      "rss": 140656640,
+      "peakwal": 626676752,
+      "start": {
+        "page": 4096,
+        "allocated": 40619425792,
+        "unused": 0,
+        "live": 40619425792
+      },
+      "end": {
+        "page": 4096,
+        "allocated": 40646889472,
+        "unused": 0,
+        "live": 40646889472
+      },
+      "live_incr": 27463680,
+      "result": {
+        "alreadyPresent": 0,
+        "hash": "0xd2caea5faca21ce04b777189d527000d72755197c77414a300fe96a3aacce6e6",
+        "imported": 1024,
+        "number": 1443583,
+        "ommers": 74,
+        "stateRoot": "0xe8bf335b1fa0a18c84c56d7ea7459ee56f43fa306e3f791c97f3c9f1de6ca43f",
+        "totalDifficulty": "0xeb1b2b24ab1c26e3",
+        "transactions": 5292
+      }
+    },
+    {
+      "variant": "old2",
+      "client_sha256": "d88790b3f181126c601d120257d31fe96d779ca12e367371e42b4edc2ecd808f",
+      "jobs": 6,
+      "interval": 256,
+      "elapsed": 62.8446,
+      "user": 3.3668,
+      "sys": 34.8708,
+      "rss": 149323776,
+      "peakwal": 544742312,
+      "start": {
+        "page": 4096,
+        "allocated": 40619425792,
+        "unused": 0,
+        "live": 40619425792
+      },
+      "end": {
+        "page": 4096,
+        "allocated": 40670892032,
+        "unused": 0,
+        "live": 40670892032
+      },
+      "live_incr": 51466240,
+      "result": {
+        "alreadyPresent": 0,
+        "hash": "0xd2caea5faca21ce04b777189d527000d72755197c77414a300fe96a3aacce6e6",
+        "imported": 1024,
+        "number": 1443583,
+        "ommers": 74,
+        "stateRoot": "0xe8bf335b1fa0a18c84c56d7ea7459ee56f43fa306e3f791c97f3c9f1de6ca43f",
+        "totalDifficulty": "0xeb1b2b24ab1c26e3",
+        "transactions": 5292
+      }
+    }
+  ],
+  "differential": {
+    "old": {
+      "logical_bytes": 41766699,
+      "new_state_keys": 95087,
+      "state_kv_bytes": 37476684,
+      "other_keys": 11270
+    },
+    "new": {
+      "logical_bytes": 21909078,
+      "new_state_keys": 47689,
+      "state_kv_bytes": 17619063,
+      "other_keys": 11270
+    },
+    "reachable_new": 47689,
+    "inherited_boundary": 52526,
+    "visited_by_role": {
+      "a": 85474,
+      "s": 14710,
+      "c": 31
+    },
+    "extra_unreachable": 0,
+    "omitted": 47398,
+    "receipt_posts": 5292,
+    "receipt_poststates_omitted": 5292,
+    "headers_receipts_sha256": "7214c8ef6b9c05c36ad294bade81c9990b69da8f58aafc80f768b4bfa8dc725c",
+    "block_stream_sha256": "c6d3baf174fc0e039565482ee0089896c08029921dd49624e11f6c5bad51a84a",
+    "distinct_state_roots": 1024,
+    "live_hashes_sha256": "094523e2f5cfe021bdd6f46137e0348ae97f14ec1bb91fb27c4d2cace33a9edc",
+    "audit": {
+      "blocks": 1024,
+      "first": 1442560,
+      "hash": "0xd2caea5faca21ce04b777189d527000d72755197c77414a300fe96a3aacce6e6",
+      "number": 1443583,
+      "ommers": 74,
+      "parentHash": "0x7b35012c0478710eb9f08acbaf6502eee12848eb70168ea98d78144b9b98ca36",
+      "seals": 1098,
+      "sha256OfBlocks": "0xc6d3baf174fc0e039565482ee0089896c08029921dd49624e11f6c5bad51a84a",
+      "stateRoot": "0xe8bf335b1fa0a18c84c56d7ea7459ee56f43fa306e3f791c97f3c9f1de6ca43f",
+      "totalDifficulty": "0xeb1b2b24ab1c26e3",
+      "transactions": 5292
+    },
+    "checked_boundary": 52526,
+    "boundary_keys_sha256": "b8bba0c73c7ccbeff521c91aeabfc04018d56a202ed01ba97350c6d677b6ba98"
+  },
+  "stats": {
+    "elapsed": {
+      "before": [
+        60.1954,
+        62.8446
+      ],
+      "after": [
+        43.7951,
+        48.1382
+      ],
+      "mean": [
+        61.52,
+        45.96665
+      ],
+      "reduction": 25.2818
+    },
+    "user": {
+      "before": [
+        3.2293,
+        3.3668
+      ],
+      "after": [
+        3.1687,
+        2.8597
+      ],
+      "mean": [
+        3.29805,
+        3.0142
+      ],
+      "reduction": 8.6066
+    },
+    "sys": {
+      "before": [
+        35.0108,
+        34.8708
+      ],
+      "after": [
+        22.9852,
+        22.5678
+      ],
+      "mean": [
+        34.9408,
+        22.7765
+      ],
+      "reduction": 34.814
+    },
+    "live_incr": {
+      "before": [
+        51466240,
+        51466240
+      ],
+      "after": [
+        27463680,
+        27463680
+      ],
+      "mean": [
+        51466240.0,
+        27463680.0
+      ],
+      "reduction": 46.6375
+    },
+    "peakwal": {
+      "before": [
+        544742312,
+        544742312
+      ],
+      "after": [
+        626676752,
+        626676752
+      ],
+      "mean": [
+        544742312.0,
+        626676752.0
+      ],
+      "reduction": -15.041
+    },
+    "rss": {
+      "before": [
+        149372928,
+        149323776
+      ],
+      "after": [
+        140804096,
+        140656640
+      ],
+      "mean": [
+        149348352.0,
+        140730368.0
+      ],
+      "reduction": 5.7704
+    }
+  },
+  "platform": "macOS arm64",
+  "units": {
+    "elapsed": "seconds",
+    "user": "seconds",
+    "sys": "seconds",
+    "peakwal": "bytes",
+    "live_incr": "bytes",
+    "rss": "bytes",
+    "interval": "blocks"
+  }
+}
