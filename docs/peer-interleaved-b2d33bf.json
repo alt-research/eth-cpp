@@ -1,0 +1,616 @@
+{
+  "sourceBefore": "fa2f34ac922a5243f7472542ab456462d8d80574",
+  "sourceAfter": "b2d33bf49a45d24a1f4eb92303f21813320cd120",
+  "gethSource": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+  "host": "Apple M3 Pro, macOS arm64, Release NATIVE=OFF BOGOTA=OFF",
+  "measuredUTC": "Wed Dec 30 13:21:13 UTC 2026",
+  "passesPerPair": 10,
+  "queriesPerPass": {
+    "headers": 5,
+    "bodies": 5
+  },
+  "itemsPerQuery": 120,
+  "fixture_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+  "sha256": {
+    "before": "4637cbea8c83bada751955f4b7e512a1c65fd0ab4aaa52d7de8d90ae70e6268a",
+    "after": "684f1e06ea428106e3dccf71a3cb23eb6ac65827dc547bc265e576436517577a",
+    "helper": "9f58f433dd3e7a9b5a223ec6848fb81ab3dc339f2669a41bc3b82cf0cc5c521d"
+  },
+  "sessions": [
+    [
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "bodies": 22117914,
+            "headers": 34380418
+          },
+          "after": {
+            "bodies": 18831793,
+            "headers": 28618955
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "headers": 33700795,
+            "bodies": 22598547
+          },
+          "before": {
+            "headers": 36670873,
+            "bodies": 26228042
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "bodies": 20951661,
+            "headers": 30866042
+          },
+          "after": {
+            "bodies": 17836332,
+            "headers": 27949543
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "headers": 28422537,
+            "bodies": 19031248
+          },
+          "before": {
+            "headers": 31273122,
+            "bodies": 22296415
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "bodies": 32835332,
+            "headers": 38271707
+          },
+          "after": {
+            "bodies": 28142335,
+            "headers": 35124835
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "headers": 37508039,
+            "bodies": 23086002
+          },
+          "before": {
+            "headers": 41493376,
+            "bodies": 26316795
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "bodies": 32813169,
+            "headers": 38164379
+          },
+          "after": {
+            "bodies": 27831543,
+            "headers": 34593248
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "headers": 40150625,
+            "bodies": 22990710
+          },
+          "before": {
+            "headers": 42563246,
+            "bodies": 26365287
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "bodies": 32356127,
+            "headers": 37585834
+          },
+          "after": {
+            "bodies": 27998002,
+            "headers": 34322501
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "headers": 40690172,
+            "bodies": 23255127
+          },
+          "before": {
+            "headers": 43097706,
+            "bodies": 27144618
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "bodies": 23549213,
+            "headers": 32614083
+          },
+          "after": {
+            "bodies": 20337286,
+            "headers": 29826874
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "headers": 38887414,
+            "bodies": 22376457
+          },
+          "before": {
+            "headers": 41665251,
+            "bodies": 26086707
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "bodies": 33583288,
+            "headers": 38439042
+          },
+          "after": {
+            "bodies": 28028630,
+            "headers": 34963373
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "headers": 38998797,
+            "bodies": 22827919
+          },
+          "before": {
+            "headers": 42504580,
+            "bodies": 26636372
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      }
+    ],
+    [
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "bodies": 29250873,
+            "headers": 34543668
+          },
+          "before": {
+            "bodies": 32792919,
+            "headers": 38756001
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "headers": 44836040,
+            "bodies": 26230957
+          },
+          "after": {
+            "headers": 39946828,
+            "bodies": 22868834
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "bodies": 27340545,
+            "headers": 33950751
+          },
+          "before": {
+            "bodies": 29800333,
+            "headers": 37299961
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "headers": 44341913,
+            "bodies": 26330164
+          },
+          "after": {
+            "headers": 38348541,
+            "bodies": 22814995
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "bodies": 29655291,
+            "headers": 35118374
+          },
+          "before": {
+            "bodies": 33708462,
+            "headers": 38663997
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "headers": 43699336,
+            "bodies": 26090543
+          },
+          "after": {
+            "headers": 39285331,
+            "bodies": 22333705
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "bodies": 29413789,
+            "headers": 34876417
+          },
+          "before": {
+            "bodies": 33654082,
+            "headers": 38357835
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "headers": 44019543,
+            "bodies": 26506458
+          },
+          "after": {
+            "headers": 39619293,
+            "bodies": 23098375
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "bodies": 29532746,
+            "headers": 34212709
+          },
+          "before": {
+            "bodies": 32460334,
+            "headers": 37948042
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "headers": 33901374,
+            "bodies": 25928209
+          },
+          "after": {
+            "headers": 30773633,
+            "bodies": 22074995
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "bodies": 26096544,
+            "headers": 33382503
+          },
+          "before": {
+            "bodies": 30773333,
+            "headers": 37265916
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "headers": 35845921,
+            "bodies": 23751578
+          },
+          "after": {
+            "headers": 32329416,
+            "bodies": 20752751
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "bodies": 28520161,
+            "headers": 34583043
+          },
+          "before": {
+            "bodies": 33312999,
+            "headers": 38262088
+          }
+        },
+        "bytes": {
+          "bodies": 908310,
+          "headers": 3845700
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "headers": 33187124,
+            "bodies": 22684330
+          },
+          "after": {
+            "headers": 30205586,
+            "bodies": 19825248
+          }
+        },
+        "bytes": {
+          "headers": 3845700,
+          "bodies": 908310
+        }
+      }
+    ]
+  ],
+  "summary": {
+    "bodies": {
+      "quartiles": [
+        1.144430515381279,
+        1.1592701857500436,
+        1.169052552462182
+      ],
+      "wins": 28
+    },
+    "headers": {
+      "quartiles": [
+        1.0946704568927728,
+        1.1012995450657974,
+        1.1096505969511472
+      ],
+      "wins": 28
+    }
+  },
+  "interleaved": true,
+  "expectedSHA256": {
+    "headers/0": "9dc33eedf24ce1a1d6538a910d475fb9c9a97ee8348706685342c7d1f8276a0c",
+    "headers/1": "c62b9d26ce0fe5b7eb4acc050b737a30a1ab6a2ff5ff0ddf6b1cef97b0d5d31c",
+    "headers/2": "ae4ae01164bc974196cc33d76e9fde61f4cccbbce11621c3f095ee4297508a1d",
+    "headers/3": "7262c90712c81a06af94a4b2819abaf59bf8bca50131ae0dfba0fe5f8399b0bf",
+    "headers/4": "e4d3c8a0905cc06330b6a082175e380334467f2d6a7e22f5fff237f1518a7d98",
+    "bodies/0": "0beb690e79ea2a5065d1d1cce875570b7ed30a443855990a1c19106817699c54",
+    "bodies/1": "94c3cbad1d33bbbbecd6ce94df6f3c3edd3a44fac5ca912f23a480282d51c08b",
+    "bodies/2": "4337eb11146f3ac40f583bc413739dc417bb3e72452a19acf7c223cdd41ac4fc",
+    "bodies/3": "85531eea5d0592e7057b70adf74739918babf5a4512396bfc02231f5b9790f8f",
+    "bodies/4": "60dda793180d2af5fdbdc26025340feaa09ba9a278cbb6b4d50d6d09e9c4101d"
+  }
+}

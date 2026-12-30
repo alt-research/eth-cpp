@@ -189,7 +189,7 @@ def request_order(order, width, repetitions, interleave):
             for i in range(width * repetitions):
                 yield client, i
         return
-    require(repetitions == 2, "interleaving requires two passes")
+    require(repetitions > 0 and repetitions % 2 == 0, "interleaving requires an even pass count")
     for repeat in range(repetitions):
         for i in range(width):
             first = (i + repeat) % 2

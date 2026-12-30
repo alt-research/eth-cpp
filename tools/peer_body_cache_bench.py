@@ -127,7 +127,7 @@ def wire(args):
             for i in range(14):
                 time.sleep(1.15)
                 order = first[::-1] if i % 2 else first
-                row = bench.run_trial(sockets, plan, cache, i, 10, order)
+                row = bench.run_trial(sockets, plan, cache, i, 10, order, args.interleave)
                 require(row['bytes'] == expected, 'wrong reply bytes')
                 rows.append(row)
             sessions.append(rows)
@@ -138,7 +138,10 @@ def wire(args):
         summary[name] = dict(quartiles=statistics.quantiles(ratios, method='inclusive'),
                              wins=sum(v > 1 for v in ratios))
     binaries = {k: digest(p.read_bytes()) for k, p in dict(clients, helper=helper).items()}
-    return dict(fixture_sha256=digest(fixture), sha256=binaries, sessions=sessions, summary=summary)
+    result = dict(fixture_sha256=digest(fixture), sha256=binaries, sessions=sessions, summary=summary)
+    if args.interleave:
+        result['interleaved'] = True
+    return result
 
 
 if __name__ == '__main__':
@@ -152,6 +155,8 @@ if __name__ == '__main__':
     for name in ('before', 'after', 'helper'):
         compare.add_argument(name, type=Path)
     compare.add_argument('--geth', type=Path, default=ROOT / '.cache/refs/go-ethereum')
+    compare.add_argument('--interleave', action='store_true',
+                         help='pair each request and reverse the first provider on every pass')
     args = parser.parse_args()
     if args.action == 'source':
         sys.stdout.write(source(args.base, args.linear, args.variant))

@@ -56,6 +56,19 @@ patterns. [Probing neighboring cache slots](peer-body-cache.md) reduced
 repeat decodes from 264 to 20 per 600-block pass and raised in-process
 body throughput by 1.374×. Geth still delivered both faster on loopback.
 
+We also [compared the C++ builds directly](peer-interleaved-b2d33bf.json)
+on loopback. Each served 2,800 timed ETH/72 replies. Relative to
+fa2f34a, b2d33bf achieved a paired median of **1.101×** for headers
+and **1.159×** for bodies. The newer build won all 28 paired trials
+for each workload. Each trial used ten passes of five requests for
+120 headers and five requests for 120 bodies. The builds alternated
+which one answered each query first on successive passes. The
+comparison covers all intervening changes.
+
+```sh
+python3 tools/peer_body_cache_bench.py wire "$before" "$after" "$helper" --interleave
+```
+
 Use the [pinned providers and helpers](peer-serving.md#reproduction)
 at the revision above. Set `$client`, `$helper` and `$snappeer` to the
 native client, eth-rlpx and snappeer executables. Run the four fresh
