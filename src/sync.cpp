@@ -1538,6 +1538,10 @@ int sync_chain(int argc, char **argv) {
                           " blocks ahead of the archive head");
         Download dl{db, db.header(db.canonical(0)), cache, binary, wire::peer_list(peers), 0, {}};
         db.configuration(&dl.forks);
+        // Archive downloads never accept or relay pooled blob transactions.
+        // ETH/72 uses the same history messages even before Osaka. Keep the
+        // local fork ID and advertised tip tied to the checked archive head.
+        dl.forks.max_eth = 72;
         Download::Redials redials;
         dl.redials = &redials;
         dl.advertised = &head;

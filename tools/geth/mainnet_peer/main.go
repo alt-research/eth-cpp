@@ -36,8 +36,32 @@ var (
 	rewind   = flag.Uint64("rewind", 0, "announce a lower latest block after the first body request")
 	missing  = flag.Uint64("missing", 0, "serve through Geth with this interior body omitted")
 	dropAt   = flag.Uint64("drop-at", 0, "close the connection before replying to this request")
+	eth72    = flag.Bool("eth72", false, "offer only ETH/72 and probe the downloader for cells")
 	requests = flag.String("requests", "", "write requested and returned body heights to a new JSONL file")
 )
+
+func probeCells(rw p2p.MsgReadWriter, sessions *os.File, visit uint64, malformed bool) error {
+	// Exercise both sessions while a download request is in flight.
+	// An archive has no pending transactions or cells to return.
+	probe := eth.GetCellsRequestPacket{RequestId: 72, Hashes: []common.Hash{{0x72}},
+		Mask: types.CustodyBitmap{1, 15: 128}}
+	if malformed {
+		return p2p.Send(rw, eth.GetCellsMsg, []any{probe.RequestId, probe.Hashes, probe.Mask[:15]})
+	}
+	if err := p2p.Send(rw, eth.GetCellsMsg, &probe); err != nil {
+		return err
+	}
+	var reply eth.CellsPacket
+	answer, err := rw.ReadMsg()
+	if err != nil || answer.Code != eth.CellsMsg || answer.Size > 1024 || answer.Decode(&reply) != nil ||
+		reply.RequestId != probe.RequestId || reply.Mask != probe.Mask || len(reply.Hashes) != 0 || reply.Cells.Len() != 0 {
+		return errors.New("invalid archive Cells reply")
+	}
+	if sessions != nil {
+		return json.NewEncoder(sessions).Encode([3]uint64{visit, eth.CellsMsg, reply.RequestId})
+	}
+	return nil
+}
 
 func main() {
 	omitted := make(map[uint64]bool)
@@ -160,7 +184,9 @@ func main() {
 			ForkID: fork, LatestBlock: height, LatestBlockHash: hashes[i]}
 	}
 	version, length := uint(eth.ETH71), uint64(20)
-	if *mode == "future" {
+	if *eth72 {
+		version, length = eth.ETH72, 22
+	} else if *mode == "future" {
 		version, length = eth.ETH69, 18
 	}
 	var visits atomic.Uint64
@@ -180,6 +206,11 @@ func main() {
 			}
 			if code != eth.StatusMsg {
 				count++
+				if version == eth.ETH72 && count == 1 {
+					if err := probeCells(rw, sessions, visit, *mode == "bad-cells"); err != nil {
+						return err
+					}
+				}
 				if count == *dropAt && *mode != "drop-after" && (visit == 1 || *mode == "repeat-drop") {
 					reason := p2p.DiscNetworkError
 					if *mode == "refuse" {
@@ -194,9 +225,6 @@ func main() {
 		end := lastAvailable
 		if visit > 1 && *mode == "redial-rewind" && *rewind != 0 {
 			end = *rewind - base
-		}
-		if err := record(eth.StatusMsg, base+end); err != nil {
-			return err
 		}
 		reply := status(end, version)
 		reply.EarliestBlock = first
@@ -217,6 +245,9 @@ func main() {
 			reply.LatestBlock = 30_000_000
 			reply.LatestBlockHash = common.HexToHash("0x1234")
 			reply.ForkID = forkid.NewID(params.MainnetChainConfig, genesis, reply.LatestBlock, 1767747671)
+		}
+		if err := record(eth.StatusMsg, reply.LatestBlock); err != nil {
+			return err
 		}
 		if err := p2p.Send(rw, eth.StatusMsg, &reply); err != nil {
 			return err

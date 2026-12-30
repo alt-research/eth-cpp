@@ -399,6 +399,33 @@ def check(client, refs, work):
     assert rows(data) == rows(baseline)
     print("Mainnet ETH/71 redial, new range, fork rejection, explicit disconnect and restart passed")
 
+    # An ETH/72-only provider with a later compatible fork serves historical
+    # bodies to a genesis-height downloader. It requests cells on both
+    # sessions. A separate ETH/71 peer supplies the earlier interval.
+    data, cache = work / "archive72", work / "archive72-cache"
+    data.mkdir()
+    with providers("archive72", (137, LAST, "future", "-eth72", "-drop-at", "4"),
+                   (0, 136, "normal")) as logs:
+        assert sync(LAST, hashes[-1], "--connections", "1", online=True,
+                    diagnostic="eth/72 snap/0 peer") == reference
+    assert sessions(logs[0])[:9] == [[1, 0, 30_000_000], [1, 3, LAST], [1, 21, 72], [1, 3, 83],
+                                     [1, 5, 137], [1, 5, 154], [2, 0, 30_000_000],
+                                     [2, 5, 154], [2, 21, 72]]
+    supplied(logs[0], 137, LAST)
+    supplied(logs[1], 1, 136)
+    assert rows(data) == rows(baseline)
+
+    for mode, visits, why in (("redial-fork", 2, "incompatible peer fork ID"),
+                              ("bad-cells", 1, "invalid GetCells mask")):
+        label = "archive72-" + mode
+        data, cache = work / label, work / (label + "-cache")
+        data.mkdir()
+        with providers(label, (0, LAST, mode, "-eth72", "-drop-at", "2")) as logs:
+            sync(LAST, hashes[-1], online=True, error="no remaining peers", diagnostic=why)
+        assert sum(code == 0 for _, code, _ in sessions(logs[0])) == visits
+        assert rows(data) == origin and not list(cache.iterdir())
+    print("Mainnet ETH/72 archive redial, empty Cells, fork and mask checks passed")
+
     # Geth truncates a reply at the first missing body. Its next reply
     # starting at that hash is empty, even though it has the entire suffix.
     # A second peer has only that block. Never request the suffix from it.

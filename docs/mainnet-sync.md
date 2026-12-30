@@ -53,11 +53,11 @@ fork choice, beacon finality verification or a Snap pivot.
 
 The [downloader](../src/sync.cpp) advertises the checked local tip and
 mainnet fork ID. It checks network ID, genesis and [EIP-2124](https://eips.ethereum.org/EIPS/eip-2124)
-compatibility. ETH/69 through 71 are available before Osaka, with ETH/72
-also available from Osaka. The client follows parent hashes back to the
-exact existing tip before importing any children. It downloads bodies by
-hash, then rechecks each cached header against that path. The same
-[history importer](../src/history.cpp) checks the fork schedule, difficulty,
+compatibility. Archive sessions can negotiate ETH/69 through 72 at any
+height. They do not relay pending blob transactions. The client follows
+parent hashes back to the exact existing tip before importing any children.
+It downloads bodies by hash and checks each cached header against that path.
+The [history importer](../src/history.cpp) checks the fork schedule, difficulty,
 Ethash seals, ommer ancestry, terminal total difficulty and execution roots
 as applicable. A new database may contain genesis after a failed attempt.
 

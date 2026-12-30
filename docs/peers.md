@@ -31,9 +31,9 @@ local schedule. Header and execution checks still apply to every import.
 
 The RLPx helper reserves 18 ETH message codes for versions 69 and 70, 20 for version 71 and 22 for version 72. The negotiated Snap range follows the ETH range. The helper translates these offsets for the C++ client. The standalone helper profiles exercised below offer ETH/69 alone, ETH/69–71 with Snap/1 (`--mux-one`) or all implemented versions (`--mux`).
 
-Before Osaka, inbound and outbound sessions cap ETH at version 71 so Cancun and Prague blob transactions can propagate with their original KZG proofs. This applies to gossip and download connections. The helper's `--eth71` modifier works with both `--mux` and `--mux-node` and leaves Snap/2 available. Rebuild the helper with the client when upgrading.
+Before Osaka, inbound and outbound node sessions cap ETH at version 71 so Cancun and Prague blob transactions can propagate with their original KZG proofs. The dedicated [mainnet archive downloader](mainnet-sync.md) can negotiate ETH/72 at any height because it does not relay pending transactions. The helper's `--eth71` modifier works with both `--mux` and `--mux-node` and leaves Snap/2 available. Rebuild the helper with the client when upgrading.
 
-New connections offer ETH/72 once the canonical head reaches Osaka. Existing ETH/71 sessions can still send complete Osaka wrappers. The wire version stays fixed for the life of a connection. If fork choice rewinds behind Osaka, an active ETH/72 gossip session disconnects and configured peers can reconnect using ETH/71.
+New node connections offer ETH/72 once the canonical head reaches Osaka. Existing ETH/71 sessions can still send complete Osaka wrappers. The wire version stays fixed for the life of a connection. If fork choice rewinds behind Osaka, an active ETH/72 gossip session disconnects and configured peers can reconnect using ETH/71.
 
 ## Body downloads across history ranges
 
