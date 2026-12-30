@@ -15,11 +15,18 @@ def check(client, tmp):
 
     (tmp / "local-client").symlink_to(Path(client).resolve(strict=True))
 
-    def sync(end, *flags, source=SAMPLES, error=None):
+    def sync(end, *flags, source=SAMPLES, error=None, progress=None):
         cmd = [sys.executable, Path("tools/history_sync.py").resolve(), "./local-client",
                "--data", db, "--through", str(end), "--offline", source.resolve(),
                "--min-free-gib", "0", *flags]
+        if progress is not None:
+            cmd.append("--progress")
         result = subprocess.run(cmd, cwd=tmp, text=True, capture_output=True)
+        updates = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{")]
+        if progress is not None:
+            progress.extend(updates)
+        else:
+            assert not updates
         if error is not None:
             assert result.returncode and error in result.stderr, result
             return
@@ -37,7 +44,12 @@ def check(client, tmp):
     first, = sync(127, "--commit-interval", "512")
     assert first["first"] == 1 and first["number"] == first["imported"] == 127
     sync(130, source=tmp, error="SHA-256 mismatch")
-    resume, tip = sync(130, "--commit-interval", "1")
+    commits = []
+    resume, tip = sync(130, "--commit-interval", "1", progress=commits)
+    assert [row["number"] for row in commits] == [128, 129, 130]
+    assert [row["imported"] for row in commits] == [1, 2, 3]
+    assert all(row["committed"] is True for row in commits)
+    assert all(tip[k] == v for k, v in commits[-1].items() if k != "committed")
     assert resume["resumed"] and resume["hash"] == first["hash"]
     assert tip["first"] == 128 and tip["number"] == 130 and tip["imported"] == 3
     assert tip["hash"] == "0x2807e7d5796039fa4040c5db859dc599b7ac73de38978af8ee01667fb04ec5c0"

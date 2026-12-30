@@ -51,6 +51,14 @@ and peer imports. It does not delete existing rows or require a migration.
 
 ## Resume from a checked mainnet head
 
+Use `--progress` with either `history --chain` or `tools/history_sync.py`
+to monitor long imports without opening the active database. Each SQLite
+commit emits a JSON line on standard error with `committed: true`, height,
+block hash, state root, total difficulty and counts for that invocation.
+The counts reset when the Python driver starts the next import process.
+A failed commit emits no update. The usual standard output still reports
+the final result. The driver independently reopens each completed batch.
+
 ```sh
 python3 tools/history_sync.py build/eth-cpp --data .cache/history/db \
     --through 401407 --jobs 6 --batch-eras 4 --min-free-gib 20 --max-seconds 7200

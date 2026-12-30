@@ -10,5 +10,5 @@ void verify_stored_roots(const Block &block, View encoded_receipts);
 void retain_block_state(Store &state, const Hash &root);
 // Both file and peer imports use the same canonical, seal-checked state transition.
 int import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
-                          unsigned jobs, size_t group_limit, bool overlap);
+                          unsigned jobs, size_t group_limit, bool overlap, bool progress = false);
 } // namespace eth

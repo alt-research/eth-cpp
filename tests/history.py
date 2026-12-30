@@ -81,11 +81,19 @@ def test(client, work, legacy=False):
         raw = raw[length:]
     assert len(rows) == 130
 
-    def run(chunk, error=None, jobs=4, data=work / 'db', extra=()):
+    def run(chunk, error=None, jobs=4, data=work / 'db', extra=(), progress=None):
         segment.write_bytes(chunk)
+        if progress is not None:
+            extra = (*extra, '--progress')
         res = subprocess.run([client, 'history', '--genesis', genesis, '--data', data,
                               '--jobs', str(jobs), '--chain', segment, *extra], capture_output=True, text=True,
                              timeout=45)
+        updates = [json.loads(line) for line in res.stderr.splitlines() if line.startswith('{')]
+        if progress is None:
+            assert not updates
+        else:
+            assert all(item.pop("committed") is True for item in updates)
+            progress.extend(updates)
         if error:
             assert res.returncode and error in res.stderr, (error, res.stderr, res.stdout)
             return
@@ -97,6 +105,7 @@ def test(client, work, legacy=False):
         run(rows[0], 'commit interval must be 1..512', data=bad, extra=('--commit-interval', value))
     run(rows[0], 'missing history option value', data=bad, extra=('--commit-interval',))
     run(rows[0], 'duplicate --commit-interval', data=bad, extra=('--commit-interval', '1') * 2)
+    run(rows[0], 'duplicate --progress', data=bad, extra=('--progress',) * 2)
     assert not bad.exists()
 
     for name in ('depositContractAddress', 'withdrawalRequestContractAddress',
@@ -133,7 +142,9 @@ def test(client, work, legacy=False):
         db.commit()
     invalid_next = b''.join(rows[1:129]) + corrupt_nonce(rows[-1])
     # A failed lookahead cannot mask a failure of the current publication.
-    run(invalid_next, 'test publication failure')
+    commits = []
+    run(invalid_next, 'test publication failure', progress=commits)
+    assert not commits
     # In a single wider group, validation of the last seal now comes first.
     wide = ('--commit-interval', '512')
     run(invalid_next, 'Ethash seal', extra=wide)
@@ -144,9 +155,12 @@ def test(client, work, legacy=False):
         db.commit()
     # Without the publication error the valid group persists. Its invalid
     # successor fails verification and is retried on the next invocation.
-    run(invalid_next, 'Ethash seal')
+    run(invalid_next, 'Ethash seal', progress=commits)
     head = run(rows[128], jobs=1)
     assert head['alreadyPresent'] == 1
+    assert len(commits) == 1 and commits[0]['imported'] == 128 and not commits[0]['alreadyPresent']
+    for k in ('number', 'hash', 'stateRoot', 'totalDifficulty'):
+        assert commits[0][k] == head[k]
     if not legacy:
         # Corrupt the just-written state root at publication of block 129.
         # Block 130 in the same command must reload and verify it from disk.
@@ -166,11 +180,13 @@ def test(client, work, legacy=False):
     if legacy:
         converted = repack(client, work, genesis)
         resumed = run(b''.join(rows), data=converted)
-    last = run(b''.join(rows))
+    last = run(b''.join(rows), progress=commits)
+    assert commits[1:] == [last]
     if legacy:
         assert resumed == last
     assert last['number'] == 130 and last['imported'] == 1 and last['alreadyPresent'] == 129, last
-    replay = run(b''.join(rows))
+    replay = run(b''.join(rows), progress=commits)
+    assert len(commits) == 2
     assert replay['alreadyPresent'] == 130 and replay['imported'] == 0
     for field in ('hash', 'totalDifficulty', 'stateRoot'):
         assert replay[field] == last[field]
@@ -178,7 +194,7 @@ def test(client, work, legacy=False):
     summary = json.loads(subprocess.check_output(status))
     assert summary == {key: last[key] for key in ("hash", "number", "stateRoot", "totalDifficulty")}
     for invalid in (["--chain", "missing"], ["--status"], ["--data", work / "no-archive"],
-                    ["--commit-interval", "128"]):
+                    ["--commit-interval", "128"], ["--progress"]):
         assert subprocess.run([*status, *invalid], capture_output=True, timeout=10).returncode
     assert not (work / "no-archive").exists()
     with closing(sqlite3.connect(database)) as db:
@@ -198,6 +214,7 @@ def test(client, work, legacy=False):
     assert all(report[k] == v for k, v in summary.items())
     assert report['first'] == 1 and report['blocks'] == 130 and report['transactions'] == 0
     assert report['seals'] == 130 + report['ommers'] and report['ommers'] > 0
+    assert first['ommers'] + sum(row['ommers'] for row in commits) == report['ommers']
     assert report['sha256OfBlocks'] == '0x' + hashlib.sha256(b''.join(rows)).hexdigest()
     part = audit('--from', '23', '--through', '40', '--jobs', '1')
     assert part['first'] == 23 and part['number'] == 40 and part['blocks'] == 18

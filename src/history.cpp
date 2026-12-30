@@ -265,10 +265,15 @@ int import_history(int argc, char **argv) {
     std::string genesis, dir, path;
     unsigned jobs = 1;
     std::optional<unsigned> commit_interval;
-    bool status = false, audit = false;
+    bool status = false, audit = false, progress = false;
     std::optional<int64_t> first, last;
     for (int i = 2; i < argc; ++i) {
         std::string_view opt = argv[i];
+        if (opt == "--progress") {
+            require(!progress, "duplicate --progress");
+            progress = true;
+            continue;
+        }
         if (opt == "--audit") {
             require(!audit, "duplicate --audit");
             audit = true;
@@ -312,11 +317,12 @@ int import_history(int argc, char **argv) {
             throw Invalid("unknown history option");
     }
     require(!path.empty() || !commit_interval, "--commit-interval requires --chain");
+    require(!path.empty() || !progress, "--progress requires --chain");
     require(audit || (!first && !last), "audit bounds require --audit");
     require(!genesis.empty() && !dir.empty() && int(status) + int(audit) + int(!path.empty()) == 1,
             "usage: eth-cpp history --genesis FILE --data DIR "
             "(--status | --audit [--from N] [--through N] [--jobs N] | "
-            "--chain FILE [--jobs N] [--commit-interval N])");
+            "--chain FILE [--jobs N] [--commit-interval N] [--progress])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
     if (status || audit) {
@@ -344,7 +350,7 @@ int import_history(int argc, char **argv) {
     const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
     return import_mainnet_blocks(
         db, head, [&](bytes &raw) { return read_block(in, raw); }, jobs, commit_interval.value_or(128),
-        overlap);
+        overlap, progress);
 }
 
 void retain_block_state(Store &state, const Hash &root) {
@@ -374,10 +380,20 @@ void retain_block_state(Store &state, const Hash &root) {
 }
 
 int import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
-                          unsigned jobs, size_t group_limit, bool overlap) {
+                          unsigned jobs, size_t group_limit, bool overlap, bool progress) {
     db.historical_archive = true;
     auto total = db.historical_difficulty(head);
     size_t imported = 0, existing = 0, uncles = 0, txs = 0;
+    auto report = [&](const uint256 &difficulty) {
+        return Json{{"number", head.number},
+                    {"hash", hex_data(head.hash)},
+                    {"stateRoot", hex_data(head.state_root)},
+                    {"totalDifficulty", qty(difficulty)},
+                    {"imported", imported},
+                    {"alreadyPresent", existing},
+                    {"ommers", uncles},
+                    {"transactions", txs}};
+    };
     bytes raw;
     std::optional<Hash> previous;
     bool done = false;
@@ -459,6 +475,13 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
             }
             db.choose(head, {}, {});
         });
+        if (progress) {
+            // The lookahead thread can already be accumulating difficulty
+            // for the next group. Report only the committed database head.
+            auto row = report(db.historical_difficulty(head));
+            row["committed"] = true;
+            std::cerr << row.dump() << '\n';
+        }
         if (next.valid())
             group = next.get();
         else if (!done)
@@ -467,16 +490,7 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
             break;
     }
     require(imported || existing, "empty history");
-    std::cout << Json{{"number", head.number},
-                      {"hash", hex_data(head.hash)},
-                      {"stateRoot", hex_data(head.state_root)},
-                      {"totalDifficulty", qty(total)},
-                      {"imported", imported},
-                      {"alreadyPresent", existing},
-                      {"ommers", uncles},
-                      {"transactions", txs}}
-                     .dump()
-              << '\n';
+    std::cout << report(total).dump() << '\n';
     return 0;
 }
 } // namespace eth
