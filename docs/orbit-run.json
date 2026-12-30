@@ -1,37 +1,37 @@
 {
-  "observed": "2026-12-30T10:57:46.547101+00:00",
+  "observed": "2026-12-30T11:10:28.472589+00:00",
   "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
   "finalized": {
-    "hash": "0x8999adc1dc13e5dad61769ef5fce6da1eac077e3807460254129221a079faf2e",
-    "number": "0x3240",
-    "slotNumber": "0x345f",
-    "stateRoot": "0x4ee5493ccbfc0347c6301d798694a03432f2a33fdc0eede9e1a021764c802d92"
+    "hash": "0xfa9c387964e9ad74250817a06dbe684b3d3d4cab260cc95d6474fcd51699291b",
+    "number": "0x3280",
+    "slotNumber": "0x349f",
+    "stateRoot": "0xd39991fef81ccacbf5d425fae94e5925fc1594b8ea4ac7ba729a4a951e0b3642"
   },
   "safe": {
-    "hash": "0x31197ddff1c66b19bc513902b1ec9cf327dcd0e857599e31097c557e953009e1",
-    "number": "0x3260",
-    "slotNumber": "0x347f",
-    "stateRoot": "0x71a9fbcab07d00e256d76d2fe717dabe0858e5d2b0708825291991c31dac1ef2"
+    "hash": "0x95763855a08c9102e00b4369befb77baa3e496496fec40ed430d786a39c26b4b",
+    "number": "0x32a0",
+    "slotNumber": "0x34bf",
+    "stateRoot": "0xdca587f4345f0c279176d7e863833389a3f9a668768d9f12680ea9215cd3636c"
   },
   "latest": {
-    "hash": "0xec5aa2daa85349151ce737a002ded10f362d7404169f8e4c3295d0094439122c",
-    "number": "0x328c",
-    "slotNumber": "0x34ab",
-    "stateRoot": "0x76ef45453b7b0b797be7eb67efe4a2bbd10acb91631845f7043448147fb90962"
+    "hash": "0xbb22916618d5903dd6895c0bf9a967eacda0856ed0a18ea21ab8560f7207e120",
+    "number": "0x32cc",
+    "slotNumber": "0x34eb",
+    "stateRoot": "0x8ead2b086d354d50fe02e9015d81885917c5ffbcea23dec7f75bb8a040a6e0df"
   },
-  "rechecked": "2026-12-30T10:57:49.473708+00:00",
-  "blocksAfterGenesis": 12940,
+  "rechecked": "2026-12-30T11:10:35.520954+00:00",
+  "blocksAfterGenesis": 13004,
   "chainId": 708091751,
-  "gasUsed": 235435850890,
-  "keccak256OfOrderedBlockHashes": "0x22ffe0fac6cedf58bd4077fa7220486ea82ffcc116fb5007c06edfd0334f5346",
-  "sha256OfOrderedTransactionHashes": "0xc0959f29b9a3f7b0d1ff767e79383d542137a505351dad5addd83addcbc8fcec",
-  "transactions": 3919650,
-  "matchingImportRowsSha256": "d01787be97c1305f1aed53e8e7bcfcfa001697bff35a007351a78b66fdf03331",
-  "rpcVerifiedThrough": 12940,
+  "gasUsed": 236555327615,
+  "keccak256OfOrderedBlockHashes": "0xa11dc91868ccc616276e99cb4368fbeb77d505c803b62757baa622ca1068d27d",
+  "sha256OfOrderedTransactionHashes": "0xb96a7c340b62a771872aeecc90a85cdde61bf76b5c0fc3fed282d4dd0a794201",
+  "transactions": 3938684,
+  "matchingImportRowsSha256": "4ee456078fa5b6ad825ac6c549c03ce943c9e3a904b0e0d777b8b70bbfcf9f8e",
+  "rpcVerifiedThrough": 13004,
   "perHeightRpcComparison": {
     "genesisMatched": true,
-    "matchedDescendants": 12940,
-    "cachedFinalizedThrough": 12648,
+    "matchedDescendants": 13004,
+    "cachedFinalizedThrough": 12864,
     "fields": [
       "number",
       "hash",
@@ -46,12 +46,12 @@
     "Bogota build with LEVM",
     "standalone C++ evmone build"
   ],
-  "resumedFrom": 12714,
-  "continuationSource": "f6196f104bdd1f13ab196a2ad85f4ad1093d2d92",
-  "matchingPriorRows": 12714,
+  "resumedFrom": 12940,
+  "continuationSource": "bf2ee76a5185d9dc45baf833f3606a2ab6bb7614",
+  "matchingPriorRows": 12940,
   "linuxBinarySHA256": {
-    "levm": "6b279e4c4298a133591254f6cc113b544a2a9ea79b0aa2edc297a42d04cfbf4a",
-    "native": "aed614f5764f5d8c5833c176189879057eb47826224a0668b085cc94ee59b6cd"
+    "levm": "bce83ee2266dad324e8a2effad947d0873af7487decc6b11e6be66c955eb8a14",
+    "native": "c3902d1010bfaf13ddf59b4f6940d51c22c169a9a60e4f88ef8cc42ae9694896"
   },
   "linuxTransportSHA256": "4f00937ed8010cd625f8c67f4c617d453f65dc90b1e61be9e21e07f5224ba664"
 }
