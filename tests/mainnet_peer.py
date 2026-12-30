@@ -361,6 +361,54 @@ def check(client, refs, work):
     assert run("history", "--data", data, "--audit") == run(
         "history", "--data", baseline, "--audit", "--through", "64")
 
+    # Ethrex, Besu and Nethermind can continue after a missing hash.
+    # Two separate gaps, one of them consecutive, fall in one reply.
+    data, cache = work / "compact", work / "compact-cache"
+    data.mkdir()
+    compact = (0, LAST, "normal", "-omit", "132", "-omit", "135", "-omit", "136")
+    with providers("compact", compact, (132, 132, "normal"), (135, 136, "normal")) as logs:
+        assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
+    records = list(map(json.loads, logs[0].read_text().splitlines()))
+    assert [i for req, sent in records for i in sent] == [
+        i for i in range(1, LAST + 1) if i not in (132, 135, 136)]
+    supplied(logs[1], 132, 132)
+    supplied(logs[2], 135, 136)
+    assert rows(data) == rows(baseline)
+
+    # The identical empty bodies at 137–140 cannot identify which hash
+    # was skipped. Query the remaining hash by itself before handing off.
+    for omitted in (138, 140):
+        name = f"identical-{omitted}"
+        data, cache = work / name, work / (name + "-cache")
+        data.mkdir()
+        with providers(name, (0, LAST, "normal", "-omit", str(omitted)), (140, 140, "normal")) as logs:
+            assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
+        records = list(map(json.loads, logs[0].read_text().splitlines()))
+        assert [(q, s or []) for q, s in records if len(q) == 1] == [
+            ([140], [140] if omitted == 138 else [])]
+        if omitted == 138:
+            assert not logs[1].read_text()
+        else:
+            supplied(logs[1], 140, 140)
+        assert rows(data) == rows(baseline)
+
+    # 191 and 192 have distinct ommers. Reject a reordered or duplicated
+    # tail, and a malformed body following a valid shifted one. Cache only
+    # the verified prefix until a well-formed ordered reply can be proved.
+    for mode in ("reordered", "duplicate", "malformed", "wrong-txs", "early-withdrawals"):
+        data, cache = work / mode, work / (mode + "-cache")
+        data.mkdir()
+        with providers(mode, (0, LAST, mode, "-omit", "190"), (190, 190, "normal")) as logs:
+            sync(LAST, hashes[-1], "--connections", "1", online=True, error="no remaining peers")
+        supplied(logs[1], 190, 190)
+        assert rows(data) == origin
+        assert {p.stem for p in cache.glob("*.rlp")} == set(hashes[1:191])
+        with providers(mode + "-retry", (191, LAST, "normal")) as logs:
+            assert sync(LAST, hashes[-1], online=True) == reference
+        supplied(logs[0], 191, LAST)
+        assert rows(data) == rows(baseline)
+    print("ETH/71 compacted replies, identical bodies, malformed suffix rejection and retry passed")
+
     # A range update accompanying a short reply removes part of the
     # advertised prefix. A malformed fallback cannot fill that gap.
     data, cache = work / "moving", work / "moving-cache"

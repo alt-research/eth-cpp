@@ -199,6 +199,76 @@ struct Download {
         checked_block(h.hash, raw);
         return raw;
     }
+    struct BodyRoots {
+        Hash transactions, ommers;
+        std::optional<Hash> withdrawals;
+        bool operator==(const BodyRoots &) const = default;
+    };
+    static BodyRoots roots(const Header &h) {
+        return {h.tx_root, h.ommers_hash,
+                h.rev >= Revision::SHANGHAI ? std::optional(h.withdrawal_root) : std::nullopt};
+    }
+    // Only a lookup key. checked_body still decodes the exact block and
+    // verifies all commitments and fork-specific rules before staging it.
+    static BodyRoots roots(View packet) {
+        auto fields = sublist(packet);
+        auto root = [](View entries) {
+            std::vector<bytes> leaves;
+            while (!entries.empty()) {
+                auto item = take(entries);
+                // Legacy transactions and withdrawals are RLP lists.
+                // Typed transactions commit to the unwrapped envelope.
+                leaves.emplace_back(item.is_list ? item.raw : item.payload);
+            }
+            return ordered_root(leaves);
+        };
+        auto transactions = root(sublist(fields));
+        BodyRoots result{transactions, digest(take(fields).raw), {}};
+        if (!fields.empty())
+            result.withdrawals = root(sublist(fields));
+        require(fields.empty(), "block tail");
+        return result;
+    }
+    // Ethrex, Besu and Nethermind omit unavailable hashes in place.
+    // Walk this request once in order, never searching beyond its end.
+    // Stage the entire shifted suffix before caching any part of it.
+    size_t compacted(Peer &peer, std::span<const Header> request, size_t first, View suffix) const {
+        std::vector<std::pair<size_t, bytes>> staged;
+        std::optional<size_t> ambiguous;
+        size_t pos = first;
+        while (!suffix.empty()) {
+            if (pos == request.size())
+                return 0;
+            const auto key = roots(suffix);
+            const auto start = pos;
+            while (pos < request.size() && roots(request[pos]) != key) {
+                // A preceding body can also fit a missing height, e.g.
+                // several empty blocks. Do not guess where the gap was.
+                if (start && roots(request[start - 1]) == roots(request[pos])) {
+                    if (ambiguous)
+                        return 0;
+                    ambiguous = pos;
+                }
+                ++pos;
+            }
+            if (pos == first || pos == request.size())
+                return 0;
+            staged.emplace_back(pos, checked_body(request[pos], suffix));
+            ++pos;
+        }
+        if (ambiguous) {
+            const auto &h = request[*ambiguous];
+            auto reply = peer.query(5, list(rlp::encode(h.hash)));
+            View item{reply};
+            if (!item.empty()) {
+                staged.emplace_back(*ambiguous, checked_body(h, item));
+                require(item.empty(), "too many bodies");
+            }
+        }
+        for (const auto &[index, raw] : staged)
+            save(request[index].hash, raw);
+        return pos;
+    }
     // Only the node's disposable cache permits discarding invalid files.
     // A mainnet archive must retain them until a replacement is committed.
     void discard(const Hash &id, const Invalid &err) const {
@@ -364,6 +434,7 @@ struct Download {
             }
             attempt<true>([&](auto &peer) {
                 bytes hashes;
+                const auto begin = i;
                 auto end = i;
                 while (end < path.size() && end - i < limit && !fs::exists(file(path[end].hash)))
                     hashes += rlp::encode(path[end++].hash);
@@ -382,7 +453,24 @@ struct Download {
                 while (!bodies.empty()) {
                     require(i < end, "too many bodies");
                     auto &h = path[i];
-                    save(h.hash, checked_body(h, bodies));
+                    auto suffix = bodies;
+                    bytes raw;
+                    try {
+                        raw = checked_body(h, bodies);
+                    } catch (const Invalid &) {
+                        // Share the single recovery budget with the empty
+                        // reply path. Only dedicated archive peers use it.
+                        if (!deferred || *deferred || !current || i + 1 == end)
+                            throw;
+                        auto next =
+                            compacted(*current, path.subspan(begin, end - begin), i - begin, suffix);
+                        if (!next)
+                            throw;
+                        *deferred = true;
+                        i = begin + next;
+                        break;
+                    }
+                    save(h.hash, raw);
                     ++i;
                 }
                 std::fprintf(stderr, "downloaded through %" PRId64 "\n", path[i - 1].number);

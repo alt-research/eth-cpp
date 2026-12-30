@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"strconv"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/consensus/ethash"
@@ -37,6 +38,14 @@ var (
 )
 
 func main() {
+	omitted := make(map[uint64]bool)
+	flag.Func("omit", "skip an unavailable height and continue the reply (repeatable)", func(value string) error {
+		n, err := strconv.ParseUint(value, 10, 64)
+		if err == nil {
+			omitted[n] = true
+		}
+		return err
+	})
 	flag.Parse()
 	f, err := os.Open(flag.Arg(0))
 	if err != nil {
@@ -82,6 +91,11 @@ func main() {
 		lastAvailable = *latest - base
 	}
 	first := max(base, *earliest)
+	for n := range omitted {
+		if n < first || n > base+lastAvailable || *missing != 0 {
+			log.Fatal("invalid compacted body scenario")
+		}
+	}
 	if first > base+lastAvailable || *limit == 0 || *limit > 128 ||
 		(*rewind != 0 && (*rewind < first || *rewind >= base+lastAvailable)) {
 		log.Fatal("invalid mainnet body range")
@@ -203,6 +217,7 @@ func main() {
 				}
 				res := eth.BlockBodiesRLPPacket{RequestId: q.RequestId}
 				var requested, delivered []uint64
+				gap := -1
 				for _, id := range q.GetBlockBodiesRequest {
 					at, ok := index[id]
 					if !ok || at <= localIndex {
@@ -211,6 +226,11 @@ func main() {
 					requested = append(requested, base+at)
 					// The synthetic range peer can omit unavailable bodies.
 					if sparse != nil || base+at < first || at > end || len(delivered) >= int(*limit) {
+						continue
+					}
+					// Ethrex, Besu and Nethermind continue after a missing hash.
+					if omitted[base+at] {
+						gap = len(delivered)
 						continue
 					}
 					delivered = append(delivered, base+at)
@@ -228,6 +248,23 @@ func main() {
 					ids := q.GetBlockBodiesRequest
 					res.BlockBodiesRLPResponse = eth.ServiceGetBlockBodiesQuery(sparse, ids[:min(len(ids), int(*limit))])
 					delivered = requested[:len(res.BlockBodiesRLPResponse)]
+				}
+				if gap >= 0 && gap+1 < len(delivered) {
+					tail := res.BlockBodiesRLPResponse[gap:]
+					switch *mode {
+					case "reordered":
+						tail[0], tail[1] = tail[1], tail[0]
+						delivered[gap], delivered[gap+1] = delivered[gap+1], delivered[gap]
+					case "duplicate":
+						tail[1] = tail[0]
+						delivered[gap+1] = delivered[gap]
+					case "malformed":
+						tail[1] = rlp.RawValue{0xc0}
+					case "wrong-txs":
+						tail[1] = rlp.RawValue{0xc3, 0xc1, 0xc0, 0xc0} // [[[]], []]
+					case "early-withdrawals":
+						tail[1] = rlp.RawValue{0xc3, 0xc0, 0xc0, 0xc0} // [[], [], []]
+					}
 				}
 				if trace != nil {
 					if err := json.NewEncoder(trace).Encode([2][]uint64{requested, delivered}); err != nil {

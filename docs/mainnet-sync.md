@@ -60,9 +60,8 @@ empty header reply from a shorter chain leaves it eligible to supply
 older bodies. When the header provider advertises partial history, the
 importer requests the intersection of each provider's advertised range
 with the missing interval. Each body request uses the anchored header
-hashes. Short replies advance by the checked prefix. A range update
-can narrow the next request. Neither a peer's status nor an update can
-change the target.
+hashes. A range update can narrow the next request. Neither a peer's
+status nor an update can change the target.
 
 Use `--connections 1` for serial handoff between providers. With more
 slots the importer can keep the header connection open while fetching
@@ -71,10 +70,20 @@ serially after all workers finish.
 
 [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L229-L251)
 ends a reply at the first unavailable hash. With multiple providers,
-the range planner can try the next height after an empty reply, once
-per provider per window. It requests the remaining bodies by hash and
-leaves the missing height for another provider. It never shifts the
-position of a returned body to make it match a different header.
+the range planner can try the next height after an empty reply.
+[Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L394-L449)
+and [Besu](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/manager/EthServer.java#L234-L258)
+can instead skip missing hashes and continue in request order.
+
+The planner handles one such interruption per provider per window.
+For a reply with gaps, it keeps the verified prefix and walks the
+remaining requested headers once, matching transaction, ommer and
+withdrawal commitments. Every body must pass the full block decoding
+and commitment checks for its selected header. The importer caches the
+remaining bodies only after the entire suffix validates in order.
+If the same body could also fill an intervening gap, the planner asks
+for that hash alone. A second ambiguity ends the attempt. Other
+providers can supply any unresolved heights.
 
 If a gap remains, the affected window stops before import.
 Keep the cache and retry the same anchor with a provider that covers
@@ -172,6 +181,12 @@ in-memory database missing one body inside its advertised interval.
 A second provider holds only that body. Tests cover serial and parallel
 downloads, a 64-block window, rejection of an incorrect replacement
 and restart using both checked sides of the gap.
+
+Synthetic peers also omit three bodies in one ETH/71 reply and test
+the single-hash retry among identical empty bodies. Reordered,
+duplicated and malformed suffixes, a wrong transaction root and
+premature withdrawals leave only the checked prefix and any independently
+retrieved replacements in the cache. A retry completes from that point.
 
 Public network availability and execution through the Merge and current
 head remain unverified.
