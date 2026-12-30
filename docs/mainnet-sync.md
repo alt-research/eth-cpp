@@ -82,6 +82,13 @@ or a newer tip. The importer can replan once per provider per window
 on the same connection, including after a successful batch. Neither a
 peer's status nor an update can change the target.
 
+The last secondary archive may have advanced since its status message.
+If the entire missing interval is above its unchanged tip and ends at
+most 64 blocks beyond it, the importer asks for the final missing header
+by hash on the same connection. It requests the extra bodies only after
+the returned header matches the anchored header byte for byte. A range
+update takes precedence. Each body still has to match its header.
+
 Use `--connections 1` for serial handoff between providers. With more
 slots the importer can keep the header connection open while fetching
 older bodies. If parallel downloads leave gaps, the importer retries

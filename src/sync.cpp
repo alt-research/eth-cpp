@@ -658,9 +658,31 @@ struct Download {
             const auto &name = peers[(primary + n) % peers.size()];
             try {
                 auto other = connect_peer(name);
-                // A shorter archive is only expected to supply its advertised
-                // history. Keep tip lag tolerance on the primary connection.
+                const auto offered = other->range;
                 supply(other, name, !archive);
+                // Prefer exact archive ranges. The last secondary may have
+                // advanced since Status without sending a BlockRangeUpdate.
+                // Probe one already anchored header on this same connection
+                // before requesting bodies beyond its advertised tip.
+                if (!archive || n + 1 != peers.size() || !other || path.empty() ||
+                    uint64_t(path.front().number) <= offered.last ||
+                    uint64_t(path.back().number) - offered.last > slack)
+                    continue;
+                auto unchanged = [&] {
+                    return other->range.first == offered.first && other->range.last == offered.last &&
+                           other->range.head == offered.head;
+                };
+                if (!unchanged())
+                    continue;
+                const auto &tip = path.back();
+                auto request = rlp::encode_tuple(tip.hash, uint64_t{1}, uint64_t{0}, uint64_t{1});
+                auto header = other->query(3, std::move(request), stop);
+                if (header.empty())
+                    continue;
+                require(header == tip.encode(), "unexpected archive tip probe");
+                // A range change during the probe overrides any estimate.
+                // Bodies still follow the normal commitment checks.
+                supply(other, name, unchanged());
             } catch (const Invalid &err) {
                 std::fprintf(stderr, "unavailable body provider (%s)\n", err.what());
             }

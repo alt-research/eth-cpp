@@ -576,6 +576,45 @@ def check(client, refs, work, *, all_header_orders=False):
     assert rows(data) == rows(baseline)
     print("Mainnet single-provider restart and live Geth range extensions across ETH/71 and 72 passed")
 
+    # The last archive has already advanced beyond Status, without an
+    # update. Its actual Geth header and body stores both extend to 136.
+    # Test the inclusive slack bound and the first height outside it.
+    for lag in (1, 64, 65):
+        label, announced = f"stale-tip-{lag}", 136 - lag
+        data, cache = work / label, work / (label + "-cache")
+        data.mkdir()
+        secondary = (0, 136, "normal", "-headers", "1", "-advertise-head", str(announced), "-eth72")
+        with providers(label, (137, LAST, "normal"), secondary) as logs:
+            if lag <= 64:
+                assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
+            else:
+                sync(LAST, hashes[-1], "--connections", "1", online=True, error="no remaining peers")
+        supplied(logs[0], 137, LAST)
+        supplied(logs[1], 1, 136 if lag <= 64 else announced)
+        events = sessions(logs[1])
+        assert [event for event in events if event[1] == 0] == [[1, 0, announced]]
+        assert [event for event in events if event[1] == 3] == ([[1, 3, 136]] if lag <= 64 else [])
+        assert rows(data) == (rows(baseline) if lag <= 64 else origin)
+
+    # A matching tip header cannot excuse a bad body. Conversely, an
+    # explicit rewind to 72 rules out even a 64-block stale-tip probe.
+    for label, secondary, probe in (
+        ("stale-bad", (0, 136, "body", "-advertise-head", "135"), True),
+        ("stale-rewind", (0, 136, "normal", "-rewind", "72"), False),
+    ):
+        data, cache = work / label, work / (label + "-cache")
+        data.mkdir()
+        with providers(label, (137, LAST, "normal"), secondary) as logs:
+            sync(LAST, hashes[-1], "--connections", "1", online=True, error="no remaining peers",
+                 diagnostic="switching peer (ommers hash)" if probe else None)
+        assert [e for e in sessions(logs[1]) if e[1] == 3] == ([[1, 3, 136]] if probe else [])
+        if probe:
+            supplied(logs[1], 1, 136)
+        else:
+            supplied(logs[1], 1, 72, announced=136)
+        assert rows(data) == origin and not (cache / (hashes[136] + ".rlp")).exists()
+    print("Mainnet secondary archive lag, explicit rewind and invalid tail checks passed")
+
     # Geth truncates a reply at the first missing body. Its next reply
     # starting at that hash is empty, even though it has the entire suffix.
     # A second peer has only that block. Never request the suffix from it.

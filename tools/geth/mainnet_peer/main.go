@@ -33,6 +33,7 @@ var (
 	fromHead = flag.Bool("from-head", false, "input begins with the existing non-genesis head block")
 	earliest = flag.Uint64("earliest", 0, "first body height served")
 	latest   = flag.Uint64("latest", 0, "last height served (defaults to the end of input)")
+	announce = flag.Uint64("advertise-head", 0, "report an older tip in Status without limiting the store")
 	limit    = flag.Uint("limit", 128, "maximum bodies per reply")
 	extend   = flag.Uint64("extend", 0, "extend the available range to this height after the first body request")
 	rewind   = flag.Uint64("rewind", 0, "announce a lower latest block after the first body request")
@@ -129,6 +130,10 @@ func main() {
 		(*rewind != 0 && (*rewind < first || *rewind >= base+lastAvailable)) {
 		log.Fatal("invalid mainnet body range")
 	}
+	if *announce != 0 && (*announce < first || *announce >= base+lastAvailable ||
+		*extend != 0 || *rewind != 0 || (*mode != "normal" && *mode != "body")) {
+		log.Fatal("invalid advertised tip")
+	}
 	var trace, sessions *os.File
 	if *requests != "" {
 		trace, err = os.OpenFile(*requests, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -136,7 +141,7 @@ func main() {
 			log.Fatal(err)
 		}
 		defer trace.Close()
-		if *dropAt != 0 || *headers != 0 {
+		if *dropAt != 0 || *headers != 0 || *announce != 0 || *rewind != 0 {
 			sessions, err = os.OpenFile(*requests+".sessions", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 			if err != nil {
 				log.Fatal(err)
@@ -241,6 +246,9 @@ func main() {
 			end = *rewind - base
 		}
 		reply := status(end, version)
+		if *announce != 0 {
+			reply = status(*announce-base, version)
+		}
 		reply.EarliestBlock = first
 		switch *mode {
 		case "network":
@@ -331,7 +339,7 @@ func main() {
 					}
 					delivered = append(delivered, base+at)
 					body := blocks[at].Body()
-					if *mode == "body" {
+					if *mode == "body" && (*announce == 0 || base+at > *announce) {
 						body.Uncles = []*types.Header{genesis.Header()}
 					}
 					raw, err := rlp.EncodeToBytes(body)
