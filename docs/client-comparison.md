@@ -67,7 +67,7 @@ This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
 
-The [in-process run](geth-network-import-fa2f34a.json) at `fa2f34a` used
+The [in-process run](geth-persistent-import-72489d6.json) at `72489d6` used
 the same chain with 612 transactions, three workers and fork choice at
 each height. It timed submission, selection and database close with
 startup and reopen checks outside the interval. C++ parsed Engine JSON
@@ -77,12 +77,24 @@ cannot establish which storage implementation is faster.
 
 | Work for all 600 blocks | C++ ms | Geth ms | Lower time |
 | --- | ---: | ---: | --- |
-| Submission, elapsed | 272.02 | 231.97 | Geth |
-| Fork choice, elapsed | 63.92 | 12.47 | Geth |
-| Total elapsed including close | 344.49 | 248.20 | Geth 16/16 |
-| Submission, process CPU | 233.72 | 344.91 | C++ |
-| Fork choice, process CPU | 48.16 | 18.61 | Geth |
-| Total process CPU including close | 285.73 | 365.51 | C++ 16/16 |
+| Submission, elapsed | 270.59 | 226.97 | Geth |
+| Fork choice, elapsed | 67.36 | 12.03 | Geth |
+| Total elapsed including close | 346.75 | 242.49 | Geth 16/16 |
+| Submission, process CPU | 229.11 | 342.31 | C++ |
+| Fork choice, process CPU | 51.29 | 17.60 | Geth |
+| Total process CPU including close | 284.30 | 360.91 | C++ 16/16 |
+
+The median paired elapsed ratio was 0.699×. Geth also led in the
+[previous run](geth-network-import-fa2f34a.json). In a separate
+comparison of the C++ builds at `72489d6` and `950e30d`, total elapsed
+time was 349.20 and 348.97 ms respectively. Each won eight pairs.
+The recent changes made no measurable difference on this import.
+Both comparisons used the [same driver](../tools/geth_import_bench.py)
+with three workers, 16 alternating pairs after warmup, portable Release
+builds and the native execution backend. After closing each database
+the driver checked the reopened chain and historical data. The
+[durability experiment](performance.md#sqlite-checkpoint-frequency)
+describes how storage settings affect these timings.
 
 In the [early mainnet history test](benchmark-history.md#importing-blocks-172032180223),
 both sides imported blocks 172,032–180,223 from equivalent validated
