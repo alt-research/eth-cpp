@@ -31,11 +31,23 @@ reads and eight simulations. Parsing and fragment expansion each have a
 4,096 node budget. Expanded selections allow 15 levels, 256 response keys
 per selection set and 16 MiB of argument data across the operation.
 
+Both `logs` and `block.logs` accept a single address or topic in a list
+position. For example, `topics: [A, B]` matches two consecutive positions,
+while `topics: [[A, B]]` accepts either topic in the first position. Use
+`[Address!]` and `[[Bytes32!]!]` for the corresponding variable declarations,
+even when supplying a single JSON string. Account addresses are returned in
+lowercase.
+
 ## Reading errors
 
 The client validates the full document before running any mutation.
 Unknown fields, unknown arguments and missing required field arguments
 include a one-based source line and column in `errors[].locations`.
+
+`Long` accepts unsigned 64-bit integers, decimal strings and canonical
+`0x` quantities. Negative block selectors and transaction or ommer indices
+return `null`. If a field's `Long` argument fails conversion, the response
+omits that field and reports the error alongside any valid sibling data.
 
 During execution, a failing field reports its response path. Each path
 uses aliases when present and zero-based indices inside lists. The schema
@@ -188,12 +200,10 @@ Both cross-client runners exit nonzero on any difference.
 `references.lock` and Go with its module dependencies. The first run can
 download modules. It runs four [Geth GraphQL tests](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/graphql_test.go)
 with a temporary Go overlay to export their original requests, expectations,
-genesis and RLP chains. The C++ client matched 21 of 24 response bodies and
+genesis and RLP chains. The C++ client matched 22 of 24 response bodies and
 HTTP status codes, including all transaction, concurrent resolver and
-withdrawal cases. One invalid block number produces a different scalar
-conversion error and Geth includes an empty `data` object in that response.
-Geth returns `null` for a missing positive height where Hive expects HTTP
-400. Its empty creation estimate includes a margin of 793 gas.
+withdrawal cases. Geth returns `null` for a missing positive height where
+Hive expects HTTP 400. Its empty creation estimate includes a margin of 793 gas.
 
 The last command runs all 51 [Hive inputs](https://github.com/ethereum/hive/tree/28abc34dfd2a8199560f0faee3a847a411b88ab4/simulators/ethereum/graphql)
 in order on a single in-memory chain.

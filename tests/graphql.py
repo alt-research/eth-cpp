@@ -311,6 +311,60 @@ def legacy_profile(root, post, flags):
         assert result.returncode and reason in result.stderr.decode(), result
 
 
+def scalar_inputs(post):
+    mixed = "0x" + SENDER[2:].upper()
+    assert post("""query ($a:Address!, $i:Long!, $n:Long="+000") {
+        block(number:$n) { account(address:$a) {address}
+            low:transactionAt(index:-9223372036854775808){hash}
+            high:transactionAt(index:$i){hash} }
+        pending { account(address:$a) {address} }
+    }""", variables=dict(a=mixed, i=2**64 - 1)) == {
+        "block": dict(account=dict(address=SENDER), low=None, high=None),
+        "pending": dict(account=dict(address=SENDER))}
+    for value, message in [
+            ("bad", 'strconv.ParseInt: parsing "bad": invalid syntax'),
+            ("+-1", 'strconv.ParseInt: parsing "+-1": invalid syntax'),
+            (str(2**64), f'strconv.ParseInt: parsing "{2**64}": value out of range'),
+            ("0x", 'hex string "0x"'), ("0x00", "hex number with leading zero digits"),
+            ("0xg", "invalid hex string"), (hex(2**64), "hex number > 64 bits"),
+            (True, "unexpected type bool for Long")]:
+        expected = {"errors": [{"message": message}], "data": {"chainID": "0x7a69"}}
+        assert post("{chainID block(number:" + json.dumps(value) + "){number}}", status=400) == expected
+        assert post("query($n:Long!){chainID block(number:$n){number}}",
+                    variables=dict(n=value), status=400) == expected
+    bad = post('{block{number transactionAt(index:"-"){hash}}}', status=400)
+    assert bad["data"] == {"block": {"number": "0x0"}}
+    bad = post('query($n:Long){block(number:$n){number}}',
+               variables=dict(n="a" + "π" * 10000), status=400)
+    assert bad["data"] == {} and len(bad["errors"][0]["message"]) <= 512
+    post("{block(number:1.5){number}}", status=400)
+    post("query($n:Long){block(number:$n){number}}", variables=dict(n=0.5), status=400)
+
+
+def log_filters(post, receipts):
+    event = receipts[1]["logs"][0]
+    address, topic = event["address"], event["topics"][0]
+    expected = [dict(index=event["logIndex"])]
+    # A topic is one alternative in a single position. Coercion applies to
+    # literals, defaults and JSON values supplied for list and object variables.
+    assert post(f'''{{logs(filter:{{addresses:"{address}",topics:"{topic}"}}){{index}}
+                     block{{logs(filter:{{addresses:"{address}",topics:["{topic}"]}}){{index}}}}}}''') == {
+        "logs": expected, "block": {"logs": expected}}
+    query = f'''query($a:[Address!]="{address}",$t:[[Bytes32!]!]="{topic}") {{
+        logs(filter:{{addresses:$a,topics:$t}}) {{index}}
+    }}'''
+    assert post(query) == {"logs": expected}
+    assert post(query, variables=dict(a=address, t=[topic])) == {"logs": expected}
+    assert post(query, variables=dict(a=TO, t=topic)) == {"logs": []}
+    assert post(query, variables=dict(t=[topic, topic])) == {"logs": []}
+    assert post("query($f:FilterCriteria!){logs(filter:$f){index}}",
+                variables=dict(f=dict(addresses=address, topics=[[ZERO, topic]]))) == {"logs": expected}
+    for malformed in [[None], [[None]], "0x11", [topic] * 1025]:
+        post(query, variables=dict(t=malformed), status=400)
+    post("query($a:Address!){logs(filter:{addresses:$a}){index}}",
+         variables=dict(a=address), status=400)
+
+
 def test(root):
     with socket.socket() as stream:
         stream.bind(("127.0.0.1", 0))
@@ -365,6 +419,7 @@ def test(root):
         assert post("{chainID syncing { currentBlock }}") == {"chainID": "0x7a69", "syncing": None}
         fragments(post, header["hash"])
         resolver_errors(post)
+        scalar_inputs(post)
         gas = post("{ gasPrice maxPriorityFeePerGas }")
         assert int(gas["gasPrice"], 16) == int(gas["maxPriorityFeePerGas"], 16) + int(header["baseFeePerGas"], 16)
         assert post("query($i:Long!){block{transactionAt(index:-1){hash} ommerAt(index:$i){hash}}}",
@@ -496,6 +551,7 @@ def test(root):
         assert post(query, variables={"hash": head}) == {"block": expected}
         assert rpc("engine_forkchoiceUpdatedV4", fc(head), None)["payloadStatus"]["status"] == "VALID"
         assert post(query, variables={"hash": head}) == {"block": expected}
+        log_filters(post, receipts)
         # A failed non-null transaction member nulls the nullable list, with
         # both array indices in the path. A nullable block result survives.
         errors = post("""{ chainID b:blocks(from:0,to:1) {

@@ -26,6 +26,7 @@ Json Node::graph_call(const PendingBlock &candidate, const Json &data, const Jso
 }
 namespace gql {
 using Text = std::string_view;
+constexpr size_t max_errors = 32;
 struct Def {
     Text owner, name, type;
     std::map<Text, Text> args;
@@ -63,6 +64,61 @@ struct ValidationError : Invalid {
         }
     }
 };
+
+struct ScalarError : Invalid {
+    using Invalid::Invalid;
+};
+
+// Geth accepts decimal Long strings with a sign and canonical 0x quantities.
+// Keep the execution API's full unsigned range for nonnegative values.
+Json long_value(const Json &v, bool allow_negative) {
+    if (v.is_number_unsigned())
+        return qty(v.get<uint64_t>());
+    if (v.is_number_integer()) {
+        auto n = v.get<int64_t>();
+        require(n >= 0 || allow_negative, "invalid block number");
+        return n < 0 ? v : Json(qty(static_cast<uint64_t>(n)));
+    }
+    if (v.is_boolean())
+        throw ScalarError("unexpected type bool for Long");
+    if (!v.is_string())
+        throw ScalarError("expected integer or string for Long");
+    Text raw = str(v);
+    uint64_t value{};
+    if (raw.starts_with("0x")) {
+        auto digits = raw.substr(2);
+        if (digits.empty())
+            throw ScalarError("hex string \"0x\"");
+        if (digits.size() > 1 && digits.front() == '0')
+            throw ScalarError("hex number with leading zero digits");
+        auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), value, 16);
+        if (ec == std::errc::result_out_of_range)
+            throw ScalarError("hex number > 64 bits");
+        if (ec != std::errc{} || end != digits.data() + digits.size())
+            throw ScalarError("invalid hex string");
+    } else {
+        auto decimal = [&](Text digits, auto &n) {
+            auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), n);
+            if (ec != std::errc{} || end != digits.data() + digits.size()) {
+                // Bound reflected text even when escaping control characters.
+                auto sample =
+                    raw.size() <= 64 ? std::string(raw) : std::string(raw.substr(0, 64)) + "...";
+                auto quoted = Json(sample).dump(-1, ' ', false, Json::error_handler_t::replace);
+                throw ScalarError("strconv.ParseInt: parsing " + quoted +
+                                  (ec == std::errc::result_out_of_range ? ": value out of range"
+                                                                        : ": invalid syntax"));
+            }
+        };
+        if (raw.starts_with('-')) {
+            int64_t number{};
+            decimal(raw, number);
+            require(allow_negative, "invalid block number");
+            return number < 0 ? Json(number) : Json("0x0");
+        }
+        decimal(raw.starts_with('+') ? raw.substr(1) : raw, value);
+    }
+    return qty(value);
+}
 
 Text strip(Text type) {
     while (!type.empty() && (type.back() == '!' || type.back() == ']'))
@@ -109,6 +165,11 @@ struct Selection {
     size_t arg_bytes = 0;
     const Def *field = nullptr;
 };
+struct Operation {
+    Text root;
+    std::vector<Selection> fields;
+    Json errors = Json::array();
+};
 struct Fragment {
     Text type;
     std::vector<Selection> fields;
@@ -135,7 +196,8 @@ class Parser {
         require(bytes <= input_left, "expanded input too large");
         input_left -= bytes;
     }
-    void validate(Text type, Json &v, bool literal = true, bool allow_negative = false) {
+    void validate(Text type, Json &v, bool literal = true, bool allow_negative = false,
+                  Json *errors = nullptr) {
         // Only parser-built values can carry these markers. Neither '$' nor
         // '#' can be a GraphQL input field name. Never expand supplied JSON.
         if (literal && v.contains("$")) {
@@ -157,27 +219,33 @@ class Parser {
         if (type.ends_with('!'))
             type.remove_suffix(1);
         if (type.starts_with('[')) {
-            require(v.is_array() && v.size() <= 1024, "invalid input list");
+            // Coerce each list dimension independently, e.g. a single topic
+            // is one alternative in the first position. Variable declarations
+            // still have to match the list type before coercion.
+            if (!v.is_array())
+                v = Json::array({std::move(v)});
+            require(v.size() <= 1024, "invalid input list");
             for (auto &entry : v)
-                validate(type.substr(1, type.size() - 2), entry, literal);
+                validate(type.substr(1, type.size() - 2), entry, literal, false, errors);
         } else if (type == "Address")
-            field<Address>(v);
+            v = hex_data(field<Address>(v));
         else if (type == "Bytes32")
             field<Hash>(v);
         else if (type == "Bytes")
             data_of(v);
         else if (type == "Long") {
-            if (v.is_number_integer() && v < 0)
-                v = v.dump();
-            if (v.is_string() && str(v).starts_with('-')) {
-                const auto &n = str(v);
-                int64_t number{};
-                auto [end, error] = std::from_chars(n.data(), n.data() + n.size(), number);
-                require(allow_negative && error == std::errc{} && end == n.data() + n.size(),
-                        "invalid block number");
-                v = number < 0 ? Json(number) : Json("0x0");
-            } else
-                v = qty(u64(v));
+            // Convert supplied JSON when binding it to an argument, where we
+            // know whether negative indices are allowed and which field failed.
+            if (!literal && !errors && v.is_primitive())
+                return;
+            try {
+                v = long_value(v, allow_negative);
+            } catch (const ScalarError &e) {
+                if (!errors)
+                    throw;
+                require(errors->size() < max_errors, "too many GraphQL errors");
+                errors->push_back({{"message", e.what()}});
+            }
         } else if (type == "BigInt")
             v = qty(quantity(v));
         else if (type == "Boolean")
@@ -189,7 +257,7 @@ class Parser {
             for (auto &[k, value] : v.items()) {
                 auto f = lookup(type, k);
                 require(f && f->owner == type, "invalid input field");
-                validate(f->type, value, literal);
+                validate(f->type, value, literal, false, errors);
             }
             for (auto it = v.begin(); it != v.end();) {
                 if (it->is_null())
@@ -423,20 +491,24 @@ class Parser {
                 merge(pos->children, f.children, omit, depth + 1);
         }
     }
-    void bind(Text type, std::vector<Selection> &fields) {
+    void bind(Text type, std::vector<Selection> &fields, Json &errors) {
         for (auto &f : fields) {
             const auto &def = *f.field;
+            auto before = errors.size();
             for (auto &[k, v] : f.args.items()) {
                 const bool allow_negative = (type == "Query" && f.name == "block" && k == "number") ||
                                             (type == "Block" && k == "index");
-                validate(def.args.at(k), v, true, allow_negative);
+                validate(def.args.at(k), v, true, allow_negative, &errors);
             }
+            // Like Geth, omit fields whose arguments failed scalar conversion.
+            // Continue validating every selection before resolving siblings.
+            f.omit |= errors.size() != before;
             for (auto it = f.args.begin(); it != f.args.end();)
                 if (it->is_null())
                     it = f.args.erase(it);
                 else
                     ++it;
-            bind(f.type, f.children);
+            bind(f.type, f.children, errors);
         }
     }
     void variable() {
@@ -467,7 +539,7 @@ class Parser {
             variables = Json::object();
         require(text.size() <= 131072 && variables.is_object(), "invalid query or variables");
     }
-    std::pair<Text, std::vector<Selection>> parse(const Json &request) {
+    Operation parse(const Json &request) {
         Text root;
         std::string op;
         std::vector<Selection> operation;
@@ -498,14 +570,14 @@ class Parser {
         require(!root.empty(), "missing operation");
         if (request.contains("operationName") && !request.at("operationName").is_null())
             require(request.at("operationName") == op, "unknown operation");
-        std::vector<Selection> result;
-        merge(result, operation);
+        Operation result{root, {}};
+        merge(result.fields, operation);
         for (const auto &[_, frag] : fragments)
             require(frag.used, "unused fragment");
-        bind(root, result);
+        bind(root, result.fields, result.errors);
         for (const auto &[_, var] : declared)
             require(var.used, "unused variable");
-        return {root, std::move(result)};
+        return result;
     }
 };
 
@@ -531,7 +603,7 @@ class Executor {
     bool legacy;
     Json historical_price;
     size_t remaining = 32768, bytes_left = 16u << 20, calls = 1024, simulations = 8;
-    Json errors = Json::array();
+    Json errors;
     // A transaction can appear on multiple branches. Keep at most one block
     // of receipts per query, selected by the actual block in the result.
     Json receipt_block, receipts, raw_receipts;
@@ -548,7 +620,7 @@ class Executor {
             throw Limit(message);
     }
     void report(const Path &path, Text message) {
-        budget(errors.size() < 32, "too many GraphQL errors");
+        budget(errors.size() < max_errors, "too many GraphQL errors");
         errors.push_back({{"message", std::string(message.substr(0, 512))}, {"path", path.json()}});
     }
     Json resolve(const Path &path, bool required, auto read) {
@@ -910,9 +982,10 @@ class Executor {
 
   public:
     Executor(Node &n, bool compat) : node(n), legacy(compat) {}
-    GraphResponse execute(Text root, const std::vector<Selection> &selection) {
+    GraphResponse execute(Operation op) {
         Json body;
-        body["data"] = project(root, Json::object(), selection, nullptr);
+        errors = std::move(op.errors);
+        body["data"] = project(op.root, Json::object(), op.fields, nullptr);
         if (errors.empty())
             return {200, std::move(body)};
         body["errors"] = std::move(errors);
@@ -927,8 +1000,7 @@ GraphResponse graphql(Node &node, const Json &request, bool legacy) {
                              Json{{"errors", Json::array({{{"message", message.substr(0, 512)}}})}}};
     };
     try {
-        auto [root, selection] = gql::Parser(request).parse(request);
-        return gql::Executor(node, legacy).execute(root, selection);
+        return gql::Executor(node, legacy).execute(gql::Parser(request).parse(request));
     } catch (const gql::ValidationError &e) {
         auto response = error(400, e.what());
         response.body["errors"][0]["locations"] =
