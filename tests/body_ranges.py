@@ -245,7 +245,8 @@ dedicated(Path({str(root)!r}), {hashes[1]!r}, {headers[1]!r}, {bodies[1]!r})
 
 def unavailable(root, mode):
     """A dedicated provider with no pivot state and partial body history."""
-    assert sys.argv[2:] == (["--mux"] if mode == "full" else ["--mux-one"])
+    full = mode in ("full", "backfill")
+    assert sys.argv[2:] == (["--mux"] if full else ["--mux-one"])
     provider = sys.argv[1].split("://")[1]
     rows = json.loads((root.parent / "chain.json").read_text())
     numbers = {encode(data(row[0])): n for n, row in enumerate(rows) if n}
@@ -257,6 +258,10 @@ def unavailable(root, mode):
         high = last = SPLIT - 1
     if mode == "moving" and not first:
         high = last = HEIGHT - 11
+    if mode == "backfill" and not first:
+        high = last = 100
+    if mode == "advance" and not first:
+        high = last = 64  # More than the 64-block lag allowance below SPLIT.
 
     def availability(start):
         return integer(start) + integer(high) + encode(data(rows[high][0]))
@@ -272,7 +277,7 @@ def unavailable(root, mode):
             (root / "overlap").touch()
             raise
         peer.settimeout(5)
-        send(peer, 254, bytes((72, 2) if mode == "full" else (71, 1)))
+        send(peer, 254, bytes((72, 2) if full else (71, 1)))
         _, fields, _ = take(receive(peer, 0))
         prefix = b""
         for _ in range(4):
@@ -304,6 +309,14 @@ def unavailable(root, mode):
                     first = HEIGHT - 10
                     send(peer, 17, group(availability(first)))
                     served = served[:17]
+                # Change coverage immediately before answering the last
+                # batch in full. Only this connection knows the new range.
+                if mode == "backfill" and provider == "tip" and want[-1] == HEIGHT:
+                    first = 101
+                    send(peer, 17, group(availability(first)))
+                if mode == "advance" and not first and high == 64:
+                    high = last = SPLIT
+                    send(peer, 17, group(availability(first)))
                 if mode == "bad-body" and provider == "old":
                     assert served[:2] == [1, 2]
                     event("body", want, [1])
@@ -355,6 +368,7 @@ def check_fallback(root, client, genesis, blocks, mode):
         seeds.pop()
     peers.write_text("".join(f"enode://{name}\n" for name in seeds))
     flags = ["--connections", "1", "--transport", transport, "--peers", peers]
+    full = mode in ("full", "backfill")
     if mode == "full":
         spec = root / "genesis.json"
         spec.write_text(json.dumps(genesis))
@@ -364,6 +378,7 @@ def check_fallback(root, client, genesis, blocks, mode):
             result = subprocess.run([client, "serve", "--genesis", spec, "--data", root / "invalid",
                                      "--port", "0", *flags, *extra], capture_output=True, text=True, timeout=5)
             assert result.returncode and message in result.stderr, result.stderr
+    if full:
         flags += ["--sync", "full"]
     else:
         flags += ["--sync", "snap", "--snap-version", "1"]
@@ -387,17 +402,24 @@ def check_fallback(root, client, genesis, blocks, mode):
         assert call("debug_getBadBlocks") == []
     assert not (root / "overlap").exists(), "single slot used by two simultaneous connections"
     events = [json.loads(line) for line in (root / "events").read_text().splitlines()]
-    assert any(kind == "pivot" for _, kind, *_ in events) == (mode != "full")
+    assert any(kind == "pivot" for _, kind, *_ in events) == (not full)
     requests = [(name, *rest) for name, kind, *rest in events if kind == "body"]
     if mode in ("malformed", "solo"):
         assert not requests and "executing from genesis" not in log.read_text()
     else:
-        assert ("executing from genesis" in log.read_text()) == (mode != "full")
+        assert ("executing from genesis" in log.read_text()) == (not full)
         delivered = sorted(n for _, _, got in requests for n in got)
         wanted = [n for n in hashes if mode != "gap" or n != SPLIT]
         assert delivered == wanted, (mode, len(delivered), len(wanted))
         if mode == "bad-body":
             assert next(q for name, q, _ in requests if name == "spare")[0] == 2
+        if mode == "backfill":
+            assert [q for name, q, _ in requests if name == "tip"] == [
+                list(range(141, 269)), [269, 270], list(range(101, 141))]
+            assert [q for name, q, _ in requests if name == "old"] == [list(range(1, 101))]
+        if mode == "advance":
+            assert [q for name, q, _ in requests if name == "old"] == [
+                list(range(1, 65)), list(range(65, SPLIT + 1))]
     print(f"Dedicated {mode} body requests {[(n, len(q)) for n, q, _ in requests]}", flush=True)
 
 
@@ -419,5 +441,6 @@ if __name__ == "__main__":
                               (72, "older"), (72, "partial"), (72, "fragmented")):
             check(root / mode, client, spec, blocks, version, mode)
         prepare_fallback(root / "fallback", client, blocks)
-        for mode in ("tip", "older", "moving", "bad-body", "gap", "malformed", "solo", "lag", "full"):
+        for mode in ("tip", "older", "moving", "bad-body", "gap", "malformed", "solo", "lag", "full",
+                     "backfill", "advance"):
             check_fallback(root / "fallback", client, spec, blocks, mode)

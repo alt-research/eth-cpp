@@ -604,12 +604,12 @@ struct Download {
                 trim();
                 if (!source)
                     return;
-                // A range update can also add history while an earlier
-                // reservation succeeds. Use the same bounded second plan
-                // as a shrink or redial, keeping all verified bodies.
+                // A live peer can backfill older history or advance its
+                // tip during a successful batch. Reuse the same connection
+                // for one more plan, restricted to the missing interval.
                 const bool expanded =
                     source->range.first < available.first || source->range.last > available.last;
-                if (complete && (!archive || !expanded))
+                if (complete && !expanded)
                     return;
             }
         };
