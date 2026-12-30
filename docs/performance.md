@@ -2,6 +2,10 @@
 
 ## Cross-client results by workload
 
+The [comparison tables](client-comparison.md) cover execution, the Engine API,
+block building, CPU, memory, import, archive size, peer serving and all
+19 measured public RPC workloads. They also list remaining coverage gaps.
+
 * [Mainnet witness replay](#replay-with-equal-cpu-counts-at-fa2f34a) finished
   sooner in eth-c++ in all 24 timed pairs against Ethrex, eth-rattle and Geth.
   Both sides used one process per assigned CPU on a shared Linux VM.
@@ -11,11 +15,13 @@
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
   latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
   favored C++ on 17. Full blocks and block receipts both improved.
-* [ETH/72 and Snap/2 serving](#interleaved-peer-requests-at-b2d33bf) favored
-  Geth in 23 of 28 mixed trials. C++ delivered 269.47 MiB/s and Geth
-  302.77 MiB/s of decoded replies when alternating providers per query.
+* [Engine requests](geth-engine.md) took less time in C++ in 12/12 pairs
+  for both two-call block imports and proposals with an empty pool.
+* [ETH/72 and Snap/2 serving](peer-storage.md) favored C++ in 18 of 28
+  mixed trials in each of two runs after reusing verified trie nodes.
+  C++ won all 56 storage trials. Geth won all 56 header and body trials.
 
-The last three tests ran on an Apple M3 Pro using Geth's devp2p fixture.
+The last four tests ran on an Apple M3 Pro using Geth's devp2p fixture.
 The Linux test used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
