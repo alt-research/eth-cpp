@@ -90,13 +90,17 @@ python3 tools/history_sync.py "$CLIENT" --data "$DB" --offline "$ARCHIVES" \
 
 `--window-blocks` limits each Era1 import and reopen. The commit interval
 controls durability within that window. Each window checks the pinned
-source bytes again and compares stored blocks against its slice of the
-verified conversion. The driver keeps one era in memory, capped at
+source bytes again. With `--audit-from`, the driver also compares stored
+blocks against that slice of the verified conversion. Repeat the same
+audit bounds after an interruption to check the retained prefix before
+adding blocks. Omitting `--audit-from` resumes at the durable head and
+skips range comparisons.
+
+The driver keeps one era in memory, capped at
 128 MiB of RLP plus offsets. It only uses the output after the converter
 has completed all checks and exited successfully. Larger conversions use
 the ordinary range exporter. The cache expires at process exit and never
-applies to ERE files. A fresh run with the same audit bounds independently
-checks the retained prefix after an interruption.
+applies to ERE files.
 
 On a Linux worker the [epoch 301 conversion benchmark](era-slices-2473983.json)
 used the same pinned Geth helper and the existing archive for blocks
@@ -436,6 +440,14 @@ added 52,613 transactions, taking the cumulative totals to 11,574,002
 transactions and 206,182 ommers. The reopened state held 19,786,519
 accounts, 1,823,703 storage slots and 120,633 code references. The
 19,911,790,592-byte overlay still needs the base at 2,429,823.
+
+The [epoch 302 audit](mainnet-overlay-2482175.json) matched the
+independent export through **2,482,175**. It checked 8,862 seals for
+8,192 blocks and 670 ommers, with 77,644 additional transactions.
+The full traversal found 19,788,746 accounts, 1,823,389 storage slots
+and 120,728 code references. The linked overlay grew to 20,321,341,440
+bytes. Cumulative execution covered 11,651,646 transactions and 206,852
+ommers.
 
 ## Audit a stored mainnet range
 
