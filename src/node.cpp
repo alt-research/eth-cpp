@@ -146,7 +146,7 @@ Json payload(const Block &b, const Result &r) {
     return out;
 }
 } // namespace
-Json Database::block_json(const Block &b, size_t encoded_size, bool full, const Result *sample) {
+Json Database::block_json(const Block &b, size_t encoded_size, bool full, const bytes *known) {
     auto j = b.h.json();
     if (historical_archive)
         j["totalDifficulty"] = qty(historical_difficulty(b.h));
@@ -155,8 +155,8 @@ Json Database::block_json(const Block &b, size_t encoded_size, bool full, const 
         j["uncles"].push_back(hex_data(uncle.hash));
     j["size"] = qty(encoded_size);
     if (full) {
-        auto saved = sample ? bytes{} : senders(b);
-        const auto &from = sample ? sample->senders : saved;
+        auto saved = known ? bytes{} : senders(b);
+        const auto &from = known ? *known : saved;
         auto rows = Json::array();
         for (size_t i = 0; i < b.txs.size(); ++i)
             rows.push_back(tx_json(b.txs[i], &b.h, i, from));
@@ -1484,6 +1484,8 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         auto id = resolve_tag(params.at(0));
         if (!db.receipts_available(id))
             return nullptr;
+        if (encoded && !db.historical_archive)
+            return db.block_reply(id, true, *encoded);
         auto b = db.block(id);
         return receipt_list(b, db.receipts(id), db.senders(b));
     }
@@ -1565,7 +1567,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             auto sample = pending_block();
             const auto &b = sample.block;
             if (block)
-                return db.block_json(b, b.encoded_size(), params[1].get<bool>(), &sample.result);
+                return db.block_json(b, b.encoded_size(), params[1].get<bool>(), &sample.result.senders);
             if (method == "debug_getRawHeader")
                 return hex_data(b.h.encode());
             if (method == "debug_getRawBlock")
@@ -1603,9 +1605,11 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             }
             return result;
         }
-        auto b = db.block(id);
         if (method == "debug_getRawBlock")
-            return hex_data(b.encode());
+            return hex_data(db.block(id).encode());
+        if (encoded && !db.historical_archive && params[1].get<bool>())
+            return db.block_reply(id, false, *encoded);
+        auto b = db.block(id);
         return db.block_json(b, b.encoded_size(), params.at(1).get<bool>());
     }
     if (method == "eth_getStorageValues") {

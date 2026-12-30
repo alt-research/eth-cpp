@@ -632,6 +632,44 @@ void peer_body_tests() {
     }
     require(rejected && !db.body_available(other), "rolled-back body still visible");
 }
+void block_reply_tests() {
+    Database db(":memory:");
+    Block block{};
+    block.h.ommers_hash = EmptyListHash;
+    const auto id = block.h.hash = digest(block.h.encode());
+    db.save(block, {}, {});
+    const auto full = db.block_json(db.block(id), block.encoded_size(), true).dump();
+    std::string encoded;
+    for (int i = 0; i < 2; ++i) {
+        db.block_reply(id, false, encoded);
+        require(encoded == full, "full block reply");
+        db.block_reply(id, true, encoded);
+        require(encoded == "[]", "empty receipt reply");
+    }
+    // Replacing an input row under its old key must reach the decoder.
+    auto broken = block;
+    broken.h.extra_data = {1};
+    db.save(broken, {}, {});
+    for (bool receipts : {false, true}) {
+        bool rejected = false;
+        try {
+            db.block_reply(id, receipts, encoded);
+        } catch (const Missing &) {
+            rejected = true;
+        }
+        require(rejected, "cached block reply hid a damaged header");
+    }
+    Result bad{};
+    bad.receipts = {bytes{0xc0}};
+    db.save(block, bad, {});
+    bool rejected = false;
+    try {
+        db.block_reply(id, true, encoded);
+    } catch (const Invalid &) {
+        rejected = true;
+    }
+    require(rejected, "cached receipts hid a changed receipt count");
+}
 void receipt_range_tests() {
     // Match the ordinary full-row decoder on valid, truncated, noncanonical
     // and overflowing headers. A skipped item need not be a receipt itself.
@@ -1547,6 +1585,7 @@ int main() try {
     eth::rpc_read_tests();
     eth::prefetch_tests();
     eth::peer_body_tests();
+    eth::block_reply_tests();
     eth::receipt_range_tests();
     eth::receipt_view_tests();
     eth::receipt_checkpoint_tests();

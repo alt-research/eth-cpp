@@ -900,9 +900,18 @@ def log_reorg(directory):
         history = ("eth_feeHistory", "0x3", "latest", [0, 50, 100])
         branches = {first: rpc(*history), second: other(*history)}
         assert branches[first]["reward"] != branches[second]["reward"]
+        by_hash = {tip: (rpc("eth_getBlockByHash", tip, True), rpc("eth_getBlockReceipts", tip))
+                   for tip in (first, second)}
         # Warm both heights, replace them at the same numbers, then rewind.
         for tip, expected in ((first, a), (second, b), (first, a)):
             set_head(rpc, tip)
+            old = second if tip == first else first
+            for selector in ("latest", "0x2"):
+                assert rpc("eth_getBlockByNumber", selector, True) == by_hash[tip][0]
+                assert rpc("eth_getBlockReceipts", selector) == by_hash[tip][1]
+            assert rpc("eth_getBlockByHash", old, True) == by_hash[old][0]
+            assert rpc("eth_getBlockReceipts", {"blockHash": old}) == by_hash[old][1]
+            rpc("eth_getBlockReceipts", {"blockHash": old, "requireCanonical": True}, error=-32000)
             assert rpc(*history) == branches[tip]
             assert rpc("eth_maxPriorityFeePerGas") == branches[tip]["reward"][-1][1]
             # The same signed transaction moves from height 1 to 2. Its
@@ -935,7 +944,6 @@ def log_reorg(directory):
             assert rpc("eth_getFilterLogs", pinned) == a[-2:]
             # Erigon checks canonicality even after a cache hit. Its
             # block limit counts only blocks with matching logs.
-            old = second if tip == first else first
             assert rpc("erigon_getLogsByHash", tip) == [expected[-2:]]
             rpc("erigon_getLogsByHash", old, error=-32603)
             rpc("erigon_getLatestLogs", dict(blockHash=old), {}, error=-32000)

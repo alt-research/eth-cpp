@@ -64,6 +64,15 @@ class Database {
     };
     using PeerBodies = std::array<std::unique_ptr<PeerBody>, 1024>;
     std::unique_ptr<PeerBodies> peer_bodies;
+    struct BlockReply {
+        Hash id;
+        bytes block;
+        std::optional<bytes> senders;
+        bytes receipts;
+        std::string json;
+    };
+    using BlockReplies = std::array<std::unique_ptr<BlockReply>, 512>;
+    std::unique_ptr<BlockReplies> block_replies;
     // Verified state nodes for read-only RPC requests on this connection.
     Data rpc_nodes;
     size_t rpc_capacity = 0;
@@ -157,7 +166,8 @@ class Database {
     std::optional<bytes> access_list(const Hash &id);
     void record_bad(const Block &, const char *reason) noexcept;
     Json bad_blocks();
-    Json block_json(const Block &, size_t encoded_size, bool full, const Result *sample = nullptr);
+    Json block_json(const Block &, size_t encoded_size, bool full, const bytes *from = nullptr);
+    Json block_reply(const Hash &, bool receipt_list, std::string &encoded);
     History history(const Header &parent);
     // One durable boundary per verified group during bulk sync.
     void import_group(const std::function<void()> &);

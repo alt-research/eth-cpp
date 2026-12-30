@@ -857,15 +857,56 @@ std::optional<bytes> Database::access_list(const Hash &id) {
         return bytes{0xc0};
     return encoded;
 }
+static void check_senders(const Block &b, const std::optional<bytes> &data) {
+    if (!b.txs.empty() && data && data->size() != 20 * b.txs.size())
+        throw Missing("damaged sender index");
+}
 bytes Database::senders(const Block &b) {
     if (b.txs.empty())
         return {};
     auto data = get(key('f', b.h.hash));
-    if (!data)
-        return {}; // Existing databases recover the sender on demand.
-    if (data->size() != 20 * b.txs.size())
-        throw Missing("damaged sender index");
-    return std::move(*data);
+    check_senders(b, data);
+    return data ? std::move(*data) : bytes{}; // Recover the sender on older databases.
+}
+Json Database::block_reply(const Hash &id, bool list, std::string &encoded) {
+    // As in Ethrex, key serialized replies by the resolved block hash and
+    // response shape. Recheck every backing row before using a cached value.
+    constexpr size_t limit = 16384; // Up to 8 MiB of retained bytes.
+    const auto slot = 2 * (std::hash<Hash>{}(id) % (std::tuple_size_v<BlockReplies> / 2)) + list;
+    const auto *prior = block_replies ? (*block_replies)[slot].get() : nullptr;
+    auto saved = get(key('f', id));
+    auto rows = list ? receipts(id) : bytes{};
+    Block b;
+    bytes raw;
+    encoded.clear();
+    auto read = [&](View row) {
+        if (prior && prior->id == id && prior->block == row && prior->senders == saved &&
+            prior->receipts == rows) {
+            encoded = prior->json;
+            return;
+        }
+        b = stored_block(id, row, chain);
+        if (row.size() + rows.size() + (saved ? saved->size() : 0) < limit)
+            raw = bytes{row};
+    };
+    if (!read_value(key('b', id), read))
+        throw Missing("object unavailable in database");
+    if (!encoded.empty())
+        return nullptr;
+    check_senders(b, saved);
+    const bytes empty;
+    const auto &from = !b.txs.empty() && saved ? *saved : empty;
+    auto result = list ? receipt_list(b, rows, from) : block_json(b, b.encoded_size(), true, &from);
+    if (raw.empty())
+        return result;
+    encoded = result.dump();
+    if (raw.size() + rows.size() + (saved ? saved->size() : 0) + encoded.size() <= limit) {
+        if (!block_replies)
+            block_replies = std::make_unique<BlockReplies>();
+        (*block_replies)[slot] = std::make_unique<BlockReply>(
+            id, std::move(raw), std::move(saved), std::move(rows), encoded);
+    }
+    return nullptr;
 }
 bytes Database::receipts(const Hash &id) {
     return object(key('r', id));
