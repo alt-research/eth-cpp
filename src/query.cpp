@@ -663,10 +663,6 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             request->bogota();
     }
     require(!frame_fields || rules.bogota, "unsupported call field");
-    auto gas_limit = [&] {
-        auto gas = std::min<uint64_t>(h.gas_limit, rpc_gas_budget());
-        return call.contains("gas") ? std::min(gas, u64(call.at("gas"))) : gas;
-    };
     if (rules.bogota && call.contains("chainId") && u64(call.at("chainId")) != h.chain_id)
         throw RpcError(-32000, "wrong chain id");
     std::optional<Json> priced;
@@ -710,10 +706,19 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     }
     if (h.rev < Revision::PARIS)
         h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
-    auto limit = gas_limit();
     const bool frame = rules.bogota && (call.contains("frames") || call.contains("maxFee") ||
                                         (call.contains("nonceKeys") && !call.at("nonceKeys").empty()) ||
                                         (call.contains("type") && u64(call.at("type")) == 6));
+    // A hint below the fork's base cost cannot fund any ordinary
+    // transaction. Estimate from the normal allowance in that case.
+    // Frame gas is a separate budget and remains binding.
+    const uint64_t base_gas = h.rev >= Revision::AMSTERDAM ? 12000 : 21000;
+    auto limit = std::min<uint64_t>(h.gas_limit, rpc_gas_budget());
+    if (auto gas = call.find("gas"); gas != call.end()) {
+        const auto requested = u64(*gas);
+        if (!estimate || frame || requested >= base_gas)
+            limit = std::min(limit, requested);
+    }
 #ifndef ETHCPP_BOGOTA
     if (frame) {
         if (db.chain.legacy_queues)
@@ -940,7 +945,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         return qty(measured);
     }
 #endif
-    int64_t lo = h.rev >= Revision::AMSTERDAM ? 11999 : 20999, hi = limit;
+    int64_t lo = base_gas - 1, hi = limit;
     auto fixed_path = [&] {
         // Prepaid fees can change the sender balance seen during execution.
         if (tx.max_gas_price != 0 || !tx.authorization_list.empty())

@@ -973,6 +973,37 @@ def pool_origins(directory):
     print("Pool admission, duplicates, rollback and older journal recovery passed")
 
 
+def estimate_hints(directory):
+    from unittest.mock import patch
+    directory.mkdir()
+    estimate = "eth_estimateGas"
+    tx = {"from": SENDER, "to": TO}
+    # Pre-Amsterdam, even a plain transfer needs at least 21,000 gas.
+    with start(directory, keep_alive=True) as rpc:
+        for gas in ("0x0", "0x1", "0x5207"):
+            hint = dict(tx, gas=gas)
+            assert rpc(estimate, hint) == "0x5208"
+            assert rpc(estimate, dict(hint, to=None)) == hex(53000)
+            for method in ("eth_call", "eth_createAccessList"):
+                rpc(method, hint, error=-32000)
+        # A usable hint remains binding. An estimate must execute the
+        # overridden contract and propagate reverts, even with a low hint.
+        hint = dict(tx, gas="0x1")
+        state = {TO: {"code": "0x6000545000"}}
+        quote = rpc(estimate, hint, "latest", state)
+        assert int(quote, 16) > 21000 and quote == rpc(estimate, tx, "latest", state)
+        assert rpc("eth_call", dict(tx, gas=quote), "latest", state) == "0x"
+        rpc(estimate, dict(tx, gas="0x5208"), "latest", state, error=-32000)
+        rpc(estimate, hint, "latest", {TO: {"code": "0x60006000fd"}}, error=3)
+        rpc(estimate, hint, "latest", None, {"gasLimit": "0x5207"}, error=-32000)
+        priced = dict(hint, gasPrice=hex(10**9))
+        funds = 21000 * 10**9
+        assert rpc(estimate, priced, "latest", {SENDER: {"balance": hex(funds)}}) == "0x5208"
+        rpc(estimate, priced, "latest", {SENDER: {"balance": hex(funds - 1)}}, error=-32000)
+    with patch.dict(os.environ, ETHCPP_RPC_GAS_CAP="20999"), start(directory / "cap") as rpc:
+        rpc(estimate, dict(tx, gas="0x1"), error=-32000)
+
+
 def exact_estimates(directory, *, amsterdam=False):
     directory.mkdir()
     genesis = extended_genesis()
@@ -995,6 +1026,14 @@ def exact_estimates(directory, *, amsterdam=False):
         # Amsterdam charges 1,530 state gas per new byte, including 120
         # bytes for a new account and 64 bytes for a new storage slot.
         base = 15000 if amsterdam else 21000
+        if amsterdam:
+            # EIP-2780 permits a 12,000-gas self-transfer. Above this
+            # floor the hint stays binding even if the recipient costs more.
+            tx = {"from": SENDER, "to": SENDER}
+            for gas in (11999, 12000):
+                assert rpc("eth_estimateGas", dict(tx, gas=hex(gas))) == hex(12000)
+            assert rpc("eth_estimateGas", dict(tx, to=TO, gas=hex(11999))) == hex(base)
+            rpc("eth_estimateGas", dict(tx, to=TO, gas=hex(12000)), error=-32000)
         create = 24000 + 120 * 1530 if amsterdam else 53000
         verify({}, create)
         verify(dict(data="0x00"), create + 6)
@@ -1743,6 +1782,7 @@ if __name__ == "__main__":
         log_reorg(Path(folder) / "log-reorg")
         pool_origins(Path(folder) / "origins")
         besu_pending(Path(folder) / "besu-pending")
+        estimate_hints(Path(folder) / "estimate-hints")
         exact_estimates(Path(folder) / "estimates")
         exact_estimates(Path(folder) / "estimates-amsterdam", amsterdam=True)
         overrides(Path(folder) / "overrides")
