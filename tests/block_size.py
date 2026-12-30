@@ -1,4 +1,5 @@
-"""EIP-7934 Engine proposals at the exact RLP boundary, using public development transactions."""
+"""Engine proposals at the EIP-7934 byte and BPO2 blob limits on disposable chains."""
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -17,7 +18,7 @@ def tx_bytes(raw):
     return tx if tx[0] >= 192 else encode(tx)
 
 
-def check(root, bogota):
+def check(root, bogota, reject_last=False):
     chain = genesis()
     if not bogota:
         for fork in ("bpo1Time", "bpo2Time", "amsterdamTime", "bogotaTime"):
@@ -73,6 +74,18 @@ def check(root, bogota):
         # The empty header grows four bytes for gasUsed. Both lists take a
         # four-byte RLP prefix here. Compare against actual serialization below.
         room = LIMIT - len(header) - 4 - 8 - 1 - len(withdrawals) - 64 * 129500
+        if reject_last:
+            # Affordable against the parent alone. Earlier fees make nonce 64
+            # ineligible after it has reserved the rest of the RLP budget.
+            funds = int(chain["alloc"][SENDER]["balance"], 16)
+            amount = funds - int(large["gas"], 16) * int(large["maxFeePerGas"], 16)
+            last = signed(dict(large, value=hex(amount)), 64, room)
+            for raw in prefix + [last, other]:
+                rpc("eth_sendRawTransaction", raw)
+            recovered, _ = build(12)
+            assert recovered["transactions"] == prefix + [other]
+            assert int(rpc("txpool_status")["pending"], 16) == 66
+            return
         prefix.append(signed(large, 64, room - len(tx_bytes(other))))
         overflow = rpc("eth_signTransaction", dict(LEGACY, nonce=hex(65), value="0x0",
                                                    gas="0xea60", data="0x80"))["raw"]
@@ -114,9 +127,71 @@ def check(root, bogota):
               "oversize block rejected and skipped transactions included in child")
 
 
+def check_blob_reservations(root):
+    from inclusion import attrs, build
+
+    fixture = json.loads(Path(__file__).with_name("blob.json").read_bytes())
+    spec = dict(genesis(), gasLimit=hex(1_000_000))
+    spec["alloc"][fixture["sender"]] = {"balance": hex(10**18)}
+    key = root / "dev.wallet"
+    key.touch(mode=0o600)
+    key.write_text(DEV_FILE)
+    blob = bytearray(131072)
+    for i in range(31, len(blob), 32):
+        blob[i] = i * 19 % 256
+    marker = fixture["blobHash"]
+    proofs = b"".join(encode(data(x)) for x in fixture["proofs"])
+
+    def wrap(raw, n):
+        body = group(data(raw)[1:], b"\x01", group(encode(blob) * n),
+                     group(encode(data(fixture["commitment"])) * n), group(proofs * n))
+        return "0x03" + body.hex()
+
+    with start(root, genesis=spec, extra=("--wallet-key", key, "--testing"), keep_alive=True) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        bids = []
+        for nonce, count in enumerate((6, 6, 6, 3)):
+            # The first three use 45000 gas. The last sender nonce fits
+            # exactly at the original limit, but fails at the lower target.
+            tx = dict(DYNAMIC, nonce=hex(nonce), value="0x0", gas=hex(955_000 if nonce == 3 else 50_000),
+                      maxFeePerBlobGas="0x3e8", blobVersionedHashes=[marker] * count)
+            raw = rpc("eth_signTransaction", tx)["raw"]
+            rpc("eth_sendRawTransaction", wrap(raw, count))
+            bids.append(raw)
+        other, last = fixture["payload"], LOG_CALLS[1][1]
+        assert rpc("eth_sendRawTransaction", wrap(other, 1)) == fixture["txHash"]
+        rpc("eth_sendRawTransaction", last)
+        # One Geth-signed blob competes for slots with the final three.
+        # Recover it in arrival order, ahead of the unrelated ordinary call.
+        for slot, limit, count, expected in ((1, 1_000_000, 21, bids + [last]),
+                                             (1, 5000, 19, bids[:3] + [other, last]),
+                                             (2, 1_000_000, 21, bids + [last])):
+            if slot == 2:
+                # Force a retry with all 21 blob slots still occupied. The
+                # independent blob must stay out even during recovery.
+                bad = dict(DYNAMIC, nonce="0x4", value="0x0", gas=spec["gasLimit"])
+                rpc("eth_sendRawTransaction", rpc("eth_signTransaction", bad)["raw"])
+            a = dict(attrs(slot, []), targetGasLimit=hex(limit))
+            result = build(rpc, parent, a)
+            block = result["executionPayload"]
+            assert block["transactions"] == expected
+            assert block["blobGasUsed"] == hex(count * 131072)
+            assert len(result["blobsBundle"]["blobs"]) == count
+            del a["inclusionListTransactions"]
+            assert rpc("testing_buildBlockV1", parent, a, expected) == result
+            accepted = rpc("engine_newPayloadV6", block, [marker] * count, ZERO,
+                           result["executionRequests"], [])
+            assert accepted["status"] == "VALID" and accepted["inclusionListSatisfied"]
+            assert rpc("txpool_status")["pending"] == hex(5 + slot)
+
+
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("the block size test requires Python assertions")
     for bogota in (False, True):
         with tempfile.TemporaryDirectory() as directory:
             check(Path(directory), bogota)
+    with tempfile.TemporaryDirectory() as directory:
+        check(Path(directory), True, reject_last=True)
+    with tempfile.TemporaryDirectory() as directory:
+        check_blob_reservations(Path(directory))

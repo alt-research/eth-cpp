@@ -157,6 +157,7 @@ class CellCache;
 using Sessions = std::unordered_map<std::string, std::weak_ptr<Queries>>;
 } // namespace wire
 struct PeerListener;
+struct ProposalReserve;
 class Node {
     Node(const Chain &rules, const Header &genesis, const Store &pre);
     Database db;
@@ -311,7 +312,7 @@ class Node {
     Json build(const Header &, const Json &, unsigned, bool with_witness,
                const Json *transactions = nullptr, bytes extra = {}, bool commit = false,
                PendingBlock *candidate = nullptr);
-    void select_transactions(const Header &, Block &, const Rules &, bool preview = false);
+    ProposalReserve select_transactions(const Header &, Block &, const Rules &, bool preview = false);
     void pool_remove(std::vector<bytes> detached = {});
     std::vector<const PoolTx *> executable(const Header &);
     Json pool_info(const std::string &, const Json &);

@@ -568,7 +568,8 @@ void Node::resume_payloads() {
         }
     }
 }
-void Node::select_transactions(const Header &p, Block &b, const Rules &rule, bool preview) {
+ProposalReserve Node::select_transactions(const Header &p, Block &b, const Rules &rule, bool preview) {
+    ProposalReserve reserve;
     size_t available = rule.blob.max;
     size_t bytes_left = 16u << 20;
     auto gas_left = preview ? rpc_gas_budget() : UINT64_MAX;
@@ -591,21 +592,29 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule, boo
         return tx.blob_fee_cap >= *blob_base_fee;
     };
 #ifdef ETHCPP_BOGOTA
-    // LEVM takes a complete candidate. Native execution charges size only
-    // after each transaction has passed its state-dependent checks.
     if (rule.bogota && !db.chain.legacy_queues && !pool.empty())
         budget.emplace(b.h);
 #endif
+    const bool reserve_blobs = budget.has_value() || (preview && rule.bogota);
     for (auto entry : executable(p)) {
         auto &tx = *entry;
         if (!blocked.empty() && tx.sender && blocked.contains(*tx.sender))
             continue;
-        // LEVM consumes a complete candidate. For incremental execution
-        // the actual successful transitions determine remaining blob gas.
-        // Reserving gas for an ineligible nonce can starve other senders.
-        if (!fits_child(tx) || (rule.bogota && tx.blobs.size() > available) ||
-            (!tx.blobs.empty() && (b.h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty()) ||
+        if (!fits_child(tx) ||
+            (!tx.blobs.empty() && (b.h.rev >= R::OSAKA) != !tx.blobs.front().cells.empty())) {
+            if (tx.sender)
+                blocked.insert(*tx.sender);
+            continue;
+        }
+        // Native execution accounts for blobs and size only after acceptance.
+        // LEVM initially needs a complete bounded candidate. Save the first
+        // excluded nonce per sender in case execution frees a reservation.
+        if ((reserve_blobs && tx.blobs.size() > available) ||
             (budget && !budget->append(tx.raw, tx.blobs.size()))) {
+            if (budget && !preview && tx.raw.size() <= reserve.remaining) {
+                reserve.entries.push_back({b.txs.size(), tx.raw});
+                reserve.remaining -= tx.raw.size();
+            }
             if (tx.sender)
                 blocked.insert(*tx.sender);
             continue;
@@ -629,13 +638,15 @@ void Node::select_transactions(const Header &p, Block &b, const Rules &rule, boo
             }
         }
         b.txs.push_back(tx.raw);
-        if (rule.bogota)
+        if (reserve_blobs)
             available -= tx.blobs.size();
     }
+    return reserve;
 }
 namespace {
 Result assemble(Store &store, History &history, const Header &p, Block &b, const Chain &chain,
-                unsigned jobs, const std::vector<bytes> &listed, bool explicit_list, bool preview = false) {
+                unsigned jobs, const std::vector<bytes> &listed, bool explicit_list,
+                [[maybe_unused]] ProposalReserve &reserve, bool preview = false) {
     const auto load = store.load;
     auto *programs = store.code_reads;
     const auto ancestry = history;
@@ -653,7 +664,7 @@ Result assemble(Store &store, History &history, const Header &p, Block &b, const
     // failure, give LEVM one ordered selection pass before the bounded prefix
     // fallback. Rebuild every candidate strictly from the unmodified parent.
 #ifdef ETHCPP_BOGOTA
-    bool can_reselect = b.txs.size() > 1 && !chain.legacy_queues;
+    bool can_reselect = (b.txs.size() > 1 || !reserve.entries.empty()) && !chain.legacy_queues;
 #endif
     Result r;
     const auto initial = h;
@@ -669,8 +680,8 @@ Result assemble(Store &store, History &history, const Header &p, Block &b, const
 #ifdef ETHCPP_BOGOTA
             if (can_reselect) {
                 can_reselect = false;
-                selected =
-                    reselect_bogota_pool(store, history, p.state_root, b, chain.at(h.timestamp).blob);
+                selected = reselect_bogota_pool(store, history, p.state_root, b,
+                                                chain.at(h.timestamp).blob, reserve);
             }
 #endif
             if (!selected)
@@ -870,11 +881,13 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
         store.code_reads = &programs;
     h.extra_data = std::move(extra);
     require(!candidate || (!commit && !transactions), "invalid pending simulation");
+    ProposalReserve reserve;
     if (!explicit_list)
-        select_transactions(p, b, rule, candidate != nullptr);
+        reserve = select_transactions(p, b, rule, candidate != nullptr);
     const auto initial = h;
     // A read-only sample gets a single bounded execution, without proposal retries.
-    auto r = assemble(store, history, p, b, db.chain, jobs, listed, explicit_list, candidate != nullptr);
+    auto r = assemble(store, history, p, b, db.chain, jobs, listed, explicit_list, reserve,
+                      candidate != nullptr);
     if (candidate) {
         candidate->block = std::move(b);
         candidate->result = std::move(r);
@@ -937,7 +950,7 @@ void Node::run_builder(std::mutex &lock, std::stop_token stop) {
             Block b;
             b.h = job->initial;
             const auto chain = db.chain;
-            select_transactions(job->parent, b, chain.at(b.h.timestamp));
+            auto reserve = select_transactions(job->parent, b, chain.at(b.h.timestamp));
             auto store = db.state();
             auto history = db.history(job->parent);
             std::unordered_set<Hash> programs;
@@ -955,7 +968,8 @@ void Node::run_builder(std::mutex &lock, std::stop_token stop) {
                 return lookup(id, n);
             };
             guard.unlock();
-            auto result = assemble(store, history, job->parent, b, chain, jobs, job->listed, false);
+            auto result =
+                assemble(store, history, job->parent, b, chain, jobs, job->listed, false, reserve);
             auto response = envelope(b, result);
             guard.lock();
             if (stop.stop_requested() || job->expires <= Clock::now() ||

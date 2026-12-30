@@ -381,8 +381,8 @@ impl Call {
         self.emit_updates(&mut vm)
     }
 
-    // Recover a rejected pool candidate on disposable state. Only the selection
-    // mask crosses the ABI. The caller executes the selected block from scratch.
+    // Recover on disposable state. C++ projects the exact block size before
+    // execution, then executes the selected block from scratch.
     fn reselect(
         &self,
         vm: &mut Evm,
@@ -395,10 +395,25 @@ impl Call {
         vm.apply_system_calls(h)?;
         let (mut regular, mut state, mut cumulative) = (0u64, 0u64, 0u64);
         let mut keep = vec![0u8; senders.len()];
+        let mut available = usize::try_from(self.maximum)?;
         for (i, (tx, &sender)) in block.body.transactions.iter().zip(senders).enumerate() {
             // Read the evolving nonce. A skipped predecessor leaves a gap,
             // but a previous EIP-7702 authorization can also consume a nonce.
             if tx.nonce() != vm.get_account_nonce(sender)? {
+                continue;
+            }
+            let count = tx.blob_versioned_hashes().len();
+            if count > available {
+                continue;
+            }
+            let mut key = [0u8; 16];
+            key[..8].copy_from_slice(&u64::try_from(i)?.to_be_bytes());
+            key[8..].copy_from_slice(&u64::try_from(count)?.to_be_bytes());
+            let mut fits = 0;
+            if (self.read)(self.context, 4, key.as_ptr(), key.len(), &mut fits, 1) != 1 {
+                return Err(EvmError::Internal("proposal size callback failed".into()).into());
+            }
+            if fits == 0 {
                 continue;
             }
             let attempt = check_2d_gas_allowance(tx, regular, state, h.gas_limit)
@@ -417,6 +432,8 @@ impl Call {
             if regular.max(state) > h.gas_limit {
                 return Err("pool selection gas overflow".into());
             }
+            available -= count;
+            self.send(22, &[]); // Commit the projected RLP bytes only on inclusion.
             keep[i] = 1;
         }
         self.send(12, &keep);

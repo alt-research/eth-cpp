@@ -1,4 +1,5 @@
 #include "bogota.hpp"
+#include "block_size.hpp"
 #include "node.hpp"
 #include "stateless.hpp"
 #include "trace.hpp"
@@ -42,6 +43,11 @@ static_assert(offsetof(Call, mode) == 68 && offsetof(Call, rpc) == 72 && sizeof(
 extern "C" int32_t bogota_execute(const Call *, const uint8_t *, size_t);
 
 using FrameChecks = std::map<size_t, std::vector<TraceFrameUsage>>;
+struct PoolSize {
+    const Block &candidate;
+    ProposalSize committed;
+    std::optional<ProposalSize> projected;
+};
 struct Context {
     Store &store;
     BlockHashes &history;
@@ -55,6 +61,7 @@ struct Context {
     std::optional<bytes> output;
     Json traces;
     FrameChecks *frame_checks = nullptr;
+    PoolSize *pool_size = nullptr;
     Block *simulation = nullptr;
     AccessRecorder *reads = nullptr;
     uint64_t remaining = UINT64_MAX;
@@ -94,6 +101,17 @@ struct Context {
             require(key.size() == 8, "bad block number");
             auto hash = history.get_block_hash(intx::be::unsafe::load<uint64_t>(key.data()));
             return {hash.bytes, 32};
+        }
+        case 4: {
+            // Project the original signed bytes with the native EIP-7934
+            // calculation. A rejected transaction never commits the projection.
+            if (!pool_size || key.size() != 16)
+                throw Missing("unexpected LEVM pool projection");
+            auto index = intx::be::unsafe::load<uint64_t>(key.data());
+            auto blobs = intx::be::unsafe::load<uint64_t>(key.data() + 8);
+            pool_size->projected = pool_size->committed;
+            auto &raw = pool_size->candidate.txs.at(index);
+            return bytes{uint8_t(pool_size->projected->append(raw, blobs))};
         }
         default:
             throw Missing("unknown LEVM read");
@@ -265,6 +283,12 @@ struct Context {
             (*frame_checks)[read_word(0)].push_back({data[8], read_word(9), read_word(17)});
             break;
         }
+        case 22:
+            if (!pool_size || !pool_size->projected || !data.empty())
+                throw Missing("unexpected LEVM pool reservation");
+            pool_size->committed = *pool_size->projected;
+            pool_size->projected.reset();
+            break;
         default:
             throw Missing("unknown LEVM output");
         }
@@ -795,30 +819,51 @@ void validate_frame(Store &store, History &history, const Header &h, const BlobP
     history.check();
 }
 bool reselect_bogota_pool(Store &store, History &history, const Hash &root, Block &b,
-                          const BlobParams &bp) {
+                          const BlobParams &bp, ProposalReserve &reserve) {
+    // Preserve pool order even when a deferred entry precedes a smaller bid
+    // that fit. Keep the original bounded candidate intact for the fallback.
+    Block expanded;
+    if (!reserve.entries.empty()) {
+        expanded.h = b.h;
+        expanded.txs.reserve(b.txs.size() + reserve.entries.size());
+        size_t next = 0;
+        for (auto &[before, raw] : reserve.entries) {
+            while (next < before)
+                expanded.txs.push_back(b.txs.at(next++));
+            expanded.txs.push_back(std::move(raw));
+        }
+        while (next < b.txs.size())
+            expanded.txs.push_back(b.txs[next++]);
+    }
+    auto &candidate = reserve.entries.empty() ? b : expanded;
+    PoolSize size{candidate, ProposalSize{b.h}, {}};
     Context ctx(store, history, root);
+    ctx.pool_size = &size;
     try {
-        ctx.run(b, bp, Mode::Reselect);
+        ctx.run(candidate, bp, Mode::Reselect);
     } catch (const Invalid &) {
         history.check();
         return false;
     }
     history.check();
-    if (!ctx.output || ctx.output->size() != b.txs.size())
+    auto &txs = candidate.txs;
+    if (!ctx.output || ctx.output->size() != txs.size())
         throw Missing("incomplete LEVM pool selection");
     size_t kept = 0;
-    for (size_t i = 0; i < b.txs.size(); ++i) {
+    for (size_t i = 0; i < txs.size(); ++i) {
         if (!(*ctx.output)[i])
             continue;
         if ((*ctx.output)[i] != 1)
             throw Missing("invalid LEVM pool selection");
         if (kept != i)
-            b.txs[kept] = std::move(b.txs[i]);
+            txs[kept] = std::move(txs[i]);
         ++kept;
     }
-    if (kept == b.txs.size())
+    if (kept == txs.size())
         return false;
-    b.txs.resize(kept);
+    txs.resize(kept);
+    if (&candidate != &b)
+        b.txs = std::move(txs);
     return true;
 }
 Result execute_bogota(Store &s, History &history, const Header &parent, Block &b, const Chain &c,
