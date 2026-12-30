@@ -52,6 +52,14 @@ Versions are selected by fork. Method availability does not imply complete wire 
 
 `eth_sendRawTransactionSync` waits for a canonical receipt. Both listeners use a two-second default and a ten-second maximum. Operators can set these independently with `serve --rpc-txsync-default-ms 2000 --rpc-txsync-max-ms 10000`. Both accept decimal milliseconds from 1 to 4294967295 and the default must fit within the maximum. In line with [draft EIP-7966](https://eips.ethereum.org/EIPS/eip-7966), omitted, invalid and above-maximum request timeouts use the configured default. A nonce gap returns code 6 and the expected nonce before insertion. An expired wait returns code 4 and the submitted hash. Only one such waiter per listener can hold a worker.
 
+For a Bogota frame with a future nonce, the synchronous method checks
+the frame and protocol proofs before returning code 6. The error's
+`data` holds the sender's current canonical nonce as a hex quantity.
+The frame stays out of the pool. A bad proof keeps its original rejection
+even when it shares the valid frame's transaction ID. The [signed-frame
+tests](../tests/frame.py) exercise both paths and retry after the earlier
+transaction is mined.
+
 Trace and multi-block simulation support excludes Bogota. Regular calls and estimates use the configured VM.
 
 The transaction location index now stores the 32-byte canonical owner followed by a big-endian 32-bit position. Old 32-byte entries fall back to an in-block search. Take a backup before upgrading if you might need to roll back. The optional per-block sender index costs 20 bytes per transaction plus database overhead. Historical queries trust this local metadata just as they trust the stored receipts. A missing index on older blocks falls back to sender recovery and an incorrect length is rejected. Import, proposal building, replay and witness export still verify signatures. For single receipt queries the decoder counts earlier logs and retains the prior cumulative gas value. Log queries test the block and receipt blooms before decoding candidate events, then check exact addresses and ordered topics. A bloom hit alone cannot produce a result.

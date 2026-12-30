@@ -5,19 +5,72 @@
 * [Mainnet witness replay](#replay-with-equal-cpu-counts-at-94dccdf) finished
   sooner in eth-c++ in all 24 timed pairs against Ethrex, eth-rattle and Geth.
   Both sides used one process per assigned CPU on a shared Linux VM.
-* [Persistent import](#write-policy-and-import-time-at-53f8f62) finished
-  sooner in Geth in all 32 pairs with each client's normal write policy
-  on a synthetic 600-block chain. C++ used less CPU in all 32.
-* [Warm HTTP RPC](#rpc-retest-at-53f8f62) had lower median paired latency
-  in C++ on all 19 matched workloads. The margin on full blocks was small
-  and varied by restart. A separate gas estimate still differed by 160 gas.
-* [ETH/72 and Snap/2 serving](#peer-serving-at-53f8f62) favored Geth
-  in all 28 mixed trials. C++ delivered 229.82 MiB/s and Geth 309.58 MiB/s
+* [Persistent import](#combined-retest-at-7d7d41c) finished sooner in Geth
+  in all 16 pairs with normal write policies on a synthetic 600-block
+  chain. C++ used less CPU in all 16.
+* [Warm HTTP RPC](#combined-retest-at-7d7d41c) had lower median paired
+  latency in C++ on 17 of 19 workloads. In the [preceding test](#rpc-retest-at-53f8f62)
+  C++ led on all 19. The two close results changed direction.
+* [ETH/72 and Snap/2 serving](#combined-retest-at-7d7d41c) favored Geth
+  in all 28 mixed trials. C++ delivered 247.22 MiB/s and Geth 353.32 MiB/s
   of decoded replies. Receipts dominated the mix.
 
 The last three tests ran on an Apple M3 Pro using Geth's devp2p fixture.
 The Linux test used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
+
+## Combined retest at 7d7d41c
+
+[7d7d41c](https://github.com/jiayaoqijia/eth-cpp/commit/7d7d41cbc8e80bc50fa11edd9828474eb7066abe)
+adds prepared fork-choice writes and incremental receipt reads to
+`53f8f62`. We repeated all three comparisons against the same pinned
+Geth revision. Both C++ builds used Release, `-DNATIVE=OFF -DBOGOTA=OFF`.
+
+| Workload | C++ | Geth | C++ lower time |
+| --- | ---: | ---: | ---: |
+| Transaction by hash | 86.58 µs | 89.75 µs | 72/72 |
+| Transaction receipt | 86.39 µs | 100.08 µs | 72/72 |
+| Full block by number | 108.43 µs | 107.43 µs | 19/72 |
+| Block receipts | 103.72 µs | 103.53 µs | 32/72 |
+| 600-block disk import | 327.68 ms | 237.47 ms | 0/16 |
+| Fork choice during import | 58.98 ms | 12.38 ms | 0/16 |
+| Total process CPU for import | 287.36 ms | 358.94 ms | 16/16 |
+| Mixed loopback peer traffic | 247.22 MiB/s | 353.32 MiB/s | 0/28 |
+
+The [HTTP data](geth-rpc-7d7d41c.json) cover 131,328 matching timed
+requests per client and all six starts. C++ led on 17 methods by
+paired medians and on 15 in every start. Full blocks and block receipts
+favored Geth by about 1.0% and 0.2% this time. The separate contract
+estimate still differed by 160 gas. The [peer and import samples](geth-network-import-7d7d41c.json)
+include 3,276 matching wire replies per client and every timed import.
+Use the [six-start RPC procedure](#warm-rpc-latency-against-geth),
+[peer commands](peer-serving.md#reproduction) and the [default import
+command](#write-policy-and-import-time-at-53f8f62) with this revision.
+All listed times and rates are medians.
+
+### Isolating the two storage changes
+
+Each [isolated comparison](receipt-and-commit-comparison.json) applies
+one change to `53f8f62`. Reusing prepared transactions and binding all
+three fork-choice labels in one statement reduced median paired fork-choice
+time 1.51% over 52 alternating disk imports. Total elapsed time fell 0.51%.
+Both tests kept separate durable commits for payload and fork choice. The
+reopened databases matched across all 16,961 rows. Tests cover an aborted
+final label, an automatic rollback and a successful retry.
+
+[Ethrex reads from a receipt index](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/storage/store.rs#L32152-L32181).
+The C++ client locates the requested offset inside the existing SQLite
+value. For the fixture's split at receipt 55, it read 504 bytes of RLP
+prefixes and 190,303 bytes of remaining receipts from a 10,656,962-byte
+value. These counts describe the application interface. Physical storage
+traffic depends on SQLite and the operating system.
+
+The continuation improved 4.2% by paired throughput, winning 23 of 28
+trials. The full six-request exchange was inconclusive at 0.958× with
+14 wins. Each trial made four passes and all 672 replies per server
+matched Geth. A separate test sent just the continuation 64 times in
+each of 16 pairs. All 1,024 replies per server matched. The median
+paired ratio was 1.271× with a wide middle half of 0.953–1.853×.
 
 ## Changes based on Ethrex storage
 
