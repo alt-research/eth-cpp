@@ -16,14 +16,18 @@ namespace eth {
 namespace {
 // A caller can choose a different execution path at a lower gas limit.
 // Keep the original search for code that observes gas or runs other code.
-// An opcode byte in PUSH data only causes a conservative fallback.
+// PUSH operands are data, including any zero padding beyond the end.
 bool direct_estimate(View code) {
     if (is_code_delegated(code))
         return false;
-    for (auto op : code)
+    for (size_t pc = 0; pc < code.size(); ++pc) {
+        const auto op = code[pc];
         if (op == OP_GAS || op == OP_CALL || op == OP_CALLCODE || op == OP_DELEGATECALL ||
             op == OP_STATICCALL || op == OP_CREATE || op == OP_CREATE2)
             return false;
+        if (op >= OP_PUSH1 && op <= OP_PUSH32)
+            pc += op - OP_PUSH1 + 1;
+    }
     return true;
 }
 

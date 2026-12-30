@@ -1107,6 +1107,15 @@ def exact_estimates(directory, *, amsterdam=False):
         error = rpc("eth_call", dict(to=TO, gas=hex(high - 1)), *args, error=-32000)
         assert error["message"] == "out of gas"
         verify(dict(to=TO, gas=hex(130000 if amsterdam else 50000)), base + 21, code=code)
+        # PUSH data may resemble GAS and nested calls. A truncated
+        # PUSH32 pads the missing bytes with zeros and falls off the end.
+        markers = "5af1f2f4faf0f5"
+        verify(dict(to=TO), base + 5, code="0x66" + markers + "5000")
+        verify(dict(to=TO), base + 3, code="0x7f" + markers)
+        # The GAS immediately following PUSH2 remains executable even
+        # when the operand's last byte also spells GAS.
+        gas_branch = code.replace(threshold, threshold[:2] + "5a", 1)
+        verify(dict(to=TO, gas=hex(130000 if amsterdam else 50000)), base + 21, code=gas_branch)
         assert rpc("eth_getCode", TO) == "0x"
         assert rpc("eth_getStorageAt", TO, ZERO, "latest") == ZERO
 

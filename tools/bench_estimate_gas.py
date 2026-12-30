@@ -17,8 +17,10 @@ def fixture(path, amsterdam):
     if amsterdam:
         spec["config"].update(osakaTime=0, bpo1Time=0, bpo2Time=0, amsterdamTime=0)
     write, clear, restore, branch = ("0x" + byte * 20 for byte in ("0b", "0c", "0d", "0e"))
+    pushed = "0x" + "0f" * 20
     threshold = "f000" if amsterdam else "4000"
     spec["alloc"].update({
+        pushed: dict(balance="0x0", code="0x665af1f2f4faf0f55000"),
         write: dict(balance="0x0", code="0x600160005500"),
         clear: dict(balance="0x0", code="0x600060005500", storage={"0x0": "0x1"}),
         restore: dict(balance="0x0", code="0x6001600055600060005500"),
@@ -31,6 +33,7 @@ def fixture(path, amsterdam):
         "empty-create": {},
         "deploy": dict(data="0x6001600c60003960016000f300"),
         "read": dict(to="0x" + "09" * 20),
+        "push-data": dict(to=pushed),
         "write": dict(to=write),
         "clear": dict(to=clear),
         "set-clear": dict(to=restore),
