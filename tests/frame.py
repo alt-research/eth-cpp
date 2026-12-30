@@ -7,11 +7,12 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import tempfile
 
 from blobs import data, encode, group
 from bogota_tracing import install
-from engine import HASH_CALL, HASH_CONTRACT, LOG_CALLS, SENDER, TO, ZERO, fc, start
+from engine import HASH_CALL, HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, TO, ZERO, fc, start
 from inclusion import attrs, build, genesis, payload
 from wallet import AUTH, DEV_FILE
 
@@ -254,6 +255,57 @@ def integration(root, client):
         assert all(row["status"] == "0x1" for row in receipt["frameReceipts"]), receipt
         assert rpc("eth_getCode", SENDER, "latest") == "0xef0101" + DEST.hex()
         print("Signed frame execution, rollback, key rotation and delegation", block["hash"])
+
+
+def overwritten_indicator_witness(root, client, write_first):
+    # SET_KEY writes the default indicator. SET_DELEGATE replaces it
+    # before settlement. A separate account already has the first code.
+    chain = genesis()
+    twin = "0x" + "bc" * 20
+    indicator = "0xef0101" + "00" * 18 + "8141"
+    probe = "0x73" + twin[2:] + "3b5f5fa100"  # LOG1 with EXTCODESIZE(twin) as its topic.
+    chain["alloc"][twin] = dict(balance="0x0", nonce="0x1", code=indicator)
+    chain["alloc"][LOG_CONTRACT]["code"] = probe
+    with start(root, client, chain, extra=["--testing"]) as rpc:
+        install(rpc, rpc("eth_getBlockByNumber", "latest", False)["hash"], attrs(1, []))
+        first, first_id = signed(0)
+        rotate, rotate_id = signed(1)
+        read = LOG_CALLS[1][1]
+        read_id = rpc("web3_sha3", read)
+        order = [(rotate, rotate_id), (read, read_id)]
+        if not write_first:
+            order.reverse()
+        attributes = attrs(2, [])
+        del attributes["inclusionListTransactions"]
+        head = rpc("testing_commitBlockV1", attributes, [first, *(tx for tx, _ in order)])
+        assert rpc("eth_getBlockByHash", head, False)["transactions"] == [first_id, *(h for _, h in order)]
+        receipt = rpc("eth_getTransactionReceipt", rotate_id)
+        assert [f["status"] for f in receipt["frameReceipts"]] == ["0x1"] * 5, receipt
+        assert rpc("eth_getCode", SENDER, "latest") == "0xef0101" + DEST.hex()
+        assert rpc("eth_getCode", twin, "latest") == indicator
+        read_receipt = rpc("eth_getTransactionReceipt", read_id)
+        assert read_receipt["status"] == "0x1", read_receipt
+        logs = read_receipt["logs"]
+        assert [log["topics"] for log in logs if log["address"] == LOG_CONTRACT] == [[f"0x{23:064x}"]]
+        raw = rpc("debug_getRawBlock", head)
+        witness = rpc("debug_executionWitness", head)
+        assert probe in witness["codes"] and indicator not in witness["state"]
+        if not write_first:
+            assert indicator in witness["codes"]
+        hashes = {code: rpc("web3_sha3", code) for code in (probe, indicator)}
+
+    # Replay exactly what the node emitted, then remove only one bytecode.
+    # The later rotation cannot recover a missing earlier read.
+    path = root / "witness.json"
+    for omit in (None, indicator, probe):
+        codes = [code for code in witness["codes"] if code != omit]
+        path.write_text(json.dumps(dict(block=raw, witness=dict(witness, codes=codes))))
+        replay = subprocess.run([client, "replay", "--genesis", root / "test-genesis.json", path],
+                                capture_output=True, text=True, timeout=15)
+        if omit is None or (omit == indicator and write_first):
+            assert replay.returncode == 0 and head in replay.stdout, replay
+        else:
+            assert replay.returncode == 1 and "unchecked: missing node or code " + hashes[omit] in replay.stderr, replay
 
 
 def synchronous_frames(root, client):
@@ -684,6 +736,9 @@ if __name__ == "__main__":
     os.environ["ETHCPP_NATIVE_BOGOTA"] = "1"
     with tempfile.TemporaryDirectory() as path:
         integration(Path(path), args.binary)
+    for write_first in (True, False):
+        with tempfile.TemporaryDirectory() as path:
+            overwritten_indicator_witness(Path(path), args.binary, write_first)
     with tempfile.TemporaryDirectory() as path:
         synchronous_frames(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:

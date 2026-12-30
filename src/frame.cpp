@@ -433,6 +433,9 @@ class Execution final : public FrameContext {
         account.code = std::move(code);
         account.code_hash = digest(account.code);
         account.code_changed = true;
+        // A later frame can replace the indicator before the transaction
+        // diff reaches World. Its bytes may already satisfy a witness read.
+        state.remember_code(account.code_hash, account.code);
     }
     bool storage(const evmc::address &address, const evmc::bytes32 &key, bool add,
                  int64_t &left) noexcept override {
