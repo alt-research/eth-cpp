@@ -198,6 +198,20 @@ corrupt bodies, truncated RLP and mismatched headers in both restored
 windows, rejection of a bad provider, and restart after blocked cache
 publication.
 
+For every ordering of four Geth stores with disjoint header ranges, run
+
+```sh
+python3 tests/mainnet_peer.py build/eth-cpp --all-header-orders
+```
+
+The test alternates one and two connection slots across the 24 orders.
+It checks that each provider gets at most two header sessions and no
+repeated header origin. It also compares the body requests and every
+database row with the expected ranges and file import. Both macOS
+builds at `bf2ee76` passed all 24 orders with 223 header requests in
+151 sessions per build. The sparse stores simulate missing history
+on loopback. These counts measure protocol traffic.
+
 The ETH/71 regression records requested and returned heights from
 loopback providers. It covers disjoint ranges, a range rewind during a
 short reply, a malformed fallback and a single missing block. Three

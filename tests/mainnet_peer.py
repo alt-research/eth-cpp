@@ -1,6 +1,7 @@
 """Import a pinned mainnet prefix over Geth RLPx, including failure and restart."""
 import argparse
 from contextlib import ExitStack, closing, contextmanager
+from itertools import permutations
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,7 @@ def wrong_body(raw):
     return group(header, group(group()), ommers)
 
 
-def check(client, refs, work):
+def check(client, refs, work, *, all_header_orders=False):
     chain, genesis = work / "chain.rlp", work / "genesis.json"
     geth = era1.checkout(refs, "ethereum/go-ethereum")
     args = era1.parse_args(["--refs", str(refs), "--chain", str(chain), "--genesis", str(genesis),
@@ -355,19 +356,33 @@ def check(client, refs, work):
 
     # The peer with 61–189 misses 230 after the peer holding 1–60
     # already missed 275. Do not spend the latter's only retry at 189.
-    data, cache = work / "header-handoff-four", work / "header-handoff-four-cache"
-    data.mkdir()
     stores = [(0, 60, "normal", "-headers", "1"),
               (190, 230, "normal", "-headers", "190", "-eth72"),
               (231, LAST, "normal", "-headers", "231"),
               (61, 189, "normal", "-headers", "61", "-eth72")]
-    with providers("header-handoff-four", *stores) as logs:
-        assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
     origins = ([LAST, 60], [LAST, 230, 189], [LAST, 230], [230, 189, 60])
-    for log, (first, last, *_), expected in zip(logs, stores, origins):
-        assert [h for _, code, h in sessions(log) if code == 3] == expected
-        supplied(log, max(1, first), last)
-    assert rows(data) == rows(baseline)
+    requests = connections = 0
+    orders = permutations(stores) if all_header_orders else [stores]
+    for i, order in enumerate(orders):
+        label = f"header-handoff-four-{i}"
+        data, cache = work / label, work / (label + "-cache")
+        data.mkdir()
+        with providers(label, *order) as logs:
+            assert sync(LAST, hashes[-1], "--connections", str(i % 2 + 1), online=True) == reference
+        for log, (first, last, *_), expected in zip(logs, order, origins):
+            headers = [(s, h) for s, code, h in sessions(log) if code == 3]
+            heights = [h for _, h in headers]
+            count = len({s for s, _ in headers})
+            assert 1 <= count <= 2 and len(set(heights)) == len(heights), (i, log, headers)
+            if i == 0:
+                assert heights == expected
+            requests += len(heights)
+            connections += count
+            supplied(log, max(1, first), last)
+        assert rows(data) == rows(baseline)
+    if all_header_orders:
+        assert i + 1 == 24
+        print(f"All 24 archive orders passed with {requests} header requests in {connections} sessions")
 
     # No one has header 101, or the shorter peer changes its fork ID.
     # Never retry a second miss, accept a stale Status or request bodies.
@@ -766,10 +781,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", type=Path)
     parser.add_argument("--refs", type=Path, default=ROOT / ".cache/refs")
+    parser.add_argument("--all-header-orders", action="store_true",
+                        help="try all 24 orderings of four Geth archives with disjoint header ranges")
     args = parser.parse_args()
     if not __debug__:
         parser.error("checks require assertions")
     os.environ.update(GOPROXY="off", GOWORK="off", GOMAXPROCS="3", GIT_ALLOW_PROTOCOL="",
                       GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
     with tempfile.TemporaryDirectory() as tmp:
-        check(args.client.resolve(), args.refs.resolve(), Path(tmp))
+        check(args.client.resolve(), args.refs.resolve(), Path(tmp), all_header_orders=args.all_header_orders)
