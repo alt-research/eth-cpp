@@ -119,6 +119,14 @@ backends at `19eb9a7` with the driver at `3aac5d7`, including a fresh
 import, a second pass over a complete database, altered sources,
 oversized conversions and a converter that failed after emitting bytes.
 
+The [extended Linux regression](era-windows-0d8fe84.json) on both
+`ebede0b` builds checked an interrupted first window. After a commit
+at 125 the driver rejected a damaged canonical mapping without advancing
+the tip. With the correct mapping restored it audited 1–125, imported
+126–127 and then 128–130, checking both parent links. Separate slices
+of blocks 8,191 and 8,192 from adjacent archives matched a single
+independent two-archive export byte for byte.
+
 ```sh
 python3 tools/bench_era_slices.py docs/mainnet-overlay-2473983.json \
     --helper-dir "$HELPER" --helper-sha256 "$DIGEST" --offline "$ARCHIVES" \

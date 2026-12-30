@@ -1,0 +1,32 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Linux x86-64",
+  "source": "ebede0be7a7b61239dc1836918ff6068207c0b80",
+  "driverRevision": "3aac5d7080ef598033bac456e4b42ebde78740d1",
+  "driverSHA256": "75575246a70215879ced8748c5d14b60411994641d937e5a1951df9415c8f7b0",
+  "testSHA256": "0507364d62b27579982475fbf14884974beb4726429742f024c4cfe1cf454a3d",
+  "command": "python3 -Bu tests/history_sync.py CLIENT",
+  "inputSHA256": {
+    "mainnet-00000-5ec1ffb8.era1": "9c3f42e0247d5503533f437ada2d44e7e9661170421c1b7844687c8dcfc0eb9b",
+    "mainnet-00001-a5364e9a.era1": "8a8337dbb190b27dd547827db62aed42fe9ef0ab323b6895191d48bc7c6a7127",
+    "mainnet-00000-a6860fef.ere": "0cb10df02385fbe3a54e8be1a7d983f7d5e3823a5888460a3f991f71a7962b2a"
+  },
+  "builds": {
+    "native": {
+      "clientSHA256": "7eb38cc429fb7ee2a9fb3e5faa571b8e61f4dd9cd71773af5e117b7b1b020551",
+      "exit": 0,
+      "stdoutSHA256": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+      "stderrSHA256": "500cc1b215188e7e51292a2bbe0c46b963ea0be078768c50a8030cffa493aa0f",
+      "startUTC": "Wed Dec 30 18:44:48 UTC 2026",
+      "endUTC": "Wed Dec 30 18:49:11 UTC 2026"
+    },
+    "levm": {
+      "clientSHA256": "378f49bd583fd0bcd03fbda7e38c1ff19241b180ec253827a8a841111536b735",
+      "exit": 0,
+      "stdoutSHA256": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+      "stderrSHA256": "500cc1b215188e7e51292a2bbe0c46b963ea0be078768c50a8030cffa493aa0f",
+      "startUTC": "Wed Dec 30 18:44:48 UTC 2026",
+      "endUTC": "Wed Dec 30 18:49:13 UTC 2026"
+    }
+  }
+}
