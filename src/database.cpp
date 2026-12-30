@@ -410,13 +410,17 @@ void Database::stage_snapshot(const std::vector<Header> &path) {
         hashes.append(h.hash.bytes, 32);
     put("snap-path", hashes);
 }
-void Database::save_snapshot_objects(const Store &objects) {
-    // These objects have no chain pointers until the pivot is installed.
+void Database::save_snapshot_objects(std::span<const Data::value_type *const> rows,
+                                     const std::unordered_set<Hash> &code_writes) {
+    // Replaying cached proofs need not dirty identical objects. Repair
+    // differing bytes and keep each code marker in its object's transaction.
     import_group([&] {
-        for (auto &[hash, value] : objects.writes)
-            put(key('s', hash), value);
-        for (auto &hash : objects.code_writes)
-            put(key('c', hash), bytes{1});
+        for (auto *row : rows) {
+            auto &[hash, value] = *row;
+            put(key('s', hash), value, upsert);
+            if (code_writes.contains(hash))
+                put(key('c', hash), bytes{1}, upsert);
+        }
     });
 }
 static constexpr int64_t max_genesis_replay = 8192;

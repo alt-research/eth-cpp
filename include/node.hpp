@@ -87,7 +87,8 @@ class Database {
     Json prune(uint64_t retain, const std::function<void()> &yield = {});
     bool body_available(const Hash &id);
     bool receipts_available(const Hash &id);
-    void save_snapshot_objects(const Store &);
+    void save_snapshot_objects(std::span<const Data::value_type *const> rows,
+                               const std::unordered_set<Hash> &code_writes);
     void stage_snapshot(const std::vector<Header> &);
     std::optional<bytes> staged_snapshot() { return get("snap-path"); }
     void install_snapshot(const std::vector<Header> &, size_t count, int64_t oldest,

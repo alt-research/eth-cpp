@@ -1,5 +1,6 @@
 #include "import_cache.hpp"
 #include "peer.hpp"
+#include "snap_batch.hpp"
 #include "snap_sync.hpp"
 #include <atomic>
 #include <charconv>
@@ -802,10 +803,12 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             return read_object(id);
         };
         auto save = [&](const Store &objects) {
-            std::lock_guard write(lock);
-            if (stopped())
-                throw Missing("superseded snapshot target");
-            db.save_snapshot_objects(objects);
+            snap::stage_objects(objects, [&](auto rows) {
+                std::lock_guard write(lock);
+                if (stopped())
+                    throw Missing("superseded snapshot target");
+                db.save_snapshot_objects(rows, objects.code_writes);
+            });
         };
         // A short chain may have only a recent state and no pivot in the
         // server's cache. Prefer another Snap provider. Only an explicit
@@ -901,6 +904,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             path, pivot, first ? path[first].number : 0, [&](auto hash) { return dl.read_block(hash); },
             snapshot.access_lists);
         sync_current = h.number;
+        write.unlock(); // Only the sync worker owns the disposable page cache.
         std::cerr << "verified snapshot at " << h.number << " " << hex_data(h.state_root) << " ("
                   << snapshot.access_lists.size() << " access lists)\n";
         std::error_code ignored;

@@ -930,6 +930,46 @@ void hex_tests() {
         }
     }
 }
+void snapshot_staging_tests() {
+    Database db(":memory:");
+    Store objects;
+    for (uint64_t i = 0; i < 17000; ++i)
+        objects.save_code(bytes{0xc0} + rlp::encode(i));
+
+    // A partial download may commit only complete objects and no chain labels.
+    struct Interrupted {};
+    Hash first{};
+    size_t committed = 0;
+    try {
+        snap::stage_objects(objects, [&](auto rows) {
+            require(!rows.empty() && rows.size() < objects.writes.size(), "unbounded snapshot batch");
+            db.save_snapshot_objects(rows, objects.code_writes);
+            committed = rows.size();
+            first = rows.front()->first;
+            throw Interrupted{};
+        });
+        throw Invalid("uninterrupted snapshot stage");
+    } catch (const Interrupted &) {
+    }
+    size_t count = 0;
+    for (auto &[hash, value] : objects.writes)
+        if (db.bytecode(hash) == value)
+            ++count;
+    require(count == committed && !db.state_floor && db.tag("latest") == Hash{},
+            "interrupted snapshot publication");
+
+    // Replay must repair differing bytes as well as fill missing rows.
+    auto stage = [&](const Store &s) {
+        snap::stage_objects(s, [&](auto rows) { db.save_snapshot_objects(rows, s.code_writes); });
+    };
+    Store damaged;
+    damaged.writes[first] = bytes{0xc1};
+    stage(damaged);
+    stage(objects);
+    for (auto &[hash, value] : objects.writes)
+        require(db.bytecode(hash) == value, "missing snapshot code or marker");
+}
+
 void snap_batch_tests() {
     // Exercise the Snap packet layer with structurally valid BALs of
     // exact RLP lengths. The four-byte outer list prefix counts for a
@@ -1054,6 +1094,7 @@ int main() try {
     eth::raw_neighbor_tests();
     eth::trie_tests();
     eth::parallel_trie_tests();
+    eth::snapshot_staging_tests();
     eth::snap_batch_tests();
     eth::invalid_encodings();
     eth::hex_tests();
