@@ -401,8 +401,15 @@ Repeated keys count toward the batch limit. An account may have an
 empty slot list if another account supplies a key. A request with
 [no slots](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L61-L82)
 or a malformed key returns `-32602`. Exceeding the slot limit returns
-`-32005`. For [`eth_getProof`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L165-L180),
-the limit error is `-32602`.
+`-32005`.
+
+[`eth_getProof`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L165-L204)
+accepts up to 1,024 keys and returns `-32602` for a malformed key or a longer
+list. It preserves order and duplicates. Keys with 63 or 64 hex digits
+come back as 32 bytes. Shorter keys come back as minimal quantities.
+A known block below the retained state floor returns `4444`
+(`Pruned history unavailable`), including after a Snap sync. An unknown
+block returns `-32001`.
 
 ## Selecting a state by number or hash
 

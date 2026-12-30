@@ -16,17 +16,30 @@ inline Bytes32 storage_slot(const Json &value) {
 }
 
 struct StorageRequest {
+    enum class Kind { Values, Proof, MultiProof };
     Address address;
     std::vector<Bytes32> slots;
 
-    StorageRequest(const Json &account, const Json &keys, bool full_width = false) {
+    StorageRequest(const Json &account, const Json &keys, Kind kind = Kind::Values) {
         require(str(account).size() == 42 && str(account).starts_with("0x"), "invalid address");
         address = field<Address>(account);
         slots.reserve(keys.size());
         for (const auto &key : keys) {
-            if (full_width)
+            if (kind == Kind::MultiProof)
                 require(str(key).size() == 66, "expected 32-byte storage key");
-            slots.push_back(storage_slot(key));
+            try {
+                slots.push_back(storage_slot(key));
+            } catch (const Invalid &) {
+                if (kind != Kind::Proof)
+                    throw;
+                // Match geth's diagnostic for short invalid keys without echoing
+                // an arbitrarily large request into the response.
+                std::string why = str(key).size() > 66 ? "storage key too long (want at most 32 bytes)"
+                                                       : "invalid hex in storage key";
+                if (str(key).size() <= 130)
+                    why += ": " + key.dump();
+                throw Invalid(why);
+            }
         }
     }
 };

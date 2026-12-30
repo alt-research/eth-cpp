@@ -97,15 +97,19 @@ Json Node::proof(const Json &args, bool multi) {
                         target[1].size() <= remaining,
                     "invalid proof target or too many slots");
             remaining -= target[1].size();
-            requests.emplace_back(target[0], target[1], true);
+            requests.emplace_back(target[0], target[1], StorageRequest::Kind::MultiProof);
         }
     } else {
-        require(args[1].is_array() && args[1].size() <= limit, "invalid proof slots");
-        requests.emplace_back(args[0], args[1]);
+        require(args[1].is_array(), "invalid proof slots");
+        if (args[1].size() > limit)
+            throw RpcError(-32602, "too many storage keys requested (max " + std::to_string(limit) +
+                                       ", got " + std::to_string(args[1].size()) + ")");
+        requests.emplace_back(args[0], args[1], StorageRequest::Kind::Proof);
     }
     // All targets share one root and one request-local cache, including on a sample.
+    const auto pruned = multi ? PrunedState::Legacy : PrunedState::HistoryUnavailable;
     auto [header, store] =
-        state_at(args.size() == n || (multi && args[n].is_null()) ? Json("latest") : args[n]);
+        state_at(args.size() == n || (multi && args[n].is_null()) ? Json("latest") : args[n], pruned);
     if (!multi)
         return account_proof(store, header.state_root, requests.front(), args[1]);
     Json proofs = Json::array();

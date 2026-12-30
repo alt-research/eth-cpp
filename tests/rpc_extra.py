@@ -376,7 +376,19 @@ def storage_values(directory):
         assert rpc(method, {LOG_CONTRACT: slots})[LOG_CONTRACT] == [
             word(stored.get(i, 0)) for i in range(1024)]
         rpc(method, {LOG_CONTRACT: slots + ["0x"]}, error=-32005)
-        rpc("eth_getProof", LOG_CONTRACT, slots + ["0x"], error=-32602)
+        proof = rpc("eth_getProof", LOG_CONTRACT, slots)["storageProof"]
+        assert [p["key"] for p in proof] == slots
+        assert [p["value"] for p in proof] == [hex(stored.get(i, 0)) for i in range(1024)]
+        # Match execution-apis and geth for malformed keys. Do not reflect large inputs.
+        too_long = "0x" + "00" * 32 + "01"
+        length_error = "storage key too long (want at most 32 bytes)"
+        for invalid, expected in [("0xzz", 'invalid hex in storage key: "0xzz"'),
+                                  (too_long, f'{length_error}: "{too_long}"'),
+                                  ("0x" + "0" * 4096, length_error)]:
+            err = rpc("eth_getProof", LOG_CONTRACT, ["0x", invalid], ZERO, error=-32602)
+            assert err["message"] == expected, err
+        err = rpc("eth_getProof", LOG_CONTRACT, slots + ["0x"], ZERO, error=-32602)
+        assert err["message"] == "too many storage keys requested (max 1024, got 1025)"
         rpc(method, {LOG_CONTRACT: slots[:512], TO: ["0x"] * 513}, error=-32005)
     print("Storage batches, slot widths, order, proof keys and aggregate limits passed")
 

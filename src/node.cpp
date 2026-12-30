@@ -668,7 +668,7 @@ Json envelope(const Block &b, const Result &r) {
     return response;
 }
 } // namespace
-std::pair<Header, Store> Node::state_at(const Json &tag) {
+std::pair<Header, Store> Node::state_at(const Json &tag, PrunedState pruned) {
     if (tag == "pending") {
         auto sample = pending_block();
         return {std::move(sample.block.h), std::move(sample.store)};
@@ -677,8 +677,11 @@ std::pair<Header, Store> Node::state_at(const Json &tag) {
     if (!db.has(hash))
         throw RpcError(-32001, "Unknown block");
     auto header = db.header(hash);
-    if (header.number < db.state_floor)
+    if (header.number < db.state_floor) {
+        if (pruned == PrunedState::HistoryUnavailable)
+            throw RpcError(4444, "Pruned history unavailable");
         throw RpcError(-32000, "historical state unavailable");
+    }
     return {std::move(header), db.state()};
 }
 PendingBlock Node::pending_block() {

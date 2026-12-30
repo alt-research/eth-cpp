@@ -314,7 +314,8 @@ class Node {
     std::vector<const PoolTx *> executable(const Header &);
     Json pool_info(const std::string &, const Json &);
     Hash resolve_tag(const Json &);
-    std::pair<Header, Store> state_at(const Json &);
+    enum class PrunedState { Legacy, HistoryUnavailable };
+    std::pair<Header, Store> state_at(const Json &, PrunedState = PrunedState::Legacy);
 
   public:
     void enable_pruning(uint64_t retain, uint64_t interval = 0) {

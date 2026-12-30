@@ -63,14 +63,20 @@ def check_manual(root):
         assert rpc("admin_prune")["removed"] == "0x0"
         head(rpc, ids[-1], ids[-1])
         assert rpc("admin_prune")["oldestBlock"] == "0x7"
-    with start(root) as rpc:
+    with start(root, keep_alive=True) as rpc:
         assert rpc("eth_getBlockByNumber", "0x1", False)["hash"] == ids[1]
         assert rpc("eth_getBlockReceipts", "0x1") == []
         assert rpc("eth_capabilities")["state"]["oldestBlock"] == "0x7"
         rpc("eth_getBalance", TO, "0x6", error=-32000)
         for method in ("eth_getAccount", "eth_getAccountInfo"):
             rpc(method, TO, "0x6", error=-32000)
-        rpc("eth_getProof", TO, [], "0x6", error=-32000)
+        # A known block below the retained state floor has a distinct EIP-1186 error.
+        for tag in ("earliest", "0x6", ids[6], {"blockNumber": "0x6"},
+                    {"blockHash": ids[6], "requireCanonical": True}):
+            assert rpc("eth_getProof", TO, [], tag, error=4444) == dict(
+                code=4444, message="Pruned history unavailable")
+        rpc("eth_getProof", TO, ["0xzz"], "0x6", error=-32602)
+        rpc("eth_getProof", TO, [], ZERO, error=-32001)
         rpc("eth_getMultiProof", [[TO, []]], "0x6", error=-32000)
         assert rpc("eth_getMultiProof", [[TO, []]], "0x7") == [rpc("eth_getProof", TO, [], "0x7")]
         assert rpc("eth_getBalance", TO, "0x7") == hex(7 * 10**9)
