@@ -18,7 +18,9 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-Both Linux builds at [8f61ab0](https://github.com/jiayaoqijia/eth-cpp/commit/8f61ab075b1c4054b0ff9a2232ead2ddcbebc0d6) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 24 CTest targets. The first LEVM run reached the 45-second timeout in `body-range-sync` with five tests in parallel. All 24 passed on the same binary with two tests in parallel. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
+Both Linux builds at [cf79b28](https://github.com/jiayaoqijia/eth-cpp/commit/cf79b280f7ddefe5fe85922c6441875510817e58) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 24 CTest targets with two tests in parallel. The [results file](conformance.json) records the executable digests under `linuxBackendRetest`.
+
+The [earlier benchmark build](performance.md#replay-at-8f61ab0) passed the same execution suites. Its first LEVM run reached the 45-second timeout in `body-range-sync` with five tests in parallel. All 24 targets passed on the same binary with two tests in parallel. See `linuxReplayBuild8f61ab0` for that run.
 
 [The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are checked in a [separate pass](#recovering-engine-x-sync-targets). See the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
 
@@ -170,6 +172,8 @@ creation gas and the minimum replacement fee.
 | Reth rpc-compat | 20 / 24 | 24 / 24 with legacy log output |
 | Ethrex EF runner fixtures | 11 / 11 | Five JSON files including block access lists and rejected blocks |
 | [eth-rattle](../tools/rattle_tests.sh) | 38 / 42 | Complete pinned client Engine integration target, with four failures |
+
+Both macOS builds of the code committed as `6f9a605` again passed all 470 execution-apis files under the upstream rules. Comparing the entire parsed JSON for 492 replies, including schema-only examples and diagnostics, gave 403 exact matches. The 89 differences comprised 55 error messages and 34 schema-only results. Both builds reproduced the same 19/22 Besu block access list results, 20/24 default and 24/24 legacy Reth results, and all three Besu Engine counts above.
 
 The [RPC checker](../tools/rpc-spec/main.go) generates OpenRPC from the pinned execution-apis sources and uses the upstream script runner. It checks response schemas, fixture values and error codes, ignoring error message wording. Successful `speconly` cases use schema and script checks. Inputs can deliberately violate request schemas. The isolated in-memory driver executes each fixture chain and applies the supplied fork choice. The fixture driver and an isolated node with explicit `--testing` support `testing_buildBlockV1` and `testing_commitBlockV1`.
 
