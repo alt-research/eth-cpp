@@ -134,5 +134,43 @@
       "totalDifficulty": "0xeae1c3fcdc693d14",
       "transactions": 2989
     }
+  },
+  "linuxContinuation": {
+    "platform": "Linux x86-64",
+    "clientSource": "5897bc4e8f6cc4cbee07b5c2f00cad489239a1b5",
+    "binarySHA256": {
+      "levm": "c31402249265e1a21960d65dad9e170451dabdaa171401739fdb0303e8c5b780",
+      "native": "87d2a1ae7b0539274108dfec636957c1dd6d1ec21cbf0540d8d0d044e08edc04"
+    },
+    "checkpointSHA256": "ae8024329122c9c262db544195a3f0a6b370208e7f90846453e9df4f310ac533",
+    "checkpointId": "0x49379ff56d33e099fe25ce2477fbcebde7c7ace22f3ca2f8990aea75c84f7eae",
+    "transport": "file",
+    "matchingCommittedBatches": 8,
+    "matchingAudit": {
+      "blocks": 2048,
+      "first": 1442560,
+      "hash": "0x1168dac69535a64a18b15d06c40a7d252c6b645b447af37a7d3041f791d171b4",
+      "number": 1444607,
+      "ommers": 146,
+      "parentHash": "0x7b35012c0478710eb9f08acbaf6502eee12848eb70168ea98d78144b9b98ca36",
+      "seals": 2194,
+      "sha256OfBlocks": "0xddfada22a9ca8ab469a493c8c13ef0f02f25810e61fdb917e43cdbcb7e85b587",
+      "stateRoot": "0xfc3ab55840f7b9bfd4bff1ece34171aeb05069932eaf4d81704e34b82adbd721",
+      "totalDifficulty": "0xeb8ff27639f2551d",
+      "transactions": 12081
+    },
+    "matchingState": {
+      "accountNodes": 251319,
+      "accounts": 181868,
+      "codeReferences": 21362,
+      "hash": "0x1168dac69535a64a18b15d06c40a7d252c6b645b447af37a7d3041f791d171b4",
+      "number": 1444607,
+      "objectBytes": 134717614,
+      "stateRoot": "0xfc3ab55840f7b9bfd4bff1ece34171aeb05069932eaf4d81704e34b82adbd721",
+      "storageNodes": 972633,
+      "storageSlots": 711944
+    },
+    "rotatedCheckpointId": "0xec45846c65ca60864f2b9c732472e5226f1411a9cf71ab16a1fd196291622bae",
+    "rotatedStateMatches": true
   }
 }

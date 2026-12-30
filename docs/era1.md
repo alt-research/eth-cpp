@@ -339,6 +339,14 @@ transactions, 146 ommers and 2,194 Ethash seals. Both reopened databases
 also agreed on the new state traversal of 181,868 accounts, 711,944 storage
 slots and 21,362 code references.
 
+Both Linux x86-64 builds resumed from separate copies of the same
+macOS arm64 checkpoint. Each verified the base state, imported the 2,048
+blocks from a file and reproduced all eight commit reports, the block
+audit and the final state traversal. Both exported a new checkpoint
+at 1,444,607 with the [same identifier](mainnet-checkpoint.json).
+Reopening each export and traversing its state gave the same counts
+and root as the original extension.
+
 For a shorter timing comparison, the same LEVM executable imported the
 first 512 blocks of this range into fresh APFS clones of each database.
 The order alternated across four pairs. Both used four jobs and committed
