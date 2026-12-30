@@ -663,7 +663,13 @@ void block_size_tests() {
     // As in Geth TestBlockSize, compare the counter to actual RLP bytes,
     // including prefix transitions for the transaction and the nested lists.
     Block b{};
-    auto check = [&] { require(b.encoded_size() == b.encode().size(), "block size differs from RLP"); };
+    auto check = [&] {
+        auto raw = b.encode();
+        require(b.encoded_size() == raw.size(), "block size differs from RLP");
+        auto fields = single_list(raw);
+        require(take(fields).raw == b.h.encode(), "block header differs from RLP");
+        require(b.encode_body() == list(bytes{fields}), "peer body differs from block RLP");
+    };
     check();
     b.h.rev = Revision::FRONTIER;
     b.uncles.resize(2);

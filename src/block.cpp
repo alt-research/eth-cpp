@@ -422,9 +422,9 @@ Block Block::decode(View raw, const Chain &c) {
     require(body.empty(), "block tail");
     return b;
 }
-bytes Block::encode() const {
-    bytes body = h.encode(), t;
-    for (auto &tx : txs) {
+static bytes block_packet(const Block &block, bytes body) {
+    bytes t;
+    for (auto &tx : block.txs) {
         require(!tx.empty(), "empty transaction");
         if (tx.front() >= 0xc0)
             t += tx;
@@ -433,12 +433,18 @@ bytes Block::encode() const {
     }
     body += list(t);
     bytes ommers;
-    for (auto &u : uncles)
+    for (auto &u : block.uncles)
         ommers += u.encode();
     body += list(ommers);
-    if (h.rev >= R::SHANGHAI)
-        body += rlp::encode(h.withdrawals);
+    if (block.h.rev >= R::SHANGHAI)
+        body += rlp::encode(block.h.withdrawals);
     return list(body);
+}
+bytes Block::encode() const {
+    return block_packet(*this, h.encode());
+}
+bytes Block::encode_body() const {
+    return block_packet(*this, {});
 }
 namespace {
 size_t width(uint64_t n) {

@@ -310,10 +310,7 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
                 // contiguous prefix for peers matching replies to headers.
                 if (!db.body_available(hash))
                     break;
-                auto raw = db.block(hash).encode();
-                auto body = single_list(raw);
-                take(body);
-                item = list(bytes{body});
+                item = db.block(hash).encode_body();
             }
             if (item.size() > wire::max_message - 32 - out.size())
                 break;

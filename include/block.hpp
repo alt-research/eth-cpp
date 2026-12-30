@@ -64,6 +64,8 @@ struct Block {
     static Block decode(View, const Chain &);
     static Block payload(const Json &params, const Chain &, unsigned version, bool rpc = false);
     bytes encode() const;
+    // ETH BlockBodies excludes the header but keeps the nested lists.
+    bytes encode_body() const;
     size_t encoded_size() const;
 };
 struct History : BlockHashes {
