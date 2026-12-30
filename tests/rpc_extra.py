@@ -588,12 +588,16 @@ def invalid_log_filters(origin):
     yield from (None, [], "latest", 0)
     for key in ("fromBlock", "toBlock"):
         yield {"blockHash": origin, key: "0x0"}
+        yield {"blockhash": origin, key: "0x0"}
         for value in (None, 0, "0", "0x", "0x00", "0xA", "pending", origin,
                       {"blockNumber": "0x0"}, {"blockHash": origin}, "0x8000000000000000"):
             yield {key: value}
     yield {"fromBlock": "0x1", "toBlock": "earliest"}
     for value in (None, "0x1", origin[2:], "0x" + "AA" * 32):
         yield {"blockHash": value}
+        yield {"blockhash": value}
+    for value in (origin, ZERO):
+        yield {"blockHash": origin, "blockhash": value}
     for value in (TO[2:], [TO, TO[2:]], [None], [0]):
         yield {"address": value}
     for value in ([ZERO[2:]], [[ZERO, ZERO[2:]]], ["0x" + "AA" * 32],
@@ -618,6 +622,7 @@ def log_criteria(directory):
             rpc("eth_newFilter", query, error=-32602)
             assert ws("eth_subscribe", "logs", query)["error"]["code"] == -32602
         rpc(get, {"blockHash": ZERO}, error=-32001)
+        rpc(get, {"blockhash": ZERO}, error=-32001)
         for tag in ("safe", "finalized"):
             rpc(get, {"fromBlock": tag}, error=-32602)
 
@@ -640,6 +645,8 @@ def log_criteria(directory):
         for n, (_, raw) in enumerate(LOG_CALLS, 1):
             tx = rpc("eth_sendRawTransaction", raw)
             blocks.append(submit(rpc, proposal(rpc, blocks[-1], n)))
+            if n == 1:
+                fixed = ws("eth_subscribe", "logs", dict(blockhash=blocks[1]))["result"]
             set_head(rpc, blocks[-1])
             added = rpc("eth_getTransactionReceipt", tx)["logs"]
             assert len(added) == 2
@@ -650,7 +657,10 @@ def log_criteria(directory):
             for event in added:
                 assert ws()["params"] == {"subscription": sub, "result": event}
             if n == 1:
+                for event in added:
+                    assert ws()["params"] == {"subscription": fixed, "result": event}
                 assert rpc(get, query, error=-32602)["message"] == beyond
+        assert ws("eth_unsubscribe", fixed)["result"]
 
         set_head(rpc, blocks[2], blocks[1])
         assert rpc(get, query) == events
@@ -660,6 +670,7 @@ def log_criteria(directory):
         assert rpc(get, dict(toBlock="0x1"), error=-32602)["message"] == reversed_range
         assert rpc(get, dict(address=None, topics=None)) == events[2:]
         assert rpc(get, dict(blockHash=blocks[1], topics=[[]])) == events[:2]
+        assert rpc(get, dict(blockhash=blocks[1], topics=[[]])) == events[:2]
         exact = rpc("eth_newFilter", dict(blockHash=blocks[1]))
         assert rpc("eth_getFilterLogs", exact) == events[:2]
         assert rpc("eth_uninstallFilter", exact)
@@ -813,6 +824,8 @@ def log_reorg(directory):
         assert len(a) == 4 and len(b) == 2
         query = dict(fromBlock="earliest", address=LOG_CONTRACT)
         sub = rpc("eth_newFilter", query)
+        # EIP-1474's spelling must keep tracking this exact hash across reorgs.
+        pinned = rpc("eth_newFilter", dict(blockhash=first))
         history = ("eth_feeHistory", "0x3", "latest", [0, 50, 100])
         branches = {first: rpc(*history), second: other(*history)}
         assert branches[first]["reward"] != branches[second]["reward"]
@@ -836,6 +849,7 @@ def log_reorg(directory):
             assert rpc("eth_getFilterLogs", sub) == expected
             assert rpc("eth_getLogs", dict(blockHash=first)) == a[-2:]
             assert rpc("eth_getLogs", dict(blockHash=second)) == b
+            assert rpc("eth_getFilterLogs", pinned) == a[-2:]
             # Erigon checks canonicality even after a cache hit. Its
             # block limit counts only blocks with matching logs.
             old = second if tip == first else first
@@ -843,6 +857,8 @@ def log_reorg(directory):
             rpc("erigon_getLogsByHash", old, error=-32603)
             rpc("erigon_getLatestLogs", dict(blockHash=old), {}, error=-32000)
             rpc("erigon_getLogs", dict(blockHash=old), error=-32000)
+            rpc("erigon_getLatestLogs", dict(blockhash=old), {}, error=-32000)
+            rpc("erigon_getLogs", dict(blockhash=old), error=-32000)
             assert rpc("erigon_getLogs", query) == expected
             latest = "erigon_getLatestLogs"
             assert rpc(latest, query, {}) == expected[-2:]
@@ -854,6 +870,8 @@ def log_reorg(directory):
         changes = rpc("eth_getFilterChanges", sub)
         assert changes == ([dict(log, removed=True) for log in a[2:] + a[:2]] + b +
                            [dict(log, removed=True) for log in b] + a)
+        assert rpc("eth_getFilterChanges", pinned) == [dict(log, removed=True) for log in a[-2:]] + a[-2:]
+        assert rpc("eth_uninstallFilter", pinned)
         assert rpc("eth_uninstallFilter", sub)
     print("Log ranges, detached blocks and removed log order across equal-height reorgs passed")
 

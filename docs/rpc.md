@@ -208,8 +208,10 @@ Use a [range tag](https://github.com/ethereum/execution-apis/blob/074c220c6a19b8
 (`earliest`, `safe`, `finalized`, or `latest`) or a minimal lowercase hex
 quantity for each endpoint. The range is inclusive. A future endpoint,
 a reversed range, and `pending` all return `-32602`. To select one specific
-block, supply `blockHash` alone with no range fields. A hash passed as a
-range endpoint cannot select a block.
+block, supply `blockHash` without range fields. Log filters also accept
+[`blockhash` from EIP-1474](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-1474.md#L959-L961).
+Using both spellings or combining either with a range returns `-32602`.
+A hash passed as a range endpoint cannot select a block.
 
 `eth_getLogs` takes exactly one [filter object](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/filter.yaml#L13-L87).
 Prefix addresses, topics and hashes with `0x`. Addresses can use mixed

@@ -17,11 +17,17 @@ void EventLog::add(ChainEvent event) {
 LogRange log_range(const Json &query, int64_t earliest) {
     require(query.is_object(), "expected log criteria");
     LogRange range;
-    if (auto it = query.find("blockHash"); it != query.end()) {
+    // EIP-1474 spells EIP-234's blockHash selector as blockhash.
+    auto block = query.find("blockHash");
+    if (auto alias = query.find("blockhash"); alias != query.end()) {
+        require(block == query.end(), "duplicate block hash selector");
+        block = alias;
+    }
+    if (block != query.end()) {
         require(!query.contains("fromBlock") && !query.contains("toBlock"),
                 "invalid argument 0: cannot specify both BlockHash and FromBlock/ToBlock, "
                 "choose one or the other");
-        range.block = rpc_hash(*it);
+        range.block = rpc_hash(*block);
         return range;
     }
 
@@ -256,9 +262,11 @@ Json Node::changes(RpcFilter &filter, const EventLog &events) {
                 (range.block && event.hash != *range.block))
                 continue;
             auto query = filter.criteria;
-            query.erase("fromBlock");
-            query.erase("toBlock");
-            query["blockHash"] = hex_data(event.hash);
+            if (!range.block) {
+                query.erase("fromBlock");
+                query.erase("toBlock");
+                query["blockHash"] = hex_data(event.hash);
+            }
             for (auto &log : logs(query)) {
                 log["removed"] = event.kind == ChainEvent::Removed;
                 result.push_back(std::move(log));
