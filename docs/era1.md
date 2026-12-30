@@ -121,17 +121,17 @@ and 103,639 ommers. It includes Homestead.
 ## Linux replay beyond the common checkpoint
 
 The Linux run continued from the shared history through block
-2,170,879, including the [DAO transition](../src/dao.cpp) at
-1,920,000. The cumulative totals were 9,332,875 transactions
-and 168,926 ommers. The [recorded Linux checkpoint](conformance.json)
+2,203,647, including the [DAO transition](../src/dao.cpp) at
+1,920,000. The cumulative totals were 9,595,945 transactions
+and 171,401 ommers. The [recorded Linux checkpoint](conformance.json)
 uses the same manifest, execution and proof-of-work checks as the shared
 range. A second machine has yet to verify the entire extension.
 
-| Field | Value at 2,170,879 |
+| Field | Value at 2,203,647 |
 | --- | --- |
-| Hash | `0x0609e470a0d92d4ab402b65fa0e45c0b66060f82c6b34d5a415d0a9eb225c51e` |
-| State root | `0xaaa03c62e22b774c4f7fdf4d7fb51a72be53e2e5e7deb84d72e1c9ef07dbbb06` |
-| Total difficulty | `0x2f386c90d15ae67f1` |
+| Hash | `0x75550dcd329ca17ede8a9182e7b6b1072040d60e678a3b451599505dc8610675` |
+| State root | `0x531cab46baa867faa4ee63be6cdd0b9c424472d85a1de32add64a33490c47506` |
+| Total difficulty | `0x312c49be23b89980a` |
 
 ## Use other archives
 
