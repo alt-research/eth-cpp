@@ -277,7 +277,7 @@ std::vector<Requests> PayloadReader::execution_requests(const Json &items) const
     for (const auto &item : items) {
         auto d = data(item);
         if (d.size() < 2 || (!requests.empty() && d.front() <= requests.back().raw_data.front()))
-            throw PayloadFormatError("Invalid request sequence");
+            throw PayloadFormatError(rpc ? invalid_requests : "Invalid request sequence");
         requests.emplace_back(static_cast<Requests::Type>(d.front()), View(d).substr(1));
     }
     return requests;

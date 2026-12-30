@@ -15,6 +15,15 @@ The authenticated listener checks forkchoice hashes, payload attributes and payl
 
 Malformed forkchoice hashes return `-32602` before the head can change. For a known, valid head the node applies forkchoice first. Malformed proposal attributes then return `-38003` and leave that head in place. An unknown head can return `SYNCING` without validating proposal attributes. The [Engine tests](../tests/engine.py) check this ordering and verify that a malformed request leaves an existing proposal usable.
 
+A pending sync target survives an invalid safe or finalized checkpoint,
+a rejected reorg and an ignored update to a finalized ancestor. A
+[committed forkchoice](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#L217-L243)
+replaces that target even if its proposal attributes subsequently fail.
+If a deferred choice itself proves inconsistent when its head arrives,
+the node stops pursuing it. The valid block stays available for a fresh
+choice. The [Besu comparison](upstream-vectors.md#besu-engine-acceptance)
+covers the checkpoint errors and payload parameter diagnostics.
+
 The client checks proposal attributes in the order specified for
 [Amsterdam](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#L222-L226)
 and [Bogota](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/bogota.md#L163-L167).

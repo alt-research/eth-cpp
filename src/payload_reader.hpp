@@ -6,6 +6,7 @@ namespace eth {
 // unprefixed bytes or decimal numbers. Engine DATA and QUANTITY are stricter.
 struct PayloadReader {
     bool rpc;
+    static constexpr auto invalid_requests = "Invalid execution requests params";
     // V3 and later versions share the Cancun payload fields.
     static void check_v3_fields(const Json &payload);
     std::vector<Requests> execution_requests(const Json &items) const;

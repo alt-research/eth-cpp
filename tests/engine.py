@@ -199,6 +199,18 @@ def check_request_contracts(folder):
         expected = ["0x" + r.hex() for r in requests]
         assert built["executionRequests"] == expected
         block = built["executionPayload"]
+        # Malformed wire requests must fail before commitment or witness checks.
+        for method, suffix in (("engine_newPayloadV4", []), ("engine_newPayloadWithWitnessV4", []),
+                               ("engine_executeStatelessPayloadV4", ["0x"])):
+            for bad in (None, {}, ["0x"], ["0x01"], expected[::-1], [expected[0]] * 2):
+                error = rpc(method, block, [], ZERO, bad, *suffix, error=-32602)
+                assert error["message"] == "Invalid execution requests params"
+            error = rpc(method, dict(block, withdrawals=None), [], ZERO, expected, *suffix, error=-32602)
+            assert error["message"] == "Invalid withdrawals"
+        # A well-formed list with a different commitment is a payload failure.
+        wrong = rpc("engine_newPayloadV4", block, [], ZERO, expected[1:])
+        assert wrong["status"] == "INVALID" and wrong["latestValidHash"] is None
+        assert rpc("eth_getBlockByHash", block["blockHash"], False) is None
         assert rpc("engine_newPayloadV4", block, [], ZERO, expected)["status"] == "VALID"
         rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
         header = rpc("eth_getBlockByHash", block["blockHash"], False)
@@ -305,6 +317,66 @@ def check_verified_reads(directory):
             submit(rpc, first)
             assert submit(rpc, second) == parent
             assert rpc("engine_newPayloadWithWitnessV3", child, [], ZERO) == hot
+
+
+def check_pending_forkchoice(directory):
+    spec = extended_genesis()
+    for key in ("shanghaiTime", "cancunTime"):
+        del spec["config"][key]
+    method = "engine_forkchoiceUpdatedV1"
+    submit = "engine_newPayloadV1"
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
+        def head():
+            return rpc("eth_getBlockByNumber", "latest", False)["hash"]
+
+        def attrs(t):
+            return dict(timestamp=hex(t), prevRandao=ZERO, suggestedFeeRecipient=TO)
+
+        def child(parent, t):
+            job = rpc(method, fc(parent), attrs(t))
+            return rpc("engine_getPayloadV1", job["payloadId"])
+
+        def rejected(state, code, message, attributes=None):
+            assert rpc(method, state, attributes, error=code) == dict(code=code, message=message)
+
+        origin = head()
+        first, sibling = child(origin, 12), child(origin, 13)
+        parent, alternate = first["blockHash"], sibling["blockHash"]
+        assert rpc(method, fc(parent), None)["payloadStatus"]["status"] == "SYNCING"
+        pending = rpc("eth_syncing")
+        assert pending and pending["highestBlock"] is None
+        # An invalid checkpoint on a different choice cannot cancel this target.
+        for key in ("safeBlockHash", "finalizedBlockHash"):
+            bad = dict(fc(origin), **{key: "0x" + "ab" * 32})
+            rejected(bad, -38002, "Invalid forkchoice state")
+            assert rpc("eth_syncing") == pending and head() == origin
+        assert rpc(submit, first)["status"] == "VALID"
+        assert head() == parent and rpc("eth_syncing") is False
+
+        # A deferred choice that turns out to be inconsistent must stop.
+        off_branch = dict(fc(alternate), safeBlockHash=parent)
+        assert rpc(method, off_branch, None)["payloadStatus"]["status"] == "SYNCING"
+        assert rpc(submit, sibling)["status"] == "VALID"
+        assert head() == parent and rpc("eth_syncing") is False
+        rejected(off_branch, -38002, "Invalid forkchoice state")
+
+        second = child(parent, 24)
+        assert rpc(method, fc(parent, parent), None)["payloadStatus"]["status"] == "VALID"
+        target = fc(second["blockHash"], parent)
+        assert rpc(method, target, None)["payloadStatus"]["status"] == "SYNCING"
+        rejected(fc(alternate, origin), -38006, "Too deep reorg")
+        # Ignoring a finalized ancestor must not build or replace the newer target.
+        stale = rpc(method, fc(origin), attrs(15))
+        assert stale["payloadStatus"]["status"] == "VALID" and stale["payloadId"] is None
+        assert head() == parent and rpc("eth_syncing")
+        assert rpc(submit, second)["status"] == "VALID"
+        assert head() == target["headBlockHash"] and rpc("eth_syncing") is False
+
+        # A valid choice supersedes pending sync even if its build attributes fail.
+        unknown = fc("0x" + "cd" * 32)
+        assert rpc(method, unknown, None)["payloadStatus"]["status"] == "SYNCING"
+        rejected(fc(parent, parent), -38003, "Invalid payload attributes", attrs(12))
+        assert head() == parent and rpc("eth_syncing") is False
 
 
 def check_checkpoints(directory):
@@ -563,7 +635,8 @@ def check_engine_transitions(directory):
         assert rpc(get2, pid) == dict(executionPayload=paris,
                                       blockValue=hex((2_000_000_000 - 875_000_000) * 21000))
         rpc("engine_newPayloadV1", dict(paris, blockHash="0xzz"), error=-32602)
-        rpc(new2, dict(paris, withdrawals=[]), error=-32602)
+        error = rpc(new2, dict(paris, withdrawals=[]), error=-32602)
+        assert error["message"] == "Invalid withdrawals"
         assert rpc(new2, dict(paris, withdrawals=None))["status"] == "VALID"
         witness = rpc("engine_newPayloadWithWitnessV1", paris)["witness"]
         template = dict(paris, stateRoot=ZERO, receiptsRoot=ZERO)
@@ -591,7 +664,8 @@ def check_engine_transitions(directory):
         wid, proposal = witnessed_proposal(rpc, parent, attrs, 2, 2)
         assert pid != wid and proposal["executionPayload"] == shanghai
         rpc(get3, pid, error=-38005)
-        rpc(new2, dict(shanghai, withdrawals=None, stateRoot=ZERO), error=-32602)
+        error = rpc(new2, dict(shanghai, withdrawals=None, stateRoot=ZERO), error=-32602)
+        assert error["message"] == "Invalid withdrawals"
         rpc(new2, dict(shanghai, gasUsed="0x00"), error=-32602)
         assert rpc(new2, shanghai)["status"] == "VALID"
         early = dict(shanghai, blobGasUsed="0x0", excessBlobGas="0x0")
@@ -1491,6 +1565,8 @@ if __name__ == "__main__":
         check_terminal_genesis(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_checkpoints(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_pending_forkchoice(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_verified_reads(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

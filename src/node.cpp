@@ -230,20 +230,21 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
     // Shanghai's V2 methods also carry the V1 structure before activation.
     if (version == 2 && rule.rev < R::SHANGHAI)
         version = 1;
+    auto withdrawals = j.find("withdrawals");
+    const bool has_withdrawals = withdrawals != j.end() && withdrawals->is_array();
     if (version <= 2 && rule.rev < R::CANCUN) {
         require(params.size() == 1 && !supplied(j, "blobGasUsed") && !supplied(j, "excessBlobGas"),
                 "invalid pre-Cancun payload parameters");
-        require(version == 1 ? !supplied(j, "withdrawals") : j.at("withdrawals").is_array(),
-                "invalid withdrawals for payload version");
+        require(version == 1 ? !supplied(j, "withdrawals") : has_withdrawals, "Invalid withdrawals");
     }
     require(j.at("transactions").is_array(), "expected payload transactions");
     if (version >= 3) {
         const size_t arity = version == 3 ? 3 : (version == 6 ? 5 : 4);
-        require(params.size() == arity && params.at(1).is_array() && j.at("withdrawals").is_array(),
-                "invalid payload parameters");
+        require(params.size() == arity && params.at(1).is_array(), "invalid payload parameters");
+        require(has_withdrawals, "Invalid withdrawals");
     }
     if (version >= 4 && !params.at(3).is_array())
-        throw RpcError(-32602, "Expected execution requests");
+        throw RpcError(-32602, PayloadReader::invalid_requests);
     if (version != (rule.bogota ? 6u : payload_version(rule.rev)) &&
         !(allow_bogota_v5 && rule.bogota && version == 5)) {
         // Check the wire shape before reporting an unsupported fork. Keep
@@ -732,7 +733,7 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
         !((legacy_engine || transactions || with_witness) && rule.bogota && version == 4))
         throw RpcError(-38005, "Unsupported fork");
     if (t <= uint64_t(p.timestamp))
-        throw RpcError(-38003, "Invalid timestamp");
+        throw RpcError(-38003, proposal ? "Invalid payload attributes" : "Invalid timestamp");
     h.rev = rule.rev;
     h.timestamp = std::bit_cast<int64_t>(t);
     h.chain_id = db.chain.id;
@@ -910,9 +911,8 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness) {
     }
     if (refused_choice && refused_choice->head == head && refused_choice->safe == safe &&
         refused_choice->finalized == finalized && refused_choice->previous == db.tag("finalized"))
-        throw RpcError(refused_choice->code, refused_choice->code == -38006
-                                                 ? "Too deep reorg"
-                                                 : "Inconsistent snapshot forkchoice");
+        throw RpcError(refused_choice->code,
+                       refused_choice->code == -38006 ? "Too deep reorg" : "Invalid forkchoice state");
     const bool known = db.has(head);
     const auto h = known ? db.header(head) : Header{};
     if (!known || (h.number < db.state_floor && h.number >= db.header(db.tag("finalized")).number &&
@@ -926,7 +926,10 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness) {
         wanted_version = version;
         return response;
     }
-    wanted = nullptr;
+    // Retire a deferred choice when it resolves, even if its checkpoints
+    // prove inconsistent. A different choice supersedes it only on commit.
+    if (!wanted.is_null() && wanted == f)
+        wanted = nullptr;
     // A stale FCU on a finalized ancestor must never initiate a build.
     if (h.number < db.header(db.tag("finalized")).number && db.canonical(h.number) == head) {
         response["payloadStatus"] = status("VALID", hex_data(head));
@@ -935,6 +938,7 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness) {
     try {
         auto previous = db.tag("latest");
         auto removed = db.choose(h, safe, finalized);
+        wanted = nullptr;
         if (previous != head && previous != h.parent_hash &&
             db.canonical(db.header(previous).number) != previous)
             ++reorgs;
@@ -942,8 +946,12 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness) {
             (parent_reads->block != head || (previous != head && previous != h.parent_hash)))
             parent_reads.reset();
         pool_remove(std::move(removed));
-    } catch (const Invalid &e) {
-        throw RpcError(-38002, e.what());
+    } catch (const Invalid &) {
+        throw RpcError(-38002, "Invalid forkchoice state");
+    } catch (const RpcError &e) {
+        if (e.code != -38006)
+            throw;
+        throw RpcError(-38006, "Too deep reorg");
     }
     response["payloadStatus"] = status("VALID", hex_data(head));
     if (!a.is_null()) {
@@ -951,8 +959,8 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness) {
             response["payloadId"] = build(h, a, version, with_witness);
         } catch (const Json::exception &) {
             throw RpcError(-38003, "Invalid payload attributes");
-        } catch (const Invalid &e) {
-            throw RpcError(-38003, e.what());
+        } catch (const Invalid &) {
+            throw RpcError(-38003, "Invalid payload attributes");
         }
     }
     return response;

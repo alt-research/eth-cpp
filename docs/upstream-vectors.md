@@ -126,15 +126,23 @@ Shanghai prerequisite explicit for Cancun at genesis. All seven process
 starts matched their supplied genesis anchors. Both execution builds on
 macOS arm64 gave the same results.
 
-| Suite | Requests | Exact bodies | With payload IDs bound |
-| --- | ---: | ---: | ---: |
-| Paris | 9 | 4 | 5 |
-| Shanghai | 14 | 7 | 10 |
-| Cancun block production | 12 | 9 | 10 |
-| Prague | 18 | 8 | 12 |
-| Osaka | 26 | 13 | 17 |
-| Signed division | 2 | 2 | 2 |
-| Total | 81 | 43 | 56 |
+A fresh run at `9ceeb4a` matched 41 literal responses, 54 with payload
+IDs bound and 65 with both IDs bound and a 60 million builder gas target.
+The same requests with the [Engine changes](../src/node.cpp) matched four
+more responses in each mode. Both invalid Paris checkpoints, the null
+Shanghai withdrawals list and the out-of-order Prague requests now
+produce the expected errors. The [Engine tests](../tests/engine.py) also
+check that a rejected checkpoint cannot cancel a deferred forkchoice.
+
+| Suite | Requests | Exact bodies | With payload IDs bound | IDs bound and 60M target |
+| --- | ---: | ---: | ---: | ---: |
+| Paris | 9 | 6 | 7 | 8 |
+| Shanghai | 14 | 8 | 11 | 13 |
+| Cancun block production | 12 | 9 | 10 | 11 |
+| Prague | 18 | 8 | 12 | 16 |
+| Osaka | 26 | 12 | 16 | 19 |
+| Signed division | 2 | 2 | 2 | 2 |
+| Total | 81 | 45 | 58 | 69 |
 
 All ten valid `newPayload` responses matched, including Shanghai withdrawals
 and PUSH0, the Prague deposit and withdrawal requests, the Osaka transition
@@ -152,14 +160,21 @@ blob bundle matched, including three blobs, three commitments and three
 proofs. Osaka case 20 included the blob transaction admitted after
 the first forkchoice call for that proposal.
 
-Twelve error responses differed in message or diagnostic data. Both
-clients rejected a version-one blob transaction before Osaka. The C++
-client returned `-32602` and Besu expected `-32603`. The [pool statistics](rpc.md#transaction-pool-origins)
-in Cancun case 11 matched all seven local transactions and zero remote
-transactions. The client advertised its 4,096-entry cap where the Besu
-layered pool reported `-1`. A separate lookup of `txpool_besuTransactions`
-matched every submitted hash on both builds. Together these differences
-account for all 25 failures with payload IDs bound.
+Eight errors matched the code and message. Besu also includes a diagnostic
+string in `error.data`. The client omits that optional field in line with
+the [Engine error definitions](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md#L85-L104).
+Two genesis lookups in Prague and Osaka supply `0x00` to
+`eth_getBlockByNumber`. These fail because [quantities](rpc.md#engine-parameter-validation)
+cannot have leading zeros. The [historical comparison](conformance.json)
+at `aa37269` predates that input check.
+
+Both clients rejected a version-one blob transaction before Osaka.
+The C++ client returned `-32602` and Besu expected `-32603`. The
+[pool statistics](rpc.md#transaction-pool-origins) in Cancun case 11
+matched all seven local transactions and zero remote transactions.
+The client reported its 4,096-entry limit and Besu's layered pool
+reported `-1`. Together with the eleven gas limit differences, these
+account for all 23 failures with payload IDs bound.
 
 ### Matching Besu's builder gas limit
 
@@ -172,14 +187,14 @@ uses the same target. To repeat the diagnostic with that builder setting, run
 python3 tools/besu_engine.py build/eth-cpp --builder-gas-limit 60000000 --bind-payload-ids
 ```
 
-Both builds matched **67 of the same 81 responses**. All eleven successful
+Both builds matched **69 of the same 81 responses**. All eleven successful
 `getPayload` results matched in full, including the block hashes, JSON
 types, transaction bytes and any envelope, execution requests and blob
 bundle. There were two V1 results, one V2, two V3, four V4 and two V5.
 They contained two legacy and five type-3 transactions, five blobs, five
 commitments and 132 proofs. The ten altered-hash controls still passed.
-The command exits nonzero for the remaining 14 differences in error
-details, blob rejection code and the pool size limit.
+The command exits nonzero for the remaining twelve differences in error
+details, genesis lookups, the blob rejection code and the pool size limit.
 
 ## Besu pending transactions
 
