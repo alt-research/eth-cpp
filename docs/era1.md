@@ -517,7 +517,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next eight archives added 65,536 blocks. Each audit checked the stored
+The next ten archives added 81,920 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -530,15 +530,17 @@ range against a fresh Era1 export, then walked the reopened state.
 | 312 | [2,564,095](mainnet-overlay-2564095.json) | 57,305 | 535 | 8,727 |
 | 313 | [2,572,287](mainnet-overlay-2572287.json) | 44,899 | 566 | 8,758 |
 | 314 | [2,580,479](mainnet-overlay-2580479.json) | 50,734 | 590 | 8,782 |
+| 315 | [2,588,671](mainnet-overlay-2588671.json) | 54,000 | 581 | 8,773 |
+| 316 | [2,596,863](mainnet-overlay-2596863.json) | 56,755 | 550 | 8,742 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
 partial tip at 2,576,127 before advancing. The overlay still depends on
 the portable checkpoint at 2,506,751.
 
-At block **2,580,479** the replay had checked 12,335,837 transactions
-and 213,607 ommers since genesis. The state walk counted 19,822,861
-accounts and 1,859,500 storage slots.
+At block **2,596,863** the replay had checked 12,446,592 transactions
+and 214,738 ommers since genesis. The state walk counted 19,828,490
+accounts and 1,872,511 storage slots.
 
 ## Audit a stored mainnet range
 

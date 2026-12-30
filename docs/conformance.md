@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [b15002c](linux-b15002c.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [18c715b](linux-18c715b.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -17,6 +17,14 @@ On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed
 | Sync | 18 | 27 |
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
+
+After the Bogota gas accounting changes, both [18c715b builds](linux-18c715b.json)
+passed 24 CTest targets, 432,746 strict Engine reruns, 470 execution-apis
+cases, 26 Nimbus traces and 24 peer archive orderings. Each exchanged
+600 witnesses in each direction with Geth and matched all
+[620 retained mainnet witnesses](mainnet-retained-18c715b.json).
+The separate witness at 21,304,397 still lacks a storage node. Besu
+comparisons still failed on 36, 23 and 12 of 81 responses respectively.
 
 The [b15002c builds](linux-b15002c.json) repeated the checks below after
 the raw transaction input fix and the [secondary archive tip probe](mainnet-sync.md).
