@@ -219,6 +219,28 @@ def besu_pending(directory):
     print("Besu pending filters, exact signed bytes, public keys and invalid parameters passed")
 
 
+def protocol_version(directory):
+    directory.mkdir()
+    genesis = fork_genesis()
+    genesis["config"] = dict(extended_genesis()["config"], pragueTime=0, osakaTime=12)
+    method = "eth_protocolVersion"
+    with start(directory, genesis=genesis, keep_alive=True) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        assert rpc(method) == "0x47"
+        rpc(method, "latest", error=-32602)
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(origin), attrs)
+        result = rpc("engine_getPayloadV5", choice["payloadId"])
+        block = result["executionPayload"]
+        assert rpc("engine_newPayloadV4", block, [], ZERO, result["executionRequests"])["status"] == "VALID"
+        # Import alone does not change the version. Follow forkchoice in both directions.
+        assert rpc(method) == "0x47"
+        for tip, expected in ((block["blockHash"], "0x48"), (origin, "0x47")):
+            set_head(rpc, tip)
+            assert rpc(method) == expected
+
+
 def fee_forks(directory):
     directory.mkdir()
     genesis, blocks = directory / "genesis.json", directory / "empty.rlp"
@@ -1446,6 +1468,7 @@ def websocket_checks(directory):
             for _ in range(4):
                 call = stack.enter_context(websocket(address))
                 assert call("eth_chainId")["result"] == "0x7a69"
+                assert call("eth_protocolVersion")["result"] == "0x47"
                 clients.append(call)
             assert clients[0]("eth_subscribe", "unknown")["error"]["code"] == -32602
             assert clients[0]("debug_subscribe", "traceChain", "0x0", "latest")["error"]["code"] == -32601
@@ -1670,6 +1693,7 @@ if __name__ == "__main__":
         fill_fields(Path(folder) / "fill-fields")
         call_fields(Path(folder) / "call-fields")
         blob_fill_limits(Path(folder) / "blob-fill")
+        protocol_version(Path(folder) / "protocol-version")
         fee_forks(Path(folder) / "fees")
         fee_queries(Path(folder) / "fee-queries")
         fee_retention(Path(folder) / "fee-retention")

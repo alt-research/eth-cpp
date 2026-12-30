@@ -9,6 +9,13 @@ build/eth-cpp serve --genesis tests/genesis.json --data data/rpc \
 
 The Engine listener requires JWT. The optional application listener accepts HTTP POST and WebSocket upgrades at `127.0.0.1:8545/`. It rejects requests with an Origin header. Host defaults to `localhost` or `127.0.0.1`. The `--hosts` option adds a comma-separated list. Local applications can submit transactions.
 
+[`eth_protocolVersion`](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-1474.md#L1788-L1800)
+takes no parameters. It returns the highest ETH version supported for new
+inbound connections at the canonical head, `0x47` (71) before Osaka and
+`0x48` (72) from Osaka onward. This also works without connected peers
+and on the read-only archive listener. Individual sessions can negotiate
+a lower version.
+
 ## Engine parameter validation
 
 The authenticated listener checks forkchoice hashes, payload attributes and payload body requests against the Engine [DATA and QUANTITY formats](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md). For example, a 32-byte hash needs its `0x` prefix, and the quantity zero is `"0x0"`.

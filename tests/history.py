@@ -483,6 +483,7 @@ def archive(client, work):
         line = proc.stderr.readline().strip()
         assert line == f'listening 127.0.0.1:{port}', line
         assert rpc('eth_chainId') == '0x1' and rpc('eth_blockNumber') == '0x82'
+        assert rpc('eth_protocolVersion') == '0x47'
         origin = rpc('eth_getBlockByNumber', 'earliest', False)
         assert origin['hash'] == '0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3'
         assert origin['difficulty'] == origin['totalDifficulty'] == '0x400000000'

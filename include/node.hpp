@@ -13,6 +13,8 @@
 
 namespace eth {
 struct PeerForks {
+    // Before Osaka blob transactions require the complete ETH/71 wrapper.
+    static constexpr unsigned server_version(Revision rev) { return rev < Revision::OSAKA ? 71 : 72; }
     bytes current;
     unsigned max_eth = 72;
     void configure(const Hash &genesis, const Header &head, const std::set<uint64_t> &blocks,

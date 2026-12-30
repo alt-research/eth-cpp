@@ -7,8 +7,7 @@ namespace eth {
 // precede timestamp forks, including bomb delays with no EVM revision change.
 void PeerForks::configure(const Hash &genesis, const Header &head, const std::set<uint64_t> &blocks,
                           const std::set<uint64_t> &times) {
-    // Before Osaka blob transactions require the complete ETH/71 wrapper.
-    max_eth = head.rev < Revision::OSAKA ? 71 : 72;
+    max_eth = server_version(head.rev);
     timestamp = uint64_t(head.timestamp);
     schedule.clear();
     auto crc = crc32(0, genesis.bytes, 32);

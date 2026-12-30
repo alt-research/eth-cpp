@@ -1346,6 +1346,10 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
     }
     if (method == "eth_chainId")
         return qty(db.chain.id);
+    if (method == "eth_protocolVersion") {
+        require(params.empty(), "no parameters expected");
+        return qty(PeerForks::server_version(db.header(db.tag("latest")).rev));
+    }
     if (method == "net_peerCount")
         return qty(connected);
     if (method == "net_listening")

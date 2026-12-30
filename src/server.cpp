@@ -190,6 +190,7 @@ bool archive_method(std::string_view method) {
                                                  "net_peerCount",
                                                  "net_listening",
                                                  "eth_chainId",
+                                                 "eth_protocolVersion",
                                                  "eth_blockNumber",
                                                  "eth_syncing",
                                                  "eth_getBalance",
