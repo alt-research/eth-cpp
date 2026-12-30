@@ -351,6 +351,48 @@ void forkchoice_path_tests() {
             "accepted nonconsecutive headers");
 }
 
+void rpc_read_tests() {
+    Database db(":memory:");
+    const bytes value{0x12, 0x34};
+    const auto id = digest(value);
+    size_t loads = 0;
+    auto read = [&](bool pending = false, size_t reserve = 0) {
+        auto s = db.state();
+        s.load = [&](const Hash &) {
+            ++loads;
+            auto data = value;
+            data.reserve(reserve);
+            return data;
+        };
+        Database::RpcReads reuse(db, s, pending);
+        require(s.get(id) == value, "changed RPC state node");
+    };
+    read();
+    read();
+    require(loads == 1, "verified RPC object was not reused");
+    read(true);
+    db.import_group([&] { read(); });
+    read();
+    require(loads == 3, "RPC reads leaked into pending or import");
+    db.save_pending(id, value);
+    read(false, (2u << 20) + 1);
+    read();
+    require(loads == 5, "retained RPC data across a write or above the buffer limit");
+
+    // Even short values need a bound on hash-table overhead.
+    {
+        auto s = db.state();
+        Database::RpcReads reuse(db, s, false);
+        for (uint64_t i = 0; i < 4096; ++i) {
+            auto raw = rlp::encode(i);
+            s.load = [raw](const Hash &) { return raw; };
+            s.get(digest(raw));
+        }
+    }
+    read();
+    require(loads == 6, "retained too many RPC objects");
+}
+
 void prefetch_tests() {
     Database db(":memory:");
     Block block{};
@@ -1195,6 +1237,7 @@ int main() try {
     eth::creation_storage_tests();
     eth::writeback_tests();
     eth::forkchoice_path_tests();
+    eth::rpc_read_tests();
     eth::prefetch_tests();
     eth::receipt_checkpoint_tests();
     eth::payload_root_tests();

@@ -1626,6 +1626,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         }
         require(total, "empty request");
         auto [header, store] = state_at(params.size() == 1 ? Json("latest") : params.at(1));
+        Database::RpcReads reads(db, store, params.size() > 1 && params[1] == "pending");
         Json out = Json::object();
         for (const auto &[addr, keys] : requests) {
             auto &result = out[hex_data(addr)] = Json::array();
@@ -1663,6 +1664,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             method == "eth_getTransactionCount" && params.size() > n && params.at(n) == "pending";
         auto [header, store] =
             state_at(params.size() == n || next_nonce ? Json("latest") : params.at(n));
+        Database::RpcReads reads(db, store, params.size() > n && params[n] == "pending");
         auto record = read_account(store, header.state_root, addr);
         if (method == "eth_getAccount") {
             if (!record)

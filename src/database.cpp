@@ -2,6 +2,7 @@
 #include "filters.hpp"
 #include "history.hpp"
 #include "pool_limits.hpp"
+#include <exception>
 
 namespace eth {
 namespace {
@@ -633,6 +634,36 @@ Store Database::state() {
         return history_source->object(k);
     };
     return s;
+}
+Database::RpcReads::RpcReads(Database &database, Store &s, bool pending) : store(s) {
+    // Callers resolve the tag and check retention first. Pending execution,
+    // fixtures and in-flight writes must retain their own exact read sets.
+    if (pending || s.base || s.witness_only || s.code_reads || !s.known.empty() ||
+        !s.writes.empty() || (database.write && !sqlite3_get_autocommit(database.db)))
+        return;
+    // Writers have an exclusive connection and archives pin a read snapshot.
+    // Drop old bytes after any local write, including pruning and triggers.
+    const auto changes = sqlite3_total_changes64(database.db);
+    if (changes != database.rpc_changes) {
+        database.rpc_nodes.clear();
+        database.rpc_capacity = 0;
+        database.rpc_changes = changes;
+    }
+    owner = &database;
+    store.known.swap(database.rpc_nodes);
+    store.loaded_capacity = database.rpc_capacity;
+}
+Database::RpcReads::~RpcReads() {
+    // Store::get verifies every miss. Never retain writes, failed reads or
+    // oversized sets. Bound both hash-table entries and allocated byte buffers.
+    if (!owner)
+        return;
+    owner->rpc_capacity = 0;
+    if (!std::uncaught_exceptions() && store.writes.empty() && store.known.size() <= 4096 &&
+        store.loaded_capacity <= (2u << 20)) {
+        owner->rpc_nodes.swap(store.known);
+        owner->rpc_capacity = store.loaded_capacity;
+    }
 }
 void Database::prefetch_parent(Store &store, const Hash &id, size_t rows) {
     // execution_rows writes state and code markers before the receipt row.

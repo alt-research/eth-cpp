@@ -51,6 +51,10 @@ class Database {
     // forkchoice labels must always be read from the current DB transaction.
     std::array<std::unique_ptr<Header>, 512> headers{};
     std::unique_ptr<Header> &header_slot(const Hash &id);
+    // Verified state nodes for read-only RPC requests on this connection.
+    Data rpc_nodes;
+    size_t rpc_capacity = 0;
+    sqlite3_int64 rpc_changes = -1;
     Json config;
     sqlite3 *db = nullptr;
     const Store *fixture_base = nullptr;
@@ -94,6 +98,15 @@ class Database {
                               bool overlay);
     void use_history_source(Database &source, const Header &anchor);
     Store state();
+    class RpcReads {
+        Database *owner = nullptr;
+        Store &store;
+
+      public:
+        RpcReads(Database &, Store &, bool pending);
+        RpcReads(const RpcReads &) = delete;
+        ~RpcReads();
+    };
     void prefetch_parent(Store &, const Hash &, size_t);
     int64_t state_floor = 0, block_floor = 0, receipt_floor = 0;
     uint64_t prune_target(uint64_t retain);

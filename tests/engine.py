@@ -365,6 +365,25 @@ def check_verified_reads(directory):
     with start(directory, genesis=genesis) as rpc:
         assert rpc("engine_newPayloadWithWitnessV3", child, [], ZERO) == hot
 
+    # A pending sample can alter a slot without changing the canonical root.
+    # Warm both read paths, then modify that root's stored bytes on a journal
+    # write. Reusing a stale verified node would hide the corrupted object.
+    reads = directory / "rpc-reads"
+    reads.mkdir()
+    with start(reads, genesis=genesis) as rpc:
+        root_key = "73" + rpc("eth_getBlockByNumber", "latest", False)["stateRoot"][2:]
+    with closing(sqlite3.connect(reads / "chain.sqlite")) as db:
+        db.execute(f"""CREATE TRIGGER damage AFTER INSERT ON pending_tx
+                       BEGIN UPDATE kv SET v=x'c0' WHERE k=x'{root_key}'; END""")
+    with start(reads, genesis=genesis, keep_alive=True) as rpc:
+        proof = rpc("eth_getProof", beacon, ["0x7f"], "latest")
+        assert int(rpc("eth_getStorageAt", beacon, "0x7f", "pending"), 16) == 1
+        assert int(rpc("eth_getStorageAt", beacon, "0x7f", "latest"), 16) == 0
+        assert rpc("eth_getProof", beacon, ["0x7f"], "latest") == proof
+        rpc("eth_sendRawTransaction", RAW)
+        rpc("eth_getStorageAt", beacon, "0x7f", "latest", error=-32603)
+        rpc("eth_getProof", beacon, ["0x7f"], "latest", error=-32603)
+
     # A newly written node has never been authenticated on a database read.
     # Damage it during publication and ensure the child cannot use a RAM copy.
     replica = directory / "damaged"

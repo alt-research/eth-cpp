@@ -121,10 +121,11 @@ Json Node::proof(const Json &args, bool multi) {
                                        ", got " + std::to_string(args[1].size()) + ")");
         requests.emplace_back(args[0], args[1], StorageRequest::Kind::Proof);
     }
-    // All targets share one root and one request-local cache, including on a sample.
+    // All targets share one root. Pending samples keep a private read set.
     const auto pruned = multi ? PrunedState::Legacy : PrunedState::HistoryUnavailable;
     auto [header, store] =
         state_at(args.size() == n || (multi && args[n].is_null()) ? Json("latest") : args[n], pruned);
+    Database::RpcReads reads(db, store, args.size() > n && args[n] == "pending");
     if (!multi)
         return account_proof(store, header.state_root, requests.front(), args[1]);
     Json proofs = Json::array();
