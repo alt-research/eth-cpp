@@ -384,6 +384,14 @@ blocks and reopened the linked overlay. The state traversal counted
 The temporary overlay occupied 19,598,569,472 bytes. The cumulative
 totals reached 11,521,389 transactions and 204,502 ommers.
 
+The [epoch 301 audit](mainnet-overlay-2473983.json) reached **2,473,983**.
+The 32 windows of 256 blocks matched the independent full export. The
+client checked 9,872 seals for 8,192 blocks and 1,680 ommers. The range
+added 52,613 transactions, taking the cumulative totals to 11,574,002
+transactions and 206,182 ommers. The reopened state held 19,786,519
+accounts, 1,823,703 storage slots and 120,633 code references. The
+19,911,790,592-byte overlay still needs the base at 2,429,823.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
