@@ -18,7 +18,7 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-Both Linux builds at [bf2ee76](https://github.com/jiayaoqijia/eth-cpp/commit/bf2ee76a5185d9dc45baf833f3606a2ab6bb7614) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 24 CTest targets with two tests in parallel. The [results file](conformance.json) records the executable digests under `linuxBackendRetest`.
+Both Linux builds at [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 24 CTest targets with two tests in parallel. The [results file](conformance.json) records the executable digests under `linuxBackendRetest`.
 
 The [earlier benchmark build](performance.md#replay-at-8f61ab0) passed the same execution suites. Its first LEVM run reached the 45-second timeout in `body-range-sync` with five tests in parallel. All 24 targets passed on the same binary with two tests in parallel. See `linuxReplayBuild8f61ab0` for that run.
 
