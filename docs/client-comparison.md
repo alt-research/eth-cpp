@@ -18,15 +18,16 @@ Each pass replayed 115 mainnet witnesses from blocks 26,687,151–26,687,265
 covering 3,345,712,583 gas. Every pass matched height, block hash and gas.
 The shared Linux VM assigned the same CPUs to each side in turn. The
 four-CPU runs used four processes per client on independent inputs.
-[Raw samples](replay-fa2f34a.json) and [setup](performance.md#replay-with-equal-cpu-counts-at-fa2f34a)
-cover C++ at `fa2f34a`. Peer download, state reconstruction and writes
-are outside these times.
+[Raw samples](replay-50acb7d.json) and [setup](performance.md#replay-with-equal-cpu-counts-at-50acb7d)
+cover C++ at `50acb7d`. Peer download, state reconstruction and writes
+are outside these times. The [earlier run](replay-fa2f34a.json) also
+favored C++ in all 24 pairs, with a larger lead against Ethrex.
 
 | Client | 1 CPU, C++ / reference Mgas/s | Paired speed | 4 CPUs, C++ / reference Mgas/s | Paired speed | C++ wins |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ethrex | 178.79 / 126.31 | 1.423× | 694.51 / 476.45 | 1.468× | 8/8 |
-| eth-rattle | 175.03 / 136.77 | 1.305× | 690.31 / 528.16 | 1.327× | 8/8 |
-| Geth | 171.39 / 57.83 | 3.008× | 704.60 / 198.05 | 3.558× | 8/8 |
+| Ethrex | 236.32 / 168.24 | 1.392× | 908.80 / 690.19 | 1.314× | 8/8 |
+| eth-rattle | 237.58 / 178.11 | 1.317× | 910.55 / 694.14 | 1.301× | 8/8 |
+| Geth | 237.26 / 81.46 | 2.914× | 808.35 / 271.00 | 2.996× | 8/8 |
 
 ## Transaction trie construction
 

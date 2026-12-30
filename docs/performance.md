@@ -6,7 +6,7 @@ The [comparison tables](client-comparison.md) cover execution, the Engine API,
 block building, CPU, memory, import, archive size, peer serving and all
 19 measured public RPC workloads. They also list remaining coverage gaps.
 
-* [Mainnet witness replay](#replay-with-equal-cpu-counts-at-fa2f34a) finished
+* [Mainnet witness replay](#replay-with-equal-cpu-counts-at-50acb7d) finished
   sooner in eth-c++ in all 24 timed pairs against Ethrex, eth-rattle and Geth.
   Both sides used one process per assigned CPU on a shared Linux VM.
 * [Persistent import](#combined-retest-at-fa2f34a) finished sooner in Geth
@@ -205,7 +205,7 @@ paired ratio was 1.271× with a wide middle half of 0.953–1.853×.
 
 The experiments below isolate changes to the C++ build on a shared
 Apple M3 Pro. They measure the effect of adopting ideas from Ethrex.
-The [direct comparison with Ethrex](#replay-with-equal-cpu-counts-at-fa2f34a)
+The [direct comparison with Ethrex](#replay-with-equal-cpu-counts-at-50acb7d)
 uses a different workload and revision.
 
 ### Recent headers
@@ -443,6 +443,43 @@ to 9.64 during the experiment. Use the within-pair comparisons, since
 absolute rates across pairs reflect different loads. These runs cover
 offline witness replay. Live sync and sustained import require separate
 measurements.
+
+### Replay with equal CPU counts at 50acb7d
+
+[50acb7d](https://github.com/jiayaoqijia/eth-cpp/commit/50acb7db127840c069af9bb38fcf31b9353cece9)
+finished first in all eight paired passes against Ethrex LEVM. The
+median advantage was 39.2% on one CPU and 31.4% on four. All clients
+matched the block number, hash and gas for every witness in mainnet
+blocks 26,687,151–26,687,265. Each pass covered 3,345,712,583 gas.
+The [measurements](replay-50acb7d.json) include every elapsed time,
+the input and output digests and the binary hashes. The C++ binary
+also passed the [Linux execution suites](conformance.md).
+
+| CPUs per side | Reference | eth-c++ Mgas/s | Reference Mgas/s | Rate ratio | Median paired ratio | C++ wins |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Ethrex | 236.32 | 168.24 | 1.405× | 1.392× | 4/4 |
+| 1 | eth-rattle | 237.58 | 178.11 | 1.334× | 1.317× | 4/4 |
+| 1 | Geth | 237.26 | 81.46 | 2.913× | 2.914× | 4/4 |
+| 4 | Ethrex | 908.80 | 690.19 | 1.317× | 1.314× | 4/4 |
+| 4 | eth-rattle | 910.55 | 694.14 | 1.312× | 1.301× | 4/4 |
+| 4 | Geth | 808.35 | 271.00 | 2.983× | 2.996× | 4/4 |
+
+The rate ratio divides throughput calculated from each client's median
+elapsed time. The paired ratio takes the median of reference time
+divided by C++ time within each round. Each client warmed up once. The
+four timed pairs alternated which client ran first. As in the
+[previous comparison](#replay-with-equal-cpu-counts-at-fa2f34a), each
+one-CPU pair shared a core in turn while the three comparisons ran on
+separate cores. The four-CPU comparisons ran one at a time, with four
+processes per client replaying independent witnesses. Both sides used
+the same shards and CPUs. Timings include process startup, parsing and
+verification. Download, persistent state writes and a sequential sync
+from genesis are outside this workload.
+
+The shared VM's one-minute load averages ranged from 14.30 to 22.82.
+Both clients ran faster in absolute terms than in the preceding
+Ethrex comparison. The paired advantage was smaller, particularly
+on four CPUs. We did not time the two C++ revisions head to head.
 
 ### Replay with equal CPU counts at fa2f34a
 
