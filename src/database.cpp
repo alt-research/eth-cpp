@@ -699,6 +699,10 @@ Header Database::header(const Hash &id) {
 }
 Block Database::block(const Hash &id) {
     auto b = Block::decode(object(key('b', id)), chain);
+    // A full block carries its own header. Match it to the lookup key
+    // before using the body, including the prior ommers of a checkpoint.
+    if (b.h.hash != id)
+        throw Missing("damaged stored block");
     if (b.h.excess_blob_gas)
         b.h.blob_base_fee = compute_blob_gas_price(chain.at(b.h.timestamp).blob, *b.h.excess_blob_gas);
     return b;

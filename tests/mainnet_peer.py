@@ -386,6 +386,33 @@ def check(client, refs, work):
     assert sync(count, canonical[-1], *limit, progress=replay) == reference
     assert replay == expected
     assert rows(data) == rows(work / "long-file")
+
+    # The ommer check at 515 consults the retained body at 512. Both
+    # adjacent bodies decode, but only the matching one belongs here.
+    data = work / "prefix-512"
+    data.mkdir()
+    assert sync(512, canonical[512])["imported"] == 512
+    compact = work / "base-512"
+    base = run("history", "--data", data, "--export-checkpoint", compact)
+    pin = ("--checkpoint-id", base["checkpointId"])
+    data = compact
+    key = b"b" + bytes.fromhex(canonical[512][2:])
+
+    def install_body(height):
+        raw = (cache / (canonical[height] + ".rlp")).read_bytes()
+        with closing(sqlite3.connect(data / "chain.sqlite")) as db:
+            assert db.execute("UPDATE kv SET v=? WHERE k=?", (raw, key)).rowcount == 1
+            db.commit()
+
+    install_body(511)
+    reports = []
+    sync(515, canonical[515], *pin, error="damaged stored block", progress=reports)
+    assert not reports and run("history", "--data", data, "--status", *pin)["number"] == 512
+    install_body(512)
+    assert sync(515, canonical[515], *pin)["imported"] == 3
+    assert run("history", "--data", data, "--audit", *pin) == run(
+        "history", "--data", work / "long-file", "--audit", "--from", "513", "--through", "515")
+
     # No single peer covers this import. Redialing across the three
     # staged windows must not duplicate requests or reset progress.
     data, cache = work / "long-split", work / "long-split-cache"
