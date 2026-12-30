@@ -696,6 +696,12 @@ Json Node::simulate_blocks(const Json &args) {
                 env.base_fee = 0;
             if (tx.max_gas_price < env.base_fee)
                 throw RpcError(-38012, "max fee per gas below base fee");
+            // gasPrice can turn a typed call into an unprotected legacy
+            // envelope after parsing. The RPC chain ID still applies.
+            if (tx.chain_id != h.chain_id)
+                throw RpcError(-32000, "transaction was meant for chain id " +
+                                           std::to_string(tx.chain_id) + " and not this chain id " +
+                                           std::to_string(h.chain_id));
             auto wire = tx;
             if (rules.bogota && wire.type == Transaction::Type::legacy)
                 wire.v = 27;
@@ -720,13 +726,8 @@ Json Node::simulate_blocks(const Json &args) {
             auto checked =
                 validate(view, env, tx, h.rev, regular, state_left, max_blob_gas_per_block(rules.blob));
             state.check();
-            if (auto e = std::get_if<std::error_code>(&checked)) {
-                if (*e == make_error_code(evmone::state::INVALID_CHAIN_ID))
-                    throw RpcError(-32000, "transaction was meant for chain id " +
-                                               std::to_string(tx.chain_id) + " and not this chain id " +
-                                               std::to_string(h.chain_id));
+            if (auto e = std::get_if<std::error_code>(&checked))
                 throw RpcError(simulation_error_code(*e), e->message());
-            }
             auto props = std::get<TransactionProperties>(checked);
             std::optional<Transfers> transfers;
             if (trace_transfers && h.rev < R::AMSTERDAM)

@@ -502,6 +502,10 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
         }
     }
     tx.chain_id = call.contains("chainId") ? u64(call.at("chainId")) : h.chain_id;
+    // An unsigned legacy call has no EIP-155 signature. The transaction
+    // validator therefore cannot enforce the request's explicit chain ID.
+    if (!tx.chain_id_protected() && tx.chain_id != h.chain_id)
+        throw RpcError(-32000, make_error_code(evmone::state::INVALID_CHAIN_ID).message());
     if (call.contains("from"))
         tx.sender = field<Address>(call.at("from"));
     if (call.contains("to") && !call.at("to").is_null())

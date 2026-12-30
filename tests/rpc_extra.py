@@ -219,6 +219,43 @@ def besu_pending(directory):
     print("Besu pending filters, exact signed bytes, public keys and invalid parameters passed")
 
 
+def call_chain_id(directory):
+    directory.mkdir()
+    # Plain calls use a legacy envelope before London. In eth_simulateV1
+    # an explicit gasPrice can select that same envelope on later forks.
+    tx = {"from": SENDER, "to": TO, "gas": "0x186a0", "gasPrice": "0x77359400"}
+    config = dict(chainId=31337, berlinBlock=0, terminalTotalDifficulty=10**15)
+    berlin = dict(config=config, gasLimit="0x1c9c380", difficulty="0x100000",
+                  alloc={SENDER: dict(balance="1000000000000000000")})
+
+    def probes(call):
+        for method in ("eth_call", "eth_estimateGas", "eth_createAccessList", "debug_traceCall"):
+            yield method, [call, "latest"]
+        yield "trace_call", [call, ["trace"]]
+        yield "trace_callMany", [[[tx, ["trace"]], [call, ["trace"]]]]
+        for strict in (False, True):
+            plan = dict(blockStateCalls=[dict(calls=[tx, call])], validation=strict)
+            yield "eth_simulateV1", [plan, "latest"]
+
+    genesis, blocks = directory / "genesis.json", directory / "empty.rlp"
+    blocks.write_bytes(b"")
+    calls = [tx, dict(tx, chainId="0x7a69"), dict(tx, chainId="0x0"), dict(tx, chainId="0x1")]
+    groups = list(zip(*(probes(call) for call in calls)))
+    requests = "".join(json.dumps(dict(jsonrpc="2.0", id=i, method=m, params=p)) + "\n"
+                       for group in groups for i, (m, p) in enumerate(group))
+    for spec in (berlin, extended_genesis()):
+        genesis.write_text(json.dumps(spec))
+        output = subprocess.check_output([sys.argv[1], "rpc-fixtures", genesis, blocks],
+                                         input=requests, text=True, timeout=10)
+        replies = list(map(json.loads, output.splitlines()))
+        assert len(replies) == len(groups) * 4
+        for i, group in enumerate(groups):
+            plain, matching, zero, wrong = replies[4 * i:4 * i + 4]
+            assert plain["result"] == matching["result"], group
+            for invalid in (zero, wrong):
+                assert invalid.get("error", {}).get("code") == -32000, (group[0][0], invalid)
+
+
 def protocol_version(directory):
     directory.mkdir()
     genesis = fork_genesis()
@@ -1693,6 +1730,7 @@ if __name__ == "__main__":
         fill_fields(Path(folder) / "fill-fields")
         call_fields(Path(folder) / "call-fields")
         blob_fill_limits(Path(folder) / "blob-fill")
+        call_chain_id(Path(folder) / "call-chain-id")
         protocol_version(Path(folder) / "protocol-version")
         fee_forks(Path(folder) / "fees")
         fee_queries(Path(folder) / "fee-queries")

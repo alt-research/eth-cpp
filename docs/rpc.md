@@ -511,6 +511,12 @@ the block. Bogota frame calls use their own field rules.
 
 `eth_call` and `eth_estimateGas` accept `[transaction, block, stateOverrides, blockOverrides]`. For `eth_createAccessList` the last supported argument is `stateOverrides`. These optional positional arguments follow the [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L881) and [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs#L259) extensions. Pass `null` for an omitted argument before another override. The default block is `latest`.
 
+An explicit [`chainId`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/transaction.yaml#L593-L596)
+must match `eth_chainId` for ordinary calls, estimates, access lists, call
+traces and `eth_simulateV1`. This applies to unsigned legacy envelopes too,
+even with simulation validation disabled. Omitting the field uses the
+selected chain. A mismatch returns `-32000`.
+
 This call temporarily installs a contract that returns the simulated timestamp as a 32-byte word ending in `07`. The stored code and header stay unchanged.
 
 ```json
