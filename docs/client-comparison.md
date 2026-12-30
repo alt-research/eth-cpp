@@ -153,6 +153,35 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Linux peer serving at ebede0b
+
+The [first run](peer-snap-ebede0b.json) and [repeat](peer-snap-ebede0b-repeat.json)
+compared native Release C++ with Geth at `3c308e7` on a shared Linux VM.
+Each provider used two workers on CPUs 8–15. Each run included 14 pairs
+in each starting order. Both clients matched the 600-block fixture's
+head, state root and 39 reply digests. A separate witness replay used
+other cores during part of the first run and finished before the repeat.
+
+Each column gives the median paired throughput ratio and C++ wins.
+The last column pools the individual pairs from both runs.
+
+| Service | First 28 pairs | Repeat 28 pairs | All 56 pairs |
+| --- | ---: | ---: | ---: |
+| ETH headers | 1.007× · 19 | 0.979× · 7 | 0.997× · 26 |
+| ETH bodies | 1.274× · 28 | 1.230× · 28 | 1.243× · 56 |
+| ETH block access lists | 1.048× · 20 | 0.998× · 13 | 1.020× · 33 |
+| Snap bytecodes | 1.069× · 21 | 1.037× · 17 | 1.060× · 38 |
+| Snap storage | 2.122× · 28 | 2.026× · 28 | 2.064× · 56 |
+| Snap accounts | 2.244× · 28 | 2.155× · 28 | 2.181× · 56 |
+| ETH receipts | 1.812× · 28 | 1.548× · 28 | 1.640× · 56 |
+| Mixed | 1.662× · 28 | 1.452× · 28 | 1.520× · 56 |
+
+Median mixed rates were 143.14 MiB/s for C++ and 93.65 MiB/s for
+Geth. Headers and access lists changed leaders between runs. In the
+separate comparison with C++ at `19eb9a7`, repeated bytecodes improved
+by 1.162× across 56 pairs, with 54 wins. These warm loopback requests
+reuse a fixed head. They leave cold reads and live sync unmeasured.
+
 ### Snap bytecode collisions
 
 Two contracts that map to the same cache slot used to evict each other

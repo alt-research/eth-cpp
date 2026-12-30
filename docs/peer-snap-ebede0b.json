@@ -1,0 +1,1499 @@
+{
+ "baseline": "19eb9a7a9430fef6c1dbc7f06f911f0ffa3b354b",
+ "source": "ebede0be7a7b61239dc1836918ff6068207c0b80",
+ "host": "Shared GCP Linux x86-64 VM, Intel Xeon 2.20 GHz, 32 vCPUs, two threads per core",
+ "cpus": "8-15",
+ "cppWorkers": 2,
+ "GOMAXPROCS": 2,
+ "go": "1.25.6",
+ "cpp": "GCC 13.3.0, Release, NATIVE=ON, BOGOTA=OFF, sccache",
+ "runnerSha256": "7aceafc50bc996c2427ca4525836889623197b68b848f52851eefad3dc48d753",
+ "cacheDriverSHA256": "3eee9e14a1b028469e1531f5d67424a692e58a53b271e30eede87c788f82830c",
+ "startUTC": "Wed Dec 30 18:55:18 UTC 2026",
+ "endUTC": "Wed Dec 30 18:56:49 UTC 2026",
+ "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+ "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+ "state_root": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+ "fixture_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+ "status": "f85648870c72dd9d5e883ea01518c33dab6ed4dbb2d0c48239ac2f00acc0e28dc43660bb745a0f127552024cc6845942bfc28080820258a09d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+ "hashes": {
+  "receipts/0": "c1fa99258e880063733ea099a8a199cca041abe9069384f30252f51c8c19da2d",
+  "receipts/1": "7637a8ceb8f404a46d04745b1ce30bb52aeede45355f00772dc50ebd81328f2d",
+  "receipts/2": "c255998f9818a8ef1b194beb3624347ad8f72336c16db11b7273c5a778b4e3ae",
+  "receipts/3": "3a315c09c65a812c0bbdafb57d0cab328e5cc672111ca22c6ae340a5e401d1ab",
+  "receipts/4": "1a8c701ca2e07e5707279da234ae006636b0f7a0b249d6b7d71ce89cae2a602f",
+  "receipts/5": "aa4837e1062f44cedcf8d8dafdeb5e3d57a44e3da475d4645866b06a19f06431",
+  "headers/0": "9dc33eedf24ce1a1d6538a910d475fb9c9a97ee8348706685342c7d1f8276a0c",
+  "headers/1": "c62b9d26ce0fe5b7eb4acc050b737a30a1ab6a2ff5ff0ddf6b1cef97b0d5d31c",
+  "headers/2": "ae4ae01164bc974196cc33d76e9fde61f4cccbbce11621c3f095ee4297508a1d",
+  "headers/3": "7262c90712c81a06af94a4b2819abaf59bf8bca50131ae0dfba0fe5f8399b0bf",
+  "headers/4": "e4d3c8a0905cc06330b6a082175e380334467f2d6a7e22f5fff237f1518a7d98",
+  "bodies/0": "0beb690e79ea2a5065d1d1cce875570b7ed30a443855990a1c19106817699c54",
+  "bodies/1": "94c3cbad1d33bbbbecd6ce94df6f3c3edd3a44fac5ca912f23a480282d51c08b",
+  "bodies/2": "4337eb11146f3ac40f583bc413739dc417bb3e72452a19acf7c223cdd41ac4fc",
+  "bodies/3": "85531eea5d0592e7057b70adf74739918babf5a4512396bfc02231f5b9790f8f",
+  "bodies/4": "60dda793180d2af5fdbdc26025340feaa09ba9a278cbb6b4d50d6d09e9c4101d",
+  "access_lists/0": "6ab4338ac2ae8732bd7f375c49cabe3bc902c468d318850c5f05c83951504058",
+  "access_lists/1": "a6f722dd1b683202208c9bb283648b0ebde68b5512dca0e129eb67ca7cd870c7",
+  "access_lists/2": "f6cc020e4c181ccd74d751d25cc23e8c8a8d22d6b681e856570dc40b0d41210d",
+  "access_lists/3": "6b21e53a628413b46f5cc085344cb52338e9017f432d59833599ec6b791090b0",
+  "access_lists/4": "bef935f2beda0bc0b2a623aea4a7bc759c7b916c4bbd85b0f57c9f1e8c4c9b8e",
+  "access_lists/5": "75b0d3477e49298ac0101bf3298c688948e1346b8d3213f5e508137143c0c33e",
+  "access_lists/6": "a869ee39cf4ff0befe3438d447ab7dd1b2df7d889005f0ec9ef6d942c7b34142",
+  "access_lists/7": "8085491f01c76350b21ab2e70d6401ae6975513dc98d916329d362e481bf1194",
+  "access_lists/8": "8b8c814bc2e8b3969cecc66478706554f42053c9d76cced72603251723a9bfb8",
+  "access_lists/9": "fb1593da386fbec09f5cd9db0364fa22d162faa2656e1c56aa2408f396cae7b5",
+  "access_lists/10": "50cb9fd3a1faa6c165e05be19efaf0b5563b5c3259243a3e03ffe4d79da4c1d1",
+  "access_lists/11": "6ce6fc90b9cc8046c3f62f606cd5f790697f7f51c01fff8b649c1ec8d8cece05",
+  "access_lists/12": "38021572f3080e3d0aa9a1eb6ecd1690ddea1555896ea42f6f45ae9c6e08aa28",
+  "access_lists/13": "dd34456dde3b756865a13af65e7f562de76bf6c9a51d31add09c55c6abd76447",
+  "access_lists/14": "4188bf0431ffeb56d8ed60d1dbaad4c07362a118c3aeb2ae6fc9052d6524aa3d",
+  "access_lists/15": "d0b6f07552b23b2e4a5843390b7e34a75290a9e3cdd296e3b96185e66edae569",
+  "access_lists/16": "18a52fcb7bbf85787d9513a28eb247e84a56f4561dbd2bb91aa1fa97f5756c2e",
+  "access_lists/17": "fb084a946f26e6d5ad2a17e8bb7c76c70fe4e6a129d6130c18b69d24d4c2bc8f",
+  "bytecodes/0": "5b81de12c9d157ead21b85b1557fbff1ab6533d02016dc9c0a6d757d283d40d9",
+  "storage/0": "aeb215bcbcbad54f6444e6dd784deab1c475012979e8e6b151c0dcbcc5e1d5b2",
+  "accounts/0": "a51aa2a3486479300d4fb411f320e9f108ca51780e9d7c41fe23da59438a15af",
+  "accounts/1": "0b790c197b509bc4b78963f4b3dee1a9114018928c678382e4b5c09452e7e3bb",
+  "accounts/2": "77da2cc28040ee2f52072a2a7aa4e62295c958f5a02f2a1be206a96b994f5607"
+ },
+ "repetitions": 2,
+ "interleaved": true,
+ "columns_ns": [
+  "headers",
+  "bodies",
+  "access_lists",
+  "bytecodes",
+  "storage",
+  "accounts",
+  "receipts"
+ ],
+ "per_trial": {
+  "headers": {
+   "units": 1200,
+   "exchanges": 10,
+   "reply_bytes": 769140
+  },
+  "bodies": {
+   "units": 1200,
+   "exchanges": 10,
+   "reply_bytes": 181662
+  },
+  "access_lists": {
+   "units": 1130,
+   "exchanges": 36,
+   "reply_bytes": 463974
+  },
+  "bytecodes": {
+   "units": 42,
+   "exchanges": 2,
+   "reply_bytes": 8154
+  },
+  "storage": {
+   "units": 3628,
+   "exchanges": 2,
+   "reply_bytes": 211898
+  },
+  "accounts": {
+   "units": 96,
+   "exchanges": 6,
+   "reply_bytes": 13012
+  },
+  "receipts": {
+   "units": 1224,
+   "exchanges": 12,
+   "reply_bytes": 21376018
+  }
+ },
+ "builds": {
+  "native": {
+   "NATIVE": true,
+   "executables": {
+    "eth-cpp": "7eb38cc429fb7ee2a9fb3e5faa571b8e61f4dd9cd71773af5e117b7b1b020551",
+    "rlpx": "97e69d1d0f98e1c9e40e4d8cf1fdb9cb2bc387b89c3f186c30684dfc42451b03",
+    "snappeer": "6cfcb90e65835fa7ffdb57f500dc9fc97a14d0cce8024c5e1b3b91a368f2041c"
+   },
+   "trials": [
+    {
+     "session": 0,
+     "first": "cpp",
+     "start": "headers",
+     "cpp": [
+      13435647,
+      8001910,
+      21022811,
+      871752,
+      6930476,
+      3508415,
+      113016054
+     ],
+     "geth": [
+      13471986,
+      12394955,
+      22358935,
+      723521,
+      15868009,
+      7304025,
+      231222691
+     ]
+    },
+    {
+     "session": 0,
+     "first": "geth",
+     "start": "bodies",
+     "cpp": [
+      13333421,
+      7742260,
+      23897890,
+      932027,
+      9158045,
+      3282928,
+      117237831
+     ],
+     "geth": [
+      13336275,
+      10177865,
+      25600845,
+      1187837,
+      17380919,
+      7681863,
+      237549267
+     ]
+    },
+    {
+     "session": 0,
+     "first": "cpp",
+     "start": "access_lists",
+     "cpp": [
+      18981909,
+      11281017,
+      38899623,
+      1169036,
+      12766288,
+      4710148,
+      183883511
+     ],
+     "geth": [
+      18992815,
+      16025758,
+      35442986,
+      1231797,
+      21623802,
+      10809303,
+      275462866
+     ]
+    },
+    {
+     "session": 0,
+     "first": "geth",
+     "start": "bytecodes",
+     "cpp": [
+      16055005,
+      10089388,
+      28165844,
+      1162912,
+      11862840,
+      5147198,
+      161544409
+     ],
+     "geth": [
+      17125661,
+      12004265,
+      27746896,
+      1894782,
+      22177922,
+      10672708,
+      264538104
+     ]
+    },
+    {
+     "session": 0,
+     "first": "cpp",
+     "start": "storage",
+     "cpp": [
+      11372293,
+      6797055,
+      18321143,
+      766046,
+      7303748,
+      2921484,
+      107918985
+     ],
+     "geth": [
+      11625746,
+      8652940,
+      18684099,
+      764524,
+      17422813,
+      7912817,
+      146633112
+     ]
+    },
+    {
+     "session": 0,
+     "first": "geth",
+     "start": "accounts",
+     "cpp": [
+      12032555,
+      7311990,
+      19109489,
+      676593,
+      6885187,
+      4063119,
+      117970379
+     ],
+     "geth": [
+      11922102,
+      8766664,
+      17996797,
+      715329,
+      13997604,
+      7876634,
+      166225158
+     ]
+    },
+    {
+     "session": 0,
+     "first": "cpp",
+     "start": "receipts",
+     "cpp": [
+      11802476,
+      7322043,
+      18308028,
+      618603,
+      6724607,
+      2789952,
+      101959888
+     ],
+     "geth": [
+      12817429,
+      8819693,
+      18922058,
+      661407,
+      17167011,
+      5706378,
+      214585113
+     ]
+    },
+    {
+     "session": 0,
+     "first": "geth",
+     "start": "headers",
+     "cpp": [
+      11601661,
+      7252655,
+      18324563,
+      619599,
+      6669893,
+      2938017,
+      85548532
+     ],
+     "geth": [
+      12733774,
+      9243136,
+      19331873,
+      637451,
+      13925221,
+      6647003,
+      183769615
+     ]
+    },
+    {
+     "session": 0,
+     "first": "cpp",
+     "start": "bodies",
+     "cpp": [
+      10933035,
+      7435959,
+      18491540,
+      596184,
+      7031039,
+      2747829,
+      112425605
+     ],
+     "geth": [
+      11016704,
+      8294565,
+      17346779,
+      652646,
+      19953051,
+      5598645,
+      159603376
+     ]
+    },
+    {
+     "session": 0,
+     "first": "geth",
+     "start": "access_lists",
+     "cpp": [
+      11298648,
+      6124857,
+      17054677,
+      733970,
+      6475802,
+      2482510,
+      86727763
+     ],
+     "geth": [
+      11096401,
+      7961858,
+      18141031,
+      696741,
+      12859868,
+      5618334,
+      165790736
+     ]
+    },
+    {
+     "session": 0,
+     "first": "cpp",
+     "start": "bytecodes",
+     "cpp": [
+      10379774,
+      6433792,
+      16525685,
+      1156702,
+      6947108,
+      2502349,
+      106738556
+     ],
+     "geth": [
+      11647008,
+      8769700,
+      17590822,
+      829026,
+      15113510,
+      5626172,
+      143547469
+     ]
+    },
+    {
+     "session": 0,
+     "first": "geth",
+     "start": "storage",
+     "cpp": [
+      11201719,
+      6551188,
+      16530350,
+      521428,
+      6488237,
+      2408173,
+      107825857
+     ],
+     "geth": [
+      11622747,
+      8558934,
+      17071785,
+      602580,
+      13439779,
+      5434909,
+      155435413
+     ]
+    },
+    {
+     "session": 0,
+     "first": "cpp",
+     "start": "accounts",
+     "cpp": [
+      10760634,
+      6926820,
+      16154382,
+      593083,
+      6492670,
+      3024401,
+      97079852
+     ],
+     "geth": [
+      10770460,
+      8111094,
+      17836719,
+      602855,
+      16474925,
+      6056877,
+      135244558
+     ]
+    },
+    {
+     "session": 0,
+     "first": "geth",
+     "start": "receipts",
+     "cpp": [
+      10597016,
+      6080305,
+      17047556,
+      626351,
+      6617778,
+      2790062,
+      107988904
+     ],
+     "geth": [
+      10421624,
+      8012046,
+      16730708,
+      604478,
+      13583069,
+      6399065,
+      201393044
+     ]
+    },
+    {
+     "session": 1,
+     "first": "geth",
+     "start": "headers",
+     "cpp": [
+      11151729,
+      6618006,
+      17347740,
+      501173,
+      6499036,
+      2538561,
+      111208393
+     ],
+     "geth": [
+      12217243,
+      8527298,
+      18585809,
+      717802,
+      17408892,
+      6171997,
+      219488941
+     ]
+    },
+    {
+     "session": 1,
+     "first": "cpp",
+     "start": "bodies",
+     "cpp": [
+      11167126,
+      7058802,
+      16088384,
+      565726,
+      6421157,
+      2343681,
+      113284105
+     ],
+     "geth": [
+      11068293,
+      8733119,
+      17730743,
+      637929,
+      12986182,
+      5178430,
+      187112027
+     ]
+    },
+    {
+     "session": 1,
+     "first": "geth",
+     "start": "access_lists",
+     "cpp": [
+      11078707,
+      6734538,
+      18874843,
+      565280,
+      6592664,
+      3005287,
+      102962281
+     ],
+     "geth": [
+      11437490,
+      8704148,
+      20264469,
+      784590,
+      14098571,
+      6535228,
+      212310141
+     ]
+    },
+    {
+     "session": 1,
+     "first": "cpp",
+     "start": "bytecodes",
+     "cpp": [
+      10919514,
+      6117886,
+      16501300,
+      1128179,
+      6643270,
+      2725338,
+      102930938
+     ],
+     "geth": [
+      10657219,
+      7727806,
+      17379117,
+      1167931,
+      13418658,
+      5919190,
+      168971629
+     ]
+    },
+    {
+     "session": 1,
+     "first": "geth",
+     "start": "storage",
+     "cpp": [
+      10872767,
+      6151415,
+      16615105,
+      766026,
+      6575869,
+      2328921,
+      90101879
+     ],
+     "geth": [
+      11483815,
+      8592777,
+      19750291,
+      721183,
+      13848353,
+      5252994,
+      141211345
+     ]
+    },
+    {
+     "session": 1,
+     "first": "cpp",
+     "start": "accounts",
+     "cpp": [
+      11374902,
+      6337448,
+      18477511,
+      659072,
+      6554367,
+      3095890,
+      101416738
+     ],
+     "geth": [
+      10811906,
+      8027309,
+      18001250,
+      765701,
+      12855589,
+      5931709,
+      176916158
+     ]
+    },
+    {
+     "session": 1,
+     "first": "geth",
+     "start": "receipts",
+     "cpp": [
+      10485819,
+      6453457,
+      17812390,
+      640153,
+      6699139,
+      2725432,
+      100641199
+     ],
+     "geth": [
+      11437580,
+      8446088,
+      18262854,
+      835278,
+      15983132,
+      5764073,
+      200765085
+     ]
+    },
+    {
+     "session": 1,
+     "first": "cpp",
+     "start": "headers",
+     "cpp": [
+      11414326,
+      6677068,
+      16252392,
+      632997,
+      6364553,
+      2284783,
+      107325166
+     ],
+     "geth": [
+      11402344,
+      8375925,
+      17372813,
+      586843,
+      14236074,
+      5209493,
+      188845330
+     ]
+    },
+    {
+     "session": 1,
+     "first": "geth",
+     "start": "bodies",
+     "cpp": [
+      10993579,
+      7410433,
+      18960169,
+      621724,
+      6733744,
+      2697152,
+      97919064
+     ],
+     "geth": [
+      11241551,
+      9266475,
+      19775099,
+      664306,
+      17020840,
+      6453700,
+      194923889
+     ]
+    },
+    {
+     "session": 1,
+     "first": "cpp",
+     "start": "access_lists",
+     "cpp": [
+      10870747,
+      6171706,
+      18464725,
+      582610,
+      6546914,
+      2827780,
+      91647622
+     ],
+     "geth": [
+      11011572,
+      8459393,
+      19684011,
+      818948,
+      14419753,
+      5755592,
+      147969280
+     ]
+    },
+    {
+     "session": 1,
+     "first": "geth",
+     "start": "bytecodes",
+     "cpp": [
+      12615744,
+      7909361,
+      20447910,
+      1085785,
+      7786206,
+      4191963,
+      99031041
+     ],
+     "geth": [
+      12688770,
+      9496397,
+      20363776,
+      1355859,
+      16342319,
+      8836879,
+      250536047
+     ]
+    },
+    {
+     "session": 1,
+     "first": "cpp",
+     "start": "storage",
+     "cpp": [
+      11448809,
+      6861419,
+      19993655,
+      623683,
+      7301792,
+      3207011,
+      101415188
+     ],
+     "geth": [
+      12072301,
+      9008414,
+      19206179,
+      703022,
+      17070654,
+      7347768,
+      191580880
+     ]
+    },
+    {
+     "session": 1,
+     "first": "geth",
+     "start": "accounts",
+     "cpp": [
+      12664534,
+      8554614,
+      21169786,
+      820208,
+      6983077,
+      3543008,
+      100133315
+     ],
+     "geth": [
+      12392974,
+      9846262,
+      21369240,
+      821366,
+      13964285,
+      7937017,
+      198317748
+     ]
+    },
+    {
+     "session": 1,
+     "first": "cpp",
+     "start": "receipts",
+     "cpp": [
+      12039178,
+      7321792,
+      19872491,
+      657016,
+      6752418,
+      3131032,
+      93799200
+     ],
+     "geth": [
+      11498263,
+      8983365,
+      21218429,
+      814724,
+      15348904,
+      7095633,
+      212504265
+     ]
+    }
+   ],
+   "summary": {
+    "headers": {
+     "units_per_s": {
+      "cpp": 105863.50720092832,
+      "geth": 103804.70284170427
+     },
+     "MiB_per_s": {
+      "cpp": 64.7098683742857,
+      "geth": 63.451408659353596
+     },
+     "paired_quartiles": [
+      0.9910673573736073,
+      1.006720671349905,
+      1.054894301246608
+     ],
+     "cpp_wins": 19,
+     "by_first": {
+      "cpp": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.0018089069320344,
+       "cpp_wins": 9
+      },
+      "geth": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.0274704960430454,
+       "cpp_wins": 10
+      }
+     },
+     "second_starter_wins": 15
+    },
+    "bodies": {
+     "units_per_s": {
+      "cpp": 174065.30285103642,
+      "geth": 137636.6276291798
+     },
+     "MiB_per_s": {
+      "cpp": 25.13015353403487,
+      "geth": 19.870873330729854
+     },
+     "paired_quartiles": [
+      1.2213364453839697,
+      1.2737455573430756,
+      1.313327678126889
+     ],
+     "cpp_wins": 28,
+     "by_first": {
+      "cpp": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.264898321789558,
+       "cpp_wins": 14
+      },
+      "geth": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.2904817994873343,
+       "cpp_wins": 14
+      }
+     },
+     "second_starter_wins": 14
+    },
+    "access_lists": {
+     "units_per_s": {
+      "cpp": 61431.8169037144,
+      "geth": 60098.94848913146
+     },
+     "MiB_per_s": {
+      "cpp": 24.055182040125068,
+      "geth": 23.533263692852692
+     },
+     "paired_quartiles": [
+      0.993195503614255,
+      1.0480889980043395,
+      1.068031234914488
+     ],
+     "cpp_wins": 20,
+     "by_first": {
+      "cpp": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.0583763772806283,
+       "cpp_wins": 10
+      },
+      "geth": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.037867575948121,
+       "cpp_wins": 10
+      }
+     },
+     "second_starter_wins": 14
+    },
+    "bytecodes": {
+     "units_per_s": {
+      "cpp": 64767.34956488863,
+      "geth": 58143.55050891447
+     },
+     "MiB_per_s": {
+      "cpp": 11.991613668534914,
+      "geth": 10.765223522406274
+     },
+     "paired_quartiles": [
+      1.0005621712839807,
+      1.0688424095028202,
+      1.2422116211974603
+     ],
+     "cpp_wins": 21,
+     "by_first": {
+      "cpp": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.0614403674058146,
+       "cpp_wins": 10
+      },
+      "geth": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.1120621706918552,
+       "cpp_wins": 11
+      }
+     },
+     "second_starter_wins": 15
+    },
+    "storage": {
+     "units_per_s": {
+      "cpp": 540536.6071489413,
+      "geth": 238209.39787212902
+     },
+     "MiB_per_s": {
+      "cpp": 30.108198962281623,
+      "geth": 13.268400050920425
+     },
+     "paired_quartiles": [
+      2.0217758547558713,
+      2.122229585728612,
+      2.3497693797773014
+     ],
+     "cpp_wins": 28,
+     "by_first": {
+      "cpp": {
+       "pairs": 14,
+       "median_cpp_over_geth": 2.2549362905323322,
+       "cpp_wins": 14
+      },
+      "geth": {
+       "pairs": 14,
+       "median_cpp_over_geth": 2.079589844611328,
+       "cpp_wins": 14
+      }
+     },
+     "second_starter_wins": 14
+    },
+    "accounts": {
+     "units_per_s": {
+      "cpp": 33404.4525056811,
+      "geth": 15278.157323234198
+     },
+     "MiB_per_s": {
+      "cpp": 4.317946593005683,
+      "geth": 1.9748944351069468
+     },
+     "paired_quartiles": [
+      2.0797688340075893,
+      2.2442739560589064,
+      2.282851063021996
+     ],
+     "cpp_wins": 28,
+     "by_first": {
+      "cpp": {
+       "pairs": 14,
+       "median_cpp_over_geth": 2.1907194675523556,
+       "cpp_wins": 14
+      },
+      "geth": {
+       "pairs": 14,
+       "median_cpp_over_geth": 2.2562041266545974,
+       "cpp_wins": 14
+      }
+     },
+     "second_starter_wins": 14
+    },
+    "receipts": {
+     "units_per_s": {
+      "cpp": 11889.658477433564,
+      "geth": 6435.220604338752
+     },
+     "MiB_per_s": {
+      "cpp": 198.02264421396978,
+      "geth": 107.17880606831761
+     },
+     "paired_quartiles": [
+      1.5499379300052878,
+      1.8122522219915367,
+      2.0026990805700025
+     ],
+     "cpp_wins": 28,
+     "by_first": {
+      "cpp": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.6466539378253175,
+       "cpp_wins": 14
+      },
+      "geth": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.9771047863385507,
+       "cpp_wins": 14
+      }
+     },
+     "second_starter_wins": 14
+    },
+    "mixed": {
+     "units_per_s": {
+      "cpp": 516.8937972884507,
+      "geth": 310.1084911462896
+     },
+     "MiB_per_s": {
+      "cpp": 145.5073404293803,
+      "geth": 87.29658205993884
+     },
+     "paired_quartiles": [
+      1.4792225823030831,
+      1.6622012612444275,
+      1.802409436445592
+     ],
+     "cpp_wins": 28,
+     "by_first": {
+      "cpp": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.5419616502624982,
+       "cpp_wins": 14
+      },
+      "geth": {
+       "pairs": 14,
+       "median_cpp_over_geth": 1.7510505759599544,
+       "cpp_wins": 14
+      }
+     },
+     "second_starter_wins": 14
+    }
+   }
+  }
+ },
+ "pairs": {
+  "fixture_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+  "sha256": {
+   "before": "e9b020425a91e37bf6650dc0d22757a9a12d34066ee1ec438aed4a824d1e44ba",
+   "after": "7eb38cc429fb7ee2a9fb3e5faa571b8e61f4dd9cd71773af5e117b7b1b020551",
+   "helper": "97e69d1d0f98e1c9e40e4d8cf1fdb9cb2bc387b89c3f186c30684dfc42451b03"
+  },
+  "sessions": [
+   [
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4628819
+      },
+      "after": {
+       "bytecodes": 3725309
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3943307
+      },
+      "before": {
+       "bytecodes": 4153585
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4215463
+      },
+      "after": {
+       "bytecodes": 3228474
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3706728
+      },
+      "before": {
+       "bytecodes": 4525572
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4586520
+      },
+      "after": {
+       "bytecodes": 3780772
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3558360
+      },
+      "before": {
+       "bytecodes": 3877769
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4273124
+      },
+      "after": {
+       "bytecodes": 3346426
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3620457
+      },
+      "before": {
+       "bytecodes": 3676299
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4424960
+      },
+      "after": {
+       "bytecodes": 3264971
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 4182571
+      },
+      "before": {
+       "bytecodes": 4498791
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4009097
+      },
+      "after": {
+       "bytecodes": 3586815
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3607438
+      },
+      "before": {
+       "bytecodes": 4020871
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 5331742
+      },
+      "after": {
+       "bytecodes": 4151952
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3528681
+      },
+      "before": {
+       "bytecodes": 4179386
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    }
+   ],
+   [
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3266467
+      },
+      "before": {
+       "bytecodes": 3383436
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4116680
+      },
+      "after": {
+       "bytecodes": 3059337
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 4753178
+      },
+      "before": {
+       "bytecodes": 5541890
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4298998
+      },
+      "after": {
+       "bytecodes": 3326498
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3037573
+      },
+      "before": {
+       "bytecodes": 3488989
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4323989
+      },
+      "after": {
+       "bytecodes": 2835043
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3730033
+      },
+      "before": {
+       "bytecodes": 4322935
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 3687318
+      },
+      "after": {
+       "bytecodes": 3075228
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3118814
+      },
+      "before": {
+       "bytecodes": 3266679
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4532055
+      },
+      "after": {
+       "bytecodes": 3439453
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3561600
+      },
+      "before": {
+       "bytecodes": 4122812
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4249960
+      },
+      "after": {
+       "bytecodes": 3784852
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "after",
+      "before"
+     ],
+     "ns": {
+      "after": {
+       "bytecodes": 3431378
+      },
+      "before": {
+       "bytecodes": 3702076
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    },
+    {
+     "order": [
+      "before",
+      "after"
+     ],
+     "ns": {
+      "before": {
+       "bytecodes": 4471361
+      },
+      "after": {
+       "bytecodes": 3347129
+      }
+     },
+     "bytes": {
+      "bytecodes": 40770
+     }
+    }
+   ]
+  ],
+  "summary": {
+   "bytecodes": {
+    "quartiles": [
+     1.108395029073732,
+     1.1751691054484685,
+     1.2862021922134714
+    ],
+    "wins": 28
+   }
+  },
+  "interleaved": true
+ }
+}
