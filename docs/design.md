@@ -16,6 +16,8 @@ A standalone build has experimental [native frame execution](frames.md). The opt
 
 ## State and replay
 
+An ordinary writable node requests a SQLite WAL checkpoint after 4,096 pages or 16 MiB of page data, whichever comes first. This lets repeated index updates share a checkpoint. Every commit still uses `synchronous=FULL`. Allow space for WAL headers and transactions that cross the threshold. Less frequent checkpoints can increase shutdown and crash recovery time. Orbit and the [history importer](era1.md) retain their separate intervals.
+
 [world.cpp](../src/world.cpp) adapts account, code and storage reads to an immutable root plus a block-local write set. A failed storage lookup in a nonthrowing EVM callback is recorded and rethrown at the next transition boundary. Missing proof data never counts as a valid absence. The first missing object makes the replay unchecked.
 
 [trie.cpp](../src/trie.cpp) sorts edits by nibble path, partitions at modified branches and preserves opaque siblings. It checks the fixed encoding before indexing a full branch directly. Deletion can require an extra sibling to collapse a branch. A proof sufficient to read one key may therefore be insufficient to compute the next root. The persistent store rehashes objects loaded from disk. Witness stores index the supplied bytes by their computed Keccak hashes. A freshly generated witness includes the trie reads during final root calculation.

@@ -318,6 +318,20 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
         // updates across batches before checkpointing (512 MiB at 4 KiB per
         // page). Each batch still commits to the WAL with synchronous=FULL.
         sql("PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=131072;");
+    else if (write) {
+        // Coalesce writes to the same index pages across durable commits.
+        // Trigger by 4,096 pages or 16 MiB of page data on larger layouts.
+        // WAL headers and the commit crossing the threshold add to its size.
+        sqlite3_stmt *raw = nullptr;
+        check(sqlite3_prepare_v2(db, "PRAGMA page_size", -1, &raw, nullptr));
+        std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> statement(raw, sqlite3_finalize);
+        if (sqlite3_step(raw) != SQLITE_ROW)
+            throw Missing("database page size unavailable");
+        const int page = sqlite3_column_int(raw, 0);
+        if (page < 512 || page > 65536)
+            throw Missing("invalid database page size");
+        check(sqlite3_wal_autocheckpoint(db, std::min(4096, (16 << 20) / page)));
+    }
     if (chain.bogota && !orbit_test) {
         // Older Hegota testnets used a different pair of registration
         // contracts. An explicit schedule overrides genesis detection.

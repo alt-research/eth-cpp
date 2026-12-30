@@ -4,7 +4,9 @@
 Run 'cmake --build build --target geth-import-bench' followed by
 'python3 tools/geth_import_bench.py build/geth-import-bench'. Requires a clean
 pinned Geth checkout, Go and its module cache, and macOS or Linux. No network.
-Use a disk-backed --work-dir for meaningful storage timings.
+Use a disk-backed --work-dir for meaningful storage timings. To compare two
+C++ builds, supply --baseline PATH to the earlier geth-import-bench executable.
+That comparison uses the same pinned inputs and does not need Go.
 
 Each sample starts from a new genesis and times payload submission, one
 forkchoice per payload and shutdown. Every block is checked after reopening.
@@ -45,6 +47,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("helper", type=Path)
     parser.add_argument("--geth", type=Path, default=Path(".cache/refs/go-ethereum"))
+    parser.add_argument("--baseline", type=Path, help="compare with a second C++ helper")
     parser.add_argument("--work-dir", type=Path, default=Path.cwd())
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--pairs", type=int, default=5)
@@ -54,8 +57,13 @@ def main():
     pin = reference_pins()["ethereum/go-ethereum"]
     with tempfile.TemporaryDirectory(dir=args.work_dir.resolve()) as work:
         root = Path(work)
-        commands = {"cpp": args.helper.resolve(), "geth": root / "reference"}
-        build_geth(args.geth, pin, commands["geth"])
+        if args.baseline:
+            commands = {"baseline": args.baseline.resolve(), "cpp": args.helper.resolve()}
+            if commands["cpp"].samefile(commands["baseline"]):
+                parser.error("baseline and candidate must be different files")
+        else:
+            commands = {"cpp": args.helper.resolve(), "geth": root / "reference"}
+            build_geth(args.geth, pin, commands["geth"])
         genesis, payloads = root / "genesis.json", root / "newpayload.json"
         for file in (genesis, payloads):
             file.write_bytes(read_blob(args.geth, pin, f"{SOURCE}/{file.name}", text=False))

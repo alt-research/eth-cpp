@@ -562,6 +562,39 @@ head took 0.025 s in aggregate for Geth and 0.196 s for C++. The C++
 process used less CPU time in all seven pairs (median 0.434 s versus
 0.566 s). These results cover 612 transactions on a synthetic chain.
 
+### SQLite checkpoint frequency
+
+In [31 paired trials](checkpoint-benchmark.json) on macOS arm64, an
+ordinary writable node imported the same Geth chain with SQLite 3.54.0,
+4 KiB pages and three workers. The baseline was [09e2b52](https://github.com/jiayaoqijia/eth-cpp/commit/09e2b52411f7ce724a89665153696664f799c502).
+The second build changed the automatic checkpoint trigger from 1,000 to
+4,096 pages. Both kept full synchronous writes. The trials alternated the
+order and excluded one warmup pair in each series of 11 and 20.
+
+| Median elapsed time | 1,000 pages | 4,096 pages |
+| --- | ---: | ---: |
+| Submission | 435 ms | 415 ms |
+| Fork choice | 101 ms | 80 ms |
+| Close | 4.94 ms | 7.15 ms |
+| Total | 545 ms | 495 ms |
+
+The 4,096-page setting finished sooner in 24 of 31 pairs. The first
+11 were noisy, with wins in six. In a separate instrumented run,
+combined submission and fork choice latency per block fell from 1.57
+to 1.08 ms at p95 and rose from 6.49 to 6.73 ms at p99. Peak WAL size
+rose from 11.4 to 17.0 MB. After forced exit at block 418, median
+reopen time rose from 6.39 to 13.79 ms. All 11,705 rows matched.
+Orbit and history imports retain their own checkpoint settings.
+
+For a paired run, build the same helper in each checkout and put both
+temporary databases on the same disk. The helper verifies the saved
+chain after each import.
+
+```sh
+python3 tools/geth_import_bench.py build/geth-import-bench \
+  --baseline ../baseline/build/geth-import-bench --pairs 11 --jobs 3
+```
+
 ### Recovering senders during Engine import
 
 For Engine blocks with at least 48 transactions and at least three workers,
