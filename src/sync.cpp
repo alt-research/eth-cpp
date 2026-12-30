@@ -1,3 +1,4 @@
+#include "history.hpp"
 #include "import_cache.hpp"
 #include "peer.hpp"
 #include "snap_batch.hpp"
@@ -34,9 +35,11 @@ struct Download {
     std::shared_ptr<wire::Queries> active{};
     std::optional<unsigned> snap_bootstrap{};
     std::vector<std::string> header_misses{};
+    const Header *advertised = nullptr;
     // ETH range announcements can lag the actual head. Avoid addition
     // at an untrusted uint64 limit when checking this allowance.
     static constexpr uint64_t slack = 64;
+    static constexpr int64_t max_extension = 1024;
     std::unique_lock<std::mutex> guard() const {
         if (stop.stop_requested())
             throw Missing("sync stopped");
@@ -51,7 +54,7 @@ struct Download {
         return db.header(id);
     }
     std::unique_ptr<Peer> connect_peer(const std::string &url) const {
-        return std::make_unique<Peer>(binary, url, genesis, db.chain.id, nullptr, -1, View{}, forks,
+        return std::make_unique<Peer>(binary, url, genesis, db.chain.id, advertised, -1, View{}, forks,
                                       snap_bootstrap.value_or(2));
     }
     // BAL and code gaps can be provider-specific. Keep the range session and
@@ -170,7 +173,7 @@ struct Download {
         };
         while (!(found = lookup(id))) {
             if (ancestor && !path.empty() &&
-                (height <= ancestor->number || path.front().number - ancestor->number > 1024))
+                (height <= ancestor->number || path.front().number - ancestor->number > max_extension))
                 return {};
             require(height != 0, "chain does not connect to local genesis");
             if (fs::exists(file(id))) {
@@ -229,7 +232,7 @@ struct Download {
                 }
             });
         }
-        if (ancestor && (found->hash != ancestor->hash || path.size() > 1024))
+        if (ancestor && (found->hash != ancestor->hash || path.size() > size_t(max_extension)))
             return {};
         auto parent = *found;
         require(defer_validation || height < 0 || parent.number == height, "wrong anchor height");
@@ -499,6 +502,7 @@ struct Download {
         std::atomic_bool incomplete{};
         parallel_for(workers, unsigned(workers), [&](size_t t) {
             Download worker{db, genesis, cache, binary, {}, 0, {}, db_lock, stop, forks, sessions};
+            worker.advertised = advertised;
             for (auto i = first + t; i < peers.size(); i += workers)
                 worker.peers.push_back(peers[i]);
             if (!t && (current || active)) {
@@ -1111,8 +1115,13 @@ int sync_chain(int argc, char **argv) {
     Hash target{}, safe{}, finalized{};
     unsigned jobs = 1;
     size_t interval = 32, connections = 3;
+    std::set<std::string> options;
+    bool duplicate = false;
     for (int i = 2; i < argc; ++i) {
         std::string key = argv[i];
+        duplicate |= !options.insert(key).second;
+        if (key == "--mainnet")
+            continue;
         require(i + 1 < argc, "missing sync option value");
         std::string value = argv[++i];
         if (key == "--genesis")
@@ -1150,12 +1159,52 @@ int sync_chain(int argc, char **argv) {
     }
     require(!spec.empty() && !cache.empty() && !db_path.empty() && height >= 0 && target != Hash{} &&
                 binary.empty() == peers.empty(),
-            "usage: eth-cpp sync --genesis FILE --db DB --cache DIR --height N --hash HASH "
+            "usage: eth-cpp sync [--mainnet] --genesis FILE --db DB --cache DIR --height N --hash HASH "
             "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N] "
             "[--connections N] [--commit-interval N]");
+    const bool mainnet = options.contains("--mainnet");
+    if (mainnet) {
+        require(!duplicate, "duplicate mainnet sync option");
+        require(!options.contains("--safe") && !options.contains("--finalized"),
+                "mainnet archive sync does not set forkchoice labels");
+    }
     fs::create_directories(cache);
-    Database db(db_path);
-    auto genesis = db.start(Json::parse(read_file(spec)), true);
+    Database db(db_path, false, mainnet ? Database::Layout::History : Database::Layout::Default);
+    auto config = Json::parse(read_file(spec));
+    if (mainnet) {
+        // An archive can only be extended. Prove the whole bounded header path from
+        // the operator's hash back to the exact checked tip before importing anything.
+        const auto head = open_mainnet_sync(db, config);
+        require(height >= head.number && height - head.number <= Download::max_extension,
+                "mainnet target must be within 1024 blocks ahead of the archive head");
+        Download dl{db, db.header(db.canonical(0)), cache, binary, wire::peer_list(peers), 0, {}};
+        db.configuration(&dl.forks);
+        dl.advertised = &head;
+        std::vector<Header> path;
+        if (height == head.number) {
+            require(target == head.hash, "mainnet target disagrees with archive head");
+            path.push_back(head); // Recheck the existing block without dialing a peer.
+        } else {
+            path = dl.headers(height, target, false, &head);
+            require(path.size() == size_t(height - head.number) && path.back().hash == target &&
+                        path.front().parent_hash == head.hash,
+                    "mainnet target does not extend archive head");
+            dl.bodies(path, connections);
+        }
+        size_t next = 0;
+        auto read = [&](bytes &raw) {
+            if (next == path.size())
+                return false;
+            const auto id = path[next++].hash;
+            raw = height == head.number ? db.block(id).encode() : dl.read_block(id);
+            // The cache may have changed since the reverse walk.
+            auto fields = single_list(raw);
+            require(digest(take(fields).raw) == id, "cached block hash");
+            return true;
+        };
+        return import_mainnet_blocks(db, head, read, jobs, interval, jobs > 1);
+    }
+    auto genesis = db.start(config, true);
     require(genesis.hash == orbit_genesis, "orb-devnet-1 genesis allocation mismatch");
     Download dl{db, genesis, cache, binary, {}, 0, {}};
     dl.peers = wire::peer_list(peers);

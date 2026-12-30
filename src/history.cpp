@@ -146,6 +146,14 @@ Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
     db.historical_archive = true;
 }
 
+Header open_mainnet_sync(Database &db, const Json &spec) {
+    validate_config(spec.at("config"));
+    // A damaged archive missing its configuration must never be reinitialized.
+    if (db.tag("latest") != Hash{} || db.tag("config") != Hash{})
+        return checked_archive(db, spec);
+    return open_history(db, spec);
+}
+
 int import_history(int argc, char **argv) {
     std::string genesis, dir, path;
     unsigned jobs = 1;
@@ -204,6 +212,14 @@ int import_history(int argc, char **argv) {
     std::filesystem::create_directories(dir);
     Database db(dir + "/chain.sqlite", false, Database::Layout::History);
     auto head = open_history(db, spec);
+    const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
+    return import_mainnet_blocks(
+        db, head, [&](bytes &raw) { return read_block(in, raw); }, jobs, commit_interval.value_or(128),
+        overlap);
+}
+
+int import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
+                          unsigned jobs, size_t group_limit, bool overlap) {
     db.historical_archive = true;
     auto total = db.historical_difficulty(head);
     size_t imported = 0, existing = 0, uncles = 0, txs = 0;
@@ -213,14 +229,13 @@ int import_history(int argc, char **argv) {
     // The first read alone can consult the stored prefix. Subsequent reads
     // only consume the stream, using the preceding group's final header.
     const auto &chain = db.chain;
-    const auto group_limit = commit_interval.value_or(128);
     auto read_group = [&](Header parent, bool prefix, unsigned seal_jobs) {
         std::vector<Block> group;
         group.reserve(group_limit);
         const auto boundary = parent.number;
         size_t batch_size = 0;
         while (group.size() < group_limit && batch_size < 32 * 1024 * 1024) {
-            if (!read_block(in, raw)) {
+            if (!read_next(raw)) {
                 done = true;
                 break;
             }
@@ -250,12 +265,11 @@ int import_history(int argc, char **argv) {
         });
         return group;
     };
-    const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
     auto group = read_group(head, true, jobs);
     while (!group.empty()) {
         // Overlap at most one batch of PoW checks with the current batch's
         // execution and durable write. Only the caller accesses SQLite. The
-        // reader owns in/raw/previous/total/done until get() joins it.
+        // reader owns read_next/raw/previous/total/done until get() joins it.
         std::future<std::vector<Block>> next;
         auto exec_jobs = jobs;
         if (overlap && !done && group.back().h.rev < Revision::PARIS) {

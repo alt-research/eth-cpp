@@ -1,0 +1,74 @@
+# Extending a mainnet archive from ETH peers
+
+Use `sync --mainnet` to execute a bounded segment from an independently trusted
+height and block hash. It initializes an empty archive at the pinned mainnet
+genesis or extends the exact tip of an [unpruned history import](era1.md).
+The command never selects a branch by a peer's announced height or total
+difficulty. Choose a trusted canonical checkpoint. After the Merge, obtain
+it from the consensus layer, preferably at finality. The archive only grows
+forward and cannot unwind an incorrectly chosen checkpoint.
+
+## Run a bounded import
+
+Build the [RLPx transport](peers.md#full-execution) and use the same genesis
+JSON for every import. The example uses a new directory. For an existing
+archive, substitute its paths and check its tip with `history --status` first.
+Stop any writer or archive server using the database. Give `peers.txt` one
+TCP enode or ENR per line for providers retaining the requested headers and
+bodies. Historical availability varies, especially for proof-of-work blocks.
+
+```sh
+mkdir -p .cache/mainnet/db
+python3 tools/era1.py --genesis .cache/mainnet/genesis.json
+build/eth-cpp sync --mainnet --genesis .cache/mainnet/genesis.json \
+    --db .cache/mainnet/db/chain.sqlite --cache .cache/mainnet/blocks \
+    --transport build/eth-rlpx --peers peers.txt --jobs 3 \
+    --height 275 --hash 0x3b30a4cb7d9174cfa9bff840201c7c4f486edeff3774f0a5fcc0d124d934a4f5
+build/eth-cpp history --status --genesis .cache/mainnet/genesis.json --data .cache/mainnet/db
+```
+
+The example hash is from the [pinned Nethermind Era1 samples](https://github.com/NethermindEth/nethermind/tree/c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878/src/Nethermind/Nethermind.Era1.Test/testdata/mainnet).
+A target must equal the current tip or extend it by at most 1,024 blocks.
+For longer histories, use consecutive trusted anchors or first import
+[Era1 and ERE files](era1.md). A repeated tip is idempotent. The command
+rejects `--safe` and `--finalized`. It does not implement an ongoing Engine
+fork choice, beacon finality verification or a Snap pivot.
+
+## Verification and restart
+
+The [downloader](../src/sync.cpp) advertises the checked local tip and
+mainnet fork ID. It checks network ID, genesis and [EIP-2124](https://eips.ethereum.org/EIPS/eip-2124)
+compatibility. ETH/69 through 71 are available before Osaka, with ETH/72
+also available from Osaka. The client follows parent hashes back to the
+exact existing tip before importing any children. It downloads bodies by
+hash, then rechecks each cached header against that path. The same
+[history importer](../src/history.cpp) checks the fork schedule, difficulty,
+Ethash seals, ommer ancestry, terminal total difficulty and execution roots
+as applicable. A new database may contain genesis after a failed attempt.
+
+The output is one JSON history summary. Progress goes to standard error.
+`--commit-interval` selects 1–256 blocks per durable group, default 32.
+Large groups also stop after reaching 32 MiB of encoded input. A failed
+group rolls back. Earlier verified groups remain committed. Rerun with
+the same anchor to resume. The cache contains `0x<block-hash>.rlp` files
+and has an 8 MiB per-file read limit. Omit both `--transport` and `--peers`
+to replay entirely from that cache. If a file is damaged, remove it from
+the cache before retrying with peers. Never delete archive database rows.
+
+## Offline regression
+
+With the [pinned Geth and Nethermind checkouts](../references.lock) and
+the Go module cache populated, run from the repository root.
+
+```sh
+python3 tests/mainnet_peer.py build/eth-cpp
+```
+
+The test exports blocks 1–275 and starts a [Geth loopback peer](../tools/geth/mainnet_peer/main.go)
+with discovery and outbound dialing disabled. It covers ETH/69 and ETH/71,
+including a synthetic later BPO2 announcement, incompatible status fields,
+mismatched anchors, a bad ommer commitment and an invalid Ethash seal.
+It compares every archive key and value to file import after restart and
+cache-only replay. This early Frontier sample has 68 ommers and no user
+transactions. Public network availability and execution through the Merge
+and current head remain unverified.

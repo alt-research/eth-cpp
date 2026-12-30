@@ -1,0 +1,162 @@
+"""Import a pinned mainnet prefix over Geth RLPx, including failure and restart."""
+import argparse
+from contextlib import closing, contextmanager
+import json
+import os
+from pathlib import Path
+import select
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import era1
+
+LAST = 275
+GENESIS = "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3"
+
+
+def check(client, refs, work):
+    chain, genesis = work / "chain.rlp", work / "genesis.json"
+    geth = era1.checkout(refs, "ethereum/go-ethereum")
+    args = era1.parse_args(["--refs", str(refs), "--chain", str(chain), "--genesis", str(genesis),
+                            "--end", str(LAST)])
+    era1.export(args, era1.build(geth, work, timeout=180), timeout=60)
+    for name in ("rlpx", "mainnet_peer"):
+        sources = sorted(p for p in (ROOT / "tools/geth" / name).glob("*.go")
+                         if not p.name.endswith("_test.go"))
+        subprocess.run(["go", "build", "-mod=readonly", "-p", "3", "-o", work / name, *sources],
+                       cwd=geth, check=True, timeout=180)
+
+    @contextmanager
+    def peer(mode, head):
+        with subprocess.Popen([work / "mainnet_peer", "-head", str(head), "-mode", mode, chain],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                assert select.select([proc.stdout], [], [], 10)[0], "Geth test peer failed to start"
+                packet = json.loads(proc.stdout.readline())
+                assert "@127.0.0.1:" in packet["enode"] and packet["hashes"][0] == GENESIS
+                (work / "peers").write_text(packet["enode"] + "\n")
+                yield packet["hashes"]
+            finally:
+                proc.stdin.close()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    raise
+                assert proc.returncode == 0
+
+    def run(*argv, error=None):
+        result = subprocess.run([client, *argv, "--genesis", genesis], capture_output=True,
+                                text=True, timeout=40)
+        if error:
+            assert result.returncode and error in result.stderr, (error, result)
+            return
+        assert result.returncode == 0, result
+        return json.loads(result.stdout)
+
+    def rows(directory):
+        with closing(sqlite3.connect(directory / "chain.sqlite")) as db:
+            assert db.execute("pragma integrity_check").fetchone() == ("ok",)
+            return db.execute("select k,v from kv order by k").fetchall()
+
+    cache, data, baseline = work / "cache", work / "archive", work / "file"
+    data.mkdir()
+    reference = run("history", "--data", baseline, "--chain", chain, "--jobs", "2")
+    assert reference["number"] == LAST and reference["ommers"] > 0
+
+    def status():
+        return run("history", "--data", data, "--status")
+
+    def sync(n, target, *extra, error=None, online=False, interval=128):
+        network = ["--transport", work / "rlpx", "--peers", work / "peers"] if online else []
+        return run("sync", "--mainnet", "--db", data / "chain.sqlite", "--cache", cache,
+                   "--height", str(n), "--hash", target, "--commit-interval", str(interval),
+                   "--jobs", "2", *network, *extra, error=error)
+
+    assert sync(0, GENESIS)["alreadyPresent"] == 1
+    origin = rows(data)
+    sync(1025, GENESIS, error="within 1024")
+    sync(0, GENESIS, "--hash", GENESIS, error="duplicate mainnet")
+    sync(0, GENESIS, "--safe", "0x" + "00" * 32, error="forkchoice labels")
+    for mode, error in (("network", "incompatible peer chain"), ("genesis", "incompatible peer chain"),
+                        ("fork", "incompatible peer fork ID")):
+        with peer(mode, 0) as hashes:
+            sync(LAST, hashes[-1], error=error, online=True)
+    assert rows(data) == origin and not list(cache.iterdir())
+
+    # ETH/69, compatible future EIP-2124 ID, a different announced tip and
+    # two reverse header batches. Only the external target may be selected.
+    with peer("future", 0) as hashes:
+        assert hashes[-1] == reference["hash"]
+        sync(LAST - 1, hashes[-1], online=True, error="disconnected header")
+        assert rows(data) == origin and not list(cache.iterdir())
+        prefix = sync(193, hashes[193], online=True)
+    assert prefix["number"] == prefix["imported"] == 193 and prefix["hash"] == hashes[193]
+    assert status()["hash"] == hashes[193]
+    stored = rows(data)
+    sync(193, hashes[-1], error="disagrees with archive head")
+    sync(192, hashes[192], error="within 1024")
+    sync(LAST, hashes[-1], error="no remaining peers")
+
+    # ETH/71. Even a supplied hash agreeing with a bad peer cannot bypass
+    # the exact ancestor check, ommers commitment or proof-of-work seal.
+    for mode, error in (("parent", "does not extend archive head"), ("body", "ommers hash")):
+        with peer(mode, 193) as altered:
+            sync(LAST, altered[-1], online=True, error=error)
+        assert rows(data) == stored
+
+    with peer("seal", 193) as invalid:
+        sync(LAST, invalid[-1], online=True, error="Ethash seal")
+    assert rows(data) == stored
+
+    # The invalid seal left a complete cache. Only verified groups before
+    # the failing one may be published, even with asynchronous lookahead.
+    sync(LAST, invalid[-1], interval=32, error="Ethash seal")
+    assert status()["hash"] == hashes[257]
+    with peer("normal", 257) as correct:
+        assert correct == hashes
+        result = sync(LAST, hashes[-1], online=True)
+    assert result["imported"] == LAST - 257 and result["hash"] == reference["hash"]
+    assert sync(LAST, hashes[-1])["alreadyPresent"] == 1
+    assert rows(data) == rows(baseline)
+
+    # Reimport offline from the checked cache into a fresh archive.
+    data = work / "replayed"
+    data.mkdir()
+    cached = cache / (hashes[-1] + ".rlp")
+    good = cached.read_bytes()
+    cached.write_bytes((cache / (hashes[193] + ".rlp")).read_bytes())
+    sync(LAST, hashes[-1], error="wrong cached header")
+    assert rows(data) == origin
+    cached.write_bytes(good)
+    assert sync(LAST, hashes[-1]) == reference
+    assert rows(data) == rows(baseline)
+
+    # A damaged archive cannot silently restart at genesis or use unchecked TD.
+    for key, error in ((b"td" + hashes[-1].encode(), "missing historical difficulty"),
+                       (b"config", "uninitialized mainnet archive")):
+        with closing(sqlite3.connect(data / "chain.sqlite")) as db:
+            assert db.execute("DELETE FROM kv WHERE k=?", (key,)).rowcount == 1
+            db.commit()
+        damaged = rows(data)
+        sync(LAST, hashes[-1], error=error)
+        assert rows(data) == damaged
+    print(f"Mainnet ETH/69+71 matched file import for {LAST} blocks and {reference['ommers']} ommers",
+          reference["hash"], reference["totalDifficulty"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("client", type=Path)
+    parser.add_argument("--refs", type=Path, default=ROOT / ".cache/refs")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("checks require assertions")
+    os.environ.update(GOPROXY="off", GOWORK="off", GOMAXPROCS="3", GIT_ALLOW_PROTOCOL="",
+                      GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
+    with tempfile.TemporaryDirectory() as tmp:
+        check(args.client.resolve(), args.refs.resolve(), Path(tmp))
