@@ -51,6 +51,8 @@ struct FrameTrace {
 TransactionReceipt bogota_transition(const StateView &, const Header &, History &, const Transaction &,
                                      Interpreter &, TransactionProperties, bool lift_cap = false);
 bool frame_sphincs(View key, View message, View signature);
+// The historical devnet 0 claim and proof layouts are distinct from devnet 1.
+bool frame_sphincs_devnet0(View key_hash, View message, View proof);
 // Bind the sidecar commitments to the hashes in the authenticated payload.
 std::vector<Hash> check_frame_peer_payload(View raw, uint64_t chain);
 #ifdef ETHCPP_BOGOTA

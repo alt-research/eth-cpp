@@ -50,6 +50,29 @@ python3 tests/frame.py build-native/eth-cpp --rattle .cache/refs/eth-rattle
 ETHCPP_NATIVE_BOGOTA=1 python3 tests/bogota_tracing.py build-native/eth-cpp --rattle .cache/refs/eth-rattle
 ```
 
+### Historical signature compatibility
+
+The [signature tests](../tests/frame_sphincs.cpp) exercise the devnet 0
+verifier separately. The older proof carries a 36-byte public key and a
+5,646-byte signature. The claim commits to the key. Devnet 1 carries the
+40-byte public key in the claim and a 6,772-byte signature in the proof.
+The historical verifier has no transaction admission path. Full devnet 0
+execution also needs its own signing message, transaction ID, gas rules
+and frame instructions.
+
+Use the [archived execution-specs checkout](https://github.com/ethereum/execution-specs/tree/f3ca78c8393dc172aa26a4bce905dd209c48f240)
+as `$LEGACY`, and the two current checkouts from [references.lock](../references.lock).
+Both builds passed three positive and three negative cases from each
+revision, one signed example from eth-rattle per revision and checks
+that reject proofs from the other schedule.
+
+```sh
+vectors=tests/bogota/eip8141_frame_transactions/leansphincs_vectors.json
+cmake --build build-native --target frame-signatures -j4
+build-native/frame-signatures "$LEGACY/$vectors" \
+    ".cache/refs/execution-specs/$vectors" .cache/refs/eth-rattle
+```
+
 ### Orbit sync and payload tests
 
 The native server supports full peer sync, block execution, payload building and validation. The following commands use the [Orbit genesis, peer list and Go transport](orbit.md#run-the-client). Use a separate node directory for the experimental server.
