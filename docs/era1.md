@@ -422,12 +422,12 @@ full archive at 1,449,983 and 1,482,751. The final state traversal
 covered 193,763 accounts, 743,504 storage slots and 22,290 code
 references.
 
-The [next 25 ranges](mainnet-checkpoint-continuation.json) extended
-that replay through block 1,687,551. Each range passed an independent
+The [next 36 ranges](mainnet-checkpoint-continuation.json) extended
+that replay through block 1,777,663. Each range passed an independent
 reopen and block audit against the source RLP. From the macOS
-checkpoint the replay covered 244,992 blocks, 1,733,143 transactions
-and 19,585 ommers across 957 commits. At all eight shared batch
-endpoints through 1,679,359, the block hash, state root and total
+checkpoint the replay covered 335,104 blocks, 2,444,575 transactions
+and 28,006 ommers across 1,309 commits. At all 11 shared batch
+endpoints through 1,777,663, the block hash, state root and total
 difficulty matched the separate archive. The last full state traversal
 in these two reports was at 1,482,751.
 
