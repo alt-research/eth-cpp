@@ -1,0 +1,186 @@
+{
+  "dateUTC": "2026-12-30",
+  "source": "ba0aa2a9ed7c95fcf0fbce0e4e935660e52d88ef",
+  "platform": "Linux x86-64",
+  "pins": {
+    "ethereum/execution-apis": "074c220c6a19b89f5c75642c23a44e036c35a60c",
+    "ethereum/go-ethereum": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+    "besu-eth/besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+    "NethermindEth/nethermind": "c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878",
+    "status-im/nimbus-eth1": "3aff763823ae669b5f832daabe73abe4c985f773"
+  },
+  "fixtureHead": "0x52bccfc9c4d4874b1898c0fbd0ae3b598a0edc7b94d9b796857dbbe1093c32e0",
+  "sortedCaseNamesSHA256": "55c95c2bcd1b8a7d4b3830579114125d7c1c22d04491cbe14ca82efa1782f33a",
+  "testFilesSHA256": {
+    "api.tar": "73b202d3043febc2ed0b3eafde86d21b2d8719767c272b1288ada5bc294d2498",
+    "check": "24abc31d599f254f7b73f6461383df96e6b54083973968025578c2bc8c2b1e25",
+    "refs-openrpc.json": "eea1c4ace5dfdaaa7112a7ee6af825b80be0db17c7813d96db8f721df2cb577f",
+    "rlpx": "97e69d1d0f98e1c9e40e4d8cf1fdb9cb2bc387b89c3f186c30684dfc42451b03",
+    "bogota_tracing.py": "eecd403301551e2679f718546181374a291296a14bbdb2ede2fe62361bb6237a",
+    "frame.py": "56b09d6244a440a619749b7b55aeb4105a522b7f0fd86209dc07ba46be4504e2",
+    "wallet.py": "4634396c86708a6221bd9ee39331369d331703dc494b2699887561cffc50385f",
+    "core.cpp": "5216bc9a8e33ee1fc3d429e0d52ffa81bc0848f618711ace7dbdd735852344e0",
+    "engine.py": "485df3d78bfbfbcdae0fb842979ab0b22e27d5b98b25d78d428c34b4f560ae58",
+    "tracing.py": "68480e7b65517e2d09748d22080292e6f87d60598df0cbb2b54e41787f51b0a3",
+    "trace_vectors.cpp": "57e6a06d51a50f8b81a5ce28cd2989f99d8b8a2ebcf1f511bdad9bcb98aed344",
+    "body_ranges.py": "a7f93e40e8d46742570f51f1e22915fbccbe44f113a761907651dad227fbe8eb",
+    "history.py": "7c14c9050bd9bc8bd7cd153c86c72c17004187d28606aa194d0283a999a0d0c9"
+  },
+  "releaseCache": {
+    "hits": 211,
+    "misses": 162
+  },
+  "builds": {
+    "native": {
+      "NATIVE": true,
+      "BOGOTA": false,
+      "clientSHA256": "90f57de9007581e744b7ed8cf1f20818f5a037aa898183d2f741b04c44b7133c",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "1c86919e41a18e0de465125687b04a83ab588b51766ddda28c5e6e44cec91bee",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "343492cf3b7160545ec07d2840bd4cf9ea276143924d8e78c78b305612165272",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "e1b4ae9dfbc6e9e1c6ed6381d32976e00144ac9b709d0bec326d04a188ce74f8",
+        "witness": "0ffd7068096b38dae33af5af490e2b5e350281c9e67476f1a17dc22d2fd9c596",
+        "literal": "46e6938a2031092405e10a8e6846a86426980b83944d4db3e0a8f1a35e862e84",
+        "bound": "68b8517d9d9ba350b2f95b8831d486856dd50e4caf6c090c0d7a6e88866cd187",
+        "target": "4bf28149b6106aa0e0c3d5387d011b392e1f2dab431b598d5a3695133f8ec5af",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 45,
+          "failed": 36,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 58,
+          "failed": 23,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 69,
+          "failed": 12,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      },
+      "offlineRattleWitnessesPassed": 10,
+      "offlineRattleSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+      "elVectorsSHA256": "52217703be49d3b80bcce83fb6f33bdf7ec57da1fb79e8edc4bc78f208f24f38"
+    },
+    "levm": {
+      "NATIVE": true,
+      "BOGOTA": true,
+      "clientSHA256": "cf823bab2ee30e2ababba22735b0fcb243b662a2653034b987f5cc2ff228e6da",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "df801e765119aa6431655bf99cd5055f0537c0945a281b22afed003ead0ab4ba",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "343492cf3b7160545ec07d2840bd4cf9ea276143924d8e78c78b305612165272",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "c85a1a83077453b469c3f5fa21da4bf2c7e3e17d9b2c69c05a5aa3a8df822d37",
+        "witness": "d1e2365f7975d33614e9de21368e2eba05f47f5fb0aabca8f447cf1197a68179",
+        "literal": "46e6938a2031092405e10a8e6846a86426980b83944d4db3e0a8f1a35e862e84",
+        "bound": "68b8517d9d9ba350b2f95b8831d486856dd50e4caf6c090c0d7a6e88866cd187",
+        "target": "4bf28149b6106aa0e0c3d5387d011b392e1f2dab431b598d5a3695133f8ec5af",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 45,
+          "failed": 36,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 58,
+          "failed": 23,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 69,
+          "failed": 12,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      },
+      "offlineRattleWitnessesPassed": 10,
+      "offlineRattleSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+      "elVectorsSHA256": "efc4fe81ac2c3e8099caa40a41e922c3736e299a107833aa20369c2bb425541e"
+    }
+  },
+  "besuTargetMismatches": [
+    "06_update_forkchoice_invalid_payload_attributes.json .error.data missing",
+    "05_shanghai_prepare_payload_invalid_null_withdrawals.json .error.data missing",
+    "11_cancun_tx_count.json .result.maxSize got 4096 expected -1",
+    "00_get_genesis_block_info.json .error extra leading zero in quantity",
+    "08_prague_invalid_null_deposit_request_execute_payload.json .error.data missing",
+    "01_get_genesis_block_info.json .error extra leading zero in quantity",
+    "03_prague_send_raw_blob-v1.json .error.code got -32602 expected -32603 expected list",
+    "08_prague_getPayloadV5.json .error.data missing",
+    "10_osaka_getPayloadV4.json .error.data missing",
+    "15_osaka_getBlobsV1.json .error.data missing",
+    "25_osaka_forkchoiceUpdatedV4_with_attributes.json .error.data missing",
+    "26_osaka_getPayloadV6.json .error.data missing"
+  ],
+  "replayedWitnessesReportSHA256": "a19ca1eb6ffaae30f07387d8217d9ab2ff58570d1473d126e43d36a9f0a16c45"
+}
