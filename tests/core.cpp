@@ -2018,6 +2018,174 @@ void snapshot_staging_tests() {
         require(db.bytecode(hash) == value, "missing snapshot code or marker");
 }
 
+void snap_bytecode_tests() {
+    Database db(":memory:");
+    auto stage = [&](const Store &s) {
+        snap::stage_objects(s, [&](auto rows) { db.save_snapshot_objects(rows, s.code_writes); });
+    };
+    Store objects;
+    const bytes code(56, 0x60), ambiguous{0xc1, 1}, large(32769, 0x42);
+    const auto id = objects.save_code(code);
+    const auto trie = objects.save(ambiguous);
+    const auto big = objects.save_code(large);
+    stage(objects);
+    const auto a = rlp::encode(id), b = rlp::encode(trie), empty = rlp::encode(digest(bytes{}));
+    const auto ca = rlp::encode(code), cb = rlp::encode(ambiguous);
+    {
+        auto store = db.state();
+        Database::RpcReads reads(db, store, false);
+        require(store.get(trie) == ambiguous, "failed to warm trie entry");
+    }
+    for (int i = 0; i < 2; ++i) {
+        require(db.snap_bytecodes(empty + b + a + b + a + a, code.size()) ==
+                    rlp::encode(bytes{}) + ca + ca,
+                "wrong Snap bytecode marker, order or raw budget");
+        require(db.snap_bytecodes(rlp::encode(big), 0) == rlp::encode(large),
+                "oversize cache entry changed first code");
+    }
+    objects.save_code(ambiguous);
+    stage(objects);
+    for (int i = 0; i < 2; ++i)
+        require(db.snap_bytecodes(a + b + a, code.size()) == ca + cb, "missing Snap code marker");
+
+    // Address more codes than the table can hold, then revisit every hash.
+    Store batch;
+    bytes keys, expected;
+    for (uint64_t n = 0; n < 65; ++n) {
+        const bytes value{0x60, uint8_t(n)};
+        keys += rlp::encode(batch.save_code(value));
+        expected += rlp::encode(value);
+    }
+    stage(batch);
+    for (int i = 0; i < 2; ++i)
+        require(db.snap_bytecodes(keys, 1024) == expected, "Snap code cache collision");
+
+    Store damaged;
+    damaged.writes[id] = bytes{0x42};
+    auto reject = [&] {
+        try {
+            db.snap_bytecodes(a, 1024);
+            require(false, "Snap code cache hid a damaged row");
+        } catch (const Missing &) {
+        }
+    };
+    require(db.snap_bytecodes(a, 0) == ca, "failed to warm Snap code");
+    stage(damaged);
+    reject();
+    stage(objects);
+    require(db.snap_bytecodes(a, 0) == ca, "missing repaired Snap code");
+    struct Abort {};
+    const auto transient = rlp::encode(damaged.save_code(bytes{0x61}));
+    try {
+        db.import_group([&] {
+            Block block{};
+            block.h.number = 1;
+            block.h.hash = digest(block.h.encode());
+            db.save(block, {}, damaged);
+            reject();
+            require(db.snap_bytecodes(transient, 0) == rlp::encode(bytes{0x61}),
+                    "missing uncommitted code");
+            throw Abort{};
+        });
+    } catch (const Abort &) {
+    }
+    require(db.snap_bytecodes(transient + a, 0) == ca, "Snap code survived rollback");
+}
+
+void snap_marker_tests() {
+    // A storage branch was also used as code, but no live account needs that code.
+    Store objects;
+    Address addr{};
+    Json alloc;
+    alloc[hex_data(addr)] = {{"storage", {{"0x0", "0x1"}, {"0x1", "0x2"}}}};
+    const auto root = allocate(objects, alloc);
+    const auto storage = read_account(objects, root, addr)->storage;
+    const auto code = objects.get(storage);
+    require(objects.save_code(code) == storage && objects.code_writes.contains(storage),
+            "expected an ambiguous code object");
+    const auto key = rlp::encode(storage);
+    auto seed = [&](Database &db) {
+        Block block{};
+        auto &h = block.h;
+        h.tx_root = h.receipt_root = h.state_root = EMPTY_MPT_HASH;
+        h.hash = digest(h.encode());
+        db.save(block, {}, {});
+        h.parent_hash = h.hash;
+        h.number = 1;
+        h.timestamp = 12;
+        h.state_root = root;
+        h.hash = digest(h.encode());
+        db.save(block, {}, objects);
+        db.choose(h, h.hash, h.hash);
+    };
+    auto warm = [&](Database &db) {
+        for (int i = 0; i < 2; ++i)
+            require(db.snap_bytecodes(key, 0) == rlp::encode(code), "missing marked Snap code");
+    };
+    auto unmarked = [&](Database &db) {
+        require(db.state().get(storage) == code && !db.bytecode(storage) &&
+                    db.snap_bytecodes(key + key, 1024).empty(),
+                "unmarked storage branch served as code");
+    };
+    for (bool cooperative : {false, true}) {
+        Database db(":memory:");
+        seed(db);
+        warm(db);
+        std::function<void()> handoff;
+        if (cooperative)
+            handoff = [] {};
+        require(db.prune(1, handoff).at("removed") == "0x0", "pruned a live object");
+        unmarked(db);
+    }
+
+    // Model a read-only snapshot ending on an error. Capture just this test
+    // connection at open so the test can end the transaction deterministically.
+    auto path = (std::filesystem::temp_directory_path() / "eth-snap-XXXXXX").string();
+    const int fd = mkstemp(path.data());
+    require(fd >= 0, "temporary Snap store");
+    close(fd);
+    struct Remove {
+        const char *file;
+        ~Remove() { unlink(file); }
+    } cleanup{path.c_str()};
+    {
+        Database db(path);
+        seed(db);
+    }
+    sqlite3 *writer = nullptr;
+    const int rc = sqlite3_open(path.c_str(), &writer);
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> owner(writer, sqlite3_close);
+    require(rc == SQLITE_OK &&
+                sqlite3_exec(writer, "PRAGMA journal_mode=DELETE", nullptr, nullptr, nullptr) == SQLITE_OK,
+            "open Snap marker writer");
+    static thread_local sqlite3 *captured = nullptr;
+    auto reader = [&] {
+        auto capture = +[](sqlite3 *db, char **, const sqlite3_api_routines *) {
+            captured = db;
+            return SQLITE_OK;
+        };
+        const auto hook = reinterpret_cast<void (*)()>(capture);
+        require(sqlite3_auto_extension(hook) == SQLITE_OK, "capture Snap reader");
+        struct Cancel {
+            void (*hook)();
+            ~Cancel() { sqlite3_cancel_auto_extension(hook); }
+        } cancel{hook};
+        return std::make_unique<Database>(path, true);
+    }();
+    auto *handle = captured;
+    captured = nullptr;
+    require(handle && sqlite3_db_readonly(handle, "main") == 1, "expected read-only Snap store");
+    warm(*reader);
+    const auto changes = sqlite3_total_changes64(handle);
+    require(sqlite3_exec(handle, "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK,
+            "end read-only Snap snapshot");
+    const auto remove = "DELETE FROM kv WHERE length(k)=33 AND substr(k,1,1)=x'63'";
+    require(sqlite3_exec(writer, remove, nullptr, nullptr, nullptr) == SQLITE_OK &&
+                sqlite3_changes(writer) == 1 && sqlite3_total_changes64(handle) == changes,
+            "expected external marker deletion only");
+    unmarked(*reader);
+}
+
 void snap_batch_tests() {
     // Exercise the Snap packet layer with structurally valid BALs of
     // exact RLP lengths. The four-byte outer list prefix counts for a
@@ -2159,6 +2327,8 @@ int main() try {
     eth::block_state_tests();
     eth::parallel_trie_tests();
     eth::snapshot_staging_tests();
+    eth::snap_bytecode_tests();
+    eth::snap_marker_tests();
     eth::snap_batch_tests();
     eth::invalid_encodings();
     eth::hex_tests();

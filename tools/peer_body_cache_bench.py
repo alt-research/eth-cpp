@@ -124,11 +124,12 @@ def wire(args):
                 require(status.hex() == ref['status'], 'status mismatch')
                 sockets[name] = sock
             cache = {}
-            if args.snap:
+            if args.snap or args.snap_bytecodes:
                 state = json.loads(bench.g.read_blob(args.geth, ref['geth'],
                                                        bench.g.SOURCE + '/headstate.json', text=False))
                 queries = bench.state_workload(rpc, state, ref['state_root'])
-                plan = {key: queries[key] for key in ('storage', 'accounts')}
+                services = ('bytecodes',) if args.snap_bytecodes else ('storage', 'accounts')
+                plan = {key: queries[key] for key in services}
             expected = {k: ref['per_trial'][k]['reply_bytes'] * 10 // ref['repetitions'] for k in plan}
             bench.run_trial(sockets, plan, cache, -1, 1, first)
             for (name, i), body in cache.items():
@@ -172,8 +173,11 @@ if __name__ == '__main__':
     compare.add_argument('--pairs', type=int, default=14, help='even trial count per session')
     compare.add_argument('--interleave', action='store_true',
                          help='pair each request and reverse the first provider on every pass')
-    compare.add_argument('--snap', action='store_true',
+    service = compare.add_mutually_exclusive_group()
+    service.add_argument('--snap', action='store_true',
                          help='compare Snap storage and account ranges in place of block bodies and headers')
+    service.add_argument('--snap-bytecodes', action='store_true',
+                         help='compare Snap bytecodes against the pinned Geth output')
     args = parser.parse_args()
     if args.action == 'source':
         sys.stdout.write(source(args.base, args.linear, args.variant))

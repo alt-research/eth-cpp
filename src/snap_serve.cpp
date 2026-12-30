@@ -195,10 +195,22 @@ bytes nodes(Store &s, const Hash &root, View groups, uint64_t budget) {
     }
     return out;
 }
+} // namespace
 
 // Repeated hashes keep their positions, including after an intervening
-// miss. Cache only offsets into this reply, never pointers across appends.
-bytes bytecodes(Database &db, View hashes, uint64_t budget) {
+// miss. Within a reply, use offsets that survive output reallocations.
+bytes Database::snap_bytecodes(View hashes, uint64_t budget) {
+    // Only the exclusive writer sees every change in its connection counter.
+    // A read-only handle can lose its snapshot after an SQLite error.
+    const bool reuse = write && sqlite3_get_autocommit(db) && !fixture_base && !history_source;
+    if (reuse) {
+        // Pruning can remove just the 'c' marker of an otherwise live object.
+        const auto changes = sqlite3_total_changes64(db);
+        if (snap_changes != changes) {
+            snap_codes.reset();
+            snap_changes = changes;
+        }
+    }
     struct Entry {
         Hash hash;
         size_t offset = bytes::npos, encoded = 0, raw = 0;
@@ -209,23 +221,42 @@ bytes bytecodes(Database &db, View hashes, uint64_t budget) {
     for (size_t i = 0; i < max_lookups && !hashes.empty(); ++i) {
         Hash hash;
         require(rlp::decode(hashes, hash), "bad code hash");
+        const auto room = wire::max_message - 32 - out.size();
         auto &entry = recent[hash.bytes[31] % recent.size()];
         if (entry.offset != bytes::npos && entry.hash == hash) {
             if (!entry.encoded)
                 continue;
-            if (entry.encoded > wire::max_message - 32 - out.size())
+            if (entry.encoded > room)
                 break;
             out.append(out, entry.offset, entry.encoded);
         } else {
-            auto value = db.bytecode(hash);
             entry = {hash, out.size()};
-            if (!value)
-                continue;
-            if (value->size() > wire::max_message - 32 - out.size())
-                break;
-            out += rlp::encode(*value);
+            const auto index = std::hash<Hash>{}(hash) % snap_code_slots;
+            const auto *saved = reuse && snap_codes ? &(*snap_codes)[index] : nullptr;
+            if (saved && saved->raw && saved->id == hash) {
+                if (saved->encoded.size() > room)
+                    break;
+                out += saved->encoded;
+                entry.raw = saved->raw;
+            } else {
+                auto value = bytecode(hash);
+                if (!value)
+                    continue;
+                if (value->size() > room)
+                    break;
+                auto encoded = rlp::encode(*value);
+                if (encoded.size() > room)
+                    break;
+                out += encoded;
+                entry.raw = value->size();
+                // At most 2 MiB of retained wire buffers per serving DB.
+                if (reuse && entry.raw && encoded.capacity() <= (32u << 10)) {
+                    if (!snap_codes)
+                        snap_codes = std::make_unique<std::array<SnapCode, snap_code_slots>>();
+                    (*snap_codes)[index] = {hash, entry.raw, std::move(encoded)};
+                }
+            }
             entry.encoded = out.size() - entry.offset;
-            entry.raw = value->size();
         }
         // The soft budget counts code bytes, excluding RLP framing.
         used += entry.raw;
@@ -234,7 +265,6 @@ bytes bytecodes(Database &db, View hashes, uint64_t budget) {
     }
     return out;
 }
-} // namespace
 
 bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
     auto fields = single_list(data);
@@ -256,7 +286,7 @@ bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
         size_limit();
         if (code == 8)
             return list(rlp::encode(id) + serve_access_lists(hashes, budget));
-        return response(bytecodes(db, hashes, budget));
+        return response(db.snap_bytecodes(hashes, budget));
     }
     require(code == 0 || code == 2 || (code == 6 && version == 1), "unexpected snap message");
     Hash root, origin, limit;

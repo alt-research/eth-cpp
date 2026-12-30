@@ -83,6 +83,16 @@ class Database {
     Data rpc_nodes;
     size_t rpc_capacity = 0;
     sqlite3_int64 rpc_changes = -1;
+    // Only positive, marker-checked local code reads may enter this cache.
+    // The shared trie cache can also contain objects from a history overlay.
+    struct SnapCode {
+        Hash id;
+        size_t raw = 0;
+        bytes encoded;
+    };
+    static constexpr size_t snap_code_slots = 64;
+    std::unique_ptr<std::array<SnapCode, snap_code_slots>> snap_codes;
+    sqlite3_int64 snap_changes = -1;
     Json config;
     sqlite3 *db = nullptr;
     const Store *fixture_base = nullptr;
@@ -158,6 +168,8 @@ class Database {
     int64_t snapshot_replay_floor();
     int64_t replay_snapshot_batch(unsigned jobs, std::stop_token);
     std::optional<bytes> bytecode(const Hash &);
+    // GetByteCodes list payload, without its request ID or list wrapper.
+    bytes snap_bytecodes(View hashes, uint64_t budget);
     bool has(const Hash &id);
     std::optional<Header> find_header(const Hash &id);
     Header header(const Hash &id);
