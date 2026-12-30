@@ -2,7 +2,7 @@
 
 ## Cross-client results by workload
 
-* [Mainnet witness replay](#replay-with-equal-cpu-counts-at-94dccdf) finished
+* [Mainnet witness replay](#replay-with-equal-cpu-counts-at-fa2f34a) finished
   sooner in eth-c++ in all 24 timed pairs against Ethrex, eth-rattle and Geth.
   Both sides used one process per assigned CPU on a shared Linux VM.
 * [Persistent import](#combined-retest-at-fa2f34a) finished sooner in Geth
@@ -129,7 +129,7 @@ paired ratio was 1.271× with a wide middle half of 0.953–1.853×.
 
 The experiments below isolate changes to the C++ build on a shared
 Apple M3 Pro. They measure the effect of adopting ideas from Ethrex.
-The [direct comparison with Ethrex](#replay-with-equal-cpu-counts-at-94dccdf)
+The [direct comparison with Ethrex](#replay-with-equal-cpu-counts-at-fa2f34a)
 uses a different workload and revision.
 
 ### Recent headers
@@ -367,6 +367,32 @@ to 9.64 during the experiment. Use the within-pair comparisons, since
 absolute rates across pairs reflect different loads. These runs cover
 offline witness replay. Live sync and sustained import require separate
 measurements.
+
+### Replay with equal CPU counts at fa2f34a
+
+[fa2f34a](https://github.com/jiayaoqijia/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574)
+finished first in all 24 timed pairs. Every pass matched on height, hash
+and gas for mainnet blocks 26,687,151–26,687,265. Each client replayed
+115 witnesses covering 3,345,712,583 gas per pass. The [raw results](replay-fa2f34a.json)
+include individual elapsed times, executable hashes and output digests.
+
+| CPUs per side | Reference | eth-c++ Mgas/s | Reference Mgas/s | Rate ratio | Median paired ratio | C++ wins |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Ethrex | 178.79 | 126.31 | 1.415× | 1.423× | 4/4 |
+| 1 | eth-rattle | 175.03 | 136.77 | 1.280× | 1.305× | 4/4 |
+| 1 | Geth | 171.39 | 57.83 | 2.963× | 3.008× | 4/4 |
+| 4 | Ethrex | 694.51 | 476.45 | 1.458× | 1.468× | 4/4 |
+| 4 | eth-rattle | 690.31 | 528.16 | 1.307× | 1.327× | 4/4 |
+| 4 | Geth | 704.60 | 198.05 | 3.558× | 3.558× | 4/4 |
+
+The rates use median elapsed time. The paired ratios use the median of
+reference time divided by C++ time within the same round. We repeated
+the [94dccdf procedure](#replay-with-equal-cpu-counts-at-94dccdf) on the
+same shared GCP VM with the same reference binaries, CPU assignments
+and input files. The one-minute load average ranged from 21.54 to 42.18.
+The four-CPU runs split independent witnesses among four processes per
+client. They measure parallel replay throughput. Neither phase includes
+peer download, state reconstruction from genesis or durable writes.
 
 ### Replay with equal CPU counts at 94dccdf
 
