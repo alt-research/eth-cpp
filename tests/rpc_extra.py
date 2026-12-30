@@ -1588,6 +1588,23 @@ def websocket(address, expected=101, authority=None, extra="", close_reason=None
                 assert reader.read(4) == bytes([0x88, 2, 3, 232])
 
 
+def read_arity(public):
+    # execution-apis eth/client.yaml and eth/capabilities.yaml, EIP-1474 web3.
+    methods = ("web3_clientVersion", "net_version", "net_listening", "net_peerCount",
+               "eth_chainId", "eth_syncing", "eth_blockNumber", "eth_capabilities")
+    for method in methods:
+        request = dict(jsonrpc="2.0", method=method)
+        replies = public([dict(request, id=0), dict(request, id=1, params=[]),
+                          dict(request, id=2, params=[None]), dict(request, id=3, params=["latest"])])
+        assert len(replies) == 4
+        by_id = {reply["id"]: reply for reply in replies}
+        assert by_id[0]["result"] == by_id[1]["result"], method
+        for i in (2, 3):
+            reply = by_id[i]
+            assert "error" in reply and "result" not in reply, (method, reply)
+            assert reply["error"]["code"] == -32602, (method, reply)
+
+
 def rpc_notifications(directory):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
@@ -1606,6 +1623,8 @@ def rpc_notifications(directory):
             result = json.loads(data)
             assert result is not None
             return result
+
+        read_arity(public)
 
         # Besu JsonRpcHttpServiceTest.notification, nullId and batchRequestWithNotifications.
         assert public(notice) is None

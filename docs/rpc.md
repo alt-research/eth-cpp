@@ -16,6 +16,14 @@ inbound connections at the canonical head, `0x47` (71) before Osaka and
 and on the read-only archive listener. Individual sessions can negotiate
 a lower version.
 
+The [client and network queries](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/client.yaml)
+`eth_chainId`, `eth_syncing`, `eth_blockNumber`, `net_version`, `net_listening`
+and `net_peerCount` take no arguments. The same applies to
+[`eth_capabilities`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/capabilities.yaml)
+and [`web3_clientVersion`](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-1474.md#L131-L139).
+Omit `params` or send `[]`. Extra positional arguments, including a single
+`null` in the array, return `-32602`.
+
 ## JSON-RPC notifications and batches
 
 The HTTP and WebSocket listeners follow [JSON-RPC 2.0 notification rules](https://www.jsonrpc.org/specification#notification).

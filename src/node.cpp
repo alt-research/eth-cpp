@@ -1352,8 +1352,10 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             }
         throw RpcError(-38001, "Unknown payload");
     }
-    if (method == "web3_clientVersion")
+    if (method == "web3_clientVersion") {
+        require(params.empty(), "no parameters expected");
         return "eth-c++/" ETHCPP_VERSION;
+    }
     if (method == "web3_sha3") {
         require(params.size() == 1 && params[0].is_string() && str(params[0]).starts_with("0x"),
                 "expected 0x-prefixed data");
@@ -1380,6 +1382,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         return db.prune(retain_states);
     }
     if (method == "eth_capabilities") {
+        require(params.empty(), "no parameters expected");
         auto head = db.header(db.tag("latest"));
         Json out = {{"head", {{"hash", hex_data(head.hash)}, {"number", qty(head.number)}}}};
         for (auto key : {"state", "tx", "logs", "receipts", "blocks", "stateproofs"}) {
@@ -1395,16 +1398,22 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         }
         return out;
     }
-    if (method == "eth_chainId")
+    if (method == "eth_chainId") {
+        require(params.empty(), "no parameters expected");
         return qty(db.chain.id);
+    }
     if (method == "eth_protocolVersion") {
         require(params.empty(), "no parameters expected");
         return qty(PeerForks::server_version(db.header(db.tag("latest")).rev));
     }
-    if (method == "net_peerCount")
+    if (method == "net_peerCount") {
+        require(params.empty(), "no parameters expected");
         return qty(connected);
-    if (method == "net_listening")
+    }
+    if (method == "net_listening") {
+        require(params.empty(), "no parameters expected");
         return !enode.empty();
+    }
     if (method == "admin_addPeer") {
         require(params.is_array() && params.size() == 1 && params[0].is_string(),
                 "expected peer enode");
@@ -1422,9 +1431,12 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             info["enr"] = enr;
         return info;
     }
-    if (method == "net_version")
+    if (method == "net_version") {
+        require(params.empty(), "no parameters expected");
         return std::to_string(db.chain.id);
+    }
     if (method == "eth_syncing") {
+        require(params.empty(), "no parameters expected");
         if (wanted.is_null())
             return false;
         // FCU supplies only a hash. Until we have the headers there is no
@@ -1433,8 +1445,10 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
                     {"currentBlock", qty(sync_current)},
                     {"highestBlock", sync_height ? Json(qty(*sync_height)) : Json(nullptr)}};
     }
-    if (method == "eth_blockNumber")
+    if (method == "eth_blockNumber") {
+        require(params.empty(), "no parameters expected");
         return qty(db.header(db.tag("latest")).number);
+    }
     if (method == "debug_getRawTransaction") {
         require(params.size() == 1, "need a transaction hash");
         return transaction(rpc_hash(params[0]), Lookup::Raw);
