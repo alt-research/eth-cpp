@@ -2197,5 +2197,55 @@
         "38_eth_sendRawTransaction_transferEther"
       ]
     }
+  },
+  "linuxEngineSyncRetest": {
+    "source": "0238a45db5ede051d1581a26a9f5c038e4ed3692",
+    "platform": "Linux x86-64",
+    "driver": "fixtures --engine-sync",
+    "overlapsExecutionSpecs": true,
+    "backends": {
+      "levm": {
+        "linuxBinarySHA256": "3429cc15c1e7a8c4fbd972ada71e299bedb198635d6e105278d912c92a64f2f2",
+        "results": {
+          "tests@v21.0.3": {
+            "graphs": 83694,
+            "rpcOnlyGraphs": 3532,
+            "validTargets": 72550,
+            "invalidTargets": 7584,
+            "unavailableTargets": 60
+          },
+          "tests-hegota-devnet@v1.0.0": {
+            "graphs": 132679,
+            "rpcOnlyGraphs": 6434,
+            "validTargets": 114691,
+            "invalidTargets": 11505,
+            "unavailableTargets": 91
+          }
+        },
+        "failedGraphs": 0,
+        "skippedGraphs": 0
+      },
+      "native": {
+        "linuxBinarySHA256": "3611bb3a022401dcd9a713da268b9bb3530286923dd098bdc0457df8ad7132c1",
+        "results": {
+          "tests@v21.0.3": {
+            "graphs": 83694,
+            "rpcOnlyGraphs": 3532,
+            "validTargets": 72550,
+            "invalidTargets": 7584,
+            "unavailableTargets": 60
+          },
+          "tests-hegota-devnet@v1.0.0": {
+            "graphs": 132679,
+            "rpcOnlyGraphs": 6434,
+            "validTargets": 114691,
+            "invalidTargets": 11505,
+            "unavailableTargets": 91
+          }
+        },
+        "failedGraphs": 0,
+        "skippedGraphs": 0
+      }
+    }
   }
 }

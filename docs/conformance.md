@@ -62,6 +62,10 @@ requires the corresponding declared exception, an unchanged canonical
 head and another pair of `SYNCING` responses. These cases supply no
 evidence of a final sync verdict. The runner checks each count.
 
+Linux sync retest at [0238a45](https://github.com/jiayaoqijia/eth-cpp/commit/0238a45db5ede051d1581a26a9f5c038e4ed3692)
+confirmed every count on both builds. The [results file](conformance.json)
+records the binary hashes and counts in `linuxEngineSyncRetest`.
+
 The [separate ETH loopback check](wirex.md) exercises real RLPx
 connections on 160 selected paths per build. It includes every
 multi-target graph in both releases. The two Engine verdicts and
