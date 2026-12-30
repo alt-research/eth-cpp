@@ -226,6 +226,16 @@ recorded checkpoint at **2,416,639** brings the totals to 11,212,857
 transactions and 198,113 ommers. These are pre-Merge mainnet blocks.
 See `mainnetHistoryContinuation` for the client digest and each batch result.
 
+The [upgraded Linux client](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
+reopened block 2,416,639 and audited the preceding batch before continuing.
+The driver compared the reconstructed canonical block stream with the
+RLP exported from the verified Era1 files. The results matched the prior
+parent hash, height, tip hash, state root and total difficulty.
+The audit covered 8,192 blocks starting at 2,408,448, including
+59,801 transactions and 9,379 proof-of-work seals. The first
+8,192 blocks overlap the prior batch and count only once in the totals.
+See `mainnetHistoryAuditedContinuation` in the [results](conformance.json).
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
