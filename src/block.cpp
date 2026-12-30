@@ -282,8 +282,20 @@ std::vector<Requests> PayloadReader::execution_requests(const Json &items) const
     }
     return requests;
 }
-static Header common(const Json &j, const Chain &c, bool engine, bool rpc = false) {
-    const PayloadReader read{rpc};
+// These wire quantities are wider than the execution backend. Decode them
+// last and check all four encodings before reporting any range failure.
+static void read_header_limits(Header &h, const Json &j, bool engine, const PayloadReader &read) {
+    const auto number = read.number(j.at(engine ? "blockNumber" : "number"));
+    const auto gas_limit = read.number(j.at("gasLimit"));
+    const auto gas_used = read.number(j.at("gasUsed"));
+    if (h.rev >= R::LONDON)
+        h.base_fee = read.number(j.at("baseFeePerGas"), true);
+    h.number = narrow(number);
+    h.gas_limit = narrow(gas_limit);
+    h.gas_used = narrow(gas_used);
+}
+static Header common(const Json &j, const Chain &c, bool engine, const PayloadReader &read) {
+    const bool rpc = read.rpc;
     Header h;
     h.parent_hash = read.field<Hash>(j.at("parentHash"));
     h.coinbase = read.field<Address>(
@@ -292,15 +304,10 @@ static Header common(const Json &j, const Chain &c, bool engine, bool rpc = fals
     h.receipt_root =
         read.field<Hash>(j.at(!rpc && j.contains("receiptTrie") ? "receiptTrie" : "receiptsRoot"));
     h.bloom = read.field<BloomFilter>(j.at(!rpc && j.contains("bloom") ? "bloom" : "logsBloom"));
-    h.number = narrow(read.number(j.at(engine ? "blockNumber" : "number")));
-    h.gas_limit = narrow(read.number(j.at("gasLimit")));
-    h.gas_used = narrow(read.number(j.at("gasUsed")));
     h.timestamp = std::bit_cast<int64_t>(read.number(j.at("timestamp")));
     h.extra_data = read.data(j.at("extraData"));
     h.prev_randao = read.field<Bytes32>(j.at(engine ? "prevRandao" : "mixHash"));
     h.rev = c.at(h.timestamp).rev;
-    if (h.rev >= R::LONDON)
-        h.base_fee = read.number(j.at("baseFeePerGas"), true);
     h.chain_id = c.id;
     if (h.rev >= R::CANCUN) {
         h.blob_gas_used = read.number(j.at("blobGasUsed"));
@@ -313,7 +320,9 @@ static Header common(const Json &j, const Chain &c, bool engine, bool rpc = fals
 Header Header::from_json(const Json &j, const Chain &c) {
     if (j.is_string())
         return decode(data_of(j), c);
-    auto h = common(j, c, false);
+    const PayloadReader read{false};
+    auto h = common(j, c, false, read);
+    read_header_limits(h, j, false, read);
     h.ommers_hash = field<Hash>(j.at(j.contains("uncleHash") ? "uncleHash" : "sha3Uncles"));
     h.tx_root =
         field<Hash>(j.at(j.contains("transactionsTrie") ? "transactionsTrie" : "transactionsRoot"));
@@ -495,7 +504,7 @@ static Block decode_payload(const Json &params, const Chain &c, unsigned version
     Block b;
     auto &h = b.h;
     const auto expected_hash = read.field<Hash>(j.at("blockHash"));
-    h = common(j, c, true, rpc);
+    h = common(j, c, true, read);
     unsigned want = h.rev >= R::AMSTERDAM  ? 5
                     : h.rev >= R::PRAGUE   ? 4
                     : h.rev >= R::CANCUN   ? 3
@@ -533,6 +542,9 @@ static Block decode_payload(const Json &params, const Chain &c, unsigned version
         h.requests = calculate_requests_hash(read.execution_requests(params.at(3)));
     if (want >= 5)
         h.bal = digest(read.data(j.at("blockAccessList")));
+    // A malformed argument is an RPC error even if another field would
+    // make the block invalid (Cancun newPayloadV3, step 1).
+    read_header_limits(h, j, true, read);
     require(std::none_of(b.txs.begin(), b.txs.end(), [](auto &tx) { return tx.empty(); }), "empty tx");
     h.tx_root = ordered_root(b.txs);
     const auto header = h.encode();

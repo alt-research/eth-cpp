@@ -1023,6 +1023,21 @@ def check_payload_envelope(directory):
         rpc(method, block, [], ZERO, ["0x0102", "0x0103"], error=-32602)
         rpc("engine_newPayloadV4", block, *rest, error=-32602)
 
+        # A quantity may fit the wire format but exceed the execution
+        # backend's range. Malformed parameters still take precedence.
+        for key, large in (("blockNumber", 2**63), ("gasLimit", 2**63),
+                           ("gasUsed", 2**63), ("baseFeePerGas", 2**255)):
+            wide = dict(block, **{key: hex(large)})
+            bad = rpc(method, wide, *rest)
+            assert bad["status"] == "INVALID" and bad["latestValidHash"] is None, bad
+            for name in (method, "engine_newPayloadWithWitnessV5", "engine_executeStatelessPayloadV5"):
+                tail = ["0xc0"] if name == "engine_executeStatelessPayloadV5" else []
+                rpc(name, dict(wide, blockAccessList="0x1"), *rest, *tail, error=-32602)
+                rpc(name, wide, [], ZERO, ["0x00"], *tail, error=-32602)
+                rpc(name, wide, [ZERO[2:]], ZERO, [], *tail, error=-32602)
+        rpc(method, dict(block, blockNumber=hex(2**63), gasUsed="0x00"), *rest, error=-32602)
+        assert rpc("debug_getBadBlocks") == []
+
         # Correctly encoded bytes can still describe an invalid transaction,
         # access list, commitment or block. None may poison the valid submission.
         for changes in (dict(blockHash=ZERO), dict(transactions=["0xff"]),

@@ -75,6 +75,13 @@ cover all three limits, including a fee change between parent and child.
 
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
+On the active fork, the Engine also checks wire encodings before narrowing
+block numbers, gas quantities and base fees to the execution backend's
+limits. For example, a V5 request with a gas limit of `2^63` and a
+one-byte [execution request](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/prague.md#engine_newpayloadv4)
+returns `-32602`. With otherwise valid parameters that gas limit alone
+returns `INVALID` with a null `latestValidHash`.
+
 When execution rejects a payload, [Paris](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#payload-validation)
 uses a zero `latestValidHash` if the last valid ancestor is a proof-of-work
 block. The client returns that same value for the rejected block, its
