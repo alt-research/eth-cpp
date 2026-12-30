@@ -70,4 +70,9 @@ nine missing heights. The peer received 565 distinct ETH and 60 distinct
 Snap BALs, and persisted 556. Three more runs with identical flags and
 binary persisted all 565 each time.
 
+The default unpaced test also reproduced the gap on the LEVM build.
+Geth received 565 distinct ETH and 60 distinct Snap BALs, then stored
+556, again missing heights 421 through 429. The same binary passed
+three consecutive reruns with all 565 stored.
+
 The diagnostic queues the ETH request containing the selected block hash for 50 ms. Bodies, receipts and Snap messages proceed normally. In a local run Geth received 513 exact ETH BALs and all 60 Snap BALs but omitted heights 421 through 536 from its database. The unpaced run stored all 565 BALs. The missing range depends on scheduling. The diagnostic keeps the same checks and never repairs stored results.
