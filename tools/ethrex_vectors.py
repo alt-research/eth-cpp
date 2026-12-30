@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Execute the pinned Ethrex guest vectors and Hoodi RPC prover cache offline."""
 import argparse
+from collections import Counter
 from copy import deepcopy
 from itertools import permutations
 import json
@@ -14,6 +15,7 @@ from client_vectors import OPS, testcases
 from upstream_vectors import read_blob, reference_pins
 
 GUEST = "crates/guest-program-v2/crates"
+AMPLE = 1 << 62
 STATE_FILES = {"executed.json": 36, "state-tests.json": 2, "post-states.json": 2}
 # Independent assertion in test/tests/l2/storage/prover_input_compat_tests.rs.
 HOODI_HASH = "0xac77c202b2b33da757f785a4c240333c7d148bc2558f19c483e42fe3ca1ce6db"
@@ -38,6 +40,115 @@ def opcode_cases(doc):
         pushes = "".join("7f" + word.zfill(64) for word in reversed(operands))
         yield dict(id=f"{index}:{op}", fork="osaka", address=0,
                    input=pushes + f"{OPCODES[op]:02x}60005260206000f3", output=result.zfill(64))
+
+
+def precompile_cases(text):
+    """Run evm/tests/precompiles.rs allowances at the client's EVMC frame boundary."""
+    addresses = set(range(1, 18)) | {0x100}
+    fixed_lengths = {10: 192, 11: 256, 13: 512, 16: 64, 17: 128}
+    exceptions = {"ExceptionalHalt": {5}, "OutOfGasError": {6, 7, 8}, "KZGProofError": {10},
+                  "InvalidParameter": {9, *range(11, 18)}}
+    labels, successes, failures = set(), Counter(), Counter()
+    probes = {"ample": [], "exact": [], "short": []}
+
+    def byte_string(value):
+        # primitives/src/hex.rs permits an empty string and an optional prefix.
+        digits = value.removeprefix("0x")
+        require(len(digits) % 2 == 0 and re.fullmatch(r"[0-9a-fA-F]*", digits),
+                f"{label}: invalid byte string")
+        return digits
+
+    for index, line in enumerate(text.splitlines(), 1):
+        fields = line.split("\t")
+        require(len(fields) == 5, f"precompiles.tsv:{index}: expected five columns")
+        label, address, payload, charged, expected = fields
+        require(label and label not in labels, f"empty or repeated label at line {index}")
+        labels.add(label)
+        require(re.fullmatch(r"[0-9a-fA-F]+", address) and re.fullmatch(r"[0-9]+", charged),
+                f"{label}: invalid precompile address or charge")
+        target, cost, payload = int(address, 16), int(charged), byte_string(payload)
+        require(target in addresses and cost <= AMPLE, f"{label}: address or charge out of range")
+        if expected.startswith("!"):
+            kind = expected[1:]
+            require(target in exceptions.get(kind, ()), f"{label}: unexpected exception {kind}")
+            failures[kind, cost > 0] += 1
+            output = None
+        else:
+            output = byte_string(expected)
+            successes[target] += 1
+
+        # A malformed input can fail before any debit. A full-length
+        # BLAKE2F with zero rounds really does execute at zero gas.
+        blake = target == 9 and len(payload) == 2 * 213
+        if target in fixed_lengths:
+            # Ethrex checks these sizes before charging. evmone's fixed
+            # admission price alone cannot distinguish that zero-charge case.
+            require((cost > 0) == (len(payload) == 2 * fixed_lengths[target]),
+                    f"{label}: wrong charge phase for fixed-length input")
+        if blake:
+            require(cost == int(payload[:8], 16), f"{label}: invalid BLAKE2F charge")
+        elif cost == 0:
+            require(output is None, f"{label}: unexpected zero-cost success")
+
+        for mode, limit in (("ample", AMPLE), ("exact", cost), ("short", cost - 1)):
+            if limit < 0:
+                continue
+            row = dict(id=f"precompile:{index}:{mode}", fork="amsterdam", address=target,
+                       input=payload, gas_limit=limit, output=output)
+            if mode == "short":
+                row.update(output=None, exceeds_gas=True)
+            elif output is not None:
+                row["gas"] = cost
+            else:
+                # EVMC burns all forwarded gas on any exceptional halt. A
+                # charged error must reach execution with the exact allowance,
+                # then fail admission one gas below it. For malformed lengths
+                # evmone uses GasCostMax for MODEXP, BLAKE2F, MSM and pairing.
+                # Fixed-price KZG and BLS calls check lengths after admission.
+                executes = cost > 0 or blake or (mode == "ample" and target in fixed_lengths)
+                row["precompile_failure" if executes else "exceeds_gas"] = True
+            probes[mode].append(row)
+
+    require(len(labels) == 1030, "unexpected Ethrex precompile vector count")
+    require(all(successes[a] >= 5 for a in addresses), "missing precompile success cases")
+    require(set(failures) == {("ExceptionalHalt", False), ("OutOfGasError", True),
+                              ("InvalidParameter", False), ("InvalidParameter", True),
+                              ("KZGProofError", False), ("KZGProofError", True)},
+            "unexpected precompile failure coverage")
+    summary = dict(vectors=len(labels), addresses=len(successes), expected_successes=sum(successes.values()),
+                   charged_errors=sum(n for (_, paid), n in failures.items() if paid),
+                   uncharged_errors=sum(n for (_, paid), n in failures.items() if not paid))
+    return probes, summary
+
+
+def precompile_controls(runner, exact):
+    # A charged fault must change EVMC status at its threshold, even though
+    # either failure consumes the entire grant and emits no output.
+    ok = next(row for row in exact if row["address"] == 2)
+    fault = next(row for row in exact if row["address"] == 6 and row["output"] is None)
+    gas = ok["gas"]
+    controls = [
+        (dict(ok, output=""), "output"),
+        (dict(ok, gas=gas + 1), f"gas {gas} expected {gas + 1}"),
+        (dict(ok, gas_limit=gas - 1), "execution failed"),
+        (dict(fault, gas_limit=fault["gas_limit"] - 1), "expected precompile failure"),
+        (dict(fault, precompile_failure=False, exceeds_gas=True), "expected out of gas"),
+        (dict(ok, gas_limit=AMPLE + 1), "invalid precompile gas limit"),
+    ]
+    lines = "".join(json.dumps(dict(row, id=str(i))) + "\n" for i, (row, _) in enumerate(controls))
+    result = subprocess.run([runner], input=lines, text=True, capture_output=True)
+    require(result.returncode == 1 and result.stdout.splitlines() ==
+            [f"{i} {reason}" for i, (_, reason) in enumerate(controls)], "precompile controls failed")
+    # A wrong-length POINT_EVALUATION fails before the spec's 50,000 gas
+    # debit. Claiming that price would still pass the EVMC status probes.
+    short = next(row for row in exact if row["address"] == 10 and row["gas_limit"] == 0)
+    try:
+        precompile_cases(f'control\ta\t{short["input"]}\t50000\t!KZGProofError')
+    except ValueError as error:
+        require(str(error) == "control: wrong charge phase for fixed-length input", str(error))
+    else:
+        raise ValueError("precompile length control failed")
+    return len(controls) + 1
 
 
 def previous_programs(refs, root):
@@ -282,6 +393,8 @@ def main():
         return json.loads(read_blob(args.refs / "ethrex", pin, path))
 
     ops = list(opcode_cases(read(f"{GUEST}/primitives/tests/data/u256.json")))
+    probes, precompiles = precompile_cases(
+        read_blob(args.refs / "ethrex", pin, f"{GUEST}/evm/tests/data/precompiles.tsv"))
     roots = list(trie_cases(read(f"{GUEST}/trie/tests/data/roots.json")))
     states = state_cases(read)
     cache = read("fixtures/cache/rpc_prover/cache_hoodi_1265656.json")
@@ -301,6 +414,9 @@ def main():
         require(result.stdout.strip() == f"1265656 {HOODI_HASH} is valid, with {gas} gas", result.stdout)
         prefix = next(row for row in roots if row["id"] == "prefix-chain")
         negative_controls(client, runner, root / "control.json", ops[0], prefix, states, replay)
+        extra_controls = precompile_controls(runner, probes["exact"])
+        for mode, rows in probes.items():
+            precompiles[mode] = check_vectors(runner, rows)
         op_results = check_vectors(runner, ops)
         programs = {bytes.fromhex(row["input"]) for row in ops}
         op_results["distinct_inputs"] = len(programs)
@@ -309,9 +425,11 @@ def main():
             op_results["also_in_geth_or_erigon"] = len(programs & prior)
             op_results["absent_from_geth_and_erigon"] = len(programs - prior)
         trie_results = check_vectors(runner, roots)
-    summary = dict(pin=pin, arithmetic=op_results, states=STATE_FILES, trie=trie_results,
-                   negative_controls=4, hoodi=dict(number=1265656, hash=HOODI_HASH, gas=gas, transactions=11))
+    summary = dict(pin=pin, arithmetic=op_results, precompiles=precompiles, states=STATE_FILES,
+                   trie=trie_results, negative_controls=4 + extra_controls,
+                   hoodi=dict(number=1265656, hash=HOODI_HASH, gas=gas, transactions=11))
     failed = op_results["failed"] + trie_results["failed"]
+    failed += sum(precompiles[mode]["failed"] for mode in probes)
     if args.ethereum:
         revision = reference_pins()["ethereum/tests"]
         attempts = list(ethereum_roots(args.refs, revision))

@@ -15,7 +15,7 @@ Revision fork(const std::string &name) {
         {"frontier", Revision::FRONTIER}, {"byzantium", Revision::BYZANTIUM},
         {"istanbul", Revision::ISTANBUL}, {"berlin", Revision::BERLIN},
         {"cancun", Revision::CANCUN},     {"prague", Revision::PRAGUE},
-        {"osaka", Revision::OSAKA}};
+        {"osaka", Revision::OSAKA},       {"amsterdam", Revision::AMSTERDAM}};
     return revisions.at(name);
 }
 Json decode_value(View &input, unsigned depth = 0) {
@@ -209,6 +209,12 @@ void check(const Json &test) {
     msg.kind = EVMC_CALL;
     msg.gas = 100000000;
     auto target = u64(test.at("address"));
+    if (test.contains("gas_limit")) {
+        // Keep Ethrex's ample allowance below evmone's GasCostMax sentinel.
+        const auto limit = u64(test.at("gas_limit"));
+        require(target != 0 && limit <= (uint64_t{1} << 62), "invalid precompile gas limit");
+        msg.gas = static_cast<int64_t>(limit);
+    }
     msg.code_address.bytes[19] = uint8_t(target);
     msg.code_address.bytes[18] = uint8_t(target >> 8);
     msg.recipient = msg.code_address;
@@ -224,6 +230,8 @@ void check(const Json &test) {
         // points fail in the execution stage. Both must consume all gas.
         if (test.value("exceeds_gas", false))
             require(result.status_code == EVMC_OUT_OF_GAS, "expected out of gas");
+        if (test.value("precompile_failure", false))
+            require(result.status_code == EVMC_PRECOMPILE_FAILURE, "expected precompile failure");
         require(
             (result.status_code == EVMC_PRECOMPILE_FAILURE || result.status_code == EVMC_OUT_OF_GAS) &&
                 result.gas_left == 0 && result.output_size == 0,
