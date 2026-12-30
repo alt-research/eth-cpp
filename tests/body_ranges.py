@@ -94,6 +94,7 @@ def check(folder, client, genesis, blocks, version, mode):
             assert numbers[key] == HEIGHT
             send(peers[1], 4, group(token, group()))
         tip = HEIGHT
+        tokens = set()
         while tip:
             _, fields, _ = take(receive(peers[0], 3))
             token, _, query = take(fields)
@@ -102,6 +103,17 @@ def check(folder, client, genesis, blocks, version, mode):
             _, count, flags = take(params)
             count = int.from_bytes(count, "big")
             assert numbers[key] == tip and flags == integer(0) + integer(1)
+            if mode == "fragmented":
+                # A fast source can answer one header at a time. Exceed a
+                # single receive window without unsolicited traffic or sleeps.
+                assert token not in tokens and 0 < count <= 192
+                tokens.add(token)
+                if tip == HEIGHT:
+                    # Serve the other direction with our sync call outstanding.
+                    send(peers[0], 3, group(integer(9), group(integer(0) * 4)))
+                    assert receive(peers[0], 4) == group(integer(9), group())
+                if tip > HEIGHT - 130:
+                    count = 1
             if mode == "update" and tip == HEIGHT:
                 # Advertise the new split after headers have started. Wait for
                 # a barrier on the other session before answering the head.
@@ -112,6 +124,8 @@ def check(folder, client, genesis, blocks, version, mode):
             end = max(0, tip - count)
             send(peers[0], 4, group(token, group(*(headers[n] for n in range(tip, end, -1)))))
             tip = end
+        if mode == "fragmented":
+            assert len(tokens) > 128
 
         received = set()
         counts = [[], []]
@@ -402,7 +416,7 @@ if __name__ == "__main__":
         check_dedicated(root / "direct", client, spec, blocks)
         for version, mode in ((69, "static"), (70, "short"), (71, "lag"), (72, "update"),
                               (72, "bridge"), (72, "limit"), (72, "fault"), (72, "rewind"),
-                              (72, "older"), (72, "partial")):
+                              (72, "older"), (72, "partial"), (72, "fragmented")):
             check(root / mode, client, spec, blocks, version, mode)
         prepare_fallback(root / "fallback", client, blocks)
         for mode in ("tip", "older", "moving", "bad-body", "gap", "malformed", "solo", "lag", "full"):

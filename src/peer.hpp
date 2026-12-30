@@ -14,6 +14,9 @@
 #include <iostream>
 #include <poll.h>
 #include <spawn.h>
+#ifdef __linux__
+#include <sys/eventfd.h>
+#endif
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
@@ -51,6 +54,8 @@ struct BlockRange {
 // A separate, replaceable RLPx transport handles key management, Snappy,
 // encryption and the base protocol. It has no access to the database API.
 class Transport {
+    friend struct Queries;
+    inline static std::mutex spawn_lock;
     int fd = -1;
     pid_t pid = -1;
 
@@ -107,7 +112,6 @@ class Transport {
     Transport(const std::string &binary, const std::string &node, int accepted = -1,
               unsigned max_snapshot = 2, bool local_node = false, unsigned max_eth = 72) {
         // In concurrent downloads no transport may inherit another session's pipes.
-        static std::mutex spawn_lock;
         std::lock_guard lock(spawn_lock);
         int sockets[2];
         require(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "socketpair");
@@ -195,13 +199,19 @@ class Transport {
             usleep(2000);
         }
     }
-    bool ready(int millis) {
-        pollfd p{fd, POLLIN, 0};
-        auto n = poll(&p, 1, millis);
+    bool ready(int millis, int dispatch = -1) {
+        pollfd p[]{{fd, POLLIN, 0}, {dispatch, POLLIN, 0}};
+        auto n = poll(p, dispatch < 0 ? 1 : 2, millis);
         if (n < 0 && errno == EINTR)
             return false;
         require(n >= 0, "peer poll failed");
-        return n > 0;
+        // Give a queued call the next turn even if the socket also has
+        // traffic. The caller disables dispatch while waiting for its reply.
+        if (p[1].revents) {
+            require(p[1].revents == POLLIN, "peer dispatch closed");
+            return false;
+        }
+        return p[0].revents != 0;
     }
     std::pair<uint8_t, bytes> read_packet(Clock::time_point until) {
         uint8_t frame[5];
@@ -321,13 +331,62 @@ struct Queries {
     std::stop_source retired;
     bool closed = false;
 
+  private:
+    // One token per queued call. Both operations run under mutex, so
+    // pop cannot miss a token or leave a stale one for the next call.
+    int reader = -1, writer = -1;
+    bool notify(bool post) noexcept {
+        if (reader < 0)
+            return true;
+        uint64_t token = 1;
+        ssize_t n;
+        do {
+            n = post ? ::write(writer, &token, sizeof(token)) : ::read(reader, &token, sizeof(token));
+        } while (n < 0 && errno == EINTR);
+        return n == ssize_t(sizeof(token)) && token == 1;
+    }
+
+  public:
+    Queries() {
+        // If the descriptor limit is reached, keep the original periodic
+        // queue check. A failed notification setup must not drop a peer.
+#ifdef __linux__
+        reader = writer = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+#else
+        // Avoid leaking either pipe end into a concurrent transport spawn.
+        std::lock_guard lock(Transport::spawn_lock);
+        int fds[2];
+        if (pipe(fds) != 0)
+            return;
+        for (int fd : fds) {
+            if (fcntl(fd, F_SETFD, FD_CLOEXEC) == -1 || fcntl(fd, F_SETFL, O_NONBLOCK) == -1) {
+                ::close(fds[0]);
+                ::close(fds[1]);
+                return;
+            }
+        }
+        reader = fds[0];
+        writer = fds[1];
+#endif
+    }
+    ~Queries() {
+        if (reader >= 0)
+            ::close(reader);
+        if (writer != reader)
+            ::close(writer);
+    }
+    int dispatch_fd() const noexcept { return reader; }
     void close() {
         std::lock_guard lock(mutex);
         closed = true;
+        if (queued)
+            notify(false);
         queued.reset();
     }
     std::optional<Call> pop() {
         std::lock_guard lock(mutex);
+        if (queued)
+            require(notify(false), "missing peer dispatch");
         return std::exchange(queued, std::nullopt);
     }
     bytes query(uint8_t code, bytes fields, std::stop_token stop) {
@@ -338,6 +397,10 @@ struct Queries {
             std::lock_guard lock(mutex);
             require(!closed && !queued && !retired.stop_requested(), "peer busy or closed");
             result = queued.emplace(Call{code, std::move(fields), {}}).response.get_future();
+            if (!notify(true)) {
+                queued.reset();
+                throw Invalid("cannot signal peer");
+            }
         }
         // A popped request belongs to the socket reader. A timeout on this
         // future alone would leave that session waiting for a reply forever.

@@ -4,6 +4,7 @@
 #include "../src/frame.hpp"
 #include "../src/history.hpp"
 #include "../src/import_cache.hpp"
+#include "../src/peer.hpp"
 #include "../src/snap_batch.hpp"
 #include "../src/access_list.hpp"
 #include "interpreter.hpp"
@@ -625,6 +626,67 @@ void prefetch_tests() {
         check_capacity(reader);
         require(missed == (size > 128u * 1024 ? 1u : 0u), "range budget or reset");
     }
+}
+
+void peer_dispatch_tests() {
+    wire::Queries peer;
+    const int fd = peer.dispatch_fd();
+    auto flags = fcntl(fd, F_GETFD), status = fcntl(fd, F_GETFL);
+    require(flags >= 0 && (flags & FD_CLOEXEC) && status >= 0 && (status & O_NONBLOCK),
+            "peer dispatch descriptor flags");
+    auto ready = [&](bool expected) {
+        // The request's own deadline bounds this wait. Empty checks never
+        // sleep and a queued call must remain visible until consumed.
+        pollfd p{fd, POLLIN, 0};
+        int n;
+        do {
+            n = poll(&p, 1, expected ? 4000 : 0);
+        } while (n < 0 && errno == EINTR);
+        require(n == int(expected) && p.revents == (expected ? POLLIN : 0),
+                "unexpected peer dispatch readiness");
+    };
+    auto request = [&](uint8_t code) {
+        return std::async(std::launch::async, [&peer, code] {
+            return peer.query(code, bytes{code}, {});
+        });
+    };
+    ready(false);
+    auto headers = request(3);
+    ready(true);
+    bool busy = false;
+    try {
+        peer.query(5, {}, {});
+    } catch (const Invalid &) {
+        busy = true;
+    }
+    require(busy, "overwrote pending peer request");
+    auto first = peer.pop();
+    require(first && first->code == 3 && first->fields == bytes{3}, "lost header request");
+    ready(false);
+
+    // A second request can arrive while the first response is in flight.
+    auto bodies = request(5);
+    ready(true);
+    first->response.set_value(bytes{4});
+    require(headers.get() == bytes{4}, "wrong header reply");
+    ready(true);
+    auto second = peer.pop();
+    require(second && second->code == 5 && second->fields == bytes{5}, "lost body request");
+    second->response.set_value(bytes{6});
+    require(bodies.get() == bytes{6} && !peer.pop(), "wrong body reply or duplicate request");
+    ready(false);
+
+    auto pending = request(3);
+    ready(true);
+    peer.close();
+    ready(false);
+    try {
+        pending.get();
+    } catch (const Invalid &) {
+        require(!peer.retired.stop_requested() && !peer.pop(), "closed peer timed out");
+        return;
+    }
+    throw Invalid("closed peer supplied a response");
 }
 
 void peer_body_row_tests() {
@@ -1867,6 +1929,7 @@ int main() try {
     eth::forkchoice_path_tests();
     eth::rpc_read_tests();
     eth::prefetch_tests();
+    eth::peer_dispatch_tests();
     eth::peer_body_tests();
     eth::peer_body_row_tests();
     eth::block_reply_tests();

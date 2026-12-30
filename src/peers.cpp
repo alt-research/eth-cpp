@@ -373,13 +373,20 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
     uint64_t tx_request = 0, sync_request = 0;
     auto next = Clock::now(), range = next + 2min, deadline = Clock::time_point::max();
     auto window = next;
+    constexpr unsigned max_packets = 128;
+    constexpr size_t max_received = 32 << 20;
     unsigned packets = 0, snapshots = 0;
     size_t received = 0, served = 0;
     while (!stop.stop_requested()) {
         auto now = Clock::now();
         require(now < deadline, "pooled transaction timeout");
         require(known.size() <= 65536, "peer transaction history limit");
-        if (!sync && (sync = active.queries->pop())) {
+        // A fast reply to our own request still counts toward this
+        // session's receive limits. Leave room for a full packet before
+        // requesting another batch. Keep handling gossip while waiting.
+        const bool room = now - window > 1s ||
+                          (packets < max_packets && received <= max_received - wire::max_message);
+        if (!sync && room && (sync = active.queries->pop())) {
             sync_request = ++peer.request;
             stream.send(sync->code, list(rlp::encode(sync_request) + sync->fields));
         }
@@ -507,7 +514,10 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
             }
             next = now + 250ms;
         }
-        if (!stream.ready(50))
+        // A downloader can queue work between pop() and this wait. Wake
+        // immediately for it, without letting a second queued request spin
+        // the reader while the first reply is outstanding.
+        if (!stream.ready(50, !sync && room ? active.queries->dispatch_fd() : -1))
             continue;
         auto [code, data] = stream.read_packet(std::min(deadline, Clock::now() + wire::timeout));
         if (now - window > 1s) {
@@ -516,8 +526,8 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         }
         received += data.size();
         // A single snapshot page can trigger hundreds of short storage queries.
-        bool within_rate = code >= wire::snap_base ? ++snapshots <= 2048 : ++packets <= 128;
-        require(within_rate && received <= 32 * 1024 * 1024, "peer packet rate");
+        bool within_rate = code >= wire::snap_base ? ++snapshots <= 2048 : ++packets <= max_packets;
+        require(within_rate && received <= max_received, "peer packet rate");
         if (code == 3 || code == 5 || code == 9 || code == 15 || (code == 18 && peer.version >= 71) ||
             (code == 20 && peer.version >= 72) || (code >= wire::snap_base && peer.snapshot)) {
             bytes prefix, result;
