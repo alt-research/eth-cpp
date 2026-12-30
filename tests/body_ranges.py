@@ -62,8 +62,10 @@ def check(folder, client, genesis, blocks, version, mode):
         return integer(low) + integer(high) + encode(data(hashes[min(HEIGHT, high) - 1]))
 
     ranges = [(SPLIT + 1, HEIGHT), (0, SPLIT)]
-    if mode in ("fault", "rewind", "partial"):
+    if mode in ("fault", "rewind", "partial", "sparse", "holes"):
         ranges = [(0, HEIGHT), (0, HEIGHT)]
+    elif mode == "revisit":
+        ranges = [(0, HEIGHT)] * 3
     elif mode == "lag":
         ranges[0] = (SPLIT + 1, HEIGHT - 1)
     elif mode == "bridge":
@@ -72,7 +74,7 @@ def check(folder, client, genesis, blocks, version, mode):
         ranges[0] = (SPLIT + 1, (1 << 64) - 1)
     # Serving bodies can leave the HTTP connection idle beyond the
     # server's one-second keep-alive interval. Poll on fresh connections.
-    with node(folder, client, version, count=2, genesis=genesis) as (call, peers):
+    with node(folder, client, version, count=len(ranges), genesis=genesis) as (call, peers):
         if mode == "older":
             # The first seed has the prefix but not the target's header.
             peers.reverse()
@@ -84,7 +86,7 @@ def check(folder, client, genesis, blocks, version, mode):
                 prefix += field
             initial = (0, HEIGHT) if mode == "update" else ranges[i]
             send(peer, 0, group(prefix, status(*initial)))
-        await_value(lambda: call("net_peerCount"), "0x2")
+        await_value(lambda: call("net_peerCount"), hex(len(ranges)))
         result = call("engine_forkchoiceUpdatedV4", fc(hashes[HEIGHT]), None)
         assert result["payloadStatus"]["status"] == "SYNCING"
         if mode == "older":
@@ -128,7 +130,8 @@ def check(folder, client, genesis, blocks, version, mode):
             assert len(tokens) > 128
 
         received = set()
-        counts = [[], []]
+        counts = [[] for _ in peers]
+        repairs = []
         while len(received) < HEIGHT:
             ready = select.select(peers, [], [], 4)[0]
             assert ready, (mode, counts)
@@ -146,16 +149,49 @@ def check(folder, client, genesis, blocks, version, mode):
                         # A short response also changes the destination
                         # of the unserved suffix within this batch.
                         send(peer, 17, group(status(0, 17 if mode == "partial" else 128)))
-                elif mode != "fault":
+                elif mode not in ("fault", "sparse", "holes", "revisit"):
                     assert all((n > SPLIT) == (i == 0) for n in want), (version, mode, i, want)
                 counts[i].append(len(want))
                 if mode == "fault" and i == 0:
-                    # Only the valid prefix can be retained. The surviving
-                    # provider must supply all remaining unverified bodies.
+                    # A shifted body followed by a backwards step is invalid.
+                    # Only the prefix may survive. In particular, the other
+                    # provider must be asked for body 3 again.
                     assert counts[i] == [128] and want[0] == 1
-                    send(peer, 6, group(token, group(bodies[1], bodies[3])))
+                    send(peer, 6, group(token, group(bodies[1], bodies[3], bodies[2])))
                     received.add(1)
                     continue
+                if mode == "sparse":
+                    # Each provider is missing one distinct hash in its own
+                    # batch. Ethrex skips it in place, Geth returns a prefix
+                    # and then an empty list when asked at the gap.
+                    if i == 0 and want[0] == 1:
+                        want = [1, 3]
+                    elif i == 1 and want[0] == 129:
+                        want = [129]
+                    elif i == 1 and want[0] == 130:
+                        want = []
+                    elif len(want) == 1:
+                        assert want == ([130] if i == 0 else [2])
+                        assert call("eth_blockNumber") == "0x0"
+                elif mode == "holes" and i == 0 and want[0] == 1:
+                    # Two gaps, one consecutive. Neither can be filled by
+                    # guessing a body from its position in the reply.
+                    want = [n for n in want if n not in (2, 5, 6)]
+                elif mode == "revisit":
+                    if len(want) > 1:
+                        start = 128 * i + 1
+                        assert want == list(range(start, min(start + 128, HEIGHT + 1)))
+                        if i == 0:
+                            want = [n for n in want if n not in (2, 5)]
+                    else:
+                        # B lacks #2 but holds #5. C holds #2 and lacks #5.
+                        # The two repairs must reuse established sessions
+                        # after the other initial batches have completed.
+                        assert len(received) >= HEIGHT - 2
+                        assert call("eth_blockNumber") == "0x0"
+                        repairs.append((i, want[0]))
+                        if (i, want[0]) in ((1, 2), (2, 5)):
+                            want = []
                 if mode == "partial" and i == 0:
                     want = want[:17]
                 if mode == "short" and len(counts[i]) == 1:
@@ -166,11 +202,19 @@ def check(folder, client, genesis, blocks, version, mode):
             assert counts == [[128], [128, 14]], counts
         if mode == "partial":
             assert counts == [[128], [128, 111, 14]], counts
+        if mode == "sparse":
+            assert counts == [[128, 125, 14, 1], [128, 127, 126, 1]], counts
+        if mode == "holes":
+            assert counts == [[128, 14], [128, 1, 2]], counts
+        if mode == "revisit":
+            assert repairs == [(1, 2), (2, 2), (2, 5), (1, 5)], repairs
+            assert counts == [[128], [128, 1, 1], [14, 1, 1]], counts
         assert received == set(range(1, HEIGHT + 1))
         await_value(lambda: call("eth_blockNumber"), hex(HEIGHT))
         assert call("eth_getBlockByNumber", "latest", False)["hash"] == hashes[HEIGHT]
         assert call("debug_getBadBlocks") == [] and call("eth_syncing") is False
-        for n in (1, 2, SPLIT, SPLIT + 1, HEIGHT):
+        gaps = (3, 5, 6, 130) if mode in ("sparse", "holes", "revisit") else ()
+        for n in (1, 2, *gaps, SPLIT, SPLIT + 1, HEIGHT):
             _, payload, _ = take(bodies[n])
             assert data(call("debug_getRawBlock", hex(n))) == group(headers[n], payload)
         print(f"ETH/{version} {mode} body requests {counts}", flush=True)
@@ -438,7 +482,8 @@ if __name__ == "__main__":
         check_dedicated(root / "direct", client, spec, blocks)
         for version, mode in ((69, "static"), (70, "short"), (71, "lag"), (72, "update"),
                               (72, "bridge"), (72, "limit"), (72, "fault"), (72, "rewind"),
-                              (72, "older"), (72, "partial"), (72, "fragmented")):
+                              (72, "older"), (72, "partial"), (72, "fragmented"),
+                              (71, "sparse"), (72, "holes"), (72, "revisit")):
             check(root / mode, client, spec, blocks, version, mode)
         prepare_fallback(root / "fallback", client, blocks)
         for mode in ("tip", "older", "moving", "bad-body", "gap", "malformed", "solo", "lag", "full",

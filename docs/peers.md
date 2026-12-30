@@ -72,6 +72,19 @@ silent peer, a partial packet and shutdown with a pending response.
 
 With at least two persistent sessions, the [full downloader](../src/sync.cpp) splits the verified header chain into disjoint body requests. Each request holds at most 128 hashes, matching [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/downloader.go#L44-L46) and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/snap/constants.rs#L139-L144). The scheduler prefers advertised coverage. A stale announcement can trail by up to [64 blocks](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/peer.go#L165-L191) when no peer advertises that height. A rewind or pruning update can reassign outstanding batches once per download. If the ranges cannot cover the chain, the client uses ordinary peer failover. A bad reply leaves verified bodies available for retry. Execution still follows chain order.
 
+During each scheduling pass a persistent provider can leave gaps in one batch.
+[Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L399-L456)
+skips unavailable hashes, while
+[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L229-L248)
+stops at the first missing body.
+The downloader checks every shifted body against the requested headers in order
+before saving the shifted suffix. An empty reply at a gap allows one request
+past it. Once all workers finish, other peers supply just the missing hashes.
+A session that returned an empty list at one gap may still have a later
+body. After making progress, the downloader can revisit up to four such
+sessions across the whole window. It requires every body before beginning
+execution.
+
 Run the deterministic ETH/69–72 tests and the two Geth seed orders with the pinned checkout and cached Go modules.
 
 ```sh

@@ -259,7 +259,7 @@ struct Download {
     // Ethrex, Besu and Nethermind omit unavailable hashes in place.
     // Walk this request once in order, never searching beyond its end.
     // Stage the entire shifted suffix before caching any part of it.
-    size_t compacted(Peer &peer, std::span<const Header> request, size_t first, View suffix) const {
+    size_t compacted(auto &peer, std::span<const Header> request, size_t first, View suffix) const {
         std::vector<std::pair<size_t, bytes>> staged;
         std::optional<size_t> ambiguous;
         size_t pos = first;
@@ -285,7 +285,7 @@ struct Download {
         }
         if (ambiguous) {
             const auto &h = request[*ambiguous];
-            auto reply = peer.query(5, list(rlp::encode(h.hash)));
+            auto reply = peer.query(5, list(rlp::encode(h.hash)), stop);
             View item{reply};
             if (!item.empty()) {
                 staged.emplace_back(*ambiguous, checked_body(h, item));
@@ -465,10 +465,30 @@ struct Download {
         header_misses.clear();
         next = 1;
     }
+    // A live peer missing one hash can still fill a later gap. Remember
+    // only valid empty replies, in request order, on the first pass.
+    // Retry existing sessions directly without redialing or rescanning peers.
+    struct SparseRepair {
+        unsigned &remaining;
+        std::vector<std::pair<size_t, std::shared_ptr<wire::Queries>>> misses{};
+        size_t cursor = 0;
+
+        void miss(size_t pos, const std::shared_ptr<wire::Queries> &channel) {
+            if (channel && !cursor && misses.size() < remaining)
+                misses.emplace_back(pos, channel);
+        }
+        std::shared_ptr<wire::Queries> retry(size_t pos) {
+            if (!remaining || cursor == misses.size() || misses[cursor].first >= pos)
+                return {};
+            --remaining;
+            return std::move(misses[cursor++].second);
+        }
+    };
     // A reserved range may shrink between replies, including when the
     // peer returned only part of a batch. Return false to request a replan.
     bool fetch(std::span<const Header> path, size_t limit = 64,
-               const wire::BlockRange *reserved = nullptr, bool *deferred = nullptr) {
+               const wire::BlockRange *reserved = nullptr, bool *deferred = nullptr,
+               SparseRepair *repair = nullptr) {
         // A Snap pivot skips execution of older bodies. A dedicated
         // full-sync restart can also encounter the same interrupted cache.
         // Check staged files while the provider can still replace them.
@@ -486,16 +506,22 @@ struct Download {
                     (live.last < reserved->last && live.last < uint64_t(path.back().number)))
                     return false;
             }
+            bool empty = false;
             auto receive = [&](auto &peer) {
+                empty = false;
                 bytes hashes;
                 const auto begin = i;
                 auto end = i;
                 while (end < path.size() && end - i < limit && !fs::exists(file(path[end].hash)))
                     hashes += rlp::encode(path[end++].hash);
                 auto data = peer.query(5, list(hashes), stop);
+                if (repair && data.empty()) {
+                    empty = true;
+                    repair->miss(i, active);
+                }
                 // Geth stops at the first unavailable hash. An empty
                 // response says nothing about the rest of this range.
-                // Allow one fresh suffix request per archive provider.
+                // Allow one fresh suffix request per scheduled provider.
                 // Keep the hole uncached for the next provider.
                 if (data.empty() && deferred && !*deferred && i + 1 < path.size()) {
                     *deferred = true;
@@ -512,12 +538,12 @@ struct Download {
                     try {
                         raw = checked_body(h, bodies);
                     } catch (const Invalid &) {
-                        // Share the single recovery budget with the empty
-                        // reply path. Only dedicated archive peers use it.
-                        if (!deferred || *deferred || !current || i + 1 == end)
+                        // Only a scheduler with a separate gap repair pass
+                        // can safely defer a hole. Share its single recovery
+                        // budget with the empty reply path.
+                        if (!deferred || *deferred || i + 1 == end)
                             throw;
-                        auto next =
-                            compacted(*current, path.subspan(begin, end - begin), i - begin, suffix);
+                        auto next = compacted(peer, path.subspan(begin, end - begin), i - begin, suffix);
                         if (!next)
                             throw;
                         *deferred = true;
@@ -529,8 +555,15 @@ struct Download {
                 }
                 std::fprintf(stderr, "downloaded through %" PRId64 "\n", path[i - 1].number);
             };
-            if (!attempt<true>(receive, reserved != nullptr))
-                return false;
+            try {
+                if (!attempt<true>(receive, reserved != nullptr))
+                    return false;
+            } catch (const NoPeers &) {
+                // Only a later miss may reactivate an earlier session.
+                // Never turn a malformed or interrupted reply into a hit.
+                if (!repair || !empty || !(active = repair->retry(i)))
+                    throw;
+            }
         }
         return true;
     }
@@ -652,6 +685,7 @@ struct Download {
             wire::BlockRange range;
             std::vector<std::span<const Header>> requests;
             bool failed = false, moved = false;
+            std::span<const Header> sparse{};
         };
         const auto original = path;
         const auto start = next - 1;
@@ -711,11 +745,15 @@ struct Download {
             Download worker{db, genesis, cache, binary, {},      0,
                             {}, db_lock, stop,  forks,  nullptr, p.channel};
             try {
-                for (auto request : p.requests)
-                    if (!worker.fetch(request, batch, refresh ? &p.range : nullptr)) {
+                bool deferred = false;
+                for (auto request : p.requests) {
+                    if (!worker.fetch(request, batch, refresh ? &p.range : nullptr, &deferred)) {
                         p.moved = true;
                         return;
                     }
+                    if (deferred && p.sparse.empty())
+                        p.sparse = request;
+                }
             } catch (const NoPeers &) {
                 p.failed = true;
             }
@@ -737,7 +775,26 @@ struct Download {
                 std::erase(peers, p.name);
                 complete = false;
             }
-        return complete;
+        if (!complete)
+            return false;
+        // One sparse batch per provider. After the writers join, fetch only
+        // the missing hashes from other peers. Two sessions can fill each
+        // other's gaps. Repair itself must finish or fail over, never defer.
+        // Share the extra attempts across the whole window, even if many
+        // providers each left dozens of separate gaps.
+        unsigned retries = 4;
+        for (const auto &p : providers) {
+            if (p.sparse.empty())
+                continue;
+            Download repair{db, genesis, cache, binary, {}, 0, {}, db_lock, stop, forks, sessions};
+            repair.max_snapshot = max_snapshot;
+            for (auto i = start; i < peers.size(); ++i)
+                if (peers[i] != p.name)
+                    repair.peers.push_back(peers[i]);
+            SparseRepair gaps{retries};
+            repair.fetch(p.sparse, batch, nullptr, nullptr, &gaps);
+        }
+        return true;
     }
 
     // Headers already bind each body to a unique position on the requested
