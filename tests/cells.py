@@ -266,13 +266,19 @@ def download(root, client, cells, case, *, slow_split=False):
         elif case != "unelided":
             assert receive(sock, 20) == group(integer(2), group(HASH), encode(mask))
             assert rpc("txpool_status")["pending"] == "0x0"
-            if case == "omitted":
-                send(sock, 21, group(integer(2), group(), group(), encode(mask)))
+            if case in ("omitted", "zero"):
+                reply = (packet(2, bytes(16), []) if case == "zero" else
+                         group(integer(2), group(), group(), encode(mask)))
+                send(sock, 21, reply)
                 send(sock, 8, announcement(len(body), FULL))
                 assert receive(sock, 9) == group(integer(3), group(HASH))
                 send(sock, 10, group(integer(3), group(encode(body))))
                 assert receive(sock, 20) == group(integer(4), group(HASH), encode(FULL))
                 send(sock, 21, packet(4, FULL[:8] + bytes(8), cells[:64]))
+            elif case == "zero-extra":
+                send(sock, 21, packet(2, bytes(16), cells[:1]))
+            elif case == "zero-missing":
+                send(sock, 21, group(integer(2), group(HASH), group(), encode(bytes(16))))
             elif case == "split":
                 first, last = ODD[:8] + bytes(8), bytes(8) + ODD[8:]
                 send(sock, 21, packet(2, first, cells[1:64:2]))
@@ -290,7 +296,7 @@ def download(root, client, cells, case, *, slow_split=False):
                 if case == "parity":
                     selected[-1] = selected[0]
                 send(sock, 21, packet(7 if case == "wrong-id" else 2, mask, selected))
-        if case in ("full", "partial", "split", "omitted", "ethrex"):
+        if case in ("full", "partial", "split", "omitted", "zero", "ethrex"):
             await_value(lambda: rpc("txpool_status")["pending"], "0x1")
             got, = rpc("engine_getBlobsV2", [FIXTURE["blobHash"]])
             assert data(got["blob"]) == BLOB and got["proofs"] == FIXTURE["proofs"]
@@ -517,10 +523,11 @@ if __name__ == "__main__":
         limited_blobs(root, args.client)
         cells = provider(root, args.client, args.geth)
         for case in ("ethrex", "under", "over", "other-hash", "full", "partial", "split",
-                     "omitted", "proof", "extra", "short", "parity",
+                     "omitted", "zero", "zero-extra", "zero-missing",
+                     "proof", "extra", "short", "parity",
                      "wrong-id", "unelided"):
             download(root, args.client, cells, case, slow_split=args.slow_split)
-        print("Full and elided sizes, sparse, split and retried recovery plus nine invalid ETH/72 cases passed")
+        print("Full and elided sizes, sparse, split and retried recovery plus eleven invalid ETH/72 cases passed")
         complementary(root, args.client, cells, args.geth)
         capacity(root, args.client, cells)
         if args.helper:

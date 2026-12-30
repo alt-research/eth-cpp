@@ -225,10 +225,14 @@ std::optional<bytes> CellDownload::accept(View fields, CellCache &cache, bool &m
         return {};
     }
     Hash hash;
-    require(rlp::decode(hashes, hash) && hash == id && hashes.empty() && mask.count(),
-            "wrong Cells transaction");
+    require(rlp::decode(hashes, hash) && hash == id && hashes.empty(), "wrong Cells transaction");
     auto flat = sublist(groups);
     require(groups.empty(), "unexpected Cells groups");
+    if (!mask.count()) {
+        // Ethrex can retain the hash when no columns are available.
+        require(flat.empty(), "extra cell data");
+        return {};
+    }
     std::vector<Columns> columns(blob_count);
     for (auto &blob : columns)
         for (size_t j = 0; j < blob.size(); ++j)

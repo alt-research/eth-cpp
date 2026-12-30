@@ -41,6 +41,8 @@ The [negotiated ETH version](peers.md) is capped at 71 until Osaka. The proof fo
 
 The peer requests columns using `GetCells` (`0x14`). A `Cells` reply (`0x15`) groups each transaction's data by blob and then by ascending column index. The server looks up at most 64 hashes per request and applies a 2 MiB soft limit between transaction groups. Each connection downloads one elided transaction at a time. It accepts up to eight partial replies within a five-second deadline. A timeout or failed verification releases the claim so another peer's queued offer can be used.
 
+When a transaction disappears, [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/cells.rs) can return its hash with a zero bitmap and one empty group. The client releases the request and accepts a later announcement on the same connection. A missing group or any cell under that zero bitmap still causes a disconnect.
+
 The client checks request IDs, hashes, masks, cell count and width. It verifies partial cell proofs against the commitments bound to the signed transaction before sharing them across connections. Peers can supply complementary columns. Later requests omit already verified columns. Once the client has 64 distinct columns per blob it reconstructs the full transaction using c-kzg and checks any additional columns. Only a full transaction passing ordinary admission and sidecar verification enters the journal, Engine API or gossip path.
 
 On the first usable ETH/72 blob offer the node loads the shared KZG setup
