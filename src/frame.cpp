@@ -54,6 +54,8 @@ struct FrameTx {
     uint64_t floor = 12000, state = 0;
     uint256 fee, priority, blob_fee, max_cost;
     size_t prefix() const;
+    // The fee budget covers both grants. The block limits each separately.
+    bool fits(uint64_t limit) const { return state <= limit && info.gas - state <= limit; }
 };
 
 // Public pool policy is deliberately separate from consensus validity.
@@ -919,11 +921,15 @@ FrameTransition execute_frame(const StateView &world, const BlockInfo &h, const 
     execution.execute(false);
     return execution.settle(cumulative);
 }
-#ifndef ETHCPP_BOGOTA
+#ifdef ETHCPP_BOGOTA
+bool frame_fits_pool_gas(View raw, uint64_t limit) {
+    return decode_frame(raw, nullptr).fits(limit);
+}
+#else
 void validate_frame(Store &store, History &history, const Header &h, const BlobParams &,
                     const bytes &raw) {
     auto tx = decode_frame(raw, &h);
-    require(int64_t(tx.info.gas) <= h.gas_limit, "frame pool gas limit");
+    require(tx.fits(uint64_t(h.gas_limit)), "frame pool gas limit");
     World world{store, h.state_root};
     OrbitHashes hashes{history};
     Execution execution{world, h, hashes, tx};

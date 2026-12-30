@@ -812,7 +812,9 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
 void validate_frame(Store &store, History &history, const Header &h, const BlobParams &bp,
                     const bytes &raw) {
     auto info = frame_info(raw, &h, true);
-    require(info.chain == h.chain_id && info.gas <= uint64_t(h.gas_limit), "frame chain or gas limit");
+    const auto limit = uint64_t(h.gas_limit);
+    require(info.chain == h.chain_id && (info.gas <= limit || frame_fits_pool_gas(raw, limit)),
+            "frame chain or gas limit");
     // Run prefix execution on a disposable view. The caller separately
     // checks the blob wrapper against the signed versioned hashes.
     Context ctx(store, history, h.state_root);

@@ -264,6 +264,54 @@ def pool_packet(sender, deadline=None):
     return b"\x06" + rlp([31337, [], 0, sender, frames, [10**16, 10**9], []])
 
 
+def frame_reservations(root, client):
+    # Bogota reserves execution (including intrinsic costs) and state gas
+    # independently. Only the fee budget must cover their sum.
+    limit = 12_000_000
+    sender = bytes([0x42]) * 20
+    spec = genesis()
+    spec["gasLimit"] = hex(limit)
+    spec["alloc"]["0x" + sender.hex()] = dict(balance=hex(10**20), code="0x60035f5faa")
+
+    def packet(execution, state):
+        verify = [1, 3, b"", [20000, 0], 0, b""]
+        send = [2, 0, DEST, [execution, state], 0, b""]
+        return "0x06" + rlp([31337, [], 0, sender, [verify, send], [10**18, 10**9], []]).hex()
+
+    def attributes(slot, target=limit):
+        return dict(attrs(slot, []), targetGasLimit=hex(target))
+
+    def choose(head):
+        assert rpc("engine_forkchoiceUpdatedV5", fc(head), None)["payloadStatus"]["status"] == "VALID"
+
+    with start(root, client, spec, extra=["--testing"]) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        head = install(rpc, parent, attributes(1))["hash"]
+        branches = []
+        for attributes_at_head in (attributes(2), attributes(3, limit - 1)):
+            made = build(rpc, head, attributes_at_head)
+            assert payload(rpc, made, [])["status"] == "VALID"
+            branches.append(made["executionPayload"]["blockHash"])
+        same, lower = branches
+        assert rpc("eth_getBlockByHash", lower, False)["gasLimit"] == hex(limit - 1)
+        # One over the state limit, or one full execution grant before
+        # intrinsic gas, cannot fit even in an otherwise empty block.
+        for raw in (packet(10000, limit + 1), packet(limit, 0)):
+            rpc("eth_sendRawTransaction", raw, error=-32602)
+        raw = packet(3_000_000, limit)
+        made = rpc("testing_buildBlockV1", head, attributes(2), [raw])
+        assert made["executionPayload"]["transactions"] == [raw]
+        txid = rpc("eth_sendRawTransaction", raw)
+        assert int(rpc("eth_getTransactionByHash", txid)["gas"], 16) > limit
+        choose(same)
+        assert rpc("eth_getRawTransactionByHash", txid) == raw
+        choose(lower)
+        assert rpc("eth_getRawTransactionByHash", txid) is None
+        choose(same)
+        assert rpc("eth_getRawTransactionByHash", txid) == raw
+        assert install(rpc, same, attributes(4))["transactions"] == [txid]
+
+
 def revalidate(root, client):
     g = genesis()
     g["alloc"][EXPIRY] = {"balance": "0x0", "code": EXPIRY_CODE}
@@ -610,6 +658,8 @@ if __name__ == "__main__":
     os.environ["ETHCPP_NATIVE_BOGOTA"] = "1"
     with tempfile.TemporaryDirectory() as path:
         integration(Path(path), args.binary)
+    with tempfile.TemporaryDirectory() as path:
+        frame_reservations(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
         policy(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:

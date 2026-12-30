@@ -53,6 +53,10 @@ TransactionReceipt bogota_transition(const StateView &, const Header &, History 
 bool frame_sphincs(View key, View message, View signature);
 // Bind the sidecar commitments to the hashes in the authenticated payload.
 std::vector<Hash> check_frame_peer_payload(View raw, uint64_t chain);
+#ifdef ETHCPP_BOGOTA
+// The LEVM frame metadata reports only the sum of both reservations.
+bool frame_fits_pool_gas(View raw, uint64_t limit);
+#endif
 struct FrameTransition {
     TransactionReceipt receipt;
     bytes encoded;
