@@ -115,6 +115,8 @@ The default `--snap-version 2` allows both Snap/1 and Snap/2. For peers that req
 
 Both Snap versions recheck cached [account and storage ranges](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md#L150-L258) before advancing the cursor. If a cached packet fails verification, the downloader discards the whole packet and retries that request on the same connection. Expired roots still require local proofs. A fresh empty reply signals unavailable state, and an invalid proof fails that peer. See [Geth’s storage proof checks](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/syncv2.go#L2780-L2834).
 
+Accounts with the same authenticated storage root can share one trie download because the database stores nodes by hash. Each storage packet requests one owner per distinct root. A split trie keeps its original owner until its last page verifies. The downloader remembers up to 4,096 completed roots during one state download and starts fresh when the base changes. Older cache packets with multiple owners remain usable after their proofs are rechecked. See also [Ethrex's grouping by storage root](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/snap/client.rs#L918-L956).
+
 If a peer declines a storage range with empty slot and proof lists, the downloader asks another Snap/1 or Snap/2 peer for that exact range. It keeps the original account session and any verified BALs. A split storage trie resumes at the same key. An alternate must prove the entire reply before any of its trie writes are merged. If no candidate succeeds, the usual pivot and provider fallback still applies.
 
 Both versions allow gaps in [ByteCodes replies](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md#L299-L332). The downloader matches each returned code by hash in request order, as [Geth does](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/syncv2.go#L2661-L2684). It retries only skipped hashes and any unserved suffix. Each successful reply removes at least one of the batch's 256 or fewer distinct hashes. An empty reply ends that attempt as unavailable. Placeholders, duplicates, reordered entries and unknown codes invalidate the reply.
@@ -294,6 +296,7 @@ python3 tests/snap_recovery.py build/eth-cpp build/eth-rlpx
 python3 tests/snap.py build/eth-cpp build/eth-rlpx --geth .cache/refs/go-ethereum --long-resume
 python3 tests/snap.py build/eth-cpp build/eth-rlpx --geth .cache/refs/go-ethereum --sparse-bal
 python3 tests/snap.py build/eth-cpp build/eth-rlpx --geth .cache/refs/go-ethereum --sparse-code
+python3 tests/snap.py build/eth-cpp build/eth-rlpx --geth .cache/refs/go-ethereum --shared-storage
 python3 tests/snap.py build/eth-cpp build/eth-rlpx --geth .cache/refs/go-ethereum --repeat-interruptions
 python3 tests/prune.py build/eth-cpp
 python3 tests/discovery.py build/eth-cpp build/eth-rlpx
@@ -314,6 +317,8 @@ The same test interrupts both a Snap/1 download and a Snap/2 direct fallback at 
 At head 353 on the 8,192-account allocation with 8,192 storage slots, the earlier native downloader fetched fresh state in 24 replies totaling 694,280 decoded Snap bytes. The rolling download used eight BAL replies totaling 45,054 bytes, a 93.51% reduction. This comparison excludes the initial download and transport overhead. Long extensions can cost more bandwidth than new proofs for a small state.
 
 The `--sparse-bal` test checks missing entries at the beginning, middle and end of a batch. It covers short alternate replies, a second partial provider, invalid packets, empty replies, a Snap/1 peer, connection limits, direct pivot fallback and local cache repair. It also checks a split storage trie after two empty replies and a corrupt page. A Snap/1 peer proves the missing suffix. Restart must recover all 32 BALs without a new state or BAL request. The [core tests](../tests/core.cpp) check the 10 MiB encoded cache packet and 32 MiB BAL window limits one byte below, at and one byte above each boundary.
+
+The `--shared-storage` test covers 128 proxy contracts with identical storage, one with a changed slot, and two accounts sharing an 8,192-slot trie. It checks the requested owners and continuation, then restarts and compares storage values for all 131 accounts and proofs for five of them.
 
 The `--sparse-code` test checks short replies, duplicates, reordering, placeholders and an incorrect final contract. It repairs code during replay of an expired base using a Snap/1 peer and then fills BAL gaps with a Snap/2 peer. The [Geth adapter](geth-snap.md) also supports two-provider runs with `--sparse` and `--sparse-code`.
 

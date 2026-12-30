@@ -794,7 +794,7 @@ def pivot_reorg(source, root, client, genesis, helper, peers, staged, trimmed, o
     print("Snap pivot rewind, publication rollback, restart, finalized protection and peer fork passed")
 
 
-def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, codes=False):
+def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, codes=False, shared=False):
     """Advance across multiple BAL windows after the source stops serving the base."""
     genesis["config"]["amsterdamTime"] = 0
     folder = root / "replica"
@@ -806,7 +806,19 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     (root / "track-code").touch()
     first, last = 128, 352
     base, initial, pivot = first - 96, first - 64, last - 64
-    limit = last if sparse or codes else base + 64 + 1024
+    if shared:
+        # The small proxies share slot values but have different balances.
+        # Two contracts also share a trie large enough for a continuation.
+        proxies = [f"0x{0x30000 + n:040x}" for n in range(128)]
+        slots = {hex(i): hex(i + 1000) for i in range(128)}
+        for i, address in enumerate(proxies):
+            genesis["alloc"][address] = dict(balance=hex(i), code="0x600100", storage=slots)
+        different = "0x" + "e1" * 20
+        altered = {**slots, "0x3f": "0x123456"}
+        genesis["alloc"][different] = dict(balance="0x1", code="0x600100", storage=altered)
+        twin = "0x" + "e2" * 20
+        genesis["alloc"][twin] = dict(genesis["alloc"][CONTRACT], balance="0x1")
+    limit = last if sparse or codes or shared else base + 64 + 1024
     # Build the fixture once over stdio. The loopback provider imports the
     # original RLP and exposes only the selected head to Snap at each step.
     spec, chain = root / "genesis.json", root / "chain.rlp"
@@ -817,7 +829,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
         messages.append(json.dumps(dict(jsonrpc="2.0", id=len(messages), method=method, params=params)))
 
     direct_limit = first + 1024
-    head = limit if sparse or codes else direct_limit
+    head = limit if sparse or codes or shared else direct_limit
     for n in range(1, head + 2):
         withdrawal = dict(index=hex(n), validatorIndex="0x1", address=TO, amount=hex(n))
         attrs = dict(timestamp=hex(12 * n), prevRandao=ZERO, suggestedFeeRecipient=TO,
@@ -962,6 +974,39 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
                 encode(data(blocks[start_height + j]["hash"])) for j in (0, 12, 31)]
         print("Sparse bytecode repair, invalid alternatives, mixed Snap versions and expired base passed")
 
+    def check_shared():
+        provider("clean")
+        rows = sync(folder, first, pause=True)
+        lookups = []
+        for row in rows:
+            if row["code"] != 2:
+                continue
+            fields, origin = storage_fields(b64decode(row["request"]))
+            _, _, fields = take(fields)  # skip the state root
+            _, hashes, _ = take(fields)
+            while hashes:
+                _, owner, hashes = take(hashes)
+                lookups.append(("0x" + owner.hex(), any(origin)))
+
+        def owners(addresses):
+            ids = {source("web3_sha3", a) for a in addresses}
+            return [request for request in lookups if request[0] in ids]
+
+        small, unique, large = owners(proxies), owners([different]), owners([CONTRACT, twin])
+        print(f"Requested storage owners for proxies {len(small)}, changed trie {len(unique)}, large trie {len(large)}")
+        assert len(small) == len(unique) == 1 and not small[0][1] and not unique[0][1]
+        assert len(large) >= 2 and not large[0][1]
+        assert all(owner == large[0][0] and continuation for owner, continuation in large[1:])
+        assert not sync(folder, first), "shared storage was downloaded again"
+        with start(folder, client, genesis, keep_alive=True) as restarted:
+            for addr in [*proxies, different, CONTRACT, twin]:
+                expected = genesis["alloc"][addr]["storage"]["0x3f"]
+                assert int(restarted("eth_getStorageAt", addr, "0x3f", hex(initial)), 16) == int(expected, 16)
+            for addr in [proxies[0], proxies[-1], different, CONTRACT, twin]:
+                params = (addr, ["0x0", "0x3f", "0x7f"], hex(initial))
+                assert restarted("eth_getProof", *params) == source("eth_getProof", *params)
+        print("Shared storage roots, a distinct slot value, split trie and restart passed")
+
     def check_storage():
         # The primary supplies the first page but declines the continuation.
         # Retry only that suffix. One alternate also lacks it, the next omits
@@ -1052,6 +1097,8 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     with start(root / "source", client, genesis, flags) as source:
         select_head(first)
         enode = source("admin_nodeInfo")["enode"]
+        if shared:
+            return check_shared()
         if sparse:
             return check_sparse()
         if codes:
@@ -1275,7 +1322,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     print("Long Snap/2 restart, four windows, stale proof fallback and 1,024-list limit passed")
 
 
-def check(client, helper, oracle, root, wide=False, sparse=False, codes=False, repeat=False):
+def check(client, helper, oracle, root, wide=False, sparse=False, codes=False, repeat=False, shared=False):
     genesis = extended_genesis()
     genesis["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0,
                              amsterdamTime=12 * ACTIVATION)
@@ -1302,8 +1349,8 @@ from snap import proxy
 proxy(Path({str(root)!r}), {str(helper)!r})
 """)
     wrapper.chmod(0o700)
-    if wide or sparse or codes:
-        return long_resume(client, helper, oracle, root, genesis, wrapper, sparse, codes)
+    if wide or sparse or codes or shared:
+        return long_resume(client, helper, oracle, root, genesis, wrapper, sparse, codes, shared)
     key = maker / "wallet"
     key.write_text(DEV_FILE)
     key.chmod(0o600)
@@ -1460,6 +1507,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--long-resume", action="store_true", help="test an expired snapshot base")
     mode.add_argument("--sparse-code", action="store_true", help="test bytecode recovery across Snap peers")
+    mode.add_argument("--shared-storage", action="store_true", help="test storage trie reuse across accounts")
     mode.add_argument("--sparse-bal", action="store_true", help="test recovery from other Snap/2 peers")
     mode.add_argument("--repeat-interruptions", action="store_true",
                       help="kill and restart the Snap/1 replica before and during short body replies")
@@ -1476,4 +1524,4 @@ if __name__ == "__main__":
         source = Path(__file__).resolve().parents[1] / "tools/geth/snap/main.go"
         subprocess.run(["go", "build", "-mod=readonly", "-o", oracle, source], cwd=args.geth, check=True)
         check(args.client.resolve(), args.helper.resolve(), oracle, root, args.long_resume,
-              args.sparse_bal, args.sparse_code, args.repeat_interruptions)
+              args.sparse_bal, args.sparse_code, args.repeat_interruptions, args.shared_storage)

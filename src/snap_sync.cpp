@@ -3,6 +3,7 @@
 #include "trie_node.hpp"
 #include "access_list.hpp"
 #include <fstream>
+#include <numeric>
 
 namespace eth {
 namespace {
@@ -367,24 +368,52 @@ class DownloadState {
     }
     // Request many small storage tries together. SNAP permits a proof
     // only on the last range. Continue a split trie on its own next time.
-    void storage(const std::vector<std::pair<Hash, Hash>> &accounts) {
+    void storage(const std::vector<std::pair<Hash, Hash>> &accounts,
+                 std::unordered_set<Hash> &complete) {
         Hash start{};
+        std::vector<size_t> owners;
+        std::unordered_set<Hash> selected;
         for (size_t i = 0; i < accounts.size();) {
             auto end = std::min(accounts.size(), i + (start == Hash{} ? 128 : 1));
-            bytes hashes;
-            for (size_t j = i; j < end; ++j)
-                hashes += rlp::encode(accounts[j].first);
-            auto fields = rlp::encode(root) + list(hashes) + rlp::encode(start) +
-                          rlp::encode(highest()) + rlp::encode(page_bytes);
-            range_request(2, fields, [&](Store &out, View ranges, View proof) {
+            // Trie nodes are stored by hash, so accounts with identical
+            // proven storage roots can share one complete download.
+            owners.clear();
+            selected.clear();
+            for (size_t j = i; j < end; ++j) {
+                const auto &trie = accounts[j].second;
+                // Finish a split reply even if an older cache included
+                // multiple owners. Its cursor belongs to this account only.
+                if (start != Hash{} || (!complete.contains(trie) && selected.insert(trie).second))
+                    owners.push_back(j);
+            }
+            auto packet = [&](const std::vector<size_t> &indices) {
+                bytes hashes;
+                for (auto j : indices)
+                    hashes += rlp::encode(accounts[j].first);
+                return rlp::encode(root) + list(hashes) + rlp::encode(start) + rlp::encode(highest()) +
+                       rlp::encode(page_bytes);
+            };
+            // Keep original packet boundaries for pre-existing caches,
+            // even when the peer can no longer serve this base.
+            if (owners.size() < end - i) {
+                std::vector<size_t> prior(end - i);
+                std::iota(prior.begin(), prior.end(), i);
+                if (fs::is_regular_file(cache_file(directory, 2, packet(prior))))
+                    owners.swap(prior);
+            }
+            if (owners.empty()) {
+                i = end;
+                continue;
+            }
+            range_request(2, packet(owners), [&](Store &out, View ranges, View proof) {
                 require(!ranges.empty(), "missing storage ranges");
-                auto next = i;
+                size_t next = 0;
                 auto origin = start;
                 while (!ranges.empty()) {
-                    require(next < end, "unexpected storage range");
+                    require(next < owners.size(), "unexpected storage range");
                     auto rows = sublist(ranges);
                     Page part;
-                    auto more = part.read(out, accounts[next].second, origin, false, rows,
+                    auto more = part.read(out, accounts[owners[next]].second, origin, false, rows,
                                           ranges.empty() ? proof : View{});
                     if (more)
                         origin = successor(part.last);
@@ -393,7 +422,14 @@ class DownloadState {
                         ++next;
                     }
                 }
-                i = next;
+                // Only publish fully verified tries. A short response or
+                // split final trie resumes at the corresponding owner.
+                for (size_t j = 0; j < next; ++j) {
+                    if (complete.size() >= 4096)
+                        complete.clear();
+                    complete.insert(accounts[owners[j]].second);
+                }
+                i = next == owners.size() ? end : owners[next];
                 start = origin;
             });
             if (objects.writes.size() >= 16384)
@@ -401,6 +437,7 @@ class DownloadState {
         }
     }
     void accounts() {
+        std::unordered_set<Hash> complete;
         Hash start{};
         bool more;
         // Start with small checkpoints on a new peer. Grow the range as
@@ -417,7 +454,7 @@ class DownloadState {
                 verified += rows.size();
             });
             programs(page.codes);
-            storage(page.storage);
+            storage(page.storage, complete);
             if (objects.writes.size() >= 16384)
                 flush();
             if (more)
