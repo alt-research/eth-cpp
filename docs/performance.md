@@ -134,6 +134,42 @@ distributes independent witnesses across eight CPUs. Host load varied
 between pairs. These data measure offline replay and cannot establish
 live sync speed or an improvement over the previous build.
 
+### Replay at a6afac1
+
+The [December 30 results](replay-a6afac1.json) compare
+[a6afac1](https://github.com/jiayaoqijia/eth-cpp/commit/a6afac10fea8eb82e1ba5754baff2befabee5b47)
+with the previous build and three other clients. The [runner](../tools/compare.py)
+checked every block number, hash and gas total against the first warmup
+of each pair. All runs agreed on the 115 mainnet witnesses from
+26,687,151 through 26,687,265 and 3,345,712,583 gas.
+
+| Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
+| --- | --- | ---: | ---: | ---: |
+| Ordered | 5897bc4 | 200.04 | 195.84 | 1.021× |
+| Ordered | Ethrex | 267.17 | 132.84 | 2.011× |
+| Ordered | eth-rattle | 307.16 | 195.32 | 1.573× |
+| Ordered | Geth | 328.72 | 71.86 | 4.574× |
+| Batch | 5897bc4 | 720.85 | 654.31 | 1.102× |
+| Batch | Ethrex | 765.41 | 762.72 | 1.004× |
+| Batch | eth-rattle | 1,498.14 | 1,092.82 | 1.371× |
+| Batch | Geth | 1,364.42 | 316.93 | 4.305× |
+
+Each program warmed up once. Four timed pairs alternated execution
+order on logical CPUs 8–15 of a shared 32-vCPU Linux VM. The table uses
+gas divided by median elapsed time. Both C++ revisions scheduled their
+own batches. For the other clients the runner assigned independent
+witnesses by input size to one process per CPU.
+
+The C++ build finished first in all four ordered rounds against each
+of the three other clients. The Ethrex batch result was effectively
+tied. C++ took 3.02–4.51 seconds and Ethrex took 4.12–4.97 seconds.
+The current build finished ahead of 5897bc4 in three of four rounds
+in each mode. The host's one-minute load average changed from 41.75
+to 9.64 during the experiment. Use the within-pair comparisons, since
+absolute rates across pairs reflect different loads. These runs cover
+offline witness replay. Live sync and sustained import require separate
+measurements.
+
 ## Bogota frame tracing
 
 The LEVM [trace adapter](../cmake/LevmOverrides.cmake) now reads frame
