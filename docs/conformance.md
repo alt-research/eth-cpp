@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [19eb9a7](linux-19eb9a7.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [ebede0b](linux-ebede0b.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -18,8 +18,11 @@ On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-After the [Bogota indicator repair](frames.md#code-written-and-replaced-within-a-frame-transaction)
-each [19eb9a7 build](linux-19eb9a7.json) passed all 24 CTest targets,
+The [Bogota indicator repair](frames.md#code-written-and-replaced-within-a-frame-transaction)
+at [19eb9a7](linux-19eb9a7.json) and the
+[Snap bytecode change](client-comparison.md#snap-bytecode-collisions)
+at [ebede0b](linux-ebede0b.json) passed the same checks.
+Each build passed all 24 CTest targets,
 432,746 overlapping strict Engine reruns, 470 execution-apis cases,
 26 Nimbus traces and 24 peer archive orderings. Geth witness exchange
 passed all 600 blocks in each direction. The three Besu response
