@@ -1,7 +1,7 @@
 # Execution client performance by workload
 
-**C++ led 23 of 24 stateless replay pairs against Ethrex, eth-rattle and
-Geth at `81065d5`. Geth finished all 32 persistent imports
+**C++ led all 24 stateless replay pairs against Ethrex, eth-rattle and
+Geth at `4d40240`. Geth finished all 32 persistent imports
 first across the two older builds tested for that workload.** The fastest client
 depends on the work being timed. These runs cover specific revisions and
 inputs. There is no measured winner for sustained mainnet sync.
@@ -19,14 +19,25 @@ covering 3,345,712,583 gas. Every pass matched height, block hash and gas.
 The shared Linux VM assigned the same CPUs to each side in turn. The
 four-CPU runs used four processes per client on independent inputs.
 Peer download, state reconstruction and writes are outside these times.
-The [portable build at 81065d5](replay-portable-81065d5.json) used an
+The [portable build at 4d40240](replay-portable-4d40240.json) used an
 Intel Xeon VM. We checked the witness and reference executable digests
 against the earlier AMD run. The three single-CPU comparisons ran
 concurrently on separate logical CPUs. The four-CPU comparisons ran in
 sequence. Each comparison had one warmup per client and four timed pairs
-with alternating launch order. Other work on this host included a
-database transfer and a separate build. In the four-CPU run eth-rattle
-finished one pair ahead of C++.
+with alternating launch order. Mainnet replay and peer tests shared the
+host. The median paired advantage over Ethrex was 24% with one CPU and
+25% with four. These figures apply to the supplied witnesses.
+
+| Client | 1 CPU, C++ / reference Mgas/s | Paired speed | 4 CPUs, C++ / reference Mgas/s | Paired speed | C++ wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethrex | 186.20 / 150.38 | 1.240× | 723.20 / 580.55 | 1.248× | 8/8 |
+| eth-rattle | 186.92 / 142.73 | 1.310× | 714.20 / 548.39 | 1.305× | 8/8 |
+| Geth | 187.30 / 73.34 | 2.567× | 717.78 / 239.05 | 3.015× | 8/8 |
+
+In the [previous Intel run at 81065d5](replay-portable-81065d5.json)
+eth-rattle finished one four-CPU pair ahead of C++. That host also ran
+a database transfer and a separate build. Host load varied between
+sessions, so the tables cannot establish a speedup between revisions.
 
 | Client | 1 CPU, C++ / reference Mgas/s | Paired speed | 4 CPUs, C++ / reference Mgas/s | Paired speed | C++ wins |
 | --- | ---: | ---: | ---: | ---: | ---: |
