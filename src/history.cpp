@@ -469,7 +469,8 @@ Json audit_history(Database &db, const Header &tip, int64_t first, int64_t last,
         bytes receipts;
     };
     std::vector<Record> batch;
-    const auto limit = std::min(4u * jobs, 64u);
+    // Amortize thread startup on small blocks. Large batches still flush at 16 MiB.
+    const auto limit = jobs == 1 ? 4u : std::min(16u * jobs, 128u);
     batch.reserve(limit);
     size_t buffered = 0;
     for (auto n = first;; ++n) {
