@@ -75,6 +75,12 @@ cover all three limits, including a fee change between parent and child.
 
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
+When execution rejects a payload, [Paris](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#payload-validation)
+uses a zero `latestValidHash` if the last valid ancestor is a proof-of-work
+block. The client returns that same value for the rejected block, its
+descendants and subsequent forkchoice calls, following [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/catalyst/api.go#L1296-L1311).
+A valid proof-of-stake parent contributes its actual hash.
+
 [Cancun’s ordered blob hash check](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#L115-L119)
 applies to every V3 through V6 submission. If the supplied hashes differ
 from those in the transactions, the result is `INVALID` with a null

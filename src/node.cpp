@@ -504,7 +504,9 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         if (auto error = invalid_inputs())
             return *error;
         db.record_bad(b, e.what());
-        return reject(p.hash, e.what());
+        // Paris payload validation uses the zero hash for a PoW ancestor.
+        // Cache the same answer as reject_branch for later FCU and descendants.
+        return reject(p.difficulty != 0 ? Hash{} : p.hash, e.what());
     }
     if (raw_witness)
         *raw_witness = encode_witness(store, history, programs);

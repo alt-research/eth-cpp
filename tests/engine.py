@@ -294,6 +294,34 @@ def check_terminal_genesis(directory):
         child = rpc("engine_getPayloadV1", job["payloadId"])
         assert rpc("engine_newPayloadV1", child)["status"] == "VALID"
         assert rpc(method, fc(child["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+
+        # Recompute the hash after changing the state root. The first
+        # post-Merge block must pass the envelope check and fail execution.
+        from ancestor import change
+        from blobs import data
+
+        def alter(block, index, key, value):
+            header = data(rpc("debug_getRawHeader", block["blockHash"]))
+            return change(rpc, (block, header), index, key, value)[0]
+
+        submit = "engine_newPayloadV1"
+        next_job = rpc(method, fc(child["blockHash"]), dict(attrs, timestamp="0x18"))
+        second = rpc("engine_getPayloadV1", next_job["payloadId"])
+        assert rpc(submit, second)["status"] == "VALID"
+        bad = alter(child, 3, "stateRoot", ZERO)
+        descendant = alter(second, 0, "parentHash", bad["blockHash"])
+        assert rpc(submit, descendant)["status"] == "SYNCING"
+        # Paris uses the zero hash for a PoW ancestor, including a rejection
+        # discovered while a descendant is waiting for this parent.
+        for payload in (bad, descendant):
+            result = rpc(submit, payload)
+            assert result["status"] == "INVALID" and result["latestValidHash"] == ZERO, result
+            result = rpc(method, fc(payload["blockHash"]), None)["payloadStatus"]
+            assert result["status"] == "INVALID" and result["latestValidHash"] == ZERO, result
+        assert rpc(submit, dict(bad, blockHash=ZERO))["latestValidHash"] is None
+        # A PoS parent still identifies the exact last valid block.
+        wrong = rpc(submit, alter(second, 3, "stateRoot", ZERO))
+        assert wrong["status"] == "INVALID" and wrong["latestValidHash"] == child["blockHash"]
     with start(directory, genesis=spec) as rpc:
         assert rpc("eth_getBlockByNumber", "earliest", False)["hash"] == parent["hash"]
         tip = rpc("eth_getBlockByNumber", "latest", False)
