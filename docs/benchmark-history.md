@@ -289,6 +289,52 @@ taskset -c 24-31 "$CLIENT" history --genesis "$GENESIS" --data "$WORK" \
 sha256sum "$WORK/chain.sqlite"
 ```
 
+### Batching archive writes
+
+The [paired trials](history-batch-ce117d7.json) used the same 128 mainnet
+blocks and 64 MiB SQLite cache target on both sides. Grouping validated
+state objects and sorting large writes reduced elapsed time in all six
+timed pairs. The median paired time reduction was **27.13%**. The median
+peak RSS increased by 87 MiB.
+
+| Six timed pairs on tmpfs | Before | Batched |
+| --- | ---: | ---: |
+| Elapsed time | 29.91 s | 21.88 s |
+| User and system CPU | 30.28 s | 22.31 s |
+| Peak RSS | 157 MiB | 245 MiB |
+| Bytes passed to read calls | 5,782,388,757 | 3,138,117,605 |
+| Bytes passed to write calls | 3,003,155,783 | 1,051,030,807 |
+| Write calls | 1,038,257 | 559,626 |
+
+During archive import, a block with at least 1,024 new objects can start
+a batch. Later blocks read staged objects by content hash. The writer
+drains the batch at the end of the same database transaction or when the
+estimated storage charge would exceed 128 MiB. This accounting limit
+excludes the current block and allocator overhead. A save with at least
+4,096 state rows sorts their keys before the SQLite writes. Every block
+still undergoes execution and root checks. A failed group rolls back its
+block metadata and its state together.
+
+Both binaries used Linux Release with native CPU tuning, Bogota disabled
+and sccache. The baseline was `8f4b644`. The second binary applied just the
+production changes from `ce117d7` to that baseline, before a comment and a
+redundant include were added. For a repeat, apply the diff from that
+commit for `src/history.cpp`, `src/import_cache.hpp` and `src/database.cpp`.
+Use the writer page cache procedure above with eight workers on CPUs
+24–31, omit `--cache-mib` and use separate checkpoint copies. Run the
+batched build first in warmup pair zero and reverse order each pair.
+
+All 14 invocations matched both commit reports and the reopened audit
+of 897 transactions and 139 seals. For each build the closed database
+was byte-identical across its seven runs. Page layout differed across
+builds. Both warmup databases passed SQLite integrity checks, had empty
+pending pools and produced the same digest over **4,742,657** rows in
+key order. For each row the digest input was two big-endian 32-bit lengths
+followed by the key and value. The machine was shared and timings varied
+across experiments. The 65% decrease in bytes passed to write calls includes
+standard streams. Physical write counters were zero on tmpfs. The effect
+on persistent storage and sustained sync remains unmeasured.
+
 ### Changing the commit interval on disk
 
 Keeping the cache target at 1,024 MiB, we compared two 64-block commits
