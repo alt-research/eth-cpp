@@ -65,6 +65,11 @@ Versions are selected by fork. Method availability does not imply complete wire 
 
 `eth_sendRawTransactionSync` waits for a canonical receipt. Both listeners use a two-second default and a ten-second maximum. Operators can set these independently with `serve --rpc-txsync-default-ms 2000 --rpc-txsync-max-ms 10000`. Both accept decimal milliseconds from 1 to 4294967295 and the default must fit within the maximum. In line with [draft EIP-7966](https://eips.ethereum.org/EIPS/eip-7966), omitted, invalid and above-maximum request timeouts use the configured default. A nonce gap returns code 6 and the expected nonce before insertion. An expired wait returns code 4 and the submitted hash. Only one such waiter per listener can hold a worker.
 
+Both raw transaction methods require a `0x` prefix and two hex digits
+per byte. Malformed hex returns `-32602` before pool admission. The
+[receipt tests](../tests/engine.py) check that removing the prefix from
+a valid signed transaction leaves both pool queues empty.
+
 For a Bogota frame with a future nonce, the synchronous method checks
 the frame and protocol proofs before returning code 6. The error's
 `data` holds the sender's current canonical nonce as a hex quantity.

@@ -1623,6 +1623,12 @@ def check_sync_receipt(directory):
     method = "eth_sendRawTransactionSync"
     with start(directory) as rpc, ThreadPoolExecutor(max_workers=1) as pool:
         first = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        # The signed bytes would be admissible if the RPC decoder silently
+        # accepted fixture-style hex. Neither method may enqueue them.
+        for submit in ("eth_sendRawTransaction", method):
+            for malformed in (RAW[2:], "0x" + RAW[3:], RAW[:-1] + "g", None):
+                rpc(submit, malformed, error=-32602)
+            assert rpc("txpool_status") == {"pending": "0x0", "queued": "0x0"}
         assert rpc(method, one, 50, error=6)["data"] == "0x0"
         assert rpc("txpool_status") == {"pending": "0x0", "queued": "0x0"}
         waiting = pool.submit(rpc, method, RAW, 5000)

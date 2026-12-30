@@ -1,6 +1,7 @@
 #include "peer.hpp"
 #include "history.hpp"
 #include "rpc_input.hpp"
+#include "rpc_fields.hpp"
 #include "filters.hpp"
 #include "parity.hpp"
 #include "wallet.hpp"
@@ -250,7 +251,7 @@ struct ReceiptWait {
         }
         if (stopping.test())
             throw RpcError(-32000, "server shutting down");
-        auto id = node.submit_immediate(data_of(params[0]));
+        auto id = node.submit_immediate(rpc_data(params[0]));
         using namespace std::chrono;
         auto end = steady_clock::now() + milliseconds(ms);
         for (;;) {

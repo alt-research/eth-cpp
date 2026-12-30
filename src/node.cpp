@@ -1656,7 +1656,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         return filter_request(method, params);
     if (method == "eth_sendRawTransaction") {
         require(params.size() == 1, "expected one transaction");
-        return hex_data(admit(data_of(params.at(0))));
+        return hex_data(admit(rpc_data(params.at(0))));
     }
     if (method == "txpool_besuPendingTransactions")
         return besu_pending_transactions(pool, params);

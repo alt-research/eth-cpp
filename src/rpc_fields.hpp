@@ -4,6 +4,10 @@
 namespace eth {
 // Validate RPC fields before passing them to the more permissive
 // decoders shared with genesis and execution fixtures.
+inline bytes rpc_data(const Json &value) {
+    require(value.is_string() && str(value).starts_with("0x"), "expected 0x-prefixed data");
+    return data_of(value);
+}
 inline const std::string &rpc_hex(const Json &value) {
     require(value.is_string(), "expected hex string");
     const auto &hex = str(value);
