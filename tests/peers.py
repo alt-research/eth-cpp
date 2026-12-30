@@ -481,6 +481,12 @@ def frame_relay(root, client, version, blob, *, elided=False):
         key, wrong = (a("web3_sha3", text) for text in (raw, other))
         assert len({key, wrong, txid}) == 3
         assert a("eth_sendRawTransaction", "0x" + wire.hex()) == txid
+        if blob:
+            # The same signed payload does not authenticate a new sidecar.
+            damaged = wire[:-1] + bytes([wire[-1] ^ 1])
+            a("eth_sendRawTransaction", "0x" + damaged.hex(), error=-32602)
+            a("eth_sendRawTransaction", raw, error=-32602)
+            assert a("eth_sendRawTransaction", "0x" + wire.hex()) == txid
         mask = encode(bytes(16)) if version >= 72 else b""
         announcement = group(b"\x06", group(integer(len(wire))), group(encode(data(key))), mask)
         assert receive(first, 8) == announcement
@@ -580,11 +586,11 @@ def frame_peer_rejections(root, client):
         def packet(frames, *, chain=31337, hashes=()):
             return encode(b"\x06" + rlp([chain, [], 0, data(SENDER), frames, [10**16, 10**9], hashes]))
 
-        def still_connected():
+        def still_connected(pending="0x0"):
             # An ordered header request acts as a barrier after peer admission.
             send(peer, 3, group(integer(7), group(integer(0) * 4)))
             assert receive(peer, 4) == group(integer(7), group())
-            assert rpc("txpool_status") == dict(pending="0x0", queued="0x0")
+            assert rpc("txpool_status") == dict(pending=pending, queued="0x0")
 
         # A peer can cross a fork before our head. Static invalidity and
         # bad proofs are still distinguishable from a local fork mismatch.
@@ -617,6 +623,17 @@ def frame_peer_rejections(root, client):
         send(peer, 10, group(token, group(encode(data(future)))))
         still_connected()
         assert rpc("eth_sendRawTransaction", raw) == txid
+        # Same transaction ID, different proof. The pending entry wins
+        # before proof execution and is still served only by payload hash.
+        send(peer, 2, group(encode(data(bad))))
+        still_connected("0x1")
+        assert rpc("eth_sendRawTransaction", raw) == txid
+        rpc("eth_sendRawTransaction", bad, error=-32000)
+        for wire, reply in ((bad, group()), (raw, group(encode(data(raw))))):
+            key = encode(data(rpc("web3_sha3", wire)))
+            send(peer, 9, group(integer(8), group(key)))
+            assert receive(peer, 10) == group(integer(8), reply)
+        assert rpc("eth_getRawTransactionByHash", txid) == raw
         assert install(rpc, head, attrs(2, []))["transactions"] == [txid]
         send(peer, 2, group(encode(data(raw))))
         still_connected()

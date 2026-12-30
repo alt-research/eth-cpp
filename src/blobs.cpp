@@ -356,6 +356,22 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
         require(rlp::decode_multi(budget, max_fee, tx.tip_cap) && budget.empty() &&
                     rlp::decode(fields, hashes) && fields.empty(),
                 "invalid frame fee or blob fields");
+        // A validated incumbent fixes the signed fields and proof lengths.
+        // EIP-8141 drops duplicate IDs before running the prefix. Never
+        // acknowledge another proof as the incumbent's network payload.
+        if ((mode == Admission::Normal || mode == Admission::Immediate) && rules.bogota &&
+            !db.chain.legacy_queues && frame->chain == db.chain.id) {
+            for (const auto &known : pool) {
+                if (!known.frame || known.id != tx.id)
+                    continue;
+                require(hashes.size() <= rules.blob.max, "too many blobs");
+                if (known.wrapper != tx.wrapper)
+                    verify_sidecar(tx, hashes, head.rev);
+                if (known.network_id() != payload_hash)
+                    throw RpcError(-32000, "frame transaction already known with different proof");
+                return known.id;
+            }
+        }
         // The public validation prefix requires the sender to pay. Keep
         // nonces and replacement prices comparable to ordinary pool entries.
         tx.sender = frame->sender;
