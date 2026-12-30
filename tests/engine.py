@@ -57,7 +57,8 @@ def extended_genesis():
 
 
 @contextmanager
-def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False, kill_on_exit=False):
+def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False, kill_on_exit=False,
+          stderr=None):
     path = Path(__file__).with_name("genesis.json")
     if isinstance(genesis, Path):
         path = genesis
@@ -66,7 +67,7 @@ def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False, k
         path.write_text(json.dumps(genesis))
     cmd = [client or sys.argv[1], "serve", "--genesis", str(path), "--data", str(directory), "--port", "0"]
     shared = None
-    proc = subprocess.Popen([*cmd, *extra], stdout=subprocess.PIPE, text=True)
+    proc = subprocess.Popen([*cmd, *extra], stdout=subprocess.PIPE, stderr=stderr, text=True)
     try:
         line = proc.stdout.readline()
         assert line.startswith("listening"), line
@@ -545,6 +546,19 @@ def check_checkpoints(directory):
         labels(rpc, origin, None)
     with closing(sqlite3.connect(directory / "chain.sqlite")) as db:
         db.execute("DROP TRIGGER interrupt")
+        # An automatic rollback should leave the original diagnostic intact.
+        db.execute("""CREATE TRIGGER auto_abort BEFORE INSERT ON kv
+                      WHEN NEW.k=CAST('finalized' AS BLOB)
+                      BEGIN SELECT RAISE(ROLLBACK, 'aborted by checkpoint trigger'); END""")
+    with tempfile.TemporaryFile(mode="w+") as log:
+        with start(directory, genesis=spec, keep_alive=True, stderr=log) as rpc:
+            rpc(method, fc(alternate, alternate), None, error=-32603)
+            assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == head
+            labels(rpc, origin, None)
+        log.seek(0)
+        assert "aborted by checkpoint trigger" in log.read()
+    with closing(sqlite3.connect(directory / "chain.sqlite")) as db:
+        db.execute("DROP TRIGGER auto_abort")
         # Fail only the sibling's final label. The same connection must
         # then accept a fresh set of bindings, including explicit genesis.
         db.execute(f"""CREATE TRIGGER reject_sibling BEFORE INSERT ON kv

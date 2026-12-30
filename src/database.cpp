@@ -1138,7 +1138,9 @@ Database::Choice Database::choose(const Header &head, const Hash &safe, const Ha
         if (!importing)
             transact(commit_write);
     } catch (...) {
-        if (!importing)
+        // A failed commit or trigger may have rolled the transaction back.
+        // Preserve the original SQLite error in that case.
+        if (!importing && !sqlite3_get_autocommit(db))
             sql("ROLLBACK");
         throw;
     }
