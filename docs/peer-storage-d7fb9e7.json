@@ -1,0 +1,3952 @@
+{
+  "buildBase": "96b2344c44ac68d656852d96fc1224c557ab8b55",
+  "patchSha256": "a64ce70256b7f1f9e8efc73f897efb053135896bdb4b3927d3c3a0a339151c2c",
+  "baseline": "b2d33bf49a45d24a1f4eb92303f21813320cd120",
+  "platform": "Shared Apple M3 Pro, arm64 macOS, Release NATIVE=OFF BOGOTA=OFF, two workers, GOMAXPROCS=2",
+  "pilotNote": "Other local checks overlapped up to the first eight seconds of pilot new-a. Repeat run follows completion of all local project tests.",
+  "pilot": {
+    "sessions": [
+      "new-a",
+      "old-b",
+      "old-a",
+      "new-b"
+    ],
+    "start": "Wed Dec 30 13:33:28 UTC 2026",
+    "end": "Wed Dec 30 13:34:47 UTC 2026",
+    "old": {
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "state_root": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "fixture_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+      "status": "f85648870c72dd9d5e883ea01518c33dab6ed4dbb2d0c48239ac2f00acc0e28dc43660bb745a0f127552024cc6845942bfc28080820258a09d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "executables": {
+        "client": "684f1e06ea428106e3dccf71a3cb23eb6ac65827dc547bc265e576436517577a",
+        "eth-rlpx": "9f58f433dd3e7a9b5a223ec6848fb81ab3dc339f2669a41bc3b82cf0cc5c521d",
+        "snappeer": "0b4d6e97db705f53beb8f7a219de2193db6dd6e604422bfef012c7d18d928cc1"
+      },
+      "hashes": {
+        "receipts/0": "c1fa99258e880063733ea099a8a199cca041abe9069384f30252f51c8c19da2d",
+        "receipts/1": "7637a8ceb8f404a46d04745b1ce30bb52aeede45355f00772dc50ebd81328f2d",
+        "receipts/2": "c255998f9818a8ef1b194beb3624347ad8f72336c16db11b7273c5a778b4e3ae",
+        "receipts/3": "3a315c09c65a812c0bbdafb57d0cab328e5cc672111ca22c6ae340a5e401d1ab",
+        "receipts/4": "1a8c701ca2e07e5707279da234ae006636b0f7a0b249d6b7d71ce89cae2a602f",
+        "receipts/5": "aa4837e1062f44cedcf8d8dafdeb5e3d57a44e3da475d4645866b06a19f06431",
+        "headers/0": "9dc33eedf24ce1a1d6538a910d475fb9c9a97ee8348706685342c7d1f8276a0c",
+        "headers/1": "c62b9d26ce0fe5b7eb4acc050b737a30a1ab6a2ff5ff0ddf6b1cef97b0d5d31c",
+        "headers/2": "ae4ae01164bc974196cc33d76e9fde61f4cccbbce11621c3f095ee4297508a1d",
+        "headers/3": "7262c90712c81a06af94a4b2819abaf59bf8bca50131ae0dfba0fe5f8399b0bf",
+        "headers/4": "e4d3c8a0905cc06330b6a082175e380334467f2d6a7e22f5fff237f1518a7d98",
+        "bodies/0": "0beb690e79ea2a5065d1d1cce875570b7ed30a443855990a1c19106817699c54",
+        "bodies/1": "94c3cbad1d33bbbbecd6ce94df6f3c3edd3a44fac5ca912f23a480282d51c08b",
+        "bodies/2": "4337eb11146f3ac40f583bc413739dc417bb3e72452a19acf7c223cdd41ac4fc",
+        "bodies/3": "85531eea5d0592e7057b70adf74739918babf5a4512396bfc02231f5b9790f8f",
+        "bodies/4": "60dda793180d2af5fdbdc26025340feaa09ba9a278cbb6b4d50d6d09e9c4101d",
+        "access_lists/0": "6ab4338ac2ae8732bd7f375c49cabe3bc902c468d318850c5f05c83951504058",
+        "access_lists/1": "a6f722dd1b683202208c9bb283648b0ebde68b5512dca0e129eb67ca7cd870c7",
+        "access_lists/2": "f6cc020e4c181ccd74d751d25cc23e8c8a8d22d6b681e856570dc40b0d41210d",
+        "access_lists/3": "6b21e53a628413b46f5cc085344cb52338e9017f432d59833599ec6b791090b0",
+        "access_lists/4": "bef935f2beda0bc0b2a623aea4a7bc759c7b916c4bbd85b0f57c9f1e8c4c9b8e",
+        "access_lists/5": "75b0d3477e49298ac0101bf3298c688948e1346b8d3213f5e508137143c0c33e",
+        "access_lists/6": "a869ee39cf4ff0befe3438d447ab7dd1b2df7d889005f0ec9ef6d942c7b34142",
+        "access_lists/7": "8085491f01c76350b21ab2e70d6401ae6975513dc98d916329d362e481bf1194",
+        "access_lists/8": "8b8c814bc2e8b3969cecc66478706554f42053c9d76cced72603251723a9bfb8",
+        "access_lists/9": "fb1593da386fbec09f5cd9db0364fa22d162faa2656e1c56aa2408f396cae7b5",
+        "access_lists/10": "50cb9fd3a1faa6c165e05be19efaf0b5563b5c3259243a3e03ffe4d79da4c1d1",
+        "access_lists/11": "6ce6fc90b9cc8046c3f62f606cd5f790697f7f51c01fff8b649c1ec8d8cece05",
+        "access_lists/12": "38021572f3080e3d0aa9a1eb6ecd1690ddea1555896ea42f6f45ae9c6e08aa28",
+        "access_lists/13": "dd34456dde3b756865a13af65e7f562de76bf6c9a51d31add09c55c6abd76447",
+        "access_lists/14": "4188bf0431ffeb56d8ed60d1dbaad4c07362a118c3aeb2ae6fc9052d6524aa3d",
+        "access_lists/15": "d0b6f07552b23b2e4a5843390b7e34a75290a9e3cdd296e3b96185e66edae569",
+        "access_lists/16": "18a52fcb7bbf85787d9513a28eb247e84a56f4561dbd2bb91aa1fa97f5756c2e",
+        "access_lists/17": "fb084a946f26e6d5ad2a17e8bb7c76c70fe4e6a129d6130c18b69d24d4c2bc8f",
+        "bytecodes/0": "5b81de12c9d157ead21b85b1557fbff1ab6533d02016dc9c0a6d757d283d40d9",
+        "storage/0": "aeb215bcbcbad54f6444e6dd784deab1c475012979e8e6b151c0dcbcc5e1d5b2",
+        "accounts/0": "a51aa2a3486479300d4fb411f320e9f108ca51780e9d7c41fe23da59438a15af",
+        "accounts/1": "0b790c197b509bc4b78963f4b3dee1a9114018928c678382e4b5c09452e7e3bb",
+        "accounts/2": "77da2cc28040ee2f52072a2a7aa4e62295c958f5a02f2a1be206a96b994f5607"
+      },
+      "repetitions": 2,
+      "interleaved": true,
+      "per_trial": {
+        "headers": {
+          "units": 1200,
+          "exchanges": 10,
+          "reply_bytes": 769140
+        },
+        "bodies": {
+          "units": 1200,
+          "exchanges": 10,
+          "reply_bytes": 181662
+        },
+        "access_lists": {
+          "units": 1130,
+          "exchanges": 36,
+          "reply_bytes": 463974
+        },
+        "bytecodes": {
+          "units": 42,
+          "exchanges": 2,
+          "reply_bytes": 8154
+        },
+        "storage": {
+          "units": 3628,
+          "exchanges": 2,
+          "reply_bytes": 211898
+        },
+        "accounts": {
+          "units": 96,
+          "exchanges": 6,
+          "reply_bytes": 13012
+        },
+        "receipts": {
+          "units": 1224,
+          "exchanges": 12,
+          "reply_bytes": 21376018
+        }
+      },
+      "columns_ns": [
+        "headers",
+        "bodies",
+        "access_lists",
+        "bytecodes",
+        "storage",
+        "accounts",
+        "receipts"
+      ],
+      "trials": [
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "headers",
+          "cpp": [
+            12655207,
+            5954290,
+            8043250,
+            385666,
+            10194750,
+            1182001,
+            45082626
+          ],
+          "geth": [
+            8155209,
+            3688414,
+            7048124,
+            261416,
+            5281500,
+            1526124,
+            59525002
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "bodies",
+          "cpp": [
+            6634916,
+            8468624,
+            10227043,
+            454834,
+            11243625,
+            1118292,
+            44358291
+          ],
+          "geth": [
+            4883501,
+            5964250,
+            9227960,
+            311833,
+            5908500,
+            1365043,
+            52031378
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "access_lists",
+          "cpp": [
+            6035836,
+            4353458,
+            9264918,
+            382667,
+            9968750,
+            1034417,
+            40391165
+          ],
+          "geth": [
+            4459125,
+            2674584,
+            8125418,
+            287834,
+            5161625,
+            1329915,
+            45983416
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "bytecodes",
+          "cpp": [
+            5915251,
+            4008876,
+            6436460,
+            411166,
+            7961583,
+            861874,
+            35367624
+          ],
+          "geth": [
+            4071166,
+            2546540,
+            5786000,
+            370041,
+            3927208,
+            1132333,
+            38529625
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "storage",
+          "cpp": [
+            6171417,
+            4552292,
+            7044461,
+            370542,
+            17758959,
+            1614999,
+            53943540
+          ],
+          "geth": [
+            4601374,
+            2665456,
+            6606956,
+            295500,
+            8764709,
+            2174457,
+            56734374
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "accounts",
+          "cpp": [
+            6313834,
+            4752419,
+            7052375,
+            379375,
+            8315500,
+            1828333,
+            55002333
+          ],
+          "geth": [
+            4722042,
+            2818040,
+            6421710,
+            277167,
+            4476582,
+            2501042,
+            48877041
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "receipts",
+          "cpp": [
+            6465501,
+            4420750,
+            6547708,
+            334750,
+            8433625,
+            1048917,
+            66164540
+          ],
+          "geth": [
+            5281917,
+            2662877,
+            5928795,
+            246208,
+            4576917,
+            1366207,
+            51812669
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "headers",
+          "cpp": [
+            11879375,
+            7393875,
+            8994622,
+            394376,
+            10342375,
+            1147835,
+            48550377
+          ],
+          "geth": [
+            9179334,
+            4315252,
+            8270255,
+            276834,
+            5461250,
+            1363750,
+            54139918
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "bodies",
+          "cpp": [
+            6217166,
+            8822084,
+            10715370,
+            438750,
+            11506709,
+            1148042,
+            50629749
+          ],
+          "geth": [
+            4962750,
+            6250045,
+            9575918,
+            319083,
+            5954667,
+            1628084,
+            54402583
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "access_lists",
+          "cpp": [
+            6113376,
+            4347752,
+            11943376,
+            710583,
+            14065792,
+            1299958,
+            48560543
+          ],
+          "geth": [
+            4574999,
+            2621958,
+            11654787,
+            620667,
+            6161500,
+            1904957,
+            47768080
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "bytecodes",
+          "cpp": [
+            6070374,
+            4547207,
+            7142833,
+            664875,
+            11082251,
+            1368833,
+            46177794
+          ],
+          "geth": [
+            4416583,
+            2714208,
+            6595582,
+            520875,
+            5837999,
+            1877375,
+            48425334
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "storage",
+          "cpp": [
+            6240001,
+            4569335,
+            7143873,
+            359875,
+            16426417,
+            1551083,
+            46988625
+          ],
+          "geth": [
+            4617749,
+            2795291,
+            6450625,
+            249542,
+            11835208,
+            2243876,
+            57565417
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "accounts",
+          "cpp": [
+            6197209,
+            4394708,
+            6899211,
+            307875,
+            8233209,
+            3804292,
+            46343626
+          ],
+          "geth": [
+            4643876,
+            2698124,
+            6347830,
+            256542,
+            4481499,
+            5132417,
+            67001167
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "receipts",
+          "cpp": [
+            6187709,
+            4480042,
+            7251503,
+            343167,
+            8301126,
+            981876,
+            46275541
+          ],
+          "geth": [
+            4625917,
+            2878251,
+            6528124,
+            259125,
+            4471291,
+            1299542,
+            48468373
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "headers",
+          "cpp": [
+            8818041,
+            5804627,
+            7720083,
+            377583,
+            9574583,
+            1179792,
+            44069959
+          ],
+          "geth": [
+            6470583,
+            3430208,
+            6884958,
+            262209,
+            5150458,
+            1621002,
+            55450959
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "bodies",
+          "cpp": [
+            6287418,
+            11709831,
+            10806623,
+            493959,
+            11046875,
+            1145873,
+            48117751
+          ],
+          "geth": [
+            4518834,
+            6617459,
+            9832624,
+            307041,
+            5794334,
+            1428209,
+            49292374
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "access_lists",
+          "cpp": [
+            6264293,
+            4686666,
+            14398750,
+            486876,
+            12756167,
+            1386374,
+            49408084
+          ],
+          "geth": [
+            4821168,
+            2897667,
+            14525086,
+            328417,
+            5944708,
+            1756375,
+            45200208
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "bytecodes",
+          "cpp": [
+            6159376,
+            4651209,
+            6981705,
+            1511416,
+            16246791,
+            1623917,
+            46134708
+          ],
+          "geth": [
+            4491706,
+            2788872,
+            6257001,
+            1045333,
+            9702708,
+            2160791,
+            60043416
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "storage",
+          "cpp": [
+            5594082,
+            3708624,
+            5893291,
+            321792,
+            8299416,
+            908751,
+            31702625
+          ],
+          "geth": [
+            3780000,
+            2265918,
+            5290501,
+            239041,
+            4390417,
+            1707250,
+            35586834
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "accounts",
+          "cpp": [
+            5701709,
+            3892584,
+            6267788,
+            319000,
+            7982292,
+            1177583,
+            34919084
+          ],
+          "geth": [
+            3814458,
+            2455251,
+            5526498,
+            228208,
+            3834333,
+            1358166,
+            36338249
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "receipts",
+          "cpp": [
+            6232544,
+            4502666,
+            6870714,
+            347583,
+            8392791,
+            1075085,
+            47953123
+          ],
+          "geth": [
+            4653499,
+            2783166,
+            6429125,
+            252667,
+            4315292,
+            1558334,
+            72473248
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "headers",
+          "cpp": [
+            8804876,
+            5306876,
+            7658210,
+            354917,
+            9326875,
+            1124416,
+            45259126
+          ],
+          "geth": [
+            6174500,
+            3236917,
+            6858500,
+            264333,
+            4890458,
+            2521083,
+            50888249
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "bodies",
+          "cpp": [
+            6222749,
+            10475416,
+            10244917,
+            438999,
+            10840083,
+            1194082,
+            45895040
+          ],
+          "geth": [
+            4705959,
+            8135085,
+            8856586,
+            335000,
+            5930167,
+            1494000,
+            52636417
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "access_lists",
+          "cpp": [
+            6169083,
+            4229707,
+            15742082,
+            520501,
+            11740459,
+            1189125,
+            44191375
+          ],
+          "geth": [
+            4301791,
+            2593084,
+            13906457,
+            339376,
+            6006333,
+            1499500,
+            59656166
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "bytecodes",
+          "cpp": [
+            6082499,
+            4811083,
+            6799711,
+            1085083,
+            17317000,
+            1516624,
+            51333751
+          ],
+          "geth": [
+            4502833,
+            2864709,
+            6243416,
+            999041,
+            6659166,
+            1825167,
+            56604460
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "storage",
+          "cpp": [
+            6119542,
+            4635457,
+            7082001,
+            374917,
+            12486375,
+            1308626,
+            49182167
+          ],
+          "geth": [
+            4752623,
+            2734418,
+            6402582,
+            270500,
+            6108625,
+            1630750,
+            60472958
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "accounts",
+          "cpp": [
+            6246959,
+            4350499,
+            6596124,
+            343958,
+            8404584,
+            3297877,
+            59411624
+          ],
+          "geth": [
+            4853875,
+            2626833,
+            5921587,
+            245417,
+            4410958,
+            5360835,
+            49840918
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "receipts",
+          "cpp": [
+            6368625,
+            4767793,
+            6431294,
+            325792,
+            8698417,
+            1036126,
+            65303125
+          ],
+          "geth": [
+            4716998,
+            2696042,
+            5840293,
+            248166,
+            6812583,
+            1367917,
+            53089750
+          ]
+        }
+      ],
+      "summary": {
+        "headers": {
+          "units_per_s": {
+            "cpp": 192927.4021089124,
+            "geth": 258137.65402155358
+          },
+          "MiB_per_s": {
+            "cpp": 117.92833173914664,
+            "geth": 157.78859076034047
+          },
+          "paired_quartiles": [
+            0.7253503315967151,
+            0.740477587286764,
+            0.7510748933187646
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7340109833206476,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7471214437281726,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "bodies": {
+          "units_per_s": {
+            "cpp": 260747.21193801315,
+            "geth": 430722.56807844003
+          },
+          "MiB_per_s": {
+            "cpp": 37.64459293292629,
+            "geth": 62.184272736124655
+          },
+          "paired_quartiles": [
+            0.5948220477954288,
+            0.6104669564067454,
+            0.618572943252669
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.6061531926402192,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.6113681228738634,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "access_lists": {
+          "units_per_s": {
+            "cpp": 158189.01935659454,
+            "geth": 172212.00426784594
+          },
+          "MiB_per_s": {
+            "cpp": 61.94291247051931,
+            "geth": 67.43396697269674
+          },
+          "paired_quartiles": [
+            0.8950965878805017,
+            0.902634385631236,
+            0.9185079897373489
+          ],
+          "cpp_wins": 1,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9001317729128877,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.902634385631236,
+              "cpp_wins": 1
+            }
+          },
+          "second_starter_wins": 15
+        },
+        "bytecodes": {
+          "units_per_s": {
+            "cpp": 110232.20196581894,
+            "geth": 151624.32982823066
+          },
+          "MiB_per_s": {
+            "cpp": 20.409388197701038,
+            "geth": 28.07310162088741
+          },
+          "paired_quartiles": [
+            0.6941837670379293,
+            0.7289215843647474,
+            0.7620734806280764
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7313764168948635,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7287570615210245,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "storage": {
+          "units_per_s": {
+            "cpp": 353329.6378474288,
+            "geth": 645222.8409208364
+          },
+          "MiB_per_s": {
+            "cpp": 19.68066342757436,
+            "geth": 35.93928221053913
+          },
+          "paired_quartiles": [
+            0.5070788469606471,
+            0.5246750485614955,
+            0.5384155902749925
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.5212006171526995,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.5267719031607123,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "accounts": {
+          "units_per_s": {
+            "cpp": 81294.24041876588,
+            "geth": 59093.82275679294
+          },
+          "MiB_per_s": {
+            "cpp": 10.508305393944003,
+            "geth": 7.63862154594451
+          },
+          "paired_quartiles": [
+            1.2585510246083458,
+            1.3218761442085996,
+            1.3850144638216713
+          ],
+          "cpp_wins": 28,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.3113577946348762,
+              "cpp_wins": 14
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.3457326805720817,
+              "cpp_wins": 14
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "receipts": {
+          "units_per_s": {
+            "cpp": 26230.12831275535,
+            "geth": 23389.064444209675
+          },
+          "MiB_per_s": {
+            "cpp": 436.8636303912331,
+            "geth": 389.5456203156717
+          },
+          "paired_quartiles": [
+            1.0365840044278491,
+            1.108901998852843,
+            1.2262121616557882
+          ],
+          "cpp_wins": 22,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.0994467750019488,
+              "cpp_wins": 12
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.108901998852843,
+              "cpp_wins": 10
+            }
+          },
+          "second_starter_wins": 12
+        },
+        "mixed": {
+          "units_per_s": {
+            "cpp": 935.2142408176712,
+            "geth": 993.3312121200498
+          },
+          "MiB_per_s": {
+            "cpp": 263.2659506206496,
+            "geth": 279.6260732848816
+          },
+          "paired_quartiles": [
+            0.8835809621831194,
+            0.9322136717836731,
+            1.0164952168874946
+          ],
+          "cpp_wins": 8,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9404580635545754,
+              "cpp_wins": 5
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9320591920933909,
+              "cpp_wins": 3
+            }
+          },
+          "second_starter_wins": 12
+        }
+      }
+    },
+    "new": {
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "state_root": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "fixture_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+      "status": "f85648870c72dd9d5e883ea01518c33dab6ed4dbb2d0c48239ac2f00acc0e28dc43660bb745a0f127552024cc6845942bfc28080820258a09d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "executables": {
+        "client": "3e13ca818b497761e990d2c8cdd71ee899508e669b88c0add9b51ef2021124b8",
+        "eth-rlpx": "9f58f433dd3e7a9b5a223ec6848fb81ab3dc339f2669a41bc3b82cf0cc5c521d",
+        "snappeer": "0b4d6e97db705f53beb8f7a219de2193db6dd6e604422bfef012c7d18d928cc1"
+      },
+      "hashes": {
+        "receipts/0": "c1fa99258e880063733ea099a8a199cca041abe9069384f30252f51c8c19da2d",
+        "receipts/1": "7637a8ceb8f404a46d04745b1ce30bb52aeede45355f00772dc50ebd81328f2d",
+        "receipts/2": "c255998f9818a8ef1b194beb3624347ad8f72336c16db11b7273c5a778b4e3ae",
+        "receipts/3": "3a315c09c65a812c0bbdafb57d0cab328e5cc672111ca22c6ae340a5e401d1ab",
+        "receipts/4": "1a8c701ca2e07e5707279da234ae006636b0f7a0b249d6b7d71ce89cae2a602f",
+        "receipts/5": "aa4837e1062f44cedcf8d8dafdeb5e3d57a44e3da475d4645866b06a19f06431",
+        "headers/0": "9dc33eedf24ce1a1d6538a910d475fb9c9a97ee8348706685342c7d1f8276a0c",
+        "headers/1": "c62b9d26ce0fe5b7eb4acc050b737a30a1ab6a2ff5ff0ddf6b1cef97b0d5d31c",
+        "headers/2": "ae4ae01164bc974196cc33d76e9fde61f4cccbbce11621c3f095ee4297508a1d",
+        "headers/3": "7262c90712c81a06af94a4b2819abaf59bf8bca50131ae0dfba0fe5f8399b0bf",
+        "headers/4": "e4d3c8a0905cc06330b6a082175e380334467f2d6a7e22f5fff237f1518a7d98",
+        "bodies/0": "0beb690e79ea2a5065d1d1cce875570b7ed30a443855990a1c19106817699c54",
+        "bodies/1": "94c3cbad1d33bbbbecd6ce94df6f3c3edd3a44fac5ca912f23a480282d51c08b",
+        "bodies/2": "4337eb11146f3ac40f583bc413739dc417bb3e72452a19acf7c223cdd41ac4fc",
+        "bodies/3": "85531eea5d0592e7057b70adf74739918babf5a4512396bfc02231f5b9790f8f",
+        "bodies/4": "60dda793180d2af5fdbdc26025340feaa09ba9a278cbb6b4d50d6d09e9c4101d",
+        "access_lists/0": "6ab4338ac2ae8732bd7f375c49cabe3bc902c468d318850c5f05c83951504058",
+        "access_lists/1": "a6f722dd1b683202208c9bb283648b0ebde68b5512dca0e129eb67ca7cd870c7",
+        "access_lists/2": "f6cc020e4c181ccd74d751d25cc23e8c8a8d22d6b681e856570dc40b0d41210d",
+        "access_lists/3": "6b21e53a628413b46f5cc085344cb52338e9017f432d59833599ec6b791090b0",
+        "access_lists/4": "bef935f2beda0bc0b2a623aea4a7bc759c7b916c4bbd85b0f57c9f1e8c4c9b8e",
+        "access_lists/5": "75b0d3477e49298ac0101bf3298c688948e1346b8d3213f5e508137143c0c33e",
+        "access_lists/6": "a869ee39cf4ff0befe3438d447ab7dd1b2df7d889005f0ec9ef6d942c7b34142",
+        "access_lists/7": "8085491f01c76350b21ab2e70d6401ae6975513dc98d916329d362e481bf1194",
+        "access_lists/8": "8b8c814bc2e8b3969cecc66478706554f42053c9d76cced72603251723a9bfb8",
+        "access_lists/9": "fb1593da386fbec09f5cd9db0364fa22d162faa2656e1c56aa2408f396cae7b5",
+        "access_lists/10": "50cb9fd3a1faa6c165e05be19efaf0b5563b5c3259243a3e03ffe4d79da4c1d1",
+        "access_lists/11": "6ce6fc90b9cc8046c3f62f606cd5f790697f7f51c01fff8b649c1ec8d8cece05",
+        "access_lists/12": "38021572f3080e3d0aa9a1eb6ecd1690ddea1555896ea42f6f45ae9c6e08aa28",
+        "access_lists/13": "dd34456dde3b756865a13af65e7f562de76bf6c9a51d31add09c55c6abd76447",
+        "access_lists/14": "4188bf0431ffeb56d8ed60d1dbaad4c07362a118c3aeb2ae6fc9052d6524aa3d",
+        "access_lists/15": "d0b6f07552b23b2e4a5843390b7e34a75290a9e3cdd296e3b96185e66edae569",
+        "access_lists/16": "18a52fcb7bbf85787d9513a28eb247e84a56f4561dbd2bb91aa1fa97f5756c2e",
+        "access_lists/17": "fb084a946f26e6d5ad2a17e8bb7c76c70fe4e6a129d6130c18b69d24d4c2bc8f",
+        "bytecodes/0": "5b81de12c9d157ead21b85b1557fbff1ab6533d02016dc9c0a6d757d283d40d9",
+        "storage/0": "aeb215bcbcbad54f6444e6dd784deab1c475012979e8e6b151c0dcbcc5e1d5b2",
+        "accounts/0": "a51aa2a3486479300d4fb411f320e9f108ca51780e9d7c41fe23da59438a15af",
+        "accounts/1": "0b790c197b509bc4b78963f4b3dee1a9114018928c678382e4b5c09452e7e3bb",
+        "accounts/2": "77da2cc28040ee2f52072a2a7aa4e62295c958f5a02f2a1be206a96b994f5607"
+      },
+      "repetitions": 2,
+      "interleaved": true,
+      "per_trial": {
+        "headers": {
+          "units": 1200,
+          "exchanges": 10,
+          "reply_bytes": 769140
+        },
+        "bodies": {
+          "units": 1200,
+          "exchanges": 10,
+          "reply_bytes": 181662
+        },
+        "access_lists": {
+          "units": 1130,
+          "exchanges": 36,
+          "reply_bytes": 463974
+        },
+        "bytecodes": {
+          "units": 42,
+          "exchanges": 2,
+          "reply_bytes": 8154
+        },
+        "storage": {
+          "units": 3628,
+          "exchanges": 2,
+          "reply_bytes": 211898
+        },
+        "accounts": {
+          "units": 96,
+          "exchanges": 6,
+          "reply_bytes": 13012
+        },
+        "receipts": {
+          "units": 1224,
+          "exchanges": 12,
+          "reply_bytes": 21376018
+        }
+      },
+      "columns_ns": [
+        "headers",
+        "bodies",
+        "access_lists",
+        "bytecodes",
+        "storage",
+        "accounts",
+        "receipts"
+      ],
+      "trials": [
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "headers",
+          "cpp": [
+            6037166,
+            4017375,
+            6340751,
+            315416,
+            2665083,
+            956959,
+            38208792
+          ],
+          "geth": [
+            4286792,
+            2600956,
+            5638124,
+            221708,
+            3772250,
+            1153666,
+            46887582
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "bodies",
+          "cpp": [
+            5811874,
+            4215332,
+            6235001,
+            300959,
+            2746209,
+            950209,
+            38904042
+          ],
+          "geth": [
+            3983042,
+            2695667,
+            5660333,
+            224000,
+            4081542,
+            1124543,
+            43659540
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "access_lists",
+          "cpp": [
+            5716874,
+            3956999,
+            6621917,
+            280041,
+            2758125,
+            947291,
+            40151914
+          ],
+          "geth": [
+            4021416,
+            2661542,
+            5889457,
+            226292,
+            4069666,
+            1144834,
+            46211542
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "bytecodes",
+          "cpp": [
+            6238291,
+            4275793,
+            6696874,
+            423125,
+            3041375,
+            1103876,
+            40476501
+          ],
+          "geth": [
+            4569000,
+            2731042,
+            5915248,
+            408208,
+            4307250,
+            1449501,
+            47826251
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "storage",
+          "cpp": [
+            6050917,
+            4006750,
+            5616125,
+            278791,
+            5590249,
+            1647542,
+            43998334
+          ],
+          "geth": [
+            4324709,
+            2407418,
+            5112504,
+            203334,
+            7975708,
+            1959210,
+            42395792
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "accounts",
+          "cpp": [
+            5943124,
+            4386585,
+            6912082,
+            344375,
+            2842958,
+            1415375,
+            46662458
+          ],
+          "geth": [
+            4585417,
+            2699624,
+            6296416,
+            257001,
+            6653834,
+            2240833,
+            52259249
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "receipts",
+          "cpp": [
+            6281667,
+            4452085,
+            6647130,
+            349917,
+            2898375,
+            1072083,
+            64249624
+          ],
+          "geth": [
+            4772333,
+            2605793,
+            6030169,
+            235083,
+            4571500,
+            1274250,
+            57488418
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "headers",
+          "cpp": [
+            10808166,
+            6219336,
+            8796710,
+            413999,
+            3461209,
+            1189042,
+            48017250
+          ],
+          "geth": [
+            7861749,
+            3904541,
+            7850001,
+            277292,
+            7249917,
+            1328625,
+            53134915
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "bodies",
+          "cpp": [
+            6781042,
+            9863959,
+            11720373,
+            408251,
+            4876500,
+            1286208,
+            50462043
+          ],
+          "geth": [
+            5220334,
+            6352375,
+            10337289,
+            299709,
+            5624084,
+            1480207,
+            45770040
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "access_lists",
+          "cpp": [
+            6566583,
+            4390292,
+            10726081,
+            452667,
+            4558917,
+            1545918,
+            54508582
+          ],
+          "geth": [
+            4769458,
+            2925708,
+            10558666,
+            296666,
+            5453458,
+            1641000,
+            52986167
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "bytecodes",
+          "cpp": [
+            6522542,
+            4869211,
+            7097498,
+            1163750,
+            5567208,
+            2179459,
+            50200791
+          ],
+          "geth": [
+            5094292,
+            2776792,
+            6512915,
+            758042,
+            8838917,
+            4059583,
+            62010750
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "storage",
+          "cpp": [
+            6276958,
+            4725709,
+            6846000,
+            359250,
+            4842999,
+            1925707,
+            49507332
+          ],
+          "geth": [
+            4814958,
+            2788750,
+            6267827,
+            269875,
+            9179874,
+            3401500,
+            59569915
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "accounts",
+          "cpp": [
+            6299292,
+            4337875,
+            6590961,
+            336167,
+            2871292,
+            2910165,
+            46317290
+          ],
+          "geth": [
+            4656749,
+            2480667,
+            5972751,
+            234500,
+            4251833,
+            4641084,
+            64708248
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "receipts",
+          "cpp": [
+            6354084,
+            4984627,
+            6304332,
+            314959,
+            2780458,
+            1088292,
+            48008499
+          ],
+          "geth": [
+            4582750,
+            2800459,
+            5786621,
+            232834,
+            4210292,
+            1363167,
+            62385294
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "headers",
+          "cpp": [
+            12426833,
+            7870292,
+            9043580,
+            427125,
+            3738500,
+            1207751,
+            46532832
+          ],
+          "geth": [
+            9801625,
+            4776543,
+            8166540,
+            303208,
+            5282750,
+            1580043,
+            55130167
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "bodies",
+          "cpp": [
+            6265124,
+            10684041,
+            10137708,
+            468334,
+            3874667,
+            1284500,
+            46696543
+          ],
+          "geth": [
+            4644208,
+            7471166,
+            8787215,
+            336125,
+            5353375,
+            1511250,
+            43777750
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "access_lists",
+          "cpp": [
+            6044377,
+            4535751,
+            14600249,
+            540958,
+            4329793,
+            1377334,
+            51797960
+          ],
+          "geth": [
+            4626292,
+            2707751,
+            13836666,
+            385666,
+            5962999,
+            1677707,
+            49148001
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "bytecodes",
+          "cpp": [
+            6623707,
+            4848208,
+            7279872,
+            2230667,
+            5707126,
+            2330458,
+            48123543
+          ],
+          "geth": [
+            5238959,
+            3036499,
+            6558584,
+            1152834,
+            9352874,
+            3683792,
+            56358206
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "storage",
+          "cpp": [
+            6357210,
+            4446499,
+            6846961,
+            356625,
+            5262541,
+            1995624,
+            46626502
+          ],
+          "geth": [
+            4794250,
+            2601584,
+            6219663,
+            251875,
+            10651959,
+            3217873,
+            58944250
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "accounts",
+          "cpp": [
+            6090168,
+            4586834,
+            6701625,
+            360124,
+            2987750,
+            2955792,
+            48304164
+          ],
+          "geth": [
+            4402001,
+            2635000,
+            6160089,
+            265250,
+            4772333,
+            4698208,
+            67759374
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "receipts",
+          "cpp": [
+            6267458,
+            4461876,
+            6741830,
+            337416,
+            2787833,
+            1201999,
+            48988458
+          ],
+          "geth": [
+            4762543,
+            2690208,
+            6172583,
+            242125,
+            4358791,
+            1345167,
+            66190540
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "headers",
+          "cpp": [
+            12528417,
+            7176875,
+            8377833,
+            404083,
+            3488292,
+            1256250,
+            47931833
+          ],
+          "geth": [
+            8687708,
+            4276538,
+            7302707,
+            285958,
+            5510000,
+            1435291,
+            55231540
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "bodies",
+          "cpp": [
+            6260252,
+            9749083,
+            10908543,
+            484375,
+            3931875,
+            1323417,
+            46162878
+          ],
+          "geth": [
+            4897126,
+            7023210,
+            9530748,
+            312875,
+            6142750,
+            1555250,
+            52952333
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "access_lists",
+          "cpp": [
+            7067541,
+            5419082,
+            16364206,
+            475209,
+            4148750,
+            1479541,
+            49363709
+          ],
+          "geth": [
+            5735584,
+            3450207,
+            13412833,
+            321334,
+            6318000,
+            1810959,
+            53727750
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "bytecodes",
+          "cpp": [
+            6607416,
+            4748459,
+            6760831,
+            1281583,
+            5447167,
+            1705710,
+            53479084
+          ],
+          "geth": [
+            4815792,
+            3019042,
+            6313416,
+            1279749,
+            7779041,
+            2214416,
+            52235876
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "storage",
+          "cpp": [
+            6190919,
+            4858126,
+            6908789,
+            354042,
+            5569292,
+            2263710,
+            53440832
+          ],
+          "geth": [
+            4543209,
+            3519458,
+            7509709,
+            237916,
+            10179708,
+            3106833,
+            48561334
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "accounts",
+          "cpp": [
+            6792916,
+            5278124,
+            7404376,
+            360042,
+            2964708,
+            3176457,
+            63218251
+          ],
+          "geth": [
+            5487418,
+            3297832,
+            6829292,
+            260333,
+            7827792,
+            5799625,
+            54950541
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "receipts",
+          "cpp": [
+            6225207,
+            4484959,
+            6293081,
+            317459,
+            2766999,
+            1069626,
+            66160876
+          ],
+          "geth": [
+            4440459,
+            2552542,
+            5822833,
+            228917,
+            4214501,
+            1311501,
+            55509459
+          ]
+        }
+      ],
+      "summary": {
+        "headers": {
+          "units_per_s": {
+            "cpp": 191103.75040505044,
+            "geth": 251783.57231296535
+          },
+          "MiB_per_s": {
+            "cpp": 116.81361086093624,
+            "geth": 153.90461032294763
+          },
+          "paired_quartiles": [
+            0.7224106589780063,
+            0.7402645438591742,
+            0.7702693254028359
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7365500424629716,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.757014015316692,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "bodies": {
+          "units_per_s": {
+            "cpp": 257774.2567398849,
+            "geth": 431226.8381729799
+          },
+          "MiB_per_s": {
+            "cpp": 37.215381485526535,
+            "geth": 62.25707521135001
+          },
+          "paired_quartiles": [
+            0.5889166243700916,
+            0.6201193271068349,
+            0.6406179021275842
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.6135771313899436,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.6201193271068349,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "access_lists": {
+          "units_per_s": {
+            "cpp": 164298.25042101636,
+            "geth": 179225.5525373434
+          },
+          "MiB_per_s": {
+            "cpp": 64.33513644804206,
+            "geth": 70.18029922971587
+          },
+          "paired_quartiles": [
+            0.8893385640394338,
+            0.9081074675851561,
+            0.9182084209855171
+          ],
+          "cpp_wins": 1,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9035617976896259,
+              "cpp_wins": 1
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9132374371376222,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 13
+        },
+        "bytecodes": {
+          "units_per_s": {
+            "cpp": 116639.77623080627,
+            "geth": 156984.39646588225
+          },
+          "MiB_per_s": {
+            "cpp": 21.59574452777123,
+            "geth": 29.0655129020056
+          },
+          "paired_quartiles": [
+            0.6751461711259947,
+            0.7152587547957515,
+            0.7372268346779414
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.705289040660713,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7203244357396277,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "storage": {
+          "units_per_s": {
+            "cpp": 1005246.6185730128,
+            "geth": 651761.0136920465
+          },
+          "MiB_per_s": {
+            "cpp": 55.992813063662595,
+            "geth": 36.30346218288859
+          },
+          "paired_quartiles": [
+            1.4240928812822198,
+            1.522999494552487,
+            1.6076765542591216
+          ],
+          "cpp_wins": 28,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.522999494552487,
+              "cpp_wins": 14
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.538269699373956,
+              "cpp_wins": 14
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "accounts": {
+          "units_per_s": {
+            "cpp": 71119.68190617001,
+            "geth": 59629.37710575647
+          },
+          "MiB_per_s": {
+            "cpp": 9.19311544262453,
+            "geth": 7.707848696908387
+          },
+          "paired_quartiles": [
+            1.1817337908202246,
+            1.2250654966888876,
+            1.581338916148006
+          ],
+          "cpp_wins": 28,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.2162676022743821,
+              "cpp_wins": 14
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.2754058871987166,
+              "cpp_wins": 14
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "receipts": {
+          "units_per_s": {
+            "cpp": 25462.68775113085,
+            "geth": 22908.612119802485
+          },
+          "MiB_per_s": {
+            "cpp": 424.0818831628854,
+            "geth": 381.5436714053279
+          },
+          "paired_quartiles": [
+            0.9598930277501259,
+            1.1346563408169617,
+            1.2092260934094354
+          ],
+          "cpp_wins": 18,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.1196616974261913,
+              "cpp_wins": 8
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.1346563408169617,
+              "cpp_wins": 10
+            }
+          },
+          "second_starter_wins": 16
+        },
+        "mixed": {
+          "units_per_s": {
+            "cpp": 997.3699660369086,
+            "geth": 975.3294957505747
+          },
+          "MiB_per_s": {
+            "cpp": 280.7629960805771,
+            "geth": 274.5585296505272
+          },
+          "paired_quartiles": [
+            0.956191772547518,
+            1.0419400039748448,
+            1.1197277326580424
+          ],
+          "cpp_wins": 18,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.0123678007884123,
+              "cpp_wins": 8
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.046146180388571,
+              "cpp_wins": 10
+            }
+          },
+          "second_starter_wins": 16
+        }
+      }
+    }
+  },
+  "repeat": {
+    "sessions": [
+      "old-a",
+      "new-b",
+      "new-a",
+      "old-b"
+    ],
+    "start": "Wed Dec 30 13:36:05 UTC 2026",
+    "end": "Wed Dec 30 13:37:24 UTC 2026",
+    "old": {
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "state_root": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "fixture_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+      "status": "f85648870c72dd9d5e883ea01518c33dab6ed4dbb2d0c48239ac2f00acc0e28dc43660bb745a0f127552024cc6845942bfc28080820258a09d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "executables": {
+        "client": "684f1e06ea428106e3dccf71a3cb23eb6ac65827dc547bc265e576436517577a",
+        "eth-rlpx": "9f58f433dd3e7a9b5a223ec6848fb81ab3dc339f2669a41bc3b82cf0cc5c521d",
+        "snappeer": "0b4d6e97db705f53beb8f7a219de2193db6dd6e604422bfef012c7d18d928cc1"
+      },
+      "hashes": {
+        "receipts/0": "c1fa99258e880063733ea099a8a199cca041abe9069384f30252f51c8c19da2d",
+        "receipts/1": "7637a8ceb8f404a46d04745b1ce30bb52aeede45355f00772dc50ebd81328f2d",
+        "receipts/2": "c255998f9818a8ef1b194beb3624347ad8f72336c16db11b7273c5a778b4e3ae",
+        "receipts/3": "3a315c09c65a812c0bbdafb57d0cab328e5cc672111ca22c6ae340a5e401d1ab",
+        "receipts/4": "1a8c701ca2e07e5707279da234ae006636b0f7a0b249d6b7d71ce89cae2a602f",
+        "receipts/5": "aa4837e1062f44cedcf8d8dafdeb5e3d57a44e3da475d4645866b06a19f06431",
+        "headers/0": "9dc33eedf24ce1a1d6538a910d475fb9c9a97ee8348706685342c7d1f8276a0c",
+        "headers/1": "c62b9d26ce0fe5b7eb4acc050b737a30a1ab6a2ff5ff0ddf6b1cef97b0d5d31c",
+        "headers/2": "ae4ae01164bc974196cc33d76e9fde61f4cccbbce11621c3f095ee4297508a1d",
+        "headers/3": "7262c90712c81a06af94a4b2819abaf59bf8bca50131ae0dfba0fe5f8399b0bf",
+        "headers/4": "e4d3c8a0905cc06330b6a082175e380334467f2d6a7e22f5fff237f1518a7d98",
+        "bodies/0": "0beb690e79ea2a5065d1d1cce875570b7ed30a443855990a1c19106817699c54",
+        "bodies/1": "94c3cbad1d33bbbbecd6ce94df6f3c3edd3a44fac5ca912f23a480282d51c08b",
+        "bodies/2": "4337eb11146f3ac40f583bc413739dc417bb3e72452a19acf7c223cdd41ac4fc",
+        "bodies/3": "85531eea5d0592e7057b70adf74739918babf5a4512396bfc02231f5b9790f8f",
+        "bodies/4": "60dda793180d2af5fdbdc26025340feaa09ba9a278cbb6b4d50d6d09e9c4101d",
+        "access_lists/0": "6ab4338ac2ae8732bd7f375c49cabe3bc902c468d318850c5f05c83951504058",
+        "access_lists/1": "a6f722dd1b683202208c9bb283648b0ebde68b5512dca0e129eb67ca7cd870c7",
+        "access_lists/2": "f6cc020e4c181ccd74d751d25cc23e8c8a8d22d6b681e856570dc40b0d41210d",
+        "access_lists/3": "6b21e53a628413b46f5cc085344cb52338e9017f432d59833599ec6b791090b0",
+        "access_lists/4": "bef935f2beda0bc0b2a623aea4a7bc759c7b916c4bbd85b0f57c9f1e8c4c9b8e",
+        "access_lists/5": "75b0d3477e49298ac0101bf3298c688948e1346b8d3213f5e508137143c0c33e",
+        "access_lists/6": "a869ee39cf4ff0befe3438d447ab7dd1b2df7d889005f0ec9ef6d942c7b34142",
+        "access_lists/7": "8085491f01c76350b21ab2e70d6401ae6975513dc98d916329d362e481bf1194",
+        "access_lists/8": "8b8c814bc2e8b3969cecc66478706554f42053c9d76cced72603251723a9bfb8",
+        "access_lists/9": "fb1593da386fbec09f5cd9db0364fa22d162faa2656e1c56aa2408f396cae7b5",
+        "access_lists/10": "50cb9fd3a1faa6c165e05be19efaf0b5563b5c3259243a3e03ffe4d79da4c1d1",
+        "access_lists/11": "6ce6fc90b9cc8046c3f62f606cd5f790697f7f51c01fff8b649c1ec8d8cece05",
+        "access_lists/12": "38021572f3080e3d0aa9a1eb6ecd1690ddea1555896ea42f6f45ae9c6e08aa28",
+        "access_lists/13": "dd34456dde3b756865a13af65e7f562de76bf6c9a51d31add09c55c6abd76447",
+        "access_lists/14": "4188bf0431ffeb56d8ed60d1dbaad4c07362a118c3aeb2ae6fc9052d6524aa3d",
+        "access_lists/15": "d0b6f07552b23b2e4a5843390b7e34a75290a9e3cdd296e3b96185e66edae569",
+        "access_lists/16": "18a52fcb7bbf85787d9513a28eb247e84a56f4561dbd2bb91aa1fa97f5756c2e",
+        "access_lists/17": "fb084a946f26e6d5ad2a17e8bb7c76c70fe4e6a129d6130c18b69d24d4c2bc8f",
+        "bytecodes/0": "5b81de12c9d157ead21b85b1557fbff1ab6533d02016dc9c0a6d757d283d40d9",
+        "storage/0": "aeb215bcbcbad54f6444e6dd784deab1c475012979e8e6b151c0dcbcc5e1d5b2",
+        "accounts/0": "a51aa2a3486479300d4fb411f320e9f108ca51780e9d7c41fe23da59438a15af",
+        "accounts/1": "0b790c197b509bc4b78963f4b3dee1a9114018928c678382e4b5c09452e7e3bb",
+        "accounts/2": "77da2cc28040ee2f52072a2a7aa4e62295c958f5a02f2a1be206a96b994f5607"
+      },
+      "repetitions": 2,
+      "interleaved": true,
+      "per_trial": {
+        "headers": {
+          "units": 1200,
+          "exchanges": 10,
+          "reply_bytes": 769140
+        },
+        "bodies": {
+          "units": 1200,
+          "exchanges": 10,
+          "reply_bytes": 181662
+        },
+        "access_lists": {
+          "units": 1130,
+          "exchanges": 36,
+          "reply_bytes": 463974
+        },
+        "bytecodes": {
+          "units": 42,
+          "exchanges": 2,
+          "reply_bytes": 8154
+        },
+        "storage": {
+          "units": 3628,
+          "exchanges": 2,
+          "reply_bytes": 211898
+        },
+        "accounts": {
+          "units": 96,
+          "exchanges": 6,
+          "reply_bytes": 13012
+        },
+        "receipts": {
+          "units": 1224,
+          "exchanges": 12,
+          "reply_bytes": 21376018
+        }
+      },
+      "columns_ns": [
+        "headers",
+        "bodies",
+        "access_lists",
+        "bytecodes",
+        "storage",
+        "accounts",
+        "receipts"
+      ],
+      "trials": [
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "headers",
+          "cpp": [
+            10983958,
+            6612456,
+            8680917,
+            419292,
+            9812249,
+            1158126,
+            44758460
+          ],
+          "geth": [
+            7943375,
+            3941250,
+            7515625,
+            274709,
+            5325375,
+            1482999,
+            57625249
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "bodies",
+          "cpp": [
+            6862832,
+            11196961,
+            10781039,
+            472292,
+            11078542,
+            1229166,
+            47472958
+          ],
+          "geth": [
+            5217916,
+            7686668,
+            9694045,
+            319666,
+            6076541,
+            1634460,
+            53868251
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "access_lists",
+          "cpp": [
+            6568249,
+            4541501,
+            13475129,
+            462124,
+            11733083,
+            1231333,
+            48192249
+          ],
+          "geth": [
+            5072461,
+            2674292,
+            14788415,
+            321500,
+            6476792,
+            1724000,
+            52424916
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "bytecodes",
+          "cpp": [
+            6906249,
+            4932041,
+            7036877,
+            1463708,
+            14068625,
+            1281041,
+            49871958
+          ],
+          "geth": [
+            5625376,
+            2765457,
+            6436834,
+            1219666,
+            6418583,
+            1766499,
+            44350206
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "storage",
+          "cpp": [
+            6734084,
+            4751583,
+            7034998,
+            368625,
+            19069125,
+            2124123,
+            51931540
+          ],
+          "geth": [
+            4742919,
+            2823915,
+            6332207,
+            259709,
+            10076792,
+            3090876,
+            53920624
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "accounts",
+          "cpp": [
+            7260252,
+            4897834,
+            6584877,
+            367917,
+            8807458,
+            6782249,
+            62199167
+          ],
+          "geth": [
+            5473040,
+            2891165,
+            5983539,
+            257584,
+            4883209,
+            6031959,
+            51539000
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "receipts",
+          "cpp": [
+            7153873,
+            4925332,
+            7396377,
+            369750,
+            8898333,
+            1163584,
+            68315621
+          ],
+          "geth": [
+            5868418,
+            2748207,
+            6701497,
+            298166,
+            4765709,
+            1516084,
+            64218167
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "headers",
+          "cpp": [
+            11736877,
+            8563292,
+            9620499,
+            427625,
+            10841750,
+            1285833,
+            48827043
+          ],
+          "geth": [
+            9280041,
+            5308583,
+            8678502,
+            310749,
+            5627999,
+            1732874,
+            58972249
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "bodies",
+          "cpp": [
+            6635000,
+            11103752,
+            10776793,
+            515125,
+            11327208,
+            1308544,
+            49051584
+          ],
+          "geth": [
+            5071583,
+            7177833,
+            9826997,
+            334125,
+            5470583,
+            1644502,
+            61162460
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "access_lists",
+          "cpp": [
+            6756334,
+            5000793,
+            15663919,
+            461041,
+            12899876,
+            1330210,
+            50671873
+          ],
+          "geth": [
+            4921041,
+            3151331,
+            14217999,
+            320500,
+            6182584,
+            2037251,
+            59701875
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "bytecodes",
+          "cpp": [
+            6750042,
+            5271209,
+            7140959,
+            1114125,
+            16371417,
+            1607875,
+            46149086
+          ],
+          "geth": [
+            5267084,
+            2943918,
+            6624458,
+            733624,
+            10492375,
+            2401501,
+            60516457
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "storage",
+          "cpp": [
+            5984499,
+            4090249,
+            6961790,
+            324458,
+            15617457,
+            1486208,
+            42225124
+          ],
+          "geth": [
+            4173958,
+            2576876,
+            6361580,
+            241958,
+            10974124,
+            2103624,
+            54688250
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "accounts",
+          "cpp": [
+            6841167,
+            5149708,
+            7060625,
+            331625,
+            8286834,
+            3030834,
+            45984250
+          ],
+          "geth": [
+            5434003,
+            2884502,
+            6352583,
+            238208,
+            4605499,
+            5091666,
+            68161125
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "receipts",
+          "cpp": [
+            6712167,
+            5090751,
+            6783334,
+            337750,
+            8564207,
+            1000667,
+            49713792
+          ],
+          "geth": [
+            5051709,
+            2744709,
+            6188332,
+            252375,
+            4559583,
+            1317041,
+            75273417
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "headers",
+          "cpp": [
+            11588458,
+            6923833,
+            8622999,
+            398166,
+            10841542,
+            1193958,
+            46207374
+          ],
+          "geth": [
+            9082666,
+            4603376,
+            7708543,
+            288542,
+            7229000,
+            1546916,
+            49645334
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "bodies",
+          "cpp": [
+            6219125,
+            5875169,
+            7687000,
+            352667,
+            9956208,
+            1100334,
+            45857416
+          ],
+          "geth": [
+            4611086,
+            3520836,
+            7240790,
+            255917,
+            4988958,
+            1686293,
+            56003250
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "access_lists",
+          "cpp": [
+            6340293,
+            4598666,
+            15143629,
+            459250,
+            12244626,
+            1279000,
+            50166166
+          ],
+          "geth": [
+            4817332,
+            2819999,
+            15429498,
+            327209,
+            5653625,
+            1619457,
+            46053166
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "bytecodes",
+          "cpp": [
+            6192833,
+            4353709,
+            6936581,
+            1447375,
+            15575083,
+            1520666,
+            47783664
+          ],
+          "geth": [
+            4395041,
+            2648748,
+            6244458,
+            894292,
+            11575125,
+            2270916,
+            56710833
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "storage",
+          "cpp": [
+            6342460,
+            4690624,
+            6988835,
+            377333,
+            16064625,
+            1421208,
+            45953126
+          ],
+          "geth": [
+            4651000,
+            2744251,
+            7797959,
+            1050125,
+            9921291,
+            2064583,
+            51645333
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "accounts",
+          "cpp": [
+            6213374,
+            4504668,
+            6587044,
+            333791,
+            8393750,
+            3431332,
+            48718626
+          ],
+          "geth": [
+            4645501,
+            2680959,
+            5997713,
+            246041,
+            4932875,
+            6652875,
+            59754959
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "receipts",
+          "cpp": [
+            6316499,
+            4621791,
+            6826165,
+            336416,
+            8213209,
+            1111624,
+            48398250
+          ],
+          "geth": [
+            4881082,
+            2827500,
+            6206335,
+            251500,
+            4622834,
+            1432459,
+            70605960
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "headers",
+          "cpp": [
+            12461626,
+            7295290,
+            8794583,
+            457500,
+            10598333,
+            1114334,
+            48581540
+          ],
+          "geth": [
+            9247041,
+            4434875,
+            7988214,
+            297291,
+            5876084,
+            1427457,
+            51858000
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "bodies",
+          "cpp": [
+            6936583,
+            11637415,
+            10187499,
+            486250,
+            11544167,
+            1273542,
+            42337959
+          ],
+          "geth": [
+            5704417,
+            8643709,
+            9028878,
+            313917,
+            6262166,
+            1761499,
+            51950250
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "access_lists",
+          "cpp": [
+            6248500,
+            4625332,
+            14238332,
+            485750,
+            12020000,
+            1205835,
+            47903584
+          ],
+          "geth": [
+            4759459,
+            2651708,
+            12746542,
+            335791,
+            6276918,
+            1547749,
+            50111749
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "bytecodes",
+          "cpp": [
+            6006835,
+            4319083,
+            5686415,
+            653792,
+            10813333,
+            1065791,
+            45035041
+          ],
+          "geth": [
+            4477040,
+            3113083,
+            4978791,
+            710667,
+            4355500,
+            1525625,
+            46603791
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "storage",
+          "cpp": [
+            5926792,
+            3955167,
+            6490001,
+            356458,
+            8296875,
+            982624,
+            39090042
+          ],
+          "geth": [
+            4121377,
+            2597541,
+            7842583,
+            220750,
+            4195834,
+            1295584,
+            39454165
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "accounts",
+          "cpp": [
+            6425459,
+            4296126,
+            6363626,
+            324291,
+            8182250,
+            1147832,
+            35806041
+          ],
+          "geth": [
+            4354627,
+            2696293,
+            5743081,
+            226083,
+            5528542,
+            1561792,
+            31630583
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "receipts",
+          "cpp": [
+            6254835,
+            4804331,
+            7223243,
+            360041,
+            8214333,
+            1076501,
+            51012334
+          ],
+          "geth": [
+            4901334,
+            2888915,
+            6649833,
+            273250,
+            4988292,
+            1410835,
+            48934250
+          ]
+        }
+      ],
+      "summary": {
+        "headers": {
+          "units_per_s": {
+            "cpp": 179819.4497153607,
+            "geth": 240697.10884491762
+          },
+          "MiB_per_s": {
+            "cpp": 109.91599683290525,
+            "geth": 147.12792579092977
+          },
+          "paired_quartiles": [
+            0.7320736702459366,
+            0.756816262431204,
+            0.7811297244969291
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7546789117816173,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.756816262431204,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "bodies": {
+          "units_per_s": {
+            "cpp": 244322.33016892546,
+            "geth": 420209.7676199785
+          },
+          "MiB_per_s": {
+            "cpp": 35.273300125716005,
+            "geth": 60.66651885142369
+          },
+          "paired_quartiles": [
+            0.5879048878017418,
+            0.6046120400637569,
+            0.630045071640623
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.595592754092596,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.6237667362752908,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "access_lists": {
+          "units_per_s": {
+            "cpp": 157340.73939811066,
+            "geth": 162339.68038617968
+          },
+          "MiB_per_s": {
+            "cpp": 61.610746992582975,
+            "geth": 63.5682088020606
+          },
+          "paired_quartiles": [
+            0.9000054756491991,
+            0.9084948250650913,
+            0.916200591560305
+          ],
+          "cpp_wins": 4,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9094212567660379,
+              "cpp_wins": 2
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9081849883334148,
+              "cpp_wins": 2
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "bytecodes": {
+          "units_per_s": {
+            "cpp": 102826.24928626508,
+            "geth": 141068.42539857107
+          },
+          "MiB_per_s": {
+            "cpp": 19.03818304607313,
+            "geth": 26.11868587448366
+          },
+          "paired_quartiles": [
+            0.6722486850708519,
+            0.7085099963764324,
+            0.7461034208531397
+          ],
+          "cpp_wins": 2,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.6934921515540766,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7256817057039615,
+              "cpp_wins": 2
+            }
+          },
+          "second_starter_wins": 16
+        },
+        "storage": {
+          "units_per_s": {
+            "cpp": 334635.53415540815,
+            "geth": 643173.1316745551
+          },
+          "MiB_per_s": {
+            "cpp": 18.63939113271609,
+            "geth": 35.82511223021649
+          },
+          "paired_quartiles": [
+            0.5157563650460699,
+            0.5456118561636377,
+            0.5925799253515884
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.5473691770080187,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.5454746393260377,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "accounts": {
+          "units_per_s": {
+            "cpp": 76672.30237023742,
+            "geth": 57652.971762505374
+          },
+          "MiB_per_s": {
+            "cpp": 9.910861635620684,
+            "geth": 7.452373391128778
+          },
+          "paired_quartiles": [
+            1.2938696539064702,
+            1.3541557830905744,
+            1.4533045125255275
+          ],
+          "cpp_wins": 27,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.3593014085765047,
+              "cpp_wins": 14
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.3541557830905744,
+              "cpp_wins": 13
+            }
+          },
+          "second_starter_wins": 13
+        },
+        "receipts": {
+          "units_per_s": {
+            "cpp": 25474.799619429512,
+            "geth": 22711.069003497752
+          },
+          "MiB_per_s": {
+            "cpp": 424.28360671881626,
+            "geth": 378.25358445193257
+          },
+          "paired_quartiles": [
+            1.028454234964254,
+            1.129292147412266,
+            1.2320030916288187
+          ],
+          "cpp_wins": 22,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.1373267490866183,
+              "cpp_wins": 12
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.129292147412266,
+              "cpp_wins": 10
+            }
+          },
+          "second_starter_wins": 12
+        },
+        "mixed": {
+          "units_per_s": {
+            "cpp": 924.1261179628941,
+            "geth": 947.1819463281764
+          },
+          "MiB_per_s": {
+            "cpp": 260.1446067867392,
+            "geth": 266.6348999270849
+          },
+          "paired_quartiles": [
+            0.8921535324678225,
+            0.9720830912684428,
+            1.0173624024321564
+          ],
+          "cpp_wins": 9,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9840509921094935,
+              "cpp_wins": 6
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9620727687817292,
+              "cpp_wins": 3
+            }
+          },
+          "second_starter_wins": 11
+        }
+      }
+    },
+    "new": {
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "state_root": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "fixture_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+      "status": "f85648870c72dd9d5e883ea01518c33dab6ed4dbb2d0c48239ac2f00acc0e28dc43660bb745a0f127552024cc6845942bfc28080820258a09d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "executables": {
+        "client": "3e13ca818b497761e990d2c8cdd71ee899508e669b88c0add9b51ef2021124b8",
+        "eth-rlpx": "9f58f433dd3e7a9b5a223ec6848fb81ab3dc339f2669a41bc3b82cf0cc5c521d",
+        "snappeer": "0b4d6e97db705f53beb8f7a219de2193db6dd6e604422bfef012c7d18d928cc1"
+      },
+      "hashes": {
+        "receipts/0": "c1fa99258e880063733ea099a8a199cca041abe9069384f30252f51c8c19da2d",
+        "receipts/1": "7637a8ceb8f404a46d04745b1ce30bb52aeede45355f00772dc50ebd81328f2d",
+        "receipts/2": "c255998f9818a8ef1b194beb3624347ad8f72336c16db11b7273c5a778b4e3ae",
+        "receipts/3": "3a315c09c65a812c0bbdafb57d0cab328e5cc672111ca22c6ae340a5e401d1ab",
+        "receipts/4": "1a8c701ca2e07e5707279da234ae006636b0f7a0b249d6b7d71ce89cae2a602f",
+        "receipts/5": "aa4837e1062f44cedcf8d8dafdeb5e3d57a44e3da475d4645866b06a19f06431",
+        "headers/0": "9dc33eedf24ce1a1d6538a910d475fb9c9a97ee8348706685342c7d1f8276a0c",
+        "headers/1": "c62b9d26ce0fe5b7eb4acc050b737a30a1ab6a2ff5ff0ddf6b1cef97b0d5d31c",
+        "headers/2": "ae4ae01164bc974196cc33d76e9fde61f4cccbbce11621c3f095ee4297508a1d",
+        "headers/3": "7262c90712c81a06af94a4b2819abaf59bf8bca50131ae0dfba0fe5f8399b0bf",
+        "headers/4": "e4d3c8a0905cc06330b6a082175e380334467f2d6a7e22f5fff237f1518a7d98",
+        "bodies/0": "0beb690e79ea2a5065d1d1cce875570b7ed30a443855990a1c19106817699c54",
+        "bodies/1": "94c3cbad1d33bbbbecd6ce94df6f3c3edd3a44fac5ca912f23a480282d51c08b",
+        "bodies/2": "4337eb11146f3ac40f583bc413739dc417bb3e72452a19acf7c223cdd41ac4fc",
+        "bodies/3": "85531eea5d0592e7057b70adf74739918babf5a4512396bfc02231f5b9790f8f",
+        "bodies/4": "60dda793180d2af5fdbdc26025340feaa09ba9a278cbb6b4d50d6d09e9c4101d",
+        "access_lists/0": "6ab4338ac2ae8732bd7f375c49cabe3bc902c468d318850c5f05c83951504058",
+        "access_lists/1": "a6f722dd1b683202208c9bb283648b0ebde68b5512dca0e129eb67ca7cd870c7",
+        "access_lists/2": "f6cc020e4c181ccd74d751d25cc23e8c8a8d22d6b681e856570dc40b0d41210d",
+        "access_lists/3": "6b21e53a628413b46f5cc085344cb52338e9017f432d59833599ec6b791090b0",
+        "access_lists/4": "bef935f2beda0bc0b2a623aea4a7bc759c7b916c4bbd85b0f57c9f1e8c4c9b8e",
+        "access_lists/5": "75b0d3477e49298ac0101bf3298c688948e1346b8d3213f5e508137143c0c33e",
+        "access_lists/6": "a869ee39cf4ff0befe3438d447ab7dd1b2df7d889005f0ec9ef6d942c7b34142",
+        "access_lists/7": "8085491f01c76350b21ab2e70d6401ae6975513dc98d916329d362e481bf1194",
+        "access_lists/8": "8b8c814bc2e8b3969cecc66478706554f42053c9d76cced72603251723a9bfb8",
+        "access_lists/9": "fb1593da386fbec09f5cd9db0364fa22d162faa2656e1c56aa2408f396cae7b5",
+        "access_lists/10": "50cb9fd3a1faa6c165e05be19efaf0b5563b5c3259243a3e03ffe4d79da4c1d1",
+        "access_lists/11": "6ce6fc90b9cc8046c3f62f606cd5f790697f7f51c01fff8b649c1ec8d8cece05",
+        "access_lists/12": "38021572f3080e3d0aa9a1eb6ecd1690ddea1555896ea42f6f45ae9c6e08aa28",
+        "access_lists/13": "dd34456dde3b756865a13af65e7f562de76bf6c9a51d31add09c55c6abd76447",
+        "access_lists/14": "4188bf0431ffeb56d8ed60d1dbaad4c07362a118c3aeb2ae6fc9052d6524aa3d",
+        "access_lists/15": "d0b6f07552b23b2e4a5843390b7e34a75290a9e3cdd296e3b96185e66edae569",
+        "access_lists/16": "18a52fcb7bbf85787d9513a28eb247e84a56f4561dbd2bb91aa1fa97f5756c2e",
+        "access_lists/17": "fb084a946f26e6d5ad2a17e8bb7c76c70fe4e6a129d6130c18b69d24d4c2bc8f",
+        "bytecodes/0": "5b81de12c9d157ead21b85b1557fbff1ab6533d02016dc9c0a6d757d283d40d9",
+        "storage/0": "aeb215bcbcbad54f6444e6dd784deab1c475012979e8e6b151c0dcbcc5e1d5b2",
+        "accounts/0": "a51aa2a3486479300d4fb411f320e9f108ca51780e9d7c41fe23da59438a15af",
+        "accounts/1": "0b790c197b509bc4b78963f4b3dee1a9114018928c678382e4b5c09452e7e3bb",
+        "accounts/2": "77da2cc28040ee2f52072a2a7aa4e62295c958f5a02f2a1be206a96b994f5607"
+      },
+      "repetitions": 2,
+      "interleaved": true,
+      "per_trial": {
+        "headers": {
+          "units": 1200,
+          "exchanges": 10,
+          "reply_bytes": 769140
+        },
+        "bodies": {
+          "units": 1200,
+          "exchanges": 10,
+          "reply_bytes": 181662
+        },
+        "access_lists": {
+          "units": 1130,
+          "exchanges": 36,
+          "reply_bytes": 463974
+        },
+        "bytecodes": {
+          "units": 42,
+          "exchanges": 2,
+          "reply_bytes": 8154
+        },
+        "storage": {
+          "units": 3628,
+          "exchanges": 2,
+          "reply_bytes": 211898
+        },
+        "accounts": {
+          "units": 96,
+          "exchanges": 6,
+          "reply_bytes": 13012
+        },
+        "receipts": {
+          "units": 1224,
+          "exchanges": 12,
+          "reply_bytes": 21376018
+        }
+      },
+      "columns_ns": [
+        "headers",
+        "bodies",
+        "access_lists",
+        "bytecodes",
+        "storage",
+        "accounts",
+        "receipts"
+      ],
+      "trials": [
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "headers",
+          "cpp": [
+            11615250,
+            6101541,
+            8227293,
+            394000,
+            3414459,
+            1254375,
+            44395875
+          ],
+          "geth": [
+            7574000,
+            3633419,
+            7173464,
+            288875,
+            5550833,
+            1607543,
+            57433124
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "bodies",
+          "cpp": [
+            6705375,
+            11090542,
+            9700832,
+            413166,
+            3654208,
+            1257167,
+            45481834
+          ],
+          "geth": [
+            5226251,
+            8460750,
+            8828040,
+            322167,
+            5490250,
+            1446958,
+            53358124
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "access_lists",
+          "cpp": [
+            6430791,
+            4995667,
+            16860544,
+            541542,
+            4064291,
+            1532708,
+            46079418
+          ],
+          "geth": [
+            4813913,
+            3095916,
+            15777499,
+            339584,
+            6392375,
+            1746125,
+            56413957
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "bytecodes",
+          "cpp": [
+            6926456,
+            5042125,
+            7322252,
+            1405626,
+            6633334,
+            2068166,
+            55548081
+          ],
+          "geth": [
+            5342958,
+            2974834,
+            6652709,
+            1528000,
+            10870626,
+            2710166,
+            50653875
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "storage",
+          "cpp": [
+            6082000,
+            4169708,
+            6273290,
+            313084,
+            3380250,
+            1067459,
+            45636375
+          ],
+          "geth": [
+            4367792,
+            2543876,
+            5516079,
+            215624,
+            5073750,
+            1285583,
+            51319832
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "accounts",
+          "cpp": [
+            6515294,
+            4442501,
+            7038541,
+            350250,
+            2882750,
+            3157082,
+            62106376
+          ],
+          "geth": [
+            4762583,
+            2844414,
+            6600333,
+            256875,
+            4148500,
+            5225208,
+            46261877
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "receipts",
+          "cpp": [
+            6185875,
+            4516165,
+            6996205,
+            357208,
+            2704416,
+            1190416,
+            66604708
+          ],
+          "geth": [
+            4765666,
+            2737375,
+            6416090,
+            255333,
+            4496833,
+            1289875,
+            53665082
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "headers",
+          "cpp": [
+            11549207,
+            7696790,
+            8265086,
+            349250,
+            3631875,
+            1285208,
+            47778376
+          ],
+          "geth": [
+            9219166,
+            4558169,
+            7579334,
+            256500,
+            5405125,
+            1639501,
+            44715710
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "bodies",
+          "cpp": [
+            6458875,
+            9093750,
+            10360375,
+            500041,
+            4000791,
+            1281751,
+            47862834
+          ],
+          "geth": [
+            5143623,
+            5867499,
+            8802541,
+            325250,
+            5945959,
+            1521709,
+            48396501
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "access_lists",
+          "cpp": [
+            5937502,
+            4412832,
+            14971332,
+            456833,
+            4199292,
+            1369291,
+            48690373
+          ],
+          "geth": [
+            4371708,
+            2671960,
+            17106879,
+            311542,
+            5678833,
+            1572710,
+            42782416
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "bytecodes",
+          "cpp": [
+            6428041,
+            4872875,
+            6873541,
+            1555166,
+            5186666,
+            1770499,
+            47944169
+          ],
+          "geth": [
+            4645168,
+            3066541,
+            6159669,
+            910709,
+            15422500,
+            2472333,
+            51172207
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "storage",
+          "cpp": [
+            6200708,
+            4642167,
+            6897498,
+            362083,
+            6092457,
+            1841543,
+            44768664
+          ],
+          "geth": [
+            4445624,
+            2733835,
+            6267792,
+            245541,
+            10500542,
+            3600750,
+            58108291
+          ]
+        },
+        {
+          "session": 0,
+          "first": "cpp",
+          "start": "accounts",
+          "cpp": [
+            6178375,
+            4366751,
+            6734290,
+            355667,
+            2703166,
+            1860667,
+            46078833
+          ],
+          "geth": [
+            4617331,
+            2790209,
+            6270336,
+            247001,
+            4813041,
+            2235167,
+            49946584
+          ]
+        },
+        {
+          "session": 0,
+          "first": "geth",
+          "start": "receipts",
+          "cpp": [
+            6014332,
+            4656333,
+            6754626,
+            360584,
+            2783833,
+            1197626,
+            47730499
+          ],
+          "geth": [
+            4634000,
+            2738580,
+            6858044,
+            250666,
+            4726583,
+            1361667,
+            55101833
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "headers",
+          "cpp": [
+            7018499,
+            4492167,
+            6941791,
+            388792,
+            3897709,
+            1063333,
+            36542248
+          ],
+          "geth": [
+            4974123,
+            2874001,
+            6321295,
+            252167,
+            4425625,
+            1275459,
+            47307916
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "bodies",
+          "cpp": [
+            6184750,
+            5616791,
+            7234955,
+            322792,
+            3083667,
+            1083832,
+            40811084
+          ],
+          "geth": [
+            4317248,
+            3494250,
+            6441958,
+            234292,
+            4361750,
+            1272208,
+            41365459
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "access_lists",
+          "cpp": [
+            7043709,
+            5315835,
+            15227125,
+            483291,
+            4506500,
+            1574792,
+            52198916
+          ],
+          "geth": [
+            5531957,
+            3121917,
+            14174208,
+            338501,
+            6332083,
+            1804001,
+            55824043
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "bytecodes",
+          "cpp": [
+            6657916,
+            4816124,
+            7186501,
+            1641291,
+            5292667,
+            2070582,
+            48166084
+          ],
+          "geth": [
+            4941791,
+            2876873,
+            6677962,
+            1135583,
+            11055208,
+            3124125,
+            58961041
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "storage",
+          "cpp": [
+            6433958,
+            4469125,
+            6321083,
+            302958,
+            3359209,
+            1343125,
+            44358124
+          ],
+          "geth": [
+            4810375,
+            2674583,
+            5761376,
+            203209,
+            5000376,
+            1483294,
+            47062542
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "accounts",
+          "cpp": [
+            6493293,
+            4709958,
+            7022452,
+            367000,
+            3045083,
+            2972000,
+            47268498
+          ],
+          "geth": [
+            4556253,
+            2749250,
+            6177081,
+            243875,
+            4962333,
+            5197082,
+            70981376
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "receipts",
+          "cpp": [
+            6362168,
+            4730500,
+            6703916,
+            369458,
+            2823250,
+            1066251,
+            42938209
+          ],
+          "geth": [
+            4994836,
+            2847457,
+            6039915,
+            237875,
+            4094333,
+            1333083,
+            53854127
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "headers",
+          "cpp": [
+            13189667,
+            7202918,
+            8607624,
+            414208,
+            3453666,
+            1245292,
+            47388793
+          ],
+          "geth": [
+            10216209,
+            4272209,
+            7741918,
+            289750,
+            5595291,
+            1416000,
+            56003791
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "bodies",
+          "cpp": [
+            7114040,
+            9980000,
+            11578918,
+            504542,
+            3784042,
+            1336208,
+            42039041
+          ],
+          "geth": [
+            5510499,
+            7499500,
+            10334081,
+            314751,
+            6153208,
+            1507792,
+            49858668
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "access_lists",
+          "cpp": [
+            6392582,
+            4697584,
+            14767372,
+            489625,
+            4083917,
+            1397082,
+            47345042
+          ],
+          "geth": [
+            4748251,
+            2838043,
+            13618670,
+            365958,
+            6327501,
+            1703584,
+            52067833
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "bytecodes",
+          "cpp": [
+            6704125,
+            4706750,
+            7408706,
+            1390374,
+            5276458,
+            2183000,
+            54795542
+          ],
+          "geth": [
+            5312707,
+            2808000,
+            6719126,
+            1232666,
+            9838208,
+            3397834,
+            50146504
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "storage",
+          "cpp": [
+            6355458,
+            4695250,
+            7190750,
+            344209,
+            8035125,
+            1833499,
+            55200792
+          ],
+          "geth": [
+            4887248,
+            2745333,
+            6463290,
+            255750,
+            11687542,
+            2564959,
+            57962290
+          ]
+        },
+        {
+          "session": 1,
+          "first": "geth",
+          "start": "accounts",
+          "cpp": [
+            6533001,
+            4833751,
+            7298708,
+            356459,
+            2916792,
+            4610876,
+            58709211
+          ],
+          "geth": [
+            4771501,
+            2843374,
+            6647123,
+            271292,
+            4943208,
+            6170751,
+            53120790
+          ]
+        },
+        {
+          "session": 1,
+          "first": "cpp",
+          "start": "receipts",
+          "cpp": [
+            6306081,
+            3894500,
+            6003419,
+            297000,
+            2919375,
+            1009250,
+            57798877
+          ],
+          "geth": [
+            4472417,
+            2405294,
+            5316999,
+            235667,
+            4117500,
+            1185915,
+            45840874
+          ]
+        }
+      ],
+      "summary": {
+        "headers": {
+          "units_per_s": {
+            "cpp": 186150.62834675924,
+            "geth": 249369.1298859669
+          },
+          "MiB_per_s": {
+            "cpp": 113.78597759137662,
+            "geth": 152.4287641529183
+          },
+          "paired_quartiles": [
+            0.7215186382081614,
+            0.74749576751616,
+            0.7745698887063015
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7425090298083776,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.7709384893306406,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "bodies": {
+          "units_per_s": {
+            "cpp": 254226.15762001707,
+            "geth": 421654.08983620314
+          },
+          "MiB_per_s": {
+            "cpp": 36.70313536768559,
+            "geth": 60.87503851876603
+          },
+          "paired_quartiles": [
+            0.591661684665916,
+            0.6030426154495476,
+            0.6239080091192121
+          ],
+          "cpp_wins": 0,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.6081065675731387,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.59752393369692,
+              "cpp_wins": 0
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "access_lists": {
+          "units_per_s": {
+            "cpp": 156666.25802696965,
+            "geth": 169926.98845174452
+          },
+          "MiB_per_s": {
+            "cpp": 61.3466367483605,
+            "geth": 66.5392112224796
+          },
+          "paired_quartiles": [
+            0.8952292934632002,
+            0.9093671584754431,
+            0.9239693623403717
+          ],
+          "cpp_wins": 2,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.8974879753770613,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.9106702013358217,
+              "cpp_wins": 2
+            }
+          },
+          "second_starter_wins": 16
+        },
+        "bytecodes": {
+          "units_per_s": {
+            "cpp": 110853.476771558,
+            "geth": 159159.19399906433
+          },
+          "MiB_per_s": {
+            "cpp": 20.524416641854877,
+            "geth": 29.468174613506918
+          },
+          "paired_quartiles": [
+            0.6691896898623173,
+            0.6973472515067201,
+            0.7365751630152838
+          ],
+          "cpp_wins": 1,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.6970002061090412,
+              "cpp_wins": 0
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 0.6977874860903162,
+              "cpp_wins": 1
+            }
+          },
+          "second_starter_wins": 15
+        },
+        "storage": {
+          "units_per_s": {
+            "cpp": 995880.5262295096,
+            "geth": 657201.695554804
+          },
+          "MiB_per_s": {
+            "cpp": 55.471116349605275,
+            "geth": 36.60651128233515
+          },
+          "paired_quartiles": [
+            1.453472199473441,
+            1.5610924577350254,
+            1.6707659446538439
+          ],
+          "cpp_wins": 28,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.5964581214118125,
+              "cpp_wins": 14
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.4955017606835248,
+              "cpp_wins": 14
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "accounts": {
+          "units_per_s": {
+            "cpp": 70792.19011502177,
+            "geth": 59136.43318817307
+          },
+          "MiB_per_s": {
+            "cpp": 9.150783000157904,
+            "geth": 7.6441294813603955
+          },
+          "paired_quartiles": [
+            1.1478056138640478,
+            1.202805686786876,
+            1.3528287028389288
+          ],
+          "cpp_wins": 28,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.202805686786876,
+              "cpp_wins": 14
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.2248720594328522,
+              "cpp_wins": 14
+            }
+          },
+          "second_starter_wins": 14
+        },
+        "receipts": {
+          "units_per_s": {
+            "cpp": 25736.436227614584,
+            "geth": 23679.112443620477
+          },
+          "MiB_per_s": {
+            "cpp": 428.6411728401913,
+            "geth": 394.3763790713847
+          },
+          "paired_quartiles": [
+            0.930713027763844,
+            1.076693006960173,
+            1.1955363848446905
+          ],
+          "cpp_wins": 20,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.0918451467844865,
+              "cpp_wins": 12
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.0652080684412888,
+              "cpp_wins": 8
+            }
+          },
+          "second_starter_wins": 10
+        },
+        "mixed": {
+          "units_per_s": {
+            "cpp": 996.6039415773059,
+            "geth": 985.9682745758952
+          },
+          "MiB_per_s": {
+            "cpp": 280.54735762175767,
+            "geth": 277.5533816305848
+          },
+          "paired_quartiles": [
+            0.9540850607281058,
+            1.0367476488736622,
+            1.1012777212443858
+          ],
+          "cpp_wins": 18,
+          "by_first": {
+            "cpp": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.0440885323822657,
+              "cpp_wins": 10
+            },
+            "geth": {
+              "pairs": 14,
+              "median_cpp_over_geth": 1.007561404034394,
+              "cpp_wins": 8
+            }
+          },
+          "second_starter_wins": 12
+        }
+      }
+    }
+  },
+  "source": "d7fb9e7bfd60c194b6ffc0ca8b89994fe8bb0166"
+}

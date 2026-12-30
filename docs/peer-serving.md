@@ -1,5 +1,8 @@
 # Serving ETH/72 and Snap/2 requests
 
+This page records the original baseline. See the [interleaved comparison](peer-storage.md)
+for the later storage change and the [per-service results](client-comparison.md#peer-serving).
+
 Geth served this mix faster on an Apple M3 Pro. With one outstanding loopback request, eth-c++ delivered **136.85 MiB/s** of decoded replies and Geth delivered **201.38 MiB/s**. Geth was faster in 27 of 28 paired trials. The median paired throughput ratio was 0.717×, with an interquartile range of 0.625–0.778×.
 
 The largest time difference came from receipts. A full pass spent a median 51.65 ms fetching them from eth-c++ and 35.11 ms from Geth. Receipts accounted for 92.84% of the 11,511,929 decoded reply bytes per pass. Block bodies had the largest relative gap. The C++ server was faster on the three account pages, winning 24 of 28 comparisons.
