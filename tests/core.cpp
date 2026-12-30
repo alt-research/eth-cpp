@@ -7,6 +7,7 @@
 #include "../src/peer.hpp"
 #include "../src/snap_batch.hpp"
 #include "../src/trie_node.hpp"
+#include "../src/state_walk.hpp"
 #include "../src/access_list.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
@@ -1133,6 +1134,45 @@ void block_reply_tests() {
     require(rejected, "cached receipts hid a changed receipt count");
 }
 void receipt_range_tests() {
+    {
+        Block block{};
+        const auto receipt = list(unhex("0x01825208") + rlp::encode(bytes(256, 0)) + list({}));
+        const auto typed = bytes{2} + receipt;
+        block.txs = {bytes{0xc0}, bytes{2, 0xc0}};
+        block.h.tx_root = ordered_root(block.txs);
+        block.h.receipt_root = ordered_root({receipt, typed});
+        verify_stored_roots(block, list(receipt + rlp::encode(typed)));
+        auto reject = [&](const bytes &rows) {
+            try {
+                verify_stored_roots(block, rows);
+            } catch (const Invalid &) {
+                return;
+            }
+            throw Invalid("accepted inconsistent receipt envelope");
+        };
+        reject(list(rlp::encode(receipt) + rlp::encode(typed)));
+        reject(list(receipt + rlp::encode(typed) + receipt));
+        block.h.receipt_root = ordered_root({receipt, bytes{1} + receipt});
+        reject(list(receipt + rlp::encode(bytes{1} + receipt)));
+    }
+    {
+        wire::SyncBlock snapshot{};
+        snapshot.header.number = 1;
+        snapshot.header.hash = digest(snapshot.header.encode());
+        const auto hashes = list(rlp::encode(snapshot.header.hash));
+        const auto fields = unhex("0x01825208");
+        const auto stored = list(fields + rlp::encode(bytes(256, 0)) + list({}));
+        snapshot.receipts = list(stored + rlp::encode(bytes{2} + stored));
+        const auto legacy = list(bytes{0x80} + fields + list({}));
+        const auto typed = list(bytes{2} + fields + list({}));
+        auto reply = [&](unsigned version, View args) {
+            return wire::serve_sync_block(15, version, 7, args, snapshot.header, &snapshot);
+        };
+        require(reply(69, hashes) == list(bytes{7} + list(list(legacy + typed))) &&
+                    reply(70, bytes{1} + hashes) == list(bytes{7, 0x80} + list(list(typed))) &&
+                    reply(72, bytes{2} + hashes) == list(bytes{7, 0x80} + list(list({}))),
+                "advertised sync receipt offsets and bloom elision");
+    }
     // Match the ordinary full-row decoder on valid, truncated, noncanonical
     // and overflowing headers. A skipped item need not be a receipt itself.
     auto check = [](View raw, uint64_t skip) {
@@ -1794,6 +1834,18 @@ void raw_neighbor_tests() {
             "raw neighbor crossed disjoint extension");
 }
 void trie_tests() {
+    for (auto path : {bytes{0x10}, bytes(33, 0x11)}) {
+        auto raw = list(rlp::encode(path) + mpt::nil);
+        auto visit = [](const Hash &, mpt::Role, bytes &) -> std::optional<View> {
+            return {};
+        };
+        try {
+            mpt::walk_node(raw, mpt::Role::Storage, 0, visit);
+        } catch (const Invalid &) {
+            continue;
+        }
+        throw Invalid("accepted empty extension child");
+    }
     for (bool leaf : {false, true}) {
         for (size_t length = leaf ? 0 : 1; length <= 64; ++length) {
             bytes compact(1 + length / 2, 0xab);

@@ -239,6 +239,15 @@ void verify_stored_roots(const Block &b, View encoded_receipts) {
     receipts.reserve(b.txs.size());
     while (!items.empty()) {
         auto r = take(items);
+        // Removing an extra string wrapper around a legacy list would
+        // reproduce its trie root while leaving an unusable archive row.
+        require(receipts.size() < b.txs.size(), "stored receipts");
+        const auto &tx = b.txs[receipts.size()];
+        require(!tx.empty() &&
+                    (r.is_list ? tx.front() >= 0xc0
+                               : tx.front() < 0x80 && r.payload.size() > 1 &&
+                                     r.payload.front() == tx.front()),
+                "stored receipts");
         receipts.emplace_back(r.is_list ? r.raw : r.payload);
     }
     require(receipts.size() == b.txs.size() && ordered_root(receipts) == b.h.receipt_root,

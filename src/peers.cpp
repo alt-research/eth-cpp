@@ -201,6 +201,43 @@ struct SessionCount {
 };
 } // namespace
 
+bytes wire::serve_sync_block(uint8_t code, unsigned version, uint64_t id, View fields,
+                             const Header &advertised, const SyncBlock *block) {
+    const bool split = code == 15 && version >= 70;
+    bool incomplete = false;
+    uint64_t first = 0;
+    if (split)
+        require(rlp::decode(fields, first), "bad receipt index");
+    auto hashes = single_list(fields);
+    bytes out;
+    for (unsigned i = 0; i < 128 && !hashes.empty() && out.size() < soft_limit; ++i) {
+        Hash hash;
+        require(rlp::decode(hashes, hash), "bad request hash");
+        if (hash != advertised.hash || (!block && advertised.number))
+            break;
+        if (code == 5) {
+            if (block) {
+                if (block->body.size() > max_message - 32 - out.size())
+                    break;
+                out += block->body;
+            } else {
+                Block genesis;
+                genesis.h = advertised;
+                out += genesis.encode_body();
+            }
+        } else if (block) {
+            if (!append_receipts(out, block->receipts, first, split, incomplete) || incomplete)
+                break;
+            first = 0;
+        } else
+            out += uint8_t{0xc0};
+    }
+    auto reply = rlp::encode(id);
+    if (split)
+        reply += rlp::encode(uint64_t(incomplete));
+    return list(reply + list(out));
+}
+
 // Both ETH/71 and SNAP/2 require positional BALs, including unknown hashes.
 bytes Node::serve_access_lists(View hashes, uint64_t limit) {
     bytes out;

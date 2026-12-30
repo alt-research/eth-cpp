@@ -177,7 +177,17 @@ def check(client, refs, work, *, all_header_orders=False):
     assert base["hash"] == prefix["hash"]
     sync(LAST, hashes[-1], error="requires --checkpoint-id")
     sync(LAST, hashes[-1], "--checkpoint-id", GENESIS, error="wrong mainnet checkpoint")
-    with peer("normal", 193):
+    # A damaged anchor must fail locally before the downloader advertises it.
+    receipt_key = b"r" + bytes.fromhex(hashes[193][2:])
+    with closing(sqlite3.connect(data / "chain.sqlite")) as db:
+        original, = db.execute("SELECT v FROM kv WHERE k=?", (receipt_key,)).fetchone()
+        db.execute("UPDATE kv SET v=? WHERE k=?", (group(group()), receipt_key))
+        db.commit()
+    sync(LAST, hashes[-1], *pin, online=True, error="stored receipts")
+    with closing(sqlite3.connect(data / "chain.sqlite")) as db:
+        db.execute("UPDATE kv SET v=? WHERE k=?", (original, receipt_key))
+        db.commit()
+    with peer("normal", 193, extra=("-probe-tip",)):
         part = sync(LAST, hashes[-1], *pin, online=True)
     assert part["imported"] == LAST - 193 and part["hash"] == reference["hash"]
     assert run("history", "--data", data, "--audit", *pin) == run(
@@ -192,7 +202,7 @@ def check(client, refs, work, *, all_header_orders=False):
     sync(LAST, hashes[-1], "--state-source", full, error="requires --checkpoint-id")
     sync(LAST, hashes[-1], *pin, "--state-source", baseline, error="wrong history overlay source")
     sync(LAST, hashes[-1], *attached, "--state-source", full, error="duplicate mainnet")
-    with peer("normal", 193):
+    with peer("normal", 193, extra=("-probe-tip",)):
         assert sync(LAST, hashes[-1], *attached, online=True) == part
     assert sync(LAST, hashes[-1], *attached)["alreadyPresent"] == 1
     for check in (("--audit",), ("--audit-state", "latest")):
@@ -207,7 +217,7 @@ def check(client, refs, work, *, all_header_orders=False):
     assert run("history", "--data", frozen, *pin, "--export-overlay", data)["requiresStateSource"]
     sync(LAST, hashes[-1], *pin, "--state-source", portable, error="wrong history overlay source")
     attached = (*pin, "--state-source", frozen)
-    with peer("normal", 193):
+    with peer("normal", 193, extra=("-probe-tip",)):
         assert sync(LAST, hashes[-1], *attached, online=True) == part
     assert sync(LAST, hashes[-1], *attached)["alreadyPresent"] == 1
     for check in (("--audit",), ("--audit-state", "latest")):
@@ -273,7 +283,7 @@ def check(client, refs, work, *, all_header_orders=False):
     wrong = subprocess.run([work / "mainnet_peer", "-head", "256", "-from-head", segment],
                            capture_output=True, input=b"", timeout=10)
     assert wrong.returncode and b"invalid mainnet range anchor" in wrong.stderr
-    with peer("normal", 257, segment) as correct:
+    with peer("normal", 257, segment, extra=("-probe-tip",)) as correct:
         assert correct == hashes[257:]
         result = sync(LAST, hashes[-1], online=True)
     assert result["imported"] == LAST - 257 and result["hash"] == reference["hash"]

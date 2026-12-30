@@ -255,6 +255,14 @@ def dedicated(root, head, header, body):
                 # forkchoice extensions. Its body can still be requested.
                 genesis = take(take(header)[1])[0]
                 send(peer, 17, group(integer(0), integer(0), genesis))
+                # Keep the header request outstanding while the remote peer
+                # probes the advertised genesis block in both directions.
+                missing = encode(data(head))
+                for code, args, item in ((5, b"", group(group(), group(), group())),
+                                         (15, integer(0), group())):
+                    for ids, expected in (([missing, genesis], b""), ([genesis, missing], item)):
+                        send(peer, code, group(integer(17), args, group(*ids)))
+                        assert receive(peer, code + 1) == group(integer(17), args, group(expected))
             send(peer, 4, group(token, group(header)))
             kind, request = packet(peer)
         except (EOFError, BrokenPipeError, ConnectionResetError):

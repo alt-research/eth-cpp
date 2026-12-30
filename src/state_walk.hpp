@@ -36,9 +36,10 @@ template <class Visit> void walk_node(View ref, Role role, size_t depth, Visit &
     if (node.branch) {
         for (auto child : node.children)
             walk_child(child, role, depth + 1, visit);
-    } else if (!node.leaf)
+    } else if (!node.leaf) {
+        require(node.tail != nil, "empty extension child");
         walk_child(node.tail, role, depth + node.path, visit);
-    else {
+    } else {
         require(depth + node.path == 64, "invalid leaf depth");
         if constexpr (requires { visit.leaf(role); })
             visit.leaf(role);

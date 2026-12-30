@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -30,6 +31,7 @@ import (
 var (
 	mode     = flag.String("mode", "normal", "test scenario")
 	head     = flag.Uint64("head", 0, "expected local archive height")
+	probeTip = flag.Bool("probe-tip", false, "request the advertised archive body and empty receipts")
 	fromHead = flag.Bool("from-head", false, "input begins with the existing non-genesis head block")
 	earliest = flag.Uint64("earliest", 0, "first body height served")
 	latest   = flag.Uint64("latest", 0, "last height served (defaults to the end of input)")
@@ -211,7 +213,9 @@ func main() {
 	serve := func(peer *p2p.Peer, rw p2p.MsgReadWriter) error {
 		var remote eth.StatusPacket
 		msg, err := rw.ReadMsg()
-		if err != nil || msg.Code != eth.StatusMsg || msg.Size > 1024 || msg.Decode(&remote) != nil || remote != status(localIndex, version) {
+		expected := status(localIndex, version)
+		expected.EarliestBlock = expected.LatestBlock
+		if err != nil || msg.Code != eth.StatusMsg || msg.Size > 1024 || msg.Decode(&remote) != nil || remote != expected {
 			return errors.New("unexpected downloader status")
 		}
 		visit := visits.Add(1)
@@ -224,6 +228,36 @@ func main() {
 			}
 			if code != eth.StatusMsg {
 				count++
+				if *probeTip && count == 1 {
+					block := blocks[localIndex]
+					if block.ReceiptHash() != types.EmptyReceiptsHash {
+						return errors.New("expected empty test receipts")
+					}
+					hashes := []common.Hash{block.Hash()}
+					for _, probe := range []struct {
+						code       uint64
+						args, want []any
+					}{
+						{eth.GetBlockBodiesMsg, []any{uint64(71), hashes}, []any{uint64(71), []*types.Body{block.Body()}}},
+						{eth.GetReceiptsMsg, []any{uint64(72), uint64(0), hashes}, []any{uint64(72), uint64(0), []any{[]any{}}}},
+					} {
+						if err := p2p.Send(rw, probe.code, probe.args); err != nil {
+							return err
+						}
+						want, err := rlp.EncodeToBytes(probe.want)
+						if err != nil {
+							return err
+						}
+						msg, err := rw.ReadMsg()
+						if err != nil || msg.Code != probe.code+1 || msg.Size != uint32(len(want)) {
+							return errors.New("wrong tip response")
+						}
+						got, err := io.ReadAll(msg.Payload)
+						if err != nil || !bytes.Equal(got, want) {
+							return errors.New("wrong tip response bytes")
+						}
+					}
+				}
 				if version == eth.ETH72 && count == 1 {
 					if err := probeCells(rw, sessions, visit, *mode == "bad-cells"); err != nil {
 						return err

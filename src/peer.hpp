@@ -51,6 +51,14 @@ struct BlockRange {
     }
 };
 
+// Dedicated downloaders share one immutable block with no SQLite access.
+struct SyncBlock {
+    Header header;
+    bytes body, receipts;
+};
+bytes serve_sync_block(uint8_t code, unsigned version, uint64_t id, View fields,
+                       const Header &advertised, const SyncBlock *block);
+
 // A separate, replaceable RLPx transport handles key management, Snappy,
 // encryption and the base protocol. It has no access to the database API.
 class Transport {
@@ -223,7 +231,7 @@ class Transport {
         return {frame[0], std::move(data)};
     }
     bytes receive(uint8_t expected, unsigned version = 69, const Header *advertised = nullptr,
-                  BlockRange *range = nullptr) {
+                  BlockRange *range = nullptr, const SyncBlock *block = nullptr) {
         auto until = Clock::now() + timeout;
         for (int packets = 0; packets < 256; ++packets) {
             auto [code, data] = read_packet(until);
@@ -252,12 +260,15 @@ class Transport {
             case snap_base + 4:
             case snap_base + 6:
             case snap_base + 8: {
-                // The downloader has no database access. Serve only the exact
-                // header advertised during status, which Besu probes while
-                // our own request is in flight. Other data remains unavailable.
+                // A remote peer may probe the advertised block while our
+                // own request is in flight.
                 auto v = single_list(data);
                 uint64_t id;
                 require(rlp::decode(v, id), "malformed remote request");
+                if (advertised && (code == 5 || code == 15)) {
+                    send(code + 1, serve_sync_block(code, version, id, v, *advertised, block));
+                    break;
+                }
                 bytes reply = rlp::encode(id);
                 if (code == 20) {
                     require(version >= 72, "unexpected GetCells request");
@@ -430,6 +441,7 @@ struct Peer {
     // in-flight callback before the transport can close or reuse its fd.
     std::stop_callback<Interrupt> cancel;
     Header advertised;
+    std::shared_ptr<const SyncBlock> sync_block;
     std::optional<Hash> remote;
     std::string client_name;
     unsigned version = 0, snapshot = 0;
@@ -489,7 +501,7 @@ struct Peer {
     }
     bytes exchange(uint8_t code, bytes request_body) {
         transport.send(code, list(rlp::encode(++request) + request_body));
-        auto raw = transport.receive(code + 1, version, &advertised, &range);
+        auto raw = transport.receive(code + 1, version, &advertised, &range, sync_block.get());
         auto body = single_list(raw);
         uint64_t reply;
         require(rlp::decode(body, reply) && reply == request, "wrong eth request ID");

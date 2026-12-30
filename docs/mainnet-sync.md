@@ -52,8 +52,13 @@ fork choice, beacon finality verification or a Snap pivot.
 
 ## Verification and restart
 
-The [downloader](../src/sync.cpp) advertises the checked local tip and
-mainnet fork ID. It checks network ID, genesis and [EIP-2124](https://eips.ethereum.org/EIPS/eip-2124)
+The [downloader](../src/sync.cpp) advertises a one-block range. Before
+dialing, it checks the tip's body and receipt roots and shares an immutable
+copy with the workers. They can serve this block while their own requests
+are in flight. A fresh checkpoint retains these rows for the anchor even
+though its public receipt index starts at the next height. Dedicated
+sessions answer header probes only for the advertised tip. The downloader checks
+network ID, genesis and [EIP-2124](https://eips.ethereum.org/EIPS/eip-2124)
 compatibility. Archive sessions can negotiate ETH/69 through 72 at any
 height. They do not relay pending blob transactions. The client follows
 parent hashes back to the exact existing tip before importing any children.

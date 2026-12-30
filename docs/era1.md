@@ -624,6 +624,14 @@ the links just outside a partial range. The state root check reads the
 root object only. Re-execute into a separate directory to check the full
 state transition again.
 
+The auditor checks each receipt's outer encoding against its transaction
+type before rebuilding the receipt trie. Wrapping a legacy list in an
+extra RLP string could otherwise yield the same root after decoding.
+The state walk also rejects extensions with an empty child. A
+[read-only recheck of epoch 306](archive-recheck-2514943.json) matched
+the saved range audit for 59,312 transactions and the full state walk
+at 2,514,943. Both database file digests remained unchanged.
+
 The [eight-worker range benchmark](history-batches-2514943.json) covered
 blocks 2,506,752–2,514,943 on a fixed overlay. Increasing the batch limit
 from 32 to 128 blocks reduced worker startup overhead. Both builds retained

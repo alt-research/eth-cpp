@@ -94,7 +94,7 @@ struct Download {
     bool snap_bootstrap = false;
     unsigned max_snapshot = 2;
     std::vector<std::string> header_misses{};
-    const Header *advertised = nullptr;
+    std::shared_ptr<const wire::SyncBlock> advertised{};
     // One extra dial per configured endpoint for the whole mainnet
     // extension. Parallel workers and subsequent windows share the limit.
     struct Redials {
@@ -125,8 +125,12 @@ struct Download {
         return db.header(id);
     }
     std::unique_ptr<Peer> connect_peer(const std::string &url) const {
-        return std::make_unique<Peer>(binary, url, genesis, db.chain.id, advertised, -1, View{}, forks,
-                                      max_snapshot, stop);
+        auto tip = advertised ? &advertised->header : &genesis;
+        auto peer = std::make_unique<Peer>(binary, url, genesis, db.chain.id, tip, -1, View{}, forks,
+                                           max_snapshot, stop, std::function<bool(View)>{},
+                                           uint64_t(tip->number));
+        peer->sync_block = advertised;
+        return peer;
     }
     // BAL, code and storage gaps can be provider-specific. Keep the primary and
     // normal failover order. Allow one extra connection, trying at most
@@ -1665,7 +1669,6 @@ int sync_chain(int argc, char **argv) {
         dl.forks.max_eth = 72;
         Download::Redials redials;
         dl.redials = &redials;
-        dl.advertised = &head;
         MainnetCache files(dl);
         std::vector<Header> path;
         MainnetWindows windows;
@@ -1673,6 +1676,15 @@ int sync_chain(int argc, char **argv) {
             require(target == head.hash, "mainnet target disagrees with archive head");
             path.push_back(head); // Recheck the existing block without dialing a peer.
         } else {
+            // Checkpoints retain the anchor's body and receipts for validation,
+            // even though the public receipt index begins at the next height.
+            if (files.online() && head.number) {
+                auto block = db.block(head.hash);
+                auto receipts = db.receipts(head.hash);
+                verify_stored_roots(block, receipts);
+                dl.advertised = std::make_shared<wire::SyncBlock>(
+                    wire::SyncBlock{head, block.encode_body(), std::move(receipts)});
+            }
             auto staging = height - head.number > Download::max_extension ? &windows : nullptr;
             path = dl.headers(height, target, false, &head, staging, files.online());
             require(!path.empty() && path.size() + windows.count() == size_t(height - head.number) &&

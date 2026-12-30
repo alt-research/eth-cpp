@@ -1,0 +1,41 @@
+{
+  "base": "4d402400aa5cc2520e3bc9567cf3eb7dbc8982ed",
+  "delta": "644f1ac3875e03054b51e1291330277529162c6ded5d7ef35a61da213f615da5",
+  "binary": "1d64fd094b036cc3ad0dbf8e019abafada04ebc2220582ab6bf4dc243a1ecc60",
+  "runs": [
+    {
+      "check": "audit",
+      "result": {
+        "blocks": 8192,
+        "first": 2506752,
+        "hash": "0xa106ace27e29d586618c2ef530c2ff2da4340cf1263548866ac9df06325ae7cb",
+        "number": 2514943,
+        "ommers": 551,
+        "parentHash": "0x9489eab2e4119bea766afe9bf18e2874deb9562952e981ab1aa454e119d5db7e",
+        "seals": 8743,
+        "sha256OfBlocks": "0x68051bd40470ab3370ac20737fa7b02b7f16678c96506e211e1c5febdc148ec2",
+        "stateRoot": "0x3b96a6f36a3359b40a35710dac86dd595044a07421c3d78c66b6c8a114de02fe",
+        "totalDifficulty": "0x472d5688ce1e7191d",
+        "transactions": 59312
+      },
+      "seconds": 3.672141,
+      "rss": 358212
+    },
+    {
+      "check": "reopenedStateAudit",
+      "result": {
+        "accountNodes": 27207415,
+        "accounts": 19799206,
+        "codeReferences": 122623,
+        "hash": "0xa106ace27e29d586618c2ef530c2ff2da4340cf1263548866ac9df06325ae7cb",
+        "number": 2514943,
+        "objectBytes": 3400880825,
+        "stateRoot": "0x3b96a6f36a3359b40a35710dac86dd595044a07421c3d78c66b6c8a114de02fe",
+        "storageNodes": 2520531,
+        "storageSlots": 1838552
+      },
+      "seconds": 20.935917,
+      "rss": 38646660
+    }
+  ]
+}
