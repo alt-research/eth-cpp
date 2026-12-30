@@ -46,7 +46,8 @@ set(state_dir "${host_tree}/test/state")
 file(GLOB state_files "${evm}/test/state/*.hpp" "${evm}/test/state/*.cpp")
 foreach(path IN LISTS state_files)
     get_filename_component(name "${path}" NAME)
-    if(name STREQUAL "state_diff.hpp" OR name STREQUAL "account.hpp" OR name STREQUAL "state.hpp")
+    if(name STREQUAL "state_diff.hpp" OR name STREQUAL "account.hpp" OR
+       name STREQUAL "state.hpp" OR name STREQUAL "state_view.hpp")
         file(READ "${path}" header)
         if(name STREQUAL "state_diff.hpp")
             patch_evmone(">> modified_storage;" ">> modified_storage;
@@ -58,7 +59,21 @@ foreach(path IN LISTS state_files)
                 "bool loaded = false;
     bool written = false;
 };" header "${header}")
+        elseif(name STREQUAL "state_view.hpp")
+            # Stateless providers can omit code generated earlier in execution.
+            # The default view needs no such record (e.g. RPC simulations).
+            patch_evmone("virtual ~StateView() = default;"
+                "virtual ~StateView() = default;
+    virtual void remember_delegation(evmc::bytes_view) const noexcept {}"
+                header "${header}")
         else()
+            patch_evmone("explicit State(const StateView& state_view)"
+                "void remember_delegation(evmc::bytes_view code) const noexcept
+    {
+        m_initial.remember_delegation(code);
+    }
+
+    explicit State(const StateView& state_view)" header "${header}")
             patch_evmone("bool prev_loaded;" "bool prev_written;
         bool prev_loaded;"
                 header "${header}")
@@ -278,6 +293,11 @@ function(adapt_state unit before after)
     endif()
     string(REPLACE "${before}" "${after}" adapted "${original}")
     if(unit STREQUAL "state")
+        # Record only designations actually installed after EIP-7702 checks.
+        # Another account may need the same bytes before this tx is finalized.
+        patch_evmone("authority.code_hash = keccak256(designation);"
+            "authority.code_hash = keccak256(designation);
+                state.remember_delegation(designation);" adapted "${adapted}")
         # Charge SSTORE against a fresh slot even when the address was
         # pre-funded and had storage. The create journal rolls back the flag.
         patch_evmone("slot.original = m_initial.get_storage(addr, key);"

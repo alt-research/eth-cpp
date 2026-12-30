@@ -85,6 +85,17 @@ bytes World::get_account_code(const Address &a) const noexcept {
         return store.get(r->info.code_hash);
     });
 }
+void World::remember_delegation(View code) const noexcept {
+    if (!store.witness_only || failure)
+        return;
+    // Like a supplied witness entry, this can satisfy only an exact code
+    // hash. Never change the account, its nonce, or the persistent write set.
+    try {
+        store.known.try_emplace(digest(code), code);
+    } catch (...) {
+        failure = std::current_exception();
+    }
+}
 Bytes32 World::get_storage(const Address &a, const Bytes32 &k) const noexcept {
     return checked([&]() -> Bytes32 {
         auto &c = access(a);

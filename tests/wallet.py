@@ -165,6 +165,53 @@ def transactions(rpc):
         assert pending["nonce"] == hex(nonce) and pending["type"] == "0x2"
 
 
+def shared_delegation_witness(directory, key, genesis, authorize):
+    # eth-rattle omits identical code generated earlier in this transaction.
+    # The destination already delegates to TO, independently of AUTH's signer.
+    directory.mkdir()
+    destination = "0x" + "ab" * 20
+    indicator = "0xef0100" + TO[2:]
+    target = "0x60005000"
+    alloc = dict(genesis["alloc"])
+    alloc[destination] = dict(balance="0x1", code=indicator)
+    alloc[TO] = dict(balance="0x0", code=target)
+    with start(directory, genesis=dict(genesis, alloc=alloc), extra=("--wallet-key", str(key))) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        tx = dict(DYNAMIC, to=destination, gas="0x186a0", nonce="0x0")
+        if authorize:
+            tx["authorizationList"] = [AUTH]
+        sent = rpc("eth_sendTransaction", tx)
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(parent), attrs)
+        built = rpc("engine_getPayloadV4", choice["payloadId"])
+        block = built["executionPayload"]
+        status = rpc("engine_newPayloadV4", block, [], ZERO, built["executionRequests"])
+        assert status["status"] == "VALID", status
+        head = block["blockHash"]
+        rpc("engine_forkchoiceUpdatedV3", fc(head), None)
+        assert rpc("eth_getTransactionReceipt", sent)["status"] == "0x1"
+        assert rpc("eth_getCode", LOG_CALLS[1][0], "latest") == (indicator if authorize else "0x")
+        raw = rpc("debug_getRawBlock", head)
+        witness = rpc("debug_executionWitness", head)
+        assert indicator in witness["codes"] and target in witness["codes"]
+
+    def replay(omit, valid):
+        codes = [code for code in witness["codes"] if code != omit]
+        path = directory / "witness.json"
+        path.write_text(json.dumps(dict(block=raw, witness=dict(witness, codes=codes))))
+        result = subprocess.run([sys.argv[1], "replay", "--genesis", directory / "test-genesis.json",
+                                 path], capture_output=True, text=True, timeout=15)
+        if valid:
+            assert result.returncode == 0 and head in result.stdout, result
+        else:
+            assert result.returncode == 1 and "unchecked: missing node or code" in result.stderr, result
+
+    replay(None, True)
+    replay(indicator, authorize)
+    replay(target, False)
+
+
 def proposal(rpc, parent, slot):
     attrs = dict(timestamp=hex(slot * 12), prevRandao=ZERO, suggestedFeeRecipient=TO,
                  parentBeaconBlockRoot=ZERO, withdrawals=[])
@@ -357,6 +404,8 @@ def main(directory):
             if kind != 3:
                 assert rpc("eth_getTransactionBySenderAndNonce", SENDER, tx["nonce"])["hash"] == digest
     assert path.read_text() == DEV_FILE
+    shared_delegation_witness(directory / "shared", path, chain, True)
+    shared_delegation_witness(directory / "absent", path, chain, False)
     displaced_nonce(directory / "reorg", path)
     pending_promotions(directory / "promotions", path)
     fee_selection(directory / "fees", path)
