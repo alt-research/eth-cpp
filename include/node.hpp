@@ -53,12 +53,12 @@ class Database {
     sqlite3 *db = nullptr;
     const Store *fixture_base = nullptr;
     std::vector<Hash> *prune_arrivals = nullptr;
-    sqlite3_stmt *query = nullptr, *write = nullptr;
+    sqlite3_stmt *query = nullptr, *write = nullptr, *upsert = nullptr;
     void sql(const char *);
     void check(int code);
     bytes object(const std::string &k);
     std::optional<bytes> get(const std::string &k);
-    void put(const std::string &k, View data);
+    void put(const std::string &k, View data, sqlite3_stmt *statement = nullptr);
     void mark(const std::string &k, const Hash &h);
     void clear_snapshot_replay();
 

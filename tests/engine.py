@@ -350,6 +350,20 @@ def check_checkpoints(directory):
         labels(rpc, None, None)
         repeat(rpc, dict(fc(head), safeBlockHash=origin))
         labels(rpc, origin, None)
+
+    # Failing the final label write must roll back the earlier head, height
+    # and safe writes together, both immediately and after reopening.
+    with closing(sqlite3.connect(directory / "chain.sqlite")) as db:
+        db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON kv
+                      WHEN NEW.k=CAST('finalized' AS BLOB)
+                      BEGIN SELECT RAISE(ABORT, 'checkpoint failure'); END""")
+    with start(directory, genesis=spec) as rpc:
+        rpc(method, fc(alternate, alternate), None, error=-32603)
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == head
+        assert rpc("eth_getBlockByNumber", "0x1", False)["hash"] == head
+        labels(rpc, origin, None)
+    with closing(sqlite3.connect(directory / "chain.sqlite")) as db:
+        db.execute("DROP TRIGGER interrupt")
     with start(directory, genesis=spec) as rpc:
         labels(rpc, origin, None)
         repeat(rpc, fc(head, origin))

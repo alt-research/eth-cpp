@@ -295,6 +295,24 @@ void prefetch_tests() {
     }
     require(rejected && points == 0 && !child.known.contains(damaged), "unchecked range read");
     require(child.get(digest(other)) == other && points == 1, "missing point lookup");
+
+    // Fill the next receipt range with unrelated rows. Reusing state at a
+    // later height must still repair a damaged value and find old objects
+    // even if an in-place update left them outside the new receipt range.
+    Store middle;
+    for (uint64_t i = 1000; i < 1256; ++i)
+        middle.save(rlp::encode(i));
+    block.h.number = 2;
+    block.h.hash = digest(block.h.encode());
+    db.save(block, {}, middle);
+    parent.writes.at(damaged) = bytes{0x01, 0x02};
+    block.h.number = 3;
+    block.h.hash = digest(block.h.encode());
+    db.save(block, {}, parent);
+    auto fresh = db.state();
+    db.prefetch_parent(fresh, block.h.hash, parent.writes.size());
+    for (const auto &[id, value] : parent.writes)
+        require(fresh.get(id) == value, "state overwrite or fallback failed");
 }
 
 void receipt_checkpoint_tests() {

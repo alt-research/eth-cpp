@@ -4,6 +4,15 @@
 
 namespace eth {
 namespace {
+// A static binding borrows its input for this call only. Release it
+// before the caller can destroy a temporary key or encoded value.
+struct ResetBindings {
+    sqlite3_stmt *statement;
+    ~ResetBindings() {
+        sqlite3_reset(statement);
+        sqlite3_clear_bindings(statement);
+    }
+};
 std::string key(char kind, const Hash &hash) {
     return std::string(1, kind) + std::string(reinterpret_cast<const char *>(hash.bytes), 32);
 }
@@ -176,11 +185,20 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
                     "BEGIN DELETE FROM pending_remote WHERE seq=OLD.seq; END;");
         }
         check(sqlite3_prepare_v2(db, "SELECT v FROM kv WHERE k=?", -1, &query, nullptr));
-        if (!read_only)
+        if (!read_only) {
             check(sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv VALUES(?,?)", -1, &write, nullptr));
+            // In-place updates keep frequently changed labels on the same
+            // pages. Older SQLite builds retain the replacement statement.
+            if (sqlite3_libversion_number() >= 3024000 && !sqlite3_compileoption_used("OMIT_UPSERT"))
+                check(sqlite3_prepare_v2(db,
+                                         "INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE "
+                                         "SET v=excluded.v WHERE v IS NOT excluded.v",
+                                         -1, &upsert, nullptr));
+        }
     } catch (...) {
         const bool busy = db && sqlite3_errcode(db) == SQLITE_BUSY;
         sqlite3_finalize(query);
+        sqlite3_finalize(upsert);
         sqlite3_finalize(write);
         sqlite3_close(db);
         if (busy)
@@ -190,12 +208,13 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
 }
 Database::~Database() {
     sqlite3_finalize(query);
+    sqlite3_finalize(upsert);
     sqlite3_finalize(write);
     sqlite3_close(db);
 }
 std::optional<bytes> Database::get(const std::string &k) {
-    sqlite3_reset(query);
-    check(sqlite3_bind_blob(query, 1, k.data(), int(k.size()), SQLITE_TRANSIENT));
+    ResetBindings reset{query};
+    check(sqlite3_bind_blob(query, 1, k.data(), int(k.size()), SQLITE_STATIC));
     int rc = sqlite3_step(query);
     if (rc == SQLITE_DONE)
         return {};
@@ -206,7 +225,6 @@ std::optional<bytes> Database::get(const std::string &k) {
     bytes value;
     if (n)
         value.assign(p, n);
-    sqlite3_reset(query);
     return value;
 }
 bytes Database::object(const std::string &k) {
@@ -215,14 +233,15 @@ bytes Database::object(const std::string &k) {
         throw Missing("object unavailable in database");
     return std::move(*v);
 }
-void Database::put(const std::string &k, View v) {
-    if (!write)
+void Database::put(const std::string &k, View v, sqlite3_stmt *statement) {
+    if (!statement)
+        statement = write;
+    if (!statement)
         throw Missing("read-only database");
-    sqlite3_reset(write);
-    check(sqlite3_bind_blob(write, 1, k.data(), int(k.size()), SQLITE_TRANSIENT));
-    check(sqlite3_bind_blob(write, 2, v.data(), int(v.size()), SQLITE_TRANSIENT));
-    int rc = sqlite3_step(write);
-    sqlite3_reset(write);
+    ResetBindings reset{statement};
+    check(sqlite3_bind_blob(statement, 1, k.data(), int(k.size()), SQLITE_STATIC));
+    check(sqlite3_bind_blob(statement, 2, v.data(), int(v.size()), SQLITE_STATIC));
+    const auto rc = sqlite3_step(statement);
     if (rc != SQLITE_DONE)
         check(rc);
 }
@@ -275,7 +294,7 @@ std::vector<JournalTx> Database::pending_txs() {
     return entries;
 }
 void Database::mark(const std::string &k, const Hash &h) {
-    put(k, {h.bytes, 32});
+    put(k, {h.bytes, 32}, upsert);
 }
 Hash Database::tag(const std::string &name) {
     auto v = get(name);
@@ -489,9 +508,9 @@ Store Database::state() {
     return s;
 }
 void Database::prefetch_parent(Store &store, const Hash &id, size_t rows) {
-    // execution_rows appends state and code markers before the receipt row.
-    // On indexed tables a single range scan can replace many point reads.
-    // Row order is only a hint. The exact key and its digest still matter.
+    // execution_rows writes state and code markers before the receipt row.
+    // On indexed tables new entries cluster near it. Reused rows may be
+    // elsewhere. Row order is only a hint, never evidence of validity.
     constexpr size_t budget = 1u << 20;
     if (rows < 64 || rows > 4096 || store.base || store.witness_only || !store.load ||
         sqlite3_table_column_metadata(db, "main", "kv", "rowid", nullptr, nullptr, nullptr,
@@ -645,7 +664,10 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
     if (prune_arrivals)
         prune_arrivals->push_back(h.hash);
     auto persist = [&] {
-        execution_rows(b, result, s, [&](const auto &k, View v) { put(k, v); });
+        // Avoid rewriting identical state, but repair a damaged value.
+        // Receipts and other block records retain their insert semantics.
+        execution_rows(b, result, s,
+                       [&](const auto &k, View v) { put(k, v, k.front() == 's' ? upsert : nullptr); });
         put(key('h', h.hash), h.encode());
         put(key('b', h.hash), b.encode());
         // Keep the last validated V6 outcome with its block across reorgs.
