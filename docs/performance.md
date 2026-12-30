@@ -748,6 +748,91 @@ These runs measure repeated lookups within a single block. They include
 all intervening changes and provide no estimate for random archive reads
 or the throughput of a different client.
 
+## Fee history on Orbit
+
+At Orbit block 10,303 the last 128 blocks contained 38,137 transactions.
+Eight blocks exceeded the old 512-transaction cache limit. Each of those
+eight had just one effective tip. Grouping equal tips by cumulative receipt
+gas let the client retain all eight within the same 512-entry limit per block.
+
+The [paired samples](orbit-fee-history.json) use the fee history code from
+[253a311](https://github.com/jiayaoqijia/eth-cpp/commit/253a311da9dd7ea0ba058414bc4a63a3543bb74c)
+as the baseline. Both builds used the same 4c97c25 archive and updated
+node header. Only `src/fees.cpp` differed. Its candidate SHA-256 was
+`039f980bf724d51f86e321cdcfcd18da8e348049297af2e57b99b1d74149c61e`.
+
+| `eth_feeHistory`, 128 blocks | Native, ms | LEVM, ms | Faster rounds per backend |
+| --- | ---: | ---: | ---: |
+| Cold reward cache | 101.12 → 98.74 | 94.44 → 108.60 | 3/7 |
+| Repeat the same query | 11.43 → 1.69 | 10.18 → 1.93 | 7/7 |
+| Change all seven percentiles | 10.19 → 2.36 | 10.42 → 1.75 | 7/7 |
+| Move the range back one block | 11.10 → 2.42 | 9.99 → 2.04 | 7/7 |
+
+Each cell gives the median of seven round means, baseline → candidate.
+The first reward read followed header-only scans in a fresh process.
+Other rows average five calls per round. The shared arm64 Mac could retain
+OS pages between rounds. Timings include loopback HTTP and JSON processing.
+Only the warm queries show a consistent gain. All 210 paired responses per
+backend matched, including 150,528 rewards recomputed from 116,414 receipts.
+
+<details>
+<summary>Replay the paired queries on macOS</summary>
+
+Set `ORBIT` to an [Orbit sync directory](orbit.md#run-the-client) with
+`genesis.json` and the hash-named `blocks` cache through the recorded head.
+Set `BASELINE` and `CANDIDATE` to matching executables for one backend.
+Export `ETHCPP_NATIVE_BOGOTA=1` for native and leave it unset for LEVM.
+This command rebuilds the snapshot offline before timing, checks the head
+and each response pair, then prints median milliseconds and faster rounds.
+The separate receipt calculation was part of the recorded run.
+
+```sh
+PYTHONPATH=tests nice -n 17 python3 - "$ORBIT" "$BASELINE" "$CANDIDATE" <<'PY'
+import json, statistics, subprocess, sys, tempfile, time
+from contextlib import ExitStack
+from pathlib import Path
+from engine import start
+
+src, *bins = map(Path, sys.argv[1:])
+run = json.loads(Path("docs/orbit-fee-history.json").read_text())
+genesis = src / "genesis.json"
+head = run["head"]
+times = {label: [[], []] for label, _, _ in run["schedule"]}
+with tempfile.TemporaryDirectory() as tmp:
+    dirs = [Path(tmp) / str(i) for i in range(2)]
+    for d in dirs:
+        d.mkdir()
+    db = dirs[0] / "chain.sqlite"
+    subprocess.run([bins[0].resolve(), "sync", "--genesis", genesis, "--cache", src / "blocks",
+                    "--db", db, "--height", str(int(head["number"], 16)), "--hash", head["hash"],
+                    "--jobs", "6"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["cp", "-c", db, dirs[1]], check=True)
+    for r in range(run["rounds"]):
+        with ExitStack() as stack:
+            nodes = {}
+            for i in ((0, 1) if r % 2 else (1, 0)):
+                node = start(dirs[i], bins[i].resolve(), json.loads(genesis.read_text()), ("--orbit",))
+                nodes[i] = stack.enter_context(node)
+            assert all(rpc("eth_capabilities")["head"] == head for rpc in nodes.values())
+            for label, count, params in run["schedule"]:
+                elapsed = [0, 0]
+                for j in range(count):
+                    replies = []
+                    for i in ((1, 0) if (r + j) % 2 else (0, 1)):
+                        t = time.perf_counter_ns()
+                        result = nodes[i](run["method"], *params)
+                        elapsed[i] += time.perf_counter_ns() - t
+                        replies.append(result)
+                    assert replies[0] == replies[1]
+                for i in range(2):
+                    times[label][i].append(elapsed[i] / count / 1e6)
+for label, (old, new) in times.items():
+    print(label, statistics.median(old), statistics.median(new), sum(b < a for a, b in zip(old, new)))
+PY
+```
+
+</details>
+
 ## Computing block size
 
 The client counts the encoded transaction and withdrawal fields and their
