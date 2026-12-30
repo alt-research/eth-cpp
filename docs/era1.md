@@ -457,6 +457,14 @@ and 120,728 code references. The linked overlay grew to 20,321,341,440
 bytes. Cumulative execution covered 11,651,646 transactions and 206,852
 ommers.
 
+The [epoch 303 audit](mainnet-overlay-2490367.json) reached **2,490,367**.
+All 8,768 seals passed, and the reopened chain matched the independently
+exported 8,192 blocks. The range added 47,944 transactions and 576
+ommers, bringing the cumulative totals to 11,699,590 and 207,428.
+The full state walk counted 19,790,994 accounts, 1,825,738 storage
+slots and 120,994 code references. The 20,609,318,912-byte overlay
+continues to rely on the portable checkpoint at 2,429,823.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
