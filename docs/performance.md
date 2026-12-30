@@ -10,9 +10,9 @@ block building, CPU, memory, import, archive size, peer serving and all
   sooner in eth-c++ in 24 of 24 timed pairs against Ethrex, eth-rattle and Geth
   at `4d40240`. The [earlier run](#portable-replay-at-b0a747a) recorded 24 of 24
   on a different VM. Both sides used one process per assigned CPU.
-* [Persistent import](#combined-retest-at-fa2f34a) finished sooner in Geth
-  in all 16 pairs with normal write policies on a synthetic 600-block
-  chain. C++ used less CPU in all 16.
+* [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
+  finished sooner in Geth in all eight pairs with normal write policies
+  on a synthetic 600-block chain at `8542946`. C++ used less CPU in all eight.
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
   latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
   favored C++ on 17. Full blocks and block receipts both improved.

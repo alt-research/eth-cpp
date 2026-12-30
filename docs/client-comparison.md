@@ -1,8 +1,8 @@
 # Execution client performance by workload
 
 **C++ led all 24 stateless replay pairs against Ethrex, eth-rattle and
-Geth at `4d40240`. Geth finished all 32 persistent imports
-first across the two older builds tested for that workload.** The fastest client
+Geth at `4d40240`. Geth finished all eight persistent imports first
+with default write policies at `8542946`.** The fastest client
 depends on the work being timed. These runs cover specific revisions and
 inputs. There is no measured winner for sustained mainnet sync.
 
@@ -121,6 +121,26 @@ Median peak RSS was 76.05 MiB for C++ and 229.62 MiB for Geth with a
 This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
+
+The [Linux disk comparison at 8542946](geth-disk-8542946.json) used the
+same synthetic 600-block chain with 612 transactions on a shared GCP
+Intel Xeon VM. The portable C++ build used the source at `4d40240`
+with the branch-copy change from `8542946`. Both clients used three
+workers on CPUs 8–10 and a fresh database for each run. Timing covered
+payload submission, fork choice at each height and close. The driver
+checked the reopened databases outside the timer. Mainnet replay and
+peer tests ran concurrently on the VM.
+
+| Write policy | C++ / Geth wall time | C++ / Geth process CPU | Paired speed | C++ wall time wins |
+| --- | ---: | ---: | ---: | ---: |
+| Defaults | 2.586 / 0.934 s | 0.838 / 1.538 s | 0.379× | 0/8 |
+| Two additional Geth WAL barriers per block | 2.360 / 3.778 s | 0.785 / 2.006 s | 1.647× | 7/8 |
+
+Each row excludes one warm-up pair. C++ used less CPU in all 16 pairs.
+SQLite used `synchronous=FULL` in both rows. The second row measures the
+cost of forcing Geth to sync after every payload and fork choice. The
+clients still differ in storage layout, indexing and Engine call paths.
+The first row represents normal operation for these builds.
 
 After the inline trie key change at `637f5f2`, Geth still finished
 all [16 paired imports](geth-persistent-import-637f5f2.json) first.
