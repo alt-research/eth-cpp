@@ -251,11 +251,15 @@ shows median process wall time on the shared machine.
 The [offline sync loop](../src/sync.cpp) shares trie and code bytes by hash
 between successfully executed blocks in the same SQLite transaction.
 Every object comes from a hash-checked read or a locally hashed write.
-The cache holds up to 32,768 entries and 16 MiB of byte buffers per
-transaction. Commit and rollback both discard it. Each block still checks
-the computed state, receipts and access list before saving.
+The cache budgets 16 MiB for buffer capacities per transaction. After
+32,768 entries it charges another 128 bytes per entry against the same
+budget for the additional index space. Actual allocator overhead varies.
+The cache takes ownership of map nodes after each block is saved. Commit
+and rollback both discard it. Each block still checks the computed state,
+receipts and access list before saving.
 
-Using a fresh database each time, this reduced median wall time by 13.6%.
+The original cache with a fixed 32,768-entry limit reduced median wall
+time by 13.6% using a fresh database each time.
 Median peak RSS rose from 302.9 to 314.4 MiB. The 600 execution rows agreed
 for all 145,984 transactions and 11,092,581,121 gas. A separate pair of
 imports passed SQLite integrity and canonical audits, and all 703,840
@@ -272,6 +276,39 @@ ETHCPP_NATIVE_BOGOTA=1 python3 tools/import_bench.py build-native/eth-cpp previo
     --genesis "$GENESIS" --cache "$CACHE" --jobs 6 --rounds 3
 python3 tests/orbit_cache.py build-native/eth-cpp --genesis "$GENESIS" --cache "$CACHE"
 ```
+
+### Importing small trie nodes
+
+On an Apple M3 Pro, the [revised cache](history-import-cache.json)
+reduced median wall time from 9.648 s to 8.819 s (8.6%) for mainnet
+blocks 1,442,560–1,449,983. It finished first in all six alternating
+pairs after one warmup per binary. This sample covers 47,927 transactions
+and 7,954 seals on a shared machine. It measures local historical import.
+
+Both warmups passed the [range audit](mainnet-checkpoint-audit.json) and
+produced the same 1,580,357 key-value rows. All 14 imports matched at
+each of the 15 commits. Separate instrumented runs counted 132,762
+and 117,022 database loads before the last block of each group, summed
+over the import. Peak retained entries rose from 32,768 to 46,789 and
+peak buffer capacity from 10,520,912 to 13,980,395 bytes.
+
+The baseline was [742aa14](https://github.com/jiayaoqijia/eth-cpp/commit/742aa14).
+The timed builds differ only in [the cache](../src/import_cache.hpp).
+For each run, start with a fresh copy of the same closed
+[checkpoint](mainnet-checkpoint.json) database at 1,442,559. Use the first
+range's RLP digest in the audit report to verify the input. Time only the
+first command. Check the reopened tip after each run and audit both warmups.
+
+```sh
+"$CLIENT" history --data "$COPY" --genesis "$GENESIS" --checkpoint-id "$ID" \
+  --chain "$RLP" --jobs 4 --commit-interval 512 --min-free-gib 9 --progress
+"$CLIENT" history --data "$COPY" --genesis "$GENESIS" --checkpoint-id "$ID" --status
+"$CLIENT" history --data "$COPY" --genesis "$GENESIS" --checkpoint-id "$ID" --jobs 4 --audit
+```
+
+The same report separates a synthetic read test from block import. For
+450,000 lookups cycling through 75,000 addresses, database loads fell from
+200,102 to 56,681. With only 5,000 addresses, both versions made 8,367 loads.
 
 ### Mainnet archive page lookups
 

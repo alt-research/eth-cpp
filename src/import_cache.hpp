@@ -10,12 +10,19 @@ class ImportCache {
     size_t remaining = 16 << 20;
 
     void retain(Data &objects) {
-        for (auto &[hash, raw] : objects) {
-            if (verified.known.size() >= 32768)
+        for (auto it = objects.begin(); it != objects.end();) {
+            // Many trie leaves are small. Use spare buffer space for their
+            // index entries after the first 32K, charging for the key, map
+            // node and bucket growth even for an empty value.
+            const size_t overhead = verified.known.size() < 32768 ? 0 : 128;
+            if (remaining < overhead)
                 break;
-            const auto bytes = raw.capacity();
-            if (bytes <= remaining && verified.known.try_emplace(hash, std::move(raw)).second)
-                remaining -= bytes;
+            // Reuse the map node once the block has been saved.
+            auto current = it++;
+            const auto bytes = current->second.capacity();
+            if (bytes <= remaining - overhead &&
+                verified.known.insert(objects.extract(current)).inserted)
+                remaining -= bytes + overhead;
         }
     }
 

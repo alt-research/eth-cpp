@@ -2,6 +2,7 @@
 #include "../src/filters.hpp"
 #include "../src/frame.hpp"
 #include "../src/history.hpp"
+#include "../src/import_cache.hpp"
 #include "../src/snap_batch.hpp"
 #include "../src/access_list.hpp"
 #include "interpreter.hpp"
@@ -968,6 +969,36 @@ void hex_tests() {
         }
     }
 }
+void import_cache_tests() {
+    constexpr uint64_t entries = 42000;
+    ImportCache group;
+    Store first;
+    for (uint64_t i = 0; i < entries; ++i)
+        first.save(rlp::encode(i));
+    group.remember(first);
+    Store second;
+    group.attach(second);
+    require(second.base->known.size() == entries, "stopped caching small objects with room left");
+    for (uint64_t i = 0; i < entries; ++i) {
+        auto data = rlp::encode(i);
+        require(second.get(digest(data)) == data, "cached object changed");
+    }
+    // The extra entries alone cost over 1 MiB. Skip an oversized
+    // object without losing a smaller one or duplicating a prior key.
+    const auto key = second.save(rlp::encode(uint64_t{42}));
+    auto large = second.save(bytes(15 << 20, 0xab));
+    auto small = second.save(bytes(32, 0xcd));
+    group.remember(second);
+    Store third;
+    group.attach(third);
+    require(third.base->known.size() == entries + 1 && !third.base->known.contains(large) &&
+                third.get(key) == rlp::encode(uint64_t{42}) && third.get(small) == bytes(32, 0xcd),
+            "verified object cache budget");
+    ImportCache next_group;
+    Store fresh;
+    next_group.attach(fresh);
+    require(fresh.base->known.empty(), "import cache crossed a transaction boundary");
+}
 void block_state_tests() {
     Store s;
     Address a{}, b{}, c{};
@@ -1175,6 +1206,7 @@ int main() try {
     eth::raw_trie_tests();
     eth::raw_neighbor_tests();
     eth::trie_tests();
+    eth::import_cache_tests();
     eth::block_state_tests();
     eth::parallel_trie_tests();
     eth::snapshot_staging_tests();

@@ -1,0 +1,194 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Apple M3 Pro, arm64 macOS 27.2.1, shared host",
+  "base": "742aa148747af9e2c2afadaa826fca5f796666c5",
+  "change": "Only src/import_cache.hpp changed for timed history builds. Release, BOGOTA=OFF, NATIVE=OFF.",
+  "order": "One excluded warmup per executable, then six paired trials alternating order, starting with before.",
+  "checkpointId": "0x49379ff56d33e099fe25ce2477fbcebde7c7ace22f3ca2f8990aea75c84f7eae",
+  "history": {
+    "audit": {
+      "blocks": 7424,
+      "first": 1442560,
+      "hash": "0x6c097e6d36e009f66db93accdf7207bb9aefa3cd1b506ed3ee86d82b29c756e0",
+      "number": 1449983,
+      "ommers": 530,
+      "parentHash": "0x7b35012c0478710eb9f08acbaf6502eee12848eb70168ea98d78144b9b98ca36",
+      "seals": 7954,
+      "sha256OfBlocks": "0x8d343dfd3f2f3b75d2ffb8a88a5ad991241dc5e38a4c661733ba24fdd9ea6253",
+      "stateRoot": "0x0db772fb4a799aa44cdbbc0218aaec2d23490dc8df7f148e518abc5cbf32065f",
+      "totalDifficulty": "0xee180e67e02815d3",
+      "transactions": 47927
+    },
+    "measurement": "Fresh APFS clone of the same closed checkpoint per process. Four jobs, 512 blocks per commit. Elapsed time includes history process startup through exit. Excludes the clone, status checks and separate audit.",
+    "commitReportsPerRun": 15,
+    "commitReportsSHA256": "fbe6a694af93f724831a96d60650cea412228f79a55654c2e6029f80a2677501",
+    "commitEncoding": "Python json.dumps(reports, sort_keys=True) in UTF-8, excluding a trailing newline",
+    "warmupDatabase": {
+      "rows": 1580357,
+      "sha256": "46711606afe7ff5ec61e186a2014972e5e3c92e8bde36eb8e940e7e426760fa1"
+    },
+    "rowEncoding": "Keys in SQLite order, each key and value preceded by its length as eight big-endian bytes",
+    "databaseBytes": 415051776,
+    "counterScope": "Separate instrumented imports count verified database loads and their buffer capacities before each group’s last block. Peaks cover retained entries and buffer capacities, excluding map allocations.",
+    "before": {
+      "binarySHA256": "5b2a52eca61d5c44300f45879fcb1336cc772317d7f2083fc82f93e05d278831",
+      "warmupSeconds": 7.497364,
+      "seconds": [
+        7.084696,
+        9.608044,
+        9.958765,
+        10.172576,
+        9.688551,
+        9.179084
+      ],
+      "medianSeconds": 9.6482975,
+      "medianUserSeconds": 17.0102335,
+      "medianSystemSeconds": 1.7954415,
+      "separateCounters": {
+        "loadsBeforeLast": 132762,
+        "bytesBeforeLast": 36305318,
+        "peakEntries": 32768,
+        "peakBytes": 10520912
+      }
+    },
+    "after": {
+      "binarySHA256": "93100e22c8c6359edc3ee521070edb4f29b469b2dc894a913740c6c674812dd1",
+      "warmupSeconds": 8.785729,
+      "seconds": [
+        7.036279,
+        7.813872,
+        9.738766,
+        9.775583,
+        9.164822,
+        8.47279
+      ],
+      "medianSeconds": 8.818806,
+      "medianUserSeconds": 16.387919,
+      "medianSystemSeconds": 1.617298,
+      "separateCounters": {
+        "loadsBeforeLast": 117022,
+        "bytesBeforeLast": 29949138,
+        "peakEntries": 46789,
+        "peakBytes": 13980395
+      }
+    },
+    "pairsFasterAfter": 6,
+    "medianTimeReductionPercent": 8.6
+  },
+  "synthetic": {
+    "method": "30 fresh Stores sharing one ImportCache, 15000 account reads per Store, no writes, same checkpoint state throughout. Sequential 20-byte big-endian addresses starting at zero, wrapping at the given domain. Loads count Store.known entries, bytes are their buffer capacities, existing counts successful lookups.",
+    "cases": [
+      {
+        "domain": 5000,
+        "before": {
+          "binarySHA256": "723731e98c5689b99b38eaf8efca2030188eb26d967e6d29b09db63503530a6e",
+          "warmupSeconds": 0.326923,
+          "seconds": [
+            0.316183,
+            0.321455,
+            0.327007,
+            0.31896,
+            0.292338,
+            0.301659
+          ],
+          "medianSeconds": 0.3175715,
+          "loads": 8367,
+          "bytes": 2212769,
+          "existing": 810
+        },
+        "after": {
+          "binarySHA256": "13673eb566f4918c7c332543f59ff36e10fb6104f94dc88062731f2aee08c562",
+          "warmupSeconds": 0.322763,
+          "seconds": [
+            0.304004,
+            0.324562,
+            0.299685,
+            0.33823,
+            0.306507,
+            0.314094
+          ],
+          "medianSeconds": 0.3103005,
+          "loads": 8367,
+          "bytes": 2212769,
+          "existing": 810
+        },
+        "pairsFasterAfter": 2,
+        "medianTimeReductionPercent": 2.29
+      },
+      {
+        "domain": 75000,
+        "before": {
+          "binarySHA256": "723731e98c5689b99b38eaf8efca2030188eb26d967e6d29b09db63503530a6e",
+          "warmupSeconds": 1.685787,
+          "seconds": [
+            1.742065,
+            1.56768,
+            1.557669,
+            1.548584,
+            1.498406,
+            1.652834
+          ],
+          "medianSeconds": 1.5626745,
+          "loads": 200102,
+          "bytes": 25526658,
+          "existing": 54
+        },
+        "after": {
+          "binarySHA256": "13673eb566f4918c7c332543f59ff36e10fb6104f94dc88062731f2aee08c562",
+          "warmupSeconds": 0.753246,
+          "seconds": [
+            0.683988,
+            0.687062,
+            0.627983,
+            0.5926,
+            0.578467,
+            0.683954
+          ],
+          "medianSeconds": 0.6559685,
+          "loads": 56681,
+          "bytes": 8443455,
+          "existing": 54
+        },
+        "pairsFasterAfter": 6,
+        "medianTimeReductionPercent": 58.02
+      },
+      {
+        "domain": "no wrap",
+        "before": {
+          "binarySHA256": "723731e98c5689b99b38eaf8efca2030188eb26d967e6d29b09db63503530a6e",
+          "warmupSeconds": 2.387983,
+          "seconds": [
+            2.112654,
+            2.069167,
+            2.032411,
+            2.071607,
+            2.036785,
+            2.034352
+          ],
+          "medianSeconds": 2.052976,
+          "loads": 306761,
+          "bytes": 38254343,
+          "existing": 9
+        },
+        "after": {
+          "binarySHA256": "13673eb566f4918c7c332543f59ff36e10fb6104f94dc88062731f2aee08c562",
+          "warmupSeconds": 1.537063,
+          "seconds": [
+            1.244072,
+            1.227584,
+            1.232799,
+            1.260982,
+            1.255705,
+            1.243372
+          ],
+          "medianSeconds": 1.243722,
+          "loads": 148400,
+          "bytes": 19152736,
+          "existing": 9
+        },
+        "pairsFasterAfter": 6,
+        "medianTimeReductionPercent": 39.42
+      }
+    ]
+  }
+}
