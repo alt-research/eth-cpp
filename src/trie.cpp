@@ -39,6 +39,10 @@ using mpt::nil;
 using mpt::resolve;
 using mpt::TrieNode;
 bytes compact(View p, bool leaf) {
+    // Zero or one remaining nibble fits in the flag byte, which is
+    // already its own RLP string. This is common for list indices.
+    if (p.size() <= 1)
+        return {uint8_t((leaf ? 32 : 0) + (p.empty() ? 0 : 16 + p.front()))};
     bool odd = p.size() % 2;
     bytes out{uint8_t((leaf ? 32 : 0) + (odd ? 16 + p.front() : 0))};
     for (size_t i = odd; i < p.size(); i += 2)
@@ -47,17 +51,23 @@ bytes compact(View p, bool leaf) {
 }
 // The value of a transaction or receipt leaf may be large. Write its RLP
 // once, without building an encoded value and copying it into another list.
-bytes encode_leaf(View path, View value) {
+void encode_leaf(View path, View value, bytes &node) {
     auto key = compact(path, true);
     auto prefix = value.size() == 1 && value.front() < 0x80
                       ? bytes{}
                       : rlp::internal::encode_length<0x80>(value.size());
     auto body_size = key.size() + prefix.size() + value.size();
-    auto node = rlp::internal::encode_length<0xc0>(body_size);
-    node.reserve(node.size() + body_size);
+    const auto header = rlp::internal::encode_length<0xc0>(body_size);
+    node.clear();
+    node.reserve(header.size() + body_size);
+    node += header;
     node += key;
     node += prefix;
     node += value;
+}
+bytes encode_leaf(View path, View value) {
+    bytes node;
+    encode_leaf(path, value, node);
     return node;
 }
 bytes link(Store &s, bytes raw) {
@@ -368,25 +378,37 @@ struct Leaf {
     bytes path;
     View value;
 };
-bytes ordered_node(std::span<const Leaf> leaves, size_t depth) {
+// The parent consumes each child before descending again, so one encoding
+// buffer can serve the whole list, even across different branches.
+void ordered_node(std::span<const Leaf> leaves, size_t depth, bytes &node) {
     auto lo = View(leaves.front().path).substr(depth);
     if (leaves.size() == 1)
-        return encode_leaf(lo, leaves.front().value);
+        return encode_leaf(lo, leaves.front().value, node);
 
+    bytes body;
     auto child = [&](std::span<const Leaf> group, size_t n) {
-        auto raw = ordered_node(group, depth + n);
-        if (raw.size() < 32)
-            return raw;
-        return rlp::encode(digest(raw));
+        ordered_node(group, depth + n, node);
+        if (node.size() < 32) {
+            body += node;
+        } else {
+            body.push_back(0xa0); // RLP string of 32 bytes
+            body.append(digest(node).bytes, 32);
+        }
+    };
+    auto finish = [&] {
+        node.clear();
+        node += rlp::internal::encode_length<0xc0>(body.size());
+        node += body;
     };
     auto hi = View(leaves.back().path).substr(depth);
     size_t common = 0;
     while (common < lo.size() && common < hi.size() && lo[common] == hi[common])
         ++common;
-    if (common)
-        return list(compact(lo.substr(0, common), false) + child(leaves, common));
-
-    bytes body;
+    if (common) {
+        body = compact(lo.substr(0, common), false);
+        child(leaves, common);
+        return finish();
+    }
     body.reserve(529);
     size_t slot = 0;
     // RLP-encoded integers are prefix-free, so every leaf has a next nibble here.
@@ -396,12 +418,12 @@ bytes ordered_node(std::span<const Leaf> leaves, size_t depth) {
         while (count < leaves.size() && leaves[count].path[depth] == digit)
             ++count;
         body.append(digit - slot, 0x80);
-        body += child(leaves.first(count), 1);
+        child(leaves.first(count), 1);
         slot = digit + 1;
         leaves = leaves.subspan(count);
     }
     body.append(17 - slot, 0x80);
-    return list(body);
+    finish();
 }
 } // namespace
 Hash ordered_root(const std::vector<bytes> &values) {
@@ -409,16 +431,21 @@ Hash ordered_root(const std::vector<bytes> &values) {
         return EMPTY_MPT_HASH;
     std::vector<Leaf> leaves;
     leaves.reserve(values.size());
-    auto append = [&](size_t i) {
+    auto append_byte = [&](size_t i, uint8_t key) {
         if (!values[i].empty())
-            leaves.push_back({nibbles(rlp::encode(i)), values[i]});
+            leaves.push_back({{uint8_t(key >> 4), uint8_t(key & 15)}, values[i]});
     };
     // RLP(0) is 0x80. Its lexical position is after 1..127 and before 128.
     for (size_t i = 1; i < values.size() && i < 128; ++i)
-        append(i);
-    append(0);
+        append_byte(i, uint8_t(i));
+    append_byte(0, 0x80);
     for (size_t i = 128; i < values.size(); ++i)
-        append(i);
-    return leaves.empty() ? EMPTY_MPT_HASH : digest(ordered_node(leaves, 0));
+        if (!values[i].empty())
+            leaves.push_back({nibbles(rlp::encode(i)), values[i]});
+    if (leaves.empty())
+        return EMPTY_MPT_HASH;
+    bytes node;
+    ordered_node(leaves, 0, node);
+    return digest(node);
 }
 } // namespace eth

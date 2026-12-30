@@ -1158,6 +1158,27 @@ void ordered_tests() {
         require(ordered_root(items) == update(reference, EMPTY_MPT_HASH, edits),
                 "ordered root with empty entries");
     }
+    // Alternate short embedded children, 32-byte hashed children and long
+    // RLP strings. Reuse the same encoding buffer across index boundaries.
+    std::vector<bytes> sparse(65537);
+    std::vector<Edit> leaves;
+    auto add = [&](size_t index, size_t length, uint8_t value) {
+        sparse[index] = bytes(length, value);
+        leaves.push_back({nibbles(rlp::encode(index)), sparse[index]});
+    };
+    add(0, 1, 0x80);
+    add(1, 28, 0x01);
+    add(2, 29, 0x02);
+    add(3, 1, 0x7f);
+    add(127, 55, 0x03);
+    add(128, 56, 0x04);
+    add(255, 255, 0x05);
+    add(256, 256, 0x06);
+    add(65535, 65536, 0x07);
+    add(65536, 1, 0);
+    Store reference;
+    require(ordered_root(sparse) == update(reference, EMPTY_MPT_HASH, leaves),
+            "ordered root at RLP and embedding boundaries");
 }
 void parallel_trie_tests() {
     // Build a full root with 16 independently hashed subtries. Exercise
