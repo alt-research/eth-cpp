@@ -1542,6 +1542,19 @@ def test_frame_vm(binary):
         with start(Path(root), binary, g, keep_alive=True) as rpc:
             install(rpc, rpc("eth_getBlockByNumber", "latest", False)["hash"], attrs(1, []))
 
+            # EIP-8141 carries blob hashes without a top-level recipient.
+            # Inferring the frame envelope must work without a type hint.
+            blob = "0x01" + "22" * 31
+            tx = {"from": sender, "frames": [verify, dict(action, target=TO, data="0x")],
+                  "maxFee": hex(1_000_000), "blobVersionedHashes": [blob]}
+            row = dict(blockOverrides={"baseFeePerGas": "0x1"}, calls=[tx])
+            for strict in (False, True):
+                plan = dict(blockStateCalls=[row], validation=strict, returnFullTransactions=True)
+                [block] = rpc("eth_simulateV1", plan)
+                assert block["calls"][0]["status"] == "0x1" and block["blobGasUsed"] == "0x20000"
+                [included] = block["transactions"]
+                assert included["type"] == "0x6" and included["blobVersionedHashes"] == [blob]
+
             def trace(*actions):
                 tx = {"type": "0x6", "from": sender, "frames": [verify, *actions]}
                 flags = ["trace", "stateDiff"]

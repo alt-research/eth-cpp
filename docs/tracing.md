@@ -227,6 +227,12 @@ configurations can be empty objects or `null` to use defaults.
   Bogota LEVM adapter accepts these caps up to the unsigned 64-bit maximum.
   `maxFeePerBlobGas` remains separate. For ordinary Bogota calls, supplying
   it or `blobVersionedHashes` requires at least one versioned hash.
+* From Cancun, in both validation modes, a nonempty `blobVersionedHashes` list on an
+  ordinary call requires an explicit [EIP-4844 recipient](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-4844.md#L100-L109).
+  Omitting `to`, setting it to `null`, or combining those hashes with
+  [`authorizationList`](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L134-L148)
+  gives `-32602`. A zero address is valid. Bogota frame transactions carry
+  their own targets and can include blob hashes without a top-level `to`.
 * Before Amsterdam, `traceTransfers: true` interleaves synthetic ETH transfer
   events at `0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` with contract logs.
   Reverted frames lose both kinds of events. Synthetic events leave receipt

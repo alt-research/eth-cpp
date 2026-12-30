@@ -73,6 +73,30 @@ void override_accounts(World &state, Revision rev, Json items, SimulationHashes 
 namespace {
 using R = Revision;
 constexpr uint64_t max_blocks = 256;
+
+bool frame_fields(const Json &call) {
+    return call.contains("frames") || call.contains("maxFee") ||
+           (call.contains("nonceKeys") && !call.at("nonceKeys").empty()) ||
+           (call.contains("type") && u64(call.at("type")) == 6);
+}
+
+void validate_simulation_calls(const Json &calls, const Rules &rules) {
+    require(calls.is_array(), "expected calls");
+    for (const auto &call : calls) {
+        require(call.is_object(), "expected call");
+        validate_transaction_fields(call, TransactionSchema::Simulation);
+        const auto blobs = call.find("blobVersionedHashes");
+        if (rules.rev < R::CANCUN || blobs == call.end() || blobs->empty() ||
+            (rules.bogota && frame_fields(call)))
+            continue;
+        // Even a relaxed simulation needs an encodable unsigned transaction.
+        // EIP-4844 requires a destination and has no authorization list.
+        // EIP-8141 instead carries blob hashes alongside per-frame targets.
+        require(!call.contains("authorizationList"), "authorization list with blobs");
+        require(call.contains("to") && !call.at("to").is_null(), "blob transaction without recipient");
+    }
+}
+
 // Before EIP-7708, eth_simulateV1 can expose value movements as synthetic
 // events. Record their positions relative to ordinary logs without changing
 // the receipts, bloom, gas or state that determine the simulated block hash.
@@ -330,15 +354,6 @@ Json Node::simulate_blocks(const Json &args) {
     // Validate ordering, including all gap blocks, before any state access.
     for (const auto &item : blocks) {
         require(item.is_object(), "expected block options");
-        // Relaxed execution still needs well-formed RPC fields. Validate
-        // every block before either backend starts running the first call.
-        if (auto calls = item.find("calls"); calls != item.end()) {
-            require(calls->is_array(), "expected calls");
-            for (const auto &call : *calls) {
-                require(call.is_object(), "expected call");
-                validate_transaction_fields(call, TransactionSchema::Simulation);
-            }
-        }
         auto overrides = item.value("blockOverrides", Json::object());
         require(overrides.is_object(), "bad block overrides");
         auto target = overrides.contains("number") ? u64(overrides.at("number")) : number + 1;
@@ -362,6 +377,10 @@ Json Node::simulate_blocks(const Json &args) {
             chain.push_back({number == target ? &item : nullptr, t});
             timestamp = t;
         }
+        // Validate against the selected child's fork, including explicit
+        // times and number gaps, before either backend runs the first call.
+        if (auto calls = item.find("calls"); calls != item.end())
+            validate_simulation_calls(*calls, db.chain.at(timestamp));
     }
     auto out = Json::array();
     const Json empty = Json::object();
@@ -595,9 +614,7 @@ Json Node::simulate_blocks(const Json &args) {
 #ifndef ETHCPP_BOGOTA
             if (rules.bogota && call.contains("chainId") && u64(call.at("chainId")) != h.chain_id)
                 throw RpcError(-32000, "wrong chain id");
-            if (rules.bogota && (call.contains("frames") || call.contains("maxFee") ||
-                                 (call.contains("nonceKeys") && !call.at("nonceKeys").empty()) ||
-                                 (call.contains("type") && u64(call.at("type")) == 6))) {
+            if (rules.bogota && frame_fields(call)) {
                 if (db.chain.legacy_queues)
                     throw RpcError(-32000, "frames require Hegota devnet 1");
                 auto raw = frame_envelope(call, env, state, strict);

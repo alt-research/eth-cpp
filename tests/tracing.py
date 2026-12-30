@@ -561,6 +561,19 @@ def check_simulation_validation(rpc, *, bogota=False):
         for change in malformed:
             bad = dict(second, calls=[dict(own, **change)])
             rpc(method, dict(params, blockStateCalls=[first, bad]), error=-32602)
+        # A blob transaction requires a recipient in both modes. The
+        # zero address is a recipient, unlike an omitted or null field.
+        blob = {"from": SENDER, "gas": "0x20000", "input": "0x00", "maxFeePerBlobGas": "0x2",
+                "blobVersionedHashes": ["0x01" + "00" * 31]}
+        valid = dict(blob, to="0x" + "00" * 20)
+        row = dict(first, calls=[valid])
+        [included] = rpc(method, dict(params, blockStateCalls=[row]))
+        assert included["transactions"][0]["type"] == "0x3" and included["blobGasUsed"] == "0x20000"
+        auth = dict(address=CONTRACT, authority=EMPTY, chainId="0x0", nonce="0x0")
+        for conflict in (blob, dict(blob, to=None), dict(valid, authorizationList=[]),
+                         dict(valid, authorizationList=[auth])):
+            bad = dict(first, calls=[conflict])
+            rpc(method, dict(params, blockStateCalls=[bad]), error=-32602)
         # Reject malformed fields in a later block before the earlier
         # block can fail its intrinsic gas check.
         early = dict(first, calls=[dict(call, gas="0x1")])
