@@ -350,6 +350,20 @@ pairs matched. In four alternating pairs after warmup on the shared
 Mac, median import time changed from 3.40 to 3.37 seconds. The small
 time difference was within the observed run-to-run variation.
 
+On a shared Linux x86-64 VM, [six alternating pairs](receipt-cache-linux.json)
+compared `744f585` and `eb58ba7` on that same checkpoint after one warmup
+per binary. Both used CPUs 4–7, four jobs and 256-block commits. The timed
+interval includes process startup and durable writes. Every run matched
+the eight commit reports and the block audit. The median elapsed times
+were 7.82 and 7.68 seconds respectively. The newer build was faster in
+two of six pairs, so these runs show no consistent speedup.
+
+The first size comparison found a 4,096-byte increase in every newer
+database. A separate pair reproduced the difference. SQLite's `dbstat`
+showed one extra leaf page in the `kv` table. Insertion order differed,
+but all 1,244,040 sorted key-value pairs had the same digest. Both
+databases passed SQLite integrity checks and the complete state walk.
+
 Both Linux x86-64 builds resumed from separate copies of the same
 macOS arm64 checkpoint. Each verified the base state, imported the 2,048
 blocks from a file and reproduced all eight commit reports, the block

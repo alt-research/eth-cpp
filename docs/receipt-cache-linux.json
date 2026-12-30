@@ -1,0 +1,351 @@
+{
+  "platform": "Linux x86-64",
+  "cpuSet": "4-7",
+  "jobs": 4,
+  "commitInterval": 256,
+  "first": 1442560,
+  "last": 1444607,
+  "checkpointId": "0x49379ff56d33e099fe25ce2477fbcebde7c7ace22f3ca2f8990aea75c84f7eae",
+  "checkpointFileSHA256": "ae8024329122c9c262db544195a3f0a6b370208e7f90846453e9df4f310ac533",
+  "warmupIteration": 0,
+  "builds": {
+    "client-744f585": {
+      "revision": "744f58529d59cbb4658b5f33b063614717dcf72d",
+      "linuxBinarySHA256": "20a5c398781d888967e221a1ab1dd25481971c0e633439a12cb2b25fa676f427",
+      "medianSeconds": 7.8217895,
+      "medianCpuSeconds": 14.718691,
+      "blocksPerSecond": 261.833
+    },
+    "client-eb58ba7": {
+      "revision": "eb58ba7c0d0b7c75237795e1bf92dd3e821cfb2e",
+      "linuxBinarySHA256": "ae22410c4fc95677139cc0fb9316d6d8a785631c2d4fc9ff6646db11de0badf0",
+      "medianSeconds": 7.677866,
+      "medianCpuSeconds": 13.982892,
+      "blocksPerSecond": 266.741
+    }
+  },
+  "trials": [
+    {
+      "iteration": 0,
+      "build": "client-eb58ba7",
+      "elapsed": 7.007138,
+      "user": 11.703388,
+      "system": 1.623174,
+      "bytes": 260055040,
+      "keys": 1244040,
+      "kvsha": "f3d3f1b4c6ba72b8ab87cceb07f1d2a59156c36576191dbe92643284229e1afa"
+    },
+    {
+      "iteration": 0,
+      "build": "client-744f585",
+      "elapsed": 6.843955,
+      "user": 11.502389,
+      "system": 1.525452,
+      "bytes": 260050944,
+      "keys": 1244040,
+      "kvsha": "f3d3f1b4c6ba72b8ab87cceb07f1d2a59156c36576191dbe92643284229e1afa"
+    },
+    {
+      "iteration": 1,
+      "build": "client-744f585",
+      "elapsed": 6.770182,
+      "user": 11.908781,
+      "system": 1.180966,
+      "bytes": 260050944
+    },
+    {
+      "iteration": 1,
+      "build": "client-eb58ba7",
+      "elapsed": 7.590221,
+      "user": 12.764835,
+      "system": 1.61287,
+      "bytes": 260055040
+    },
+    {
+      "iteration": 2,
+      "build": "client-eb58ba7",
+      "elapsed": 6.741845,
+      "user": 11.773602,
+      "system": 1.148835,
+      "bytes": 260055040
+    },
+    {
+      "iteration": 2,
+      "build": "client-744f585",
+      "elapsed": 6.732775,
+      "user": 11.593971,
+      "system": 1.227477,
+      "bytes": 260050944
+    },
+    {
+      "iteration": 3,
+      "build": "client-744f585",
+      "elapsed": 6.59808,
+      "user": 11.2912,
+      "system": 1.183661,
+      "bytes": 260050944
+    },
+    {
+      "iteration": 3,
+      "build": "client-eb58ba7",
+      "elapsed": 6.783273,
+      "user": 11.373501,
+      "system": 1.405198,
+      "bytes": 260055040
+    },
+    {
+      "iteration": 4,
+      "build": "client-eb58ba7",
+      "elapsed": 7.765511,
+      "user": 12.106021,
+      "system": 1.482059,
+      "bytes": 260055040
+    },
+    {
+      "iteration": 4,
+      "build": "client-744f585",
+      "elapsed": 8.873397,
+      "user": 14.388468,
+      "system": 2.420587,
+      "bytes": 260050944
+    },
+    {
+      "iteration": 5,
+      "build": "client-744f585",
+      "elapsed": 9.859369,
+      "user": 15.36911,
+      "system": 2.702998,
+      "bytes": 260050944
+    },
+    {
+      "iteration": 5,
+      "build": "client-eb58ba7",
+      "elapsed": 9.418425,
+      "user": 14.184641,
+      "system": 2.762963,
+      "bytes": 260055040
+    },
+    {
+      "iteration": 6,
+      "build": "client-eb58ba7",
+      "elapsed": 9.394174,
+      "user": 14.091318,
+      "system": 2.663701,
+      "bytes": 260055040
+    },
+    {
+      "iteration": 6,
+      "build": "client-744f585",
+      "elapsed": 9.259363,
+      "user": 13.536439,
+      "system": 2.811196,
+      "bytes": 260050944
+    }
+  ],
+  "independentLayoutChecks": [
+    {
+      "iteration": 0,
+      "build": "client-744f585",
+      "elapsed": 9.790163,
+      "user": 13.822637,
+      "system": 3.079096,
+      "bytes": 260050944,
+      "pageSize": 4096,
+      "pageCount": 63489,
+      "freePages": 0,
+      "schema": [
+        [
+          "kv",
+          "CREATE TABLE kv(k BLOB PRIMARY KEY NOT NULL, v BLOB NOT NULL)"
+        ],
+        [
+          "pending_tx",
+          "CREATE TABLE pending_tx(seq INTEGER PRIMARY KEY,id BLOB UNIQUE NOT NULL,raw BLOB NOT NULL)"
+        ],
+        [
+          "sqlite_autoindex_kv_1",
+          null
+        ],
+        [
+          "sqlite_autoindex_pending_tx_1",
+          null
+        ]
+      ],
+      "layout": [
+        [
+          "kv",
+          "internal",
+          122,
+          48019,
+          0,
+          66753
+        ],
+        [
+          "kv",
+          "leaf",
+          48020,
+          1244040,
+          180473466,
+          7934374
+        ],
+        [
+          "kv",
+          "overflow",
+          1098,
+          0,
+          4447131,
+          45885
+        ],
+        [
+          "pending_tx",
+          "leaf",
+          1,
+          0,
+          0,
+          4088
+        ],
+        [
+          "sqlite_autoindex_kv_1",
+          "internal",
+          180,
+          14065,
+          549749,
+          86916
+        ],
+        [
+          "sqlite_autoindex_kv_1",
+          "leaf",
+          14066,
+          1229975,
+          47960076,
+          5851807
+        ],
+        [
+          "sqlite_autoindex_pending_tx_1",
+          "leaf",
+          1,
+          0,
+          0,
+          4088
+        ],
+        [
+          "sqlite_schema",
+          "leaf",
+          1,
+          4,
+          287,
+          3685
+        ]
+      ],
+      "keyOrder": "df62a07eff0156ca56e91296680f5c66725441832efe7f4da8f6d3764c87efc8",
+      "logicalBytes": [
+        41076176,
+        139464164
+      ],
+      "keys": 1244040,
+      "kvsha": "f3d3f1b4c6ba72b8ab87cceb07f1d2a59156c36576191dbe92643284229e1afa"
+    },
+    {
+      "iteration": 0,
+      "build": "client-eb58ba7",
+      "elapsed": 9.007375,
+      "user": 13.230158,
+      "system": 2.662918,
+      "bytes": 260055040,
+      "pageSize": 4096,
+      "pageCount": 63490,
+      "freePages": 0,
+      "schema": [
+        [
+          "kv",
+          "CREATE TABLE kv(k BLOB PRIMARY KEY NOT NULL, v BLOB NOT NULL)"
+        ],
+        [
+          "pending_tx",
+          "CREATE TABLE pending_tx(seq INTEGER PRIMARY KEY,id BLOB UNIQUE NOT NULL,raw BLOB NOT NULL)"
+        ],
+        [
+          "sqlite_autoindex_kv_1",
+          null
+        ],
+        [
+          "sqlite_autoindex_pending_tx_1",
+          null
+        ]
+      ],
+      "layout": [
+        [
+          "kv",
+          "internal",
+          122,
+          48020,
+          0,
+          66744
+        ],
+        [
+          "kv",
+          "leaf",
+          48021,
+          1244040,
+          180473466,
+          7938462
+        ],
+        [
+          "kv",
+          "overflow",
+          1098,
+          0,
+          4447131,
+          45885
+        ],
+        [
+          "pending_tx",
+          "leaf",
+          1,
+          0,
+          0,
+          4088
+        ],
+        [
+          "sqlite_autoindex_kv_1",
+          "internal",
+          180,
+          14065,
+          549749,
+          86916
+        ],
+        [
+          "sqlite_autoindex_kv_1",
+          "leaf",
+          14066,
+          1229975,
+          47960076,
+          5851807
+        ],
+        [
+          "sqlite_autoindex_pending_tx_1",
+          "leaf",
+          1,
+          0,
+          0,
+          4088
+        ],
+        [
+          "sqlite_schema",
+          "leaf",
+          1,
+          4,
+          287,
+          3685
+        ]
+      ],
+      "keyOrder": "9279d59113c076e2fd32e9b7c966b4bf276c5159e518a7e8ce5c11817e191300",
+      "logicalBytes": [
+        41076176,
+        139464164
+      ],
+      "keys": 1244040,
+      "kvsha": "f3d3f1b4c6ba72b8ab87cceb07f1d2a59156c36576191dbe92643284229e1afa"
+    }
+  ]
+}
