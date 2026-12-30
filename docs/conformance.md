@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [743d0e7](linux-743d0e7.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [9f0407b](linux-9f0407b.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -17,6 +17,15 @@ On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed
 | Sync | 18 | 27 |
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
+
+After the [code deposit change](stateless.md#code-produced-during-a-transaction),
+both builds at [9f0407b](linux-9f0407b.json) passed all 24 CTest targets
+and the same execution, strict Engine and interoperability checks as
+`0dac111` below. Besu's three response comparisons still had 36, 23 and
+12 differences. Both builds matched [620 retained mainnet blocks](mainnet-retained-9f0407b.json).
+An [additional historical proof](mainnet-storage-21304397.json) identified
+the missing storage child in the extra block at 21,304,397. Both builds
+correctly reported that input as unchecked.
 
 Both [Linux builds at 0dac111](linux-0dac111.json) passed 24/24 CTest
 targets, including sparse ETH body recovery across three live sessions
