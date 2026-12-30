@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Reproduce bounded peer body cache experiments outside the normal client build."""
+import argparse
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import statistics
+import sys
+import tempfile
+import time
+
+import peer_bodies_bench as bodies
+import peer_serve_bench as bench
+from peer_serve_bench import ROOT, digest, require
+
+BASE = 'fa2f34ac922a5243f7472542ab456462d8d80574'
+SIGNATURE = 'bytes Database::peer_body(const Hash &id) {'
+# The discarded FIFO policy is retained only in the standalone comparison.
+FIFO = """
+    // The block row must still exist and match every byte checked on the
+    // original read. A hash alone would miss a replaced or damaged body.
+    bytes response;
+    auto convert = [&](View raw) {
+        // Keep several recent bodies per bucket so unrelated hashes do
+        // not continually evict one another during overlapping range reads.
+        constexpr size_t ways = 8;
+        constexpr auto buckets = std::tuple_size_v<PeerBodies> / ways;
+        const auto first = (std::hash<Hash>{}(id) % buckets) * ways;
+        auto index = first;
+        if (peer_bodies) {
+            for (; index != first + ways; ++index) {
+                const auto &hit = (*peer_bodies)[index];
+                if (!hit)
+                    break;
+                if (hit->id != id)
+                    continue;
+                if (hit->block != raw)
+                    break;
+                response = hit->response;
+                return;
+            }
+        }
+        response = stored_block(id, raw, chain).encode_body();
+        // Limit retained payloads to 8 MiB per serving database. Large
+        // blocks still use the borrowed SQLite row without an input copy.
+        if (raw.size() + response.size() <= 8192) {
+            if (!peer_bodies)
+                peer_bodies = std::make_unique<PeerBodies>();
+            auto entry = std::make_unique<PeerBody>(id, bytes{raw}, response);
+            if (index == first + ways) {
+                auto begin = peer_bodies->begin() + first;
+                std::move(begin + 1, begin + ways, begin);
+                --index;
+            }
+            (*peer_bodies)[index] = std::move(entry);
+        }
+    };
+    if (!read_value(key('b', id), convert))
+        throw Missing("object unavailable in database");
+    return response;"""
+
+
+def source(base_path, linear_path, variant):
+    """Print a scratch translation unit. Never modify a checkout."""
+    before = base_path.read_text()
+    require(digest(before.encode()) == '782b1d526c8e67c21485ec3251e0dc585da5c4ee00d07db3bf77ff84cff05c87',
+            f'expected database.cpp from {BASE}')
+
+    def body(text):
+        start = text.index(SIGNATURE) + len(SIGNATURE)
+        return text[start:text.index('\n}', start)]
+
+    original = body(before)
+    linear = body(linear_path.read_text())
+    patched = before.replace(original, linear)
+    require(digest(patched.encode()) == '4ecb91386cd053b079e6d84f006f5107c2d37c5ca179248b2f67f32617efaa28',
+            'expected the measured eight-slot lookup')
+    if variant == 'linear':
+        return patched
+    if variant == 'fifo':
+        return before.replace(original, FIFO)
+    # Compile all three measured functions into one isolated executable.
+    # Mode -1 clears only the body cache outside the measured interval.
+    combined = ('\n    if(cache_mode==-1){peer_bodies.reset();return {};}'
+                '\n    if(cache_mode==2){' + linear + '\n    }'
+                '\n    if(cache_mode==0){' + original + '\n    }\n' + FIFO)
+    return before.replace(original, combined).replace(SIGNATURE, 'int cache_mode=0;\n' + SIGNATURE)
+
+
+def wire(args):
+    """Pair two servers, alternating provider and workload order."""
+    ref, plan, head, genesis, fixture = bodies.inputs(args.geth)
+    headers = [bench.take(block)[0] for _, block in bench.items(fixture)]
+    plan['headers'] = []
+    for i, start in enumerate(range(0, 600, 120)):
+        expected = bench.group(*headers[start:start + 120])
+        require(digest(expected) == ref['hashes'][f'headers/{i}'], 'header mismatch with Geth')
+        origin = bench.group(*(bench.integer(n) for n in (start + 1, 120, 0, 0)))
+        plan['headers'].append((3, origin, 120, expected))
+    labels = ('before', 'after')
+    clients = {k: getattr(args, k).resolve() for k in labels}
+    helper = args.helper.resolve()
+    expected = {k: ref['per_trial'][k]['reply_bytes'] * 10 // ref['repetitions'] for k in plan}
+    sessions = []
+    for first in (labels, labels[::-1]):
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            spec, chain = root / 'genesis.json', root / 'chain.rlp'
+            spec.write_bytes(genesis)
+            chain.write_bytes(fixture)
+            flags = ['--testing', '--fixture-chain', chain, '--transport', helper,
+                     '--p2p-port', '0', '--jobs', '2']
+            sockets = {}
+            for name in first:
+                folder = root / name
+                folder.mkdir()
+                rpc = stack.enter_context(bench.g.start(folder, clients[name], spec, flags, keep_alive=True))
+                tip = rpc('eth_getBlockByNumber', 'latest', False)
+                require(tip['hash'] == ref['head'] and tip['stateRoot'] == ref['state_root'], 'wrong head')
+                url = rpc('admin_nodeInfo')['enode']
+                sock, status = stack.enter_context(bench.connection(helper, url, 600, head))
+                require(status.hex() == ref['status'], 'status mismatch')
+                sockets[name] = sock
+            cache = {}
+            bench.run_trial(sockets, plan, cache, -1, 1, first)
+            rows = []
+            for i in range(14):
+                time.sleep(1.15)
+                order = first[::-1] if i % 2 else first
+                row = bench.run_trial(sockets, plan, cache, i, 10, order)
+                require(row['bytes'] == expected, 'wrong reply bytes')
+                rows.append(row)
+            sessions.append(rows)
+    pairs = [row['ns'] for session in sessions for row in session]
+    summary = {}
+    for name in plan:
+        ratios = [t['before'][name] / t['after'][name] for t in pairs]
+        summary[name] = dict(quartiles=statistics.quantiles(ratios, method='inclusive'),
+                             wins=sum(v > 1 for v in ratios))
+    binaries = {k: digest(p.read_bytes()) for k, p in dict(clients, helper=helper).items()}
+    return dict(fixture_sha256=digest(fixture), sha256=binaries, sessions=sessions, summary=summary)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    cli = parser.add_subparsers(dest='action', required=True)
+    prepare = cli.add_parser('source')
+    prepare.add_argument('variant', choices=['fifo', 'linear', 'combined'])
+    prepare.add_argument('base', type=Path)
+    prepare.add_argument('--linear', type=Path, default=ROOT / 'src/database.cpp')
+    compare = cli.add_parser('wire')
+    for name in ('before', 'after', 'helper'):
+        compare.add_argument(name, type=Path)
+    compare.add_argument('--geth', type=Path, default=ROOT / '.cache/refs/go-ethereum')
+    args = parser.parse_args()
+    if args.action == 'source':
+        sys.stdout.write(source(args.base, args.linear, args.variant))
+    else:
+        print(json.dumps(wire(args), indent=2))

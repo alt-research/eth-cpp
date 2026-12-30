@@ -19,6 +19,12 @@ The last three tests ran on an Apple M3 Pro using Geth's devp2p fixture.
 The Linux test used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+After these comparisons, [probing neighboring cache slots](peer-body-cache.md)
+reduced repeat decodes from 264 to 20 per 600-block pass. In-process
+throughput rose 1.374× at the median of 30 paired trials. The loopback
+test favored whichever server ran second in 27 of 28 body trials, so
+the change's effect on network throughput remains uncertain.
+
 ## Combined retest at fa2f34a
 
 [fa2f34a](https://github.com/jiayaoqijia/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574)
