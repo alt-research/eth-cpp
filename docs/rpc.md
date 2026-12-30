@@ -16,6 +16,26 @@ inbound connections at the canonical head, `0x47` (71) before Osaka and
 and on the read-only archive listener. Individual sessions can negotiate
 a lower version.
 
+## JSON-RPC notifications and batches
+
+The HTTP and WebSocket listeners follow [JSON-RPC 2.0 notification rules](https://www.jsonrpc.org/specification#notification).
+Omit `id` to execute a request without receiving a result or method error.
+For example, an `eth_uninstallFilter` notification removes the filter.
+An explicit `"id": null` still gets a reply. Engine requests require a
+valid JWT in both cases.
+
+Each batch accepts 1–32 entries. Only calls and malformed entries appear
+in the reply. A single notification or a batch of only notifications
+returns HTTP 200 with an empty body, or no WebSocket response frame.
+See the [Besu HTTP tests](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/test/java/org/hyperledger/besu/ethereum/api/jsonrpc/JsonRpcHttpServiceTest.java#L1153-L1176)
+and [Geth batch test](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/rpc/testdata/reqresp-batch.js#L1-L3).
+
+A request needs `"jsonrpc": "2.0"` and a nonempty method name. If supplied,
+`id` must be a string, number or null, and `params` must be an array or object.
+An invalid request returns [`-32600`](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-1474.md#L28-L42)
+with the supplied valid ID or null. Method-level parameter checks still
+apply, including the requirement to pass positional parameters in an array.
+
 ## Engine parameter validation
 
 The authenticated listener checks forkchoice hashes, payload attributes and payload body requests against the Engine [DATA and QUANTITY formats](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md). For example, a 32-byte hash needs its `0x` prefix, and the quantity zero is `"0x0"`.

@@ -1557,21 +1557,24 @@ def websocket(address, expected=101, authority=None, extra="", close_reason=None
             while reader.readline() not in (b"\r\n", b""):
                 pass
 
+            def send(body):
+                data = json.dumps(body).encode()
+                size = bytes([128 + len(data)]) if len(data) < 126 else b"\xfe" + len(data).to_bytes(2, "big")
+                mask = os.urandom(4)
+                framed = bytes(byte ^ mask[i % 4] for i, byte in enumerate(data))
+                connection.sendall(b"\x81" + size + mask + framed)
+
             def call(method=None, *params):
                 if method is not None:
-                    body = method if isinstance(method, list) else dict(
-                        jsonrpc="2.0", id=1, method=method, params=params)
-                    data = json.dumps(body).encode()
-                    size = bytes([128 + len(data)]) if len(data) < 126 else b"\xfe" + len(data).to_bytes(2, "big")
-                    mask = os.urandom(4)
-                    framed = bytes(byte ^ mask[i % 4] for i, byte in enumerate(data))
-                    connection.sendall(b"\x81" + size + mask + framed)
+                    send(method if isinstance(method, list) else dict(
+                        jsonrpc="2.0", id=1, method=method, params=params))
                 first, size = reader.read(2)
                 assert first == 0x81 and size <= 126
                 if size == 126:
                     size = int.from_bytes(reader.read(2), "big")
                 return json.loads(reader.read(size))
 
+            call.send = send
             yield call
             if close_reason is not None:
                 first, size = reader.read(2)
@@ -1583,6 +1586,82 @@ def websocket(address, expected=101, authority=None, extra="", close_reason=None
                 # Close with code 1000 and a four-byte mask.
                 connection.sendall(bytes([0x88, 0x82, 1, 2, 3, 4, 2, 234]))
                 assert reader.read(4) == bytes([0x88, 2, 3, 232])
+
+
+def rpc_notifications(directory):
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        address = reservation.getsockname()
+    notice = dict(jsonrpc="2.0", method="web3_clientVersion")
+    unknown = dict(notice, method="test_echo", params=["x", 99])
+    with start(directory, extra=("--rpc-port", str(address[1])), keep_alive=True) as rpc, \
+            closing(http.client.HTTPConnection(*address, timeout=3)) as conn:
+        def public(body):
+            conn.request("POST", "/", json.dumps(body), {"Content-Type": "application/json"})
+            reply = conn.getresponse()
+            assert reply.status == 200
+            data = reply.read()
+            if not data:
+                return None
+            result = json.loads(data)
+            assert result is not None
+            return result
+
+        # Besu JsonRpcHttpServiceTest.notification, nullId and batchRequestWithNotifications.
+        assert public(notice) is None
+        sock = conn.sock
+        version = rpc("web3_clientVersion")
+        assert public(dict(notice, id=None)) == dict(jsonrpc="2.0", id=None, result=version)
+        assert public([dict(notice, id=2), notice, dict(notice, id=3, method="net_version")]) == [
+            dict(jsonrpc="2.0", id=2, result=version), dict(jsonrpc="2.0", id=3, result="31337")]
+        # Geth and Erigon rpc/testdata/reqresp-batch.js. Even failed calls are silent.
+        assert public([unknown]) is None
+        assert public(dict(notice, method="eth_getBlockByNumber", params=["latest", False])) is None
+        assert public([notice, unknown, dict(notice, method="eth_getBalance", params=[])]) is None
+        assert public([notice] * 32) is None
+        assert public([notice] * 33)["error"]["code"] == -32600
+        assert public([])["error"]["code"] == -32600
+        assert sock and conn.sock is sock
+
+        invalid = [None, {}, {"jsonrpc": "2.0"}, dict(notice, jsonrpc="1.0"),
+                   dict(notice, method=42), dict(notice, params=3), dict(notice, params=None)]
+        malformed = public([notice, *invalid, unknown, dict(notice, id="ok")])
+        assert len(malformed) == len(invalid) + 1
+        for reply in malformed[:-1]:
+            assert reply["id"] is None and reply["error"]["code"] == -32600
+        assert malformed[-1] == dict(jsonrpc="2.0", id="ok", result=version)
+        missing = public({"id": 1})
+        assert missing["id"] == 1 and missing["error"]["code"] == -32600
+        assert public(dict(notice, id="bad", params=42))["error"]["code"] == -32600
+        assert public(dict(notice, id=3, method="eth_getBalance", params=[]))["error"]["code"] == -32602
+
+        # An invalid ID must not dispatch the call. A missing ID must dispatch it.
+        unregister = dict(notice, method="eth_uninstallFilter", params=[rpc("eth_newBlockFilter")])
+        for bad in (True, False, [], {}):
+            reply = public(dict(unregister, id=bad))
+            assert reply["id"] is None and reply["error"]["code"] == -32600
+        assert public(dict(unregister, id=None))["result"] is True
+        unregister["params"] = [rpc("eth_newBlockFilter")]
+        assert public(unregister) is None
+        assert public(dict(unregister, id="again"))["result"] is False
+
+        # Authentication runs before classifying a notification.
+        unregister["params"] = [rpc("eth_newBlockFilter")]
+        rpc.post(json.dumps(unregister), forged=True)
+        assert rpc("eth_getFilterChanges", *unregister["params"]) == []
+        rpc.post(json.dumps([unregister, unknown]), notification=True)
+        assert not rpc("eth_uninstallFilter", *unregister["params"])
+        assert rpc.post(json.dumps([notice, dict(notice, id=7)])) == [
+            dict(jsonrpc="2.0", id=7, result=version)]
+
+        # A subsequent call is a barrier. No empty WebSocket frame may precede it.
+        with websocket(address) as ws:
+            sub = ws("eth_subscribe", "newHeads")["result"]
+            ws.send(dict(notice, method="eth_unsubscribe", params=[sub]))
+            ws.send([notice, unknown])
+            assert ws("eth_unsubscribe", sub) == dict(jsonrpc="2.0", id=1, result=False)
+            assert ws([notice, dict(notice, id=None)]) == [dict(jsonrpc="2.0", id=None, result=version)]
+    print("JSON-RPC notifications, batch filtering, IDs, authentication and socket reuse passed")
 
 
 def graceful_shutdown(directory):
@@ -1930,6 +2009,7 @@ if __name__ == "__main__":
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
         listener_ports(Path(folder) / "listener-ports")
+        rpc_notifications(Path(folder) / "notifications")
         graceful_shutdown(Path(folder) / "shutdown")
         websocket_checks(Path(folder) / "ws")
         receipt_subscriptions(Path(folder) / "ws-receipts")

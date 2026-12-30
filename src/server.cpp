@@ -317,6 +317,14 @@ bool archive_method(std::string_view method) {
                                                  "debug_getRawBlockAccessList"};
     return std::find(std::begin(reads), std::end(reads), method) != std::end(reads);
 }
+bool rpc_envelope(const Json &req) {
+    const auto version = req.find("jsonrpc");
+    const auto method = req.find("method");
+    const auto params = req.find("params");
+    return version != req.end() && *version == "2.0" && method != req.end() &&
+           method->is_string() && !str(*method).empty() &&
+           (params == req.end() || params->is_structured());
+}
 Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInput::Duplicate::None,
               bool authenticated_api = true, const ReceiptWait *wait = nullptr,
               FilterSet *subscriptions = nullptr, bool loopback_admin = false,
@@ -327,11 +335,13 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
         response["error"] = {{"code", code}, {"message", msg}};
     };
     try {
-        if (!req.is_object() || !req.contains("method") || !req.at("method").is_string() ||
-            !req.contains("jsonrpc") || req.at("jsonrpc") != "2.0")
+        if (auto id = req.find("id"); id != req.end()) {
+            if (!id->is_string() && !id->is_number() && !id->is_null())
+                throw RpcError(-32600, "Invalid request");
+            response["id"] = *id;
+        }
+        if (!rpc_envelope(req))
             throw RpcError(-32600, "Invalid request");
-        if (req.contains("id"))
-            response["id"] = req.at("id");
         auto &method = str(req.at("method"));
         const bool debug_subscription = method == "debug_subscribe" || method == "debug_unsubscribe";
         if (archive && !archive_method(method))
@@ -821,18 +831,28 @@ int serve(int argc, char **argv) {
             ReceiptWait wait{guard, ready, engine ? engine_waiter : public_waiter, sync_default_ms,
                              sync_max_ms};
             auto handle = [&](const Json &item, size_t i) {
-                return dispatch(node, item, input.repeated[i], engine, &wait, subscriptions,
-                                loopback_admin, engine ? wallet.get() : nullptr, rpc_trace, archive,
-                                request.is_array() ? nullptr : &reply);
+                auto result = dispatch(node, item, input.repeated[i], engine, &wait, subscriptions,
+                                       loopback_admin, engine ? wallet.get() : nullptr, rpc_trace,
+                                       archive, request.is_array() ? nullptr : &reply);
+                // Execute notifications normally, including permission checks and side effects.
+                // Invalid envelopes still get an error and an explicit null ID gets a reply.
+                if (!item.contains("id") && rpc_envelope(item))
+                    return Json();
+                return result;
             };
             if (request.is_array() && !request.empty() && request.size() <= RpcInput::batch_limit) {
                 out = Json::array();
-                for (size_t i = 0; i < request.size(); ++i)
-                    out.push_back(handle(request[i], i));
+                for (size_t i = 0; i < request.size(); ++i) {
+                    auto result = handle(request[i], i);
+                    if (!result.is_null())
+                        out.push_back(std::move(result));
+                }
             } else
                 out = handle(request, 0);
         }
         ready.notify_all();
+        if (out.is_null() || (out.is_array() && out.empty()))
+            return std::string{};
         if (reply.payload && !out.contains("error")) {
             std::ostringstream stream;
             stream << "{\"id\":" << out.at("id") << ",\"jsonrpc\":\"2.0\",\"result\":" << *reply.payload
@@ -971,8 +991,11 @@ int serve(int argc, char **argv) {
                         ws.close(httplib::ws::CloseStatus::UnsupportedData);
                         break;
                     }
-                    if (frame == httplib::ws::Text && !ws.send(respond(body, false, &subscriptions)))
-                        break;
+                    if (frame == httplib::ws::Text) {
+                        auto response = respond(body, false, &subscriptions);
+                        if (!response.empty() && !ws.send(response))
+                            break;
+                    }
                     if (subscriptions.filters.empty() && subscriptions.traces.empty())
                         continue;
                     std::vector<std::string> news;

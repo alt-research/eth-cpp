@@ -81,7 +81,7 @@ def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False, k
 
         last_request = None
 
-        def post(body, age=0, forged=False):
+        def post(body, age=0, forged=False, *, notification=False):
             nonlocal last_request
             claims = json.dumps({"iat": int(time.time()) - age}).encode()
             msg = enc(b'{"alg":"HS256","typ":"JWT"}') + b"." + enc(claims)
@@ -104,6 +104,9 @@ def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False, k
                 assert resp.status == 401
                 return
             assert resp.status == 200, data
+            if notification:
+                assert data == b"", data
+                return
             return json.loads(data)
 
         def call(method, *params, age=0, forged=False, error=None):
