@@ -246,17 +246,24 @@ def download(root, client, cells, case, *, slow_split=False):
     body = bytearray(wrapper(case != "unelided"))
     if case == "proof":
         body[-1] ^= 1
+    size = len(body)
+    if case in ("ethrex", "under", "over", "other-hash"):
+        size = len(wrapper(False)) + {"under": -1, "over": 1}.get(case, 0)
+    offered = encode(bytes([1]) * 32) if case == "other-hash" else HASH
     with connected(root / case, client) as (rpc, sock):
         # An empty custody mask must not suppress a later usable offer.
         send(sock, 8, announcement(len(body), bytes(16)))
-        send(sock, 8, announcement(len(body), mask))
-        assert receive(sock, 9) == group(integer(1), group(HASH))
+        send(sock, 8, announcement(size, mask, offered))
+        assert receive(sock, 9) == group(integer(1), group(offered))
         if case == "split" and slow_split:
             # A single five-second deadline covers the envelope and both cell
             # replies. The first local KZG setup must precede that deadline.
             time.sleep(3.65)
         send(sock, 10, group(integer(1), group(encode(body))))
-        if case != "unelided":
+        if case in ("under", "over", "other-hash"):
+            # Disconnect for mismatched metadata before requesting any cells.
+            assert receive(sock, 253) == b"\x02"
+        elif case != "unelided":
             assert receive(sock, 20) == group(integer(2), group(HASH), encode(mask))
             assert rpc("txpool_status")["pending"] == "0x0"
             if case == "omitted":
@@ -283,7 +290,7 @@ def download(root, client, cells, case, *, slow_split=False):
                 if case == "parity":
                     selected[-1] = selected[0]
                 send(sock, 21, packet(7 if case == "wrong-id" else 2, mask, selected))
-        if case in ("full", "partial", "split", "omitted"):
+        if case in ("full", "partial", "split", "omitted", "ethrex"):
             await_value(lambda: rpc("txpool_status")["pending"], "0x1")
             got, = rpc("engine_getBlobsV2", [FIXTURE["blobHash"]])
             assert data(got["blob"]) == BLOB and got["proofs"] == FIXTURE["proofs"]
@@ -364,10 +371,10 @@ def capacity(root, client, cells):
             send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc("net_peerCount"), "0x2")
 
-        def ask(tx, offered, want):
+        def ask(tx, offered, want, size=None):
             nonlocal next_id
             tx_hash, body = tx
-            send(sock, 8, announcement(len(body), offered, tx_hash))
+            send(sock, 8, announcement(size or len(body), offered, tx_hash))
             assert receive(sock, 9) == group(integer(next_id), group(tx_hash))
             send(sock, 10, group(integer(next_id), group(encode(body))))
             next_id += 1
@@ -384,7 +391,8 @@ def capacity(root, client, cells):
                 signed = rpc("eth_signTransaction", tx)
                 tx_hash = encode(data(signed["tx"]["hash"]))
                 batches.append((tx_hash, wrapper(True, signed["raw"], count)))
-                req = ask(batches[-1], one, one)
+                size = len(wrapper(False, signed["raw"], count)) if nonce == 0 else None
+                req = ask(batches[-1], one, one, size)
                 values = group(group(encode(cells[0]) * count))
                 send(sock, 21, group(req, group(tx_hash), values, encode(one)))
             # The oldest entry must now be gone, but the most recent entry
@@ -508,10 +516,11 @@ if __name__ == "__main__":
         fork_boundary(root / "fork", args.client)
         limited_blobs(root, args.client)
         cells = provider(root, args.client, args.geth)
-        for case in ("full", "partial", "split", "omitted", "proof", "extra", "short", "parity",
+        for case in ("ethrex", "under", "over", "other-hash", "full", "partial", "split",
+                     "omitted", "proof", "extra", "short", "parity",
                      "wrong-id", "unelided"):
             download(root, args.client, cells, case, slow_split=args.slow_split)
-        print("Full, sparse, split and retried recovery plus six invalid ETH/72 cases passed")
+        print("Full and elided sizes, sparse, split and retried recovery plus nine invalid ETH/72 cases passed")
         complementary(root, args.client, cells, args.geth)
         capacity(root, args.client, cells)
         if args.helper:

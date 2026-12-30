@@ -56,6 +56,25 @@ bytes list_prefix(size_t size) {
     return rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(size);
 }
 
+// Ethrex may announce the size of a stored full bundle but serve an
+// elided ETH/72 wrapper. Account for both RLP list prefixes exactly.
+bool full_blob_size(View raw, uint64_t announced) {
+    auto fields = single_list(raw.substr(1));
+    const auto size = fields.size();
+    uint64_t version;
+    if (!take(fields).is_list || !rlp::decode(fields, version) || version != 1 ||
+        !sublist(fields).empty())
+        return false;
+    // Each commitment is 48 bytes with a one-byte RLP prefix. CellDownload
+    // verifies these against the signed blob hashes before requesting cells.
+    const auto commitments = sublist(fields);
+    if (commitments.empty() || commitments.size() % 49)
+        return false;
+    const auto blobs = commitments.size() / 49 * (131072 + 4);
+    const auto payload = size - 1 + list_prefix(blobs).size() + blobs;
+    return 1 + list_prefix(payload).size() + payload == announced;
+}
+
 // EIP-7642 transfers an explicit type and omits the bloom. Append directly
 // from the stored RLP, so a multi-MiB log is copied only once per receipt.
 // ETH/70+ may split a block only between complete receipts.
@@ -609,7 +628,9 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     while (index < requested.size() && requested[index].id != hash)
                         ++index;
                     if (index >= requested.size() || requested[index].kind != kind ||
-                        requested[index].size != raw.size()) {
+                        (requested[index].size != raw.size() &&
+                         !(peer.version == 72 && kind == 3 &&
+                           full_blob_size(raw, requested[index].size)))) {
                         stream.disconnect(2);
                         throw Invalid("unannounced pooled transaction");
                     }
