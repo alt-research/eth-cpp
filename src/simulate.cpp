@@ -10,6 +10,11 @@
 #include <evmone/create_address.hpp>
 #include <cstdlib>
 
+namespace evmone::state {
+// Generated alongside the pinned validator in cmake/Dependencies.cmake.
+decltype(validate_transaction) validate_relaxed_call;
+} // namespace evmone::state
+
 namespace eth {
 uint64_t rpc_gas_budget() {
     static const auto limit = []() -> uint64_t {
@@ -648,8 +653,12 @@ Json Node::simulate_blocks(const Json &args) {
                 unsigned_legacy.emplace_back(block.txs.size() - 1, std::move(wire));
             senders.append(tx.sender.bytes, 20);
             CallView view(state, tx.sender);
-            auto checked = validate_transaction(view, env, tx, h.rev, regular, state_left,
-                                                max_blob_gas_per_block(rules.blob));
+            // Apply the RPC execution limit before checking intrinsic and
+            // floor gas. The full call must still fit both block gas pools.
+            const bool relaxed = !strict && h.rev >= R::OSAKA && tx.gas_limit > MAX_TX_GAS_LIMIT;
+            auto validate = relaxed ? validate_relaxed_call : validate_transaction;
+            auto checked =
+                validate(view, env, tx, h.rev, regular, state_left, max_blob_gas_per_block(rules.blob));
             state.check();
             if (auto e = std::get_if<std::error_code>(&checked)) {
                 if (*e == make_error_code(evmone::state::INVALID_CHAIN_ID))
@@ -659,11 +668,6 @@ Json Node::simulate_blocks(const Json &args) {
                 throw RpcError(simulation_error_code(*e), e->message());
             }
             auto props = std::get<TransactionProperties>(checked);
-            if (!strict && h.rev >= R::AMSTERDAM) {
-                // No regular-gas cap in relaxed RPC execution.
-                props.execution_gas_limit += props.state_gas_limit;
-                props.state_gas_limit = 0;
-            }
             std::optional<Transfers> transfers;
             if (trace_transfers && h.rev < R::AMSTERDAM)
                 transfers.emplace(vm, tx);

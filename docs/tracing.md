@@ -201,6 +201,11 @@ configurations can be empty objects or `null` to use defaults.
   pool limits the call. Relaxed calls always use the smaller pool. Both
   modes also respect the shared RPC allowance. See the
   [simulation gas rules](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/docs-api/docs/ethsimulatev1-notes.mdx#L71-L77).
+* Relaxed calls can use more than 2^24 execution gas on Osaka and
+  later forks. On Amsterdam and Bogota this also applies to the calldata
+  floor. The simulator still checks the full gas charge, sender funds,
+  block limits and shared RPC allowance. Strict Osaka calls keep the
+  EIP-7825 transaction cap. See the [Geth call limits](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/simulate.go#L549-L581).
 * For blob and set-code calls, `gasPrice` sets both `maxFeePerGas` and
   `maxPriorityFeePerGas`, as in
   [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L141-L157).

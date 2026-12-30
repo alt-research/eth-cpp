@@ -762,6 +762,59 @@ def test_simulated_prices(rpc):
     assert rpc("eth_call", free, "latest", state, env) == "0x" + "00" * 64
 
 
+def test_relaxed_gas_limits(client):
+    from blobs import data
+    from frame import rlp
+
+    cap, budget, limit = 1 << 24, 20_000_000, 30_000_000
+    spec = genesis()
+    spec["config"].update(amsterdamTime=20, bogotaTime=30)
+    # GAS reports the execution allowance after the intrinsic cost and GAS itself.
+    spec["alloc"][LOG_CONTRACT]["code"] = "0x5a5f5260205ff3"
+    tx = {"from": SENDER, "to": LOG_CONTRACT, "maxFeePerGas": "0x2", "maxPriorityFeePerGas": "0x1"}
+    with patch.dict(os.environ, ETHCPP_RPC_GAS_CAP=str(budget)), tempfile.TemporaryDirectory() as d:
+        with start(Path(d), client, spec, keep_alive=True) as rpc:
+            def simulate(stamp, calls, *, strict=False, state=None, error=None):
+                env = dict(time=hex(stamp), gasLimit=hex(limit), baseFeePerGas="0x1")
+                row = dict(blockOverrides=env, stateOverrides=state or {}, calls=calls)
+                plan = dict(blockStateCalls=[row], validation=strict, returnFullTransactions=True)
+                return rpc("eth_simulateV1", plan, "earliest", error=error)
+
+            for stamp in (10, 20, 30):
+                intrinsic = 21000 if stamp == 10 else 15000
+                pair, = simulate(stamp, [tx, tx])
+                for i, allowed in enumerate((budget, budget - intrinsic - 15)):
+                    assert int(pair["transactions"][i]["gas"], 16) == allowed
+                    assert int(pair["calls"][i]["returnData"], 16) == allowed - intrinsic - 2
+                    assert int(pair["calls"][i]["gasUsed"], 16) == intrinsic + 15
+                strict, = simulate(stamp, [tx], strict=True)
+                assert int(strict["calls"][0]["returnData"], 16) == cap - intrinsic - 2
+                assert int(strict["transactions"][0]["gas"], 16) == (cap if stamp == 10 else budget)
+                simulate(stamp, [dict(tx, gas=hex(limit + 1))], error=-38015)
+                simulate(stamp, [tx], state={SENDER: dict(balance=hex(2 * budget - 1))}, error=-38014)
+                simulate(stamp, [dict(tx, chainId="0x1")], error=-32000)
+                simulate(stamp, [dict(tx, input="0x01", data="0x02")], error=-32602)
+                simulate(stamp, [dict(tx, maxPriorityFeePerGas="0x3")], error=-32000)
+            over = dict(tx, gas=hex(cap + 1))
+            block, = simulate(10, [over])
+            assert block["transactions"][0]["gas"] == over["gas"]
+            simulate(10, [over], strict=True, error=-32000)
+            raw = rlp([0, 2, cap + 1, data(TO), 0, b"", 27, 0, 0])
+            rpc("trace_rawTransaction", "0x" + raw.hex(), [], "earliest", error=-32602)
+
+            # EIP-7976 sets a 64 gas per byte floor. Relaxed execution can
+            # pay the exact floor above 2^24, but never one gas less.
+            floor = 15000 + 64 * (1 << 18)
+            large = dict(tx, to=TO, gas=hex(floor), input="0x" + "01" * (1 << 18))
+            for stamp in (20, 30):
+                block, = simulate(stamp, [large])
+                call, = block["calls"]
+                assert call["status"] == "0x1"
+                assert call["gasUsed"] == call["maxUsedGas"] == block["gasUsed"] == hex(floor)
+                simulate(stamp, [dict(large, gas=hex(floor - 1))], error=-38013)
+                simulate(stamp, [large], strict=True, error=-38013)
+
+
 def test_simulation_refund(client):
     # Clearing a nonzero slot costs 27,104 gas before refund, 21,684 after.
     # Only the latter leaves enough of the RPC cap for the second call.
@@ -1724,6 +1777,8 @@ if __name__ == "__main__":
         print("Amsterdam and Bogota time overrides, frame validation and signed prefix replay passed")
         test_simulated_slots(args.binary)
         print("Simulated Amsterdam and Bogota slot propagation, header hashes and sizes passed")
+        test_relaxed_gas_limits(args.binary)
+        print("Relaxed Osaka through Bogota gas limits, floor charges and strict controls passed")
         test_simulation_refund(args.binary)
         print("Bogota simulation base fees, refunds and request gas cap passed")
         test_step_limits(args.binary)

@@ -305,6 +305,32 @@ function(adapt_state unit before after)
         patch_evmone("const auto authority_addr = recover_authority(auth);"
             "const auto authority_addr = eth::simulation_authority(auth);"
             adapted "${adapted}")
+        # Only relaxed eth_simulateV1 calls can use the whole RPC allowance
+        # for execution. Generate a sibling without editing the block validator.
+        # Pin the exact function after the Prague delegation adjustment.
+        string(FIND "${adapted}" "std::variant<TransactionProperties, std::error_code> validate_transaction(" begin)
+        string(FIND "${adapted}" "StateDiff finalize(" end)
+        if(begin LESS 0 OR end LESS_EQUAL begin)
+            message(FATAL_ERROR "evmone transaction validation boundaries changed")
+        endif()
+        math(EXPR length "${end}-${begin}")
+        string(SUBSTRING "${adapted}" ${begin} ${length} relaxed)
+        string(SHA256 validation_hash "${relaxed}")
+        if(NOT validation_hash STREQUAL "5fdeb1f7570bf3d7197a5ebe874ee117b19dae0b32dcd503ea3ebb44044686fa")
+            message(FATAL_ERROR "evmone validator changed, review relaxed simulation gas checks")
+        endif()
+        patch_evmone("validate_transaction(" "validate_relaxed_call(" relaxed "${relaxed}")
+        patch_evmone([=[    if (rev == Revision::OSAKA && tx.gas_limit > MAX_TX_GAS_LIMIT)
+        return make_error_code(GAS_LIMIT_EXCEEDS_MAXIMUM);
+
+]=] "" relaxed "${relaxed}")
+        patch_evmone("std::min(tx.gas_limit, int64_t{MAX_TX_GAS_LIMIT}) > block_gas_left"
+            "tx.gas_limit > block_gas_left" relaxed "${relaxed}")
+        patch_evmone([=[    // The transaction state-gas limit is all above the cap constant (EIP-8037).
+    const auto state_gas_limit =
+        rev >= Revision::AMSTERDAM ? std::max(tx.gas_limit - MAX_TX_GAS_LIMIT, int64_t{0}) : 0;]=]
+            "    constexpr int64_t state_gas_limit = 0;" relaxed "${relaxed}")
+        patch_evmone("StateDiff finalize(" "${relaxed}StateDiff finalize(" adapted "${adapted}")
         # Peak consumption differs from both billed gas and block gas when
         # the floor and the storage gas dimension interact.
         patch_evmone("const auto refund_limit ="
