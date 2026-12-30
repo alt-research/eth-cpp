@@ -181,6 +181,12 @@ configurations can be empty objects or `null` to use defaults.
   [simulation schema](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L143-L146)
   omits `slotNumber`. Each descendant also omits the field from its
   header and `SLOTNUM` reads zero.
+* Both validation modes check the
+  [call fields](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L242-L318)
+  in every requested block before executing the first call. Use minimal
+  lowercase hex quantities, including for `gas` and `nonce` (up to 64 bits).
+  A type hint is a byte such as `0x2` or `0x02`. Omit optional quantities
+  to use their defaults. Sending `null` or a padded quantity gives `-32602`.
 * With `validation: true`, ordinary calls still allow a contract sender.
   The EVM sees its code. Nonces, funds and gas remain subject to validation.
   A nonce below or above the current simulated nonce gives `-38010` or

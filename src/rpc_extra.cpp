@@ -94,12 +94,16 @@ std::string checksum(const Address &address) {
 
 } // namespace
 
-// Public call methods and eth_fillTransaction use GenericTransaction.
-// The wallet, frame extensions and internal simulations have separate inputs.
-void validate_transaction_fields(const Json &input) {
+// Public calls and eth_fillTransaction use GenericTransaction. Calls nested
+// in eth_simulateV1 use GenericCallTransaction, with their own extensions.
+void validate_transaction_fields(const Json &input, TransactionSchema schema) {
+    const bool simulation = schema == TransactionSchema::Simulation;
     auto address = [](const Json &v) {
         // Addresses may use mixed-case checksums.
-        require(str(v).size() == 42 && str(v).starts_with("0x"), "expected 20-byte address");
+        const auto &hex = str(v);
+        require(hex.size() == 42 && hex.starts_with("0x"), "expected 20-byte address");
+        require(hex.find_first_not_of("0123456789abcdefABCDEF", 2) == std::string::npos,
+                "bad hex data");
     };
     auto byte = [](const Json &v) { require(rpc_hex(v).size() <= 4, "expected hex byte"); };
     auto data = [](const Json &v) {
@@ -107,13 +111,15 @@ void validate_transaction_fields(const Json &input) {
     };
     for (const auto &[name, value] : input.items()) {
         if (name == "nonceKeys") {
-            // On Bogota an empty list can accompany an ordinary call.
-            // The method and fork checks still decide where this field is allowed.
-            require(value.is_array() && value.empty(), "expected empty nonce keys");
+            // An ordinary Bogota call can carry an empty array. Nonempty
+            // keys in a simulation are checked by the frame parser.
+            if (simulation)
+                require(value.is_array(), "expected nonce keys");
+            else
+                require(value.is_array() && value.empty(), "expected empty nonce keys");
         } else if (name == "type") {
             byte(value);
-        } else if (name == "nonce") {
-            // Calls use the selected state's nonce, but still require a valid wire nonce.
+        } else if (name == "nonce" || (simulation && (name == "gas" || name == "chainId"))) {
             rpc_index(value);
         } else if (name == "from" || name == "to") {
             if (name != "to" || !value.is_null())
@@ -129,7 +135,7 @@ void validate_transaction_fields(const Json &input) {
                 for (const auto &slot : row.at("storageKeys"))
                     require(rpc_hex(slot).size() == 66, "expected 32-byte storage key");
             }
-        } else if (name == "authorizationList") {
+        } else if (name == "authorizationList" && !simulation) {
             require(value.is_array(), "expected authorizations");
             for (const auto &auth : value) {
                 address(auth.at("address"));
@@ -139,8 +145,8 @@ void validate_transaction_fields(const Json &input) {
                     if (auth.contains(field))
                         byte(auth.at(field));
             }
-        } else if (name == "blobVersionedHashes" || name == "blobs" || name == "commitments" ||
-                   name == "proofs") {
+        } else if (name == "blobVersionedHashes" ||
+                   (!simulation && (name == "blobs" || name == "commitments" || name == "proofs"))) {
             require(value.is_array(), "expected blob fields");
             for (const auto &v : value) {
                 if (name == "blobVersionedHashes")
@@ -148,6 +154,12 @@ void validate_transaction_fields(const Json &input) {
                 else
                     data(v);
             }
+        } else if (simulation) {
+            // The simulation parser handles frame fields and Besu's
+            // unsigned authority extension alongside signed authorizations.
+            if (name == "value" || name == "gasPrice" || name == "maxFeePerGas" ||
+                name == "maxPriorityFeePerGas" || name == "maxFeePerBlobGas")
+                require(rpc_quantity(value).size() <= 66, "quantity exceeds uint256");
         } else {
             rpc_quantity(value);
         }

@@ -26,6 +26,7 @@ inline uint64_t rpc_index(const Json &value) {
     require(rpc_quantity(value).size() <= 18, "index exceeds uint64");
     return u64(value);
 }
-// Check the JSON representation before any block or pending-state lookup.
-void validate_transaction_fields(const Json &);
+// Check the JSON representation independently of EVM transaction validation.
+enum class TransactionSchema { Generic, Simulation };
+void validate_transaction_fields(const Json &, TransactionSchema = TransactionSchema::Generic);
 } // namespace eth

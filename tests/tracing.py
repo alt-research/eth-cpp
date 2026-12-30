@@ -536,6 +536,37 @@ def check_simulation_validation(rpc, *, bogota=False):
     assert results[0]["returnData"] == "0x" + f"{8:064x}" + randao[2:]
     assert all(int(result["returnData"], 16) == 0x54 for result in results[1:])
 
+    # GenericCallTransaction is a wire schema in both validation modes.
+    # An explicit type byte does not change the inferred envelope.
+    recipient = "0x" + "aB" * 20
+    access = dict(address=recipient, storageKeys=[ZERO])
+    probe = dict(call, to=recipient, input="0x01", accessList=[access])
+    encoded = dict(probe, type="0x02", nonce="0x5", data=probe["input"])
+    if bogota:
+        encoded["nonceKeys"] = []
+    malformed = [dict(type="0x100"), dict(type=2), dict(to=recipient[2:]), dict(input="0x1"),
+                 {"from": "0x" + "zz" * 20}, dict(to="0x" + "zz" * 20), dict(data="0xAA"),
+                 dict(nonce="0x10000000000000000"), dict(gas="0x10000000000000000"),
+                 dict(value=hex(1 << 256)), dict(blobVersionedHashes=["0x01" + "AB" * 31]),
+                 dict(accessList=[dict(access, extra=True)]),
+                 dict(accessList=[dict(access, storageKeys=[ZERO[2:]])])]
+    for field in ("gas", "nonce", "chainId", "value", "gasPrice", "maxFeePerGas",
+                  "maxPriorityFeePerGas", "maxFeePerBlobGas"):
+        malformed.extend({field: v} for v in (None, 1, "1", "0x01", "0xA"))
+    for strict in (False, True):
+        params = dict(plan, validation=strict)
+        plain = dict(params, blockStateCalls=[dict(first, calls=[probe])])
+        typed = dict(params, blockStateCalls=[dict(first, calls=[encoded])])
+        assert rpc(method, plain) == rpc(method, typed)
+        for change in malformed:
+            bad = dict(second, calls=[dict(own, **change)])
+            rpc(method, dict(params, blockStateCalls=[first, bad]), error=-32602)
+        # Reject malformed fields in a later block before the earlier
+        # block can fail its intrinsic gas check.
+        early = dict(first, calls=[dict(call, gas="0x1")])
+        late = dict(second, calls=[dict(own, nonce="0x07")])
+        rpc(method, dict(params, blockStateCalls=[early, late]), error=-32602)
+
     # Strict simulation still checks the evolving state, funds and fork limits.
     for bad_nonce, code in [("0x6", -38010), ("0x8", -38011)]:
         bad = dict(second, calls=[dict(own, nonce=bad_nonce)])
@@ -645,7 +676,7 @@ if __name__ == "__main__":
         genesis["alloc"][address] = {"balance": "0x0", "code": "0x00"}
     genesis["alloc"].update({EMPTY: {"balance": "0x0"},
                              REVERT: {"balance": "0x0", "code": "0x5f5fa05f5ffd"}})
-    with tempfile.TemporaryDirectory() as folder, start(Path(folder), genesis=genesis) as rpc:
+    with tempfile.TemporaryDirectory() as folder, start(Path(folder), genesis=genesis, keep_alive=True) as rpc:
         check_traces(rpc)
         check_keccak(rpc)
         check_mux(rpc)

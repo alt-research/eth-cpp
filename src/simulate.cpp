@@ -1,4 +1,5 @@
 #include "trace.hpp"
+#include "rpc_fields.hpp"
 #include "bogota.hpp"
 #include "frame.hpp"
 #include "orbit_evm.hpp"
@@ -329,6 +330,15 @@ Json Node::simulate_blocks(const Json &args) {
     // Validate ordering, including all gap blocks, before any state access.
     for (const auto &item : blocks) {
         require(item.is_object(), "expected block options");
+        // Relaxed execution still needs well-formed RPC fields. Validate
+        // every block before either backend starts running the first call.
+        if (auto calls = item.find("calls"); calls != item.end()) {
+            require(calls->is_array(), "expected calls");
+            for (const auto &call : *calls) {
+                require(call.is_object(), "expected call");
+                validate_transaction_fields(call, TransactionSchema::Simulation);
+            }
+        }
         auto overrides = item.value("blockOverrides", Json::object());
         require(overrides.is_object(), "bad block overrides");
         auto target = overrides.contains("number") ? u64(overrides.at("number")) : number + 1;
@@ -573,9 +583,7 @@ Json Node::simulate_blocks(const Json &args) {
             receipts.push_back(std::move(receipt));
         };
         auto calls = row.value("calls", Json::array());
-        require(calls.is_array(), "expected calls");
         for (auto &call : calls) {
-            require(call.is_object(), "expected call");
             Header env = h;
             auto remaining = uint64_t(std::max<int64_t>(0, std::min(regular, state_left)));
             // Above the execution cap a strict Amsterdam transaction can
