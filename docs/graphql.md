@@ -212,16 +212,20 @@ withdrawal cases. Geth returns `null` for a missing positive height where
 Hive expects HTTP 400. Its empty creation estimate includes a margin of 793 gas.
 
 The last command runs all 51 [Hive inputs](https://github.com/ethereum/hive/tree/28abc34dfd2a8199560f0faee3a847a411b88ab4/simulators/ethereum/graphql)
-in order on a single in-memory chain.
+in order on a single in-memory chain. The [Docker runner](../tools/hive/run.sh)
+also uses a single worker for GraphQL because later queries depend on earlier
+submissions.
 The default Docker run and local runner each passed 48 cases. Three differences remain.
 
 | Case | Observed behavior |
 | --- | --- |
-| 07 | Block 34 has a base fee of 876,019,786 wei. The local tip adds 1,000,000,000 wei. The fixture accepts 1 or 16 wei. |
-| 35 | The fixture includes a queued transaction at nonce 50 and expects 21,000 gas for an empty request without a destination. By default the list omits queued transactions. The estimate for contract creation is 53,000. |
-| 38 | The second transaction with nonce 55 increases the gas price by one wei. The pool enforces a [10% replacement bump](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L163). |
+| 07 | Block 34 has a base fee of 876,019,786 wei. The local tip adds 1,000,000,000 wei. Both prices the fixture accepts (1 or 16 wei) fall below the next block's [base fee](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-1559.md#L212) of 767,330,497 wei. |
+| 35 | The sender's next nonce is 34, so the nonce 50 transaction submitted in case 34 stays queued. The default pending list omits it. The fixture also expects 21,000 gas for an empty request without a destination. |
+| 38 | Cases 36 and 38 use the same sender and nonce 55. The price rises from 100,000,000,000 to 100,000,000,001 wei. The pool enforces a [10% replacement bump](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/txpool/legacypool/legacypool.go#L163). |
 
 The local runner reports the chosen options and keeps the pinned expectations.
+The legacy view covers case 07 and the queued entry in case 35. A zero local
+price bump covers case 38, following [Hive's Besu configuration](https://github.com/ethereum/hive/blob/28abc34dfd2a8199560f0faee3a847a411b88ab4/clients/besu/besu.sh#L148).
 Each option alone passed 49/51. With both, the local replay passed 50/51.
 
 ```sh
@@ -229,5 +233,9 @@ python3 tools/hive_graphql.py build/eth-cpp --graphql-legacy --txpool-local-pric
 ```
 
 Case 35 then differs only on `estimateGas`, so the command still exits nonzero.
+Omitting `to` requests contract creation. On this chain [Homestead](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-2.md#L27)
+activates at block 33. An empty creation needs 21,000 gas at block 32 and
+53,000 gas at blocks 33 and 34. At the head, an `eth_call` with no recipient
+and 21,000 gas fails the intrinsic gas check.
 [Besu's corresponding test](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/test/resources/org/hyperledger/besu/ethereum/api/graphql/graphql_pending.json)
 also expects 53,000 gas for that call.
