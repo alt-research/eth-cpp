@@ -680,8 +680,9 @@ Json Node::logs(const Json &filter) {
     };
     if (!filter.contains("fromBlock") && !filter.contains("toBlock")) {
         const auto hash = range.block ? *range.block : db.tag("latest");
+        // EIP-234 identifies the missing log source in error.data.
         if (range.block && !db.has(hash))
-            throw RpcError(-32001, "Unknown block");
+            throw RpcError(-32000, "Block not found.", hex_data(hash));
         const auto header = db.header(hash);
         require_log_history(db, header.number);
         if (query.possible(header.bloom))

@@ -680,8 +680,20 @@ def log_criteria(directory):
             rpc(get, query, error=-32602)
             rpc("eth_newFilter", query, error=-32602)
             assert ws("eth_subscribe", "logs", query)["error"]["code"] == -32602
-        rpc(get, {"blockHash": ZERO}, error=-32001)
-        rpc(get, {"blockhash": ZERO}, error=-32001)
+        # EIP-234 distinguishes an unknown block from a known block with no matches.
+        for key in ("blockHash", "blockhash"):
+            assert rpc(get, {key: origin}) == []
+            for missing in (ZERO, "0x" + "ab" * 32):
+                query = {key: missing, "address": [], "topics": [[ZERO]]}
+                expected = dict(code=-32000, message="Block not found.", data=missing)
+                assert rpc(get, query, error=-32000) == expected
+                fixed = rpc("eth_newFilter", query)
+                assert rpc("eth_getFilterLogs", fixed, error=-32000) == expected
+                assert rpc("eth_getFilterChanges", fixed) == []
+                assert rpc("eth_uninstallFilter", fixed)
+                # Validate the full filter before attempting the lookup.
+                rpc(get, dict(query, topics=["0x1"]), error=-32602)
+        rpc("eth_getBalance", TO, {"blockHash": ZERO}, error=-32001)
         for tag in ("safe", "finalized"):
             rpc(get, {"fromBlock": tag}, error=-32602)
 

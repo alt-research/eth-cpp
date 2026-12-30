@@ -249,6 +249,10 @@ block, supply `blockHash` without range fields. Log filters also accept
 Using both spellings or combining either with a range returns `-32602`.
 A hash passed as a range endpoint cannot select a block.
 
+For an unknown hash, `eth_getLogs` and `eth_getFilterLogs` return
+[`-32000` with the requested hash in `error.data`](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-234.md#test-cases).
+A known block with retained history and no matching logs returns `[]`.
+
 `eth_getLogs` takes exactly one [filter object](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/filter.yaml#L13-L87).
 Prefix addresses, topics and hashes with `0x`. Addresses can use mixed
 case. Topics and block hashes take 64 lowercase hex digits. A null topic
