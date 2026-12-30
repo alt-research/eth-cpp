@@ -17,7 +17,7 @@ from engine import (HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, RAW, SENDER, TO, ZER
                     extended_genesis, fc, start)
 from inclusion import genesis as fork_genesis
 from prune import head as set_head, proposal, submit
-from wallet import DEV_FILE, LEGACY
+from wallet import AUTH, DEV_FILE, LEGACY
 
 
 def listener_ports(directory):
@@ -45,6 +45,43 @@ def listener_ports(directory):
     for _ in range(3):
         with start(directory / "restart", extra=("--rpc-port", port)) as rpc:
             assert rpc("admin_pruneStatus")["mode"] == "archive"
+
+
+def fill_fields(directory):
+    directory.mkdir()
+    genesis = extended_genesis()
+    genesis["config"]["pragueTime"] = 0
+    method = "eth_fillTransaction"
+    with start(directory, genesis=genesis, keep_alive=True) as rpc:
+        # execution-apis allows mixed-case addresses and a one- or two-digit
+        # byte for the type, while quantities must use minimal lowercase hex.
+        target = "0x" + "aB" * 20
+        tx = {"from": SENDER, "to": target, "nonce": "0x0", "gas": "0x186a0", "input": "0xa0"}
+        expected = rpc(method, dict(tx, type="0x2"))
+        assert expected["tx"]["to"] == target.lower()
+        assert rpc(method, dict(tx, type="0x02", data=tx["input"])) == expected
+        assert rpc(method, dict(tx, to=None))["tx"]["to"] is None
+        for field in ("gas", "value", "nonce", "gasPrice", "maxFeePerGas", "maxPriorityFeePerGas"):
+            for bad in (1, "1", "0x01", "0xA"):
+                rpc(method, dict(tx, **{field: bad}), error=-32602)
+        for bad in ({"type": "0x002"}, {"chainId": 31337}, {"from": SENDER[2:]},
+                    {"to": TO[2:]}, {"input": "a0"}, {"input": "0xAB"}):
+            rpc(method, dict(tx, **bad), error=-32602)
+
+        entry = dict(address=target, storageKeys=[ZERO])
+        assert rpc(method, dict(tx, accessList=[entry]))["tx"]["accessList"] == [
+            dict(entry, address=target.lower())]
+        for change in (dict(extra=1), dict(address=TO[2:]), dict(storageKeys=[ZERO[2:]]),
+                       dict(storageKeys=["0x" + "AB" * 32])):
+            rpc(method, dict(tx, accessList=[dict(entry, **change)]), error=-32602)
+        blob = dict(tx, blobVersionedHashes=["0x01" + "ab" * 31])
+        rpc(method, dict(blob, maxFeePerBlobGas="0x01"), error=-32602)
+        rpc(method, dict(tx, blobVersionedHashes=["0x01" + "AB" * 31]), error=-32602)
+        auth = rpc(method, dict(tx, authorizationList=[AUTH]))
+        assert rpc(method, dict(tx, authorizationList=[dict(AUTH, yParity="0x00")])) == auth
+        for change in (dict(nonce=0), dict(yParity="0x000"), dict(r="0x00"), dict(address=TO[2:])):
+            rpc(method, dict(tx, authorizationList=[dict(AUTH, **change)]), error=-32602)
+    print("Unsigned transaction field encodings, aliases and nested lists passed")
 
 
 def blob_fill_limits(directory):
@@ -1508,6 +1545,7 @@ def historical(chain):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
+        fill_fields(Path(folder) / "fill-fields")
         blob_fill_limits(Path(folder) / "blob-fill")
         fee_forks(Path(folder) / "fees")
         fee_queries(Path(folder) / "fee-queries")

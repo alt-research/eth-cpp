@@ -116,6 +116,14 @@ These rules follow the [Geth transaction feed](https://github.com/ethereum/go-et
 
 `eth_fillTransaction` returns an unsigned envelope and transaction object for types 0 through 4. Blob transactions must fit the current block's blob schedule even when the caller supplies `gas`. On mainnet that permits six blobs in Cancun and nine in Prague. From Osaka, [EIP-7594](https://eips.ethereum.org/EIPS/eip-7594) caps individual transactions at six even as block limits increase. Sign in your wallet before submission.
 
+The [transaction input](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/transaction.yaml#L519-L600)
+uses minimal lowercase hex quantities such as `"0x1"`. The byte fields
+`type` and `yParity` accept one or two hex digits. Addresses may use mixed
+case. Prefix every hex value with `0x`. Supply bytes and storage keys in
+lowercase. Each access list entry contains only `address` and `storageKeys`.
+The client also accepts `data` for `input` and `v` for authorization
+`yParity`. Supplying both spellings requires matching values.
+
 For type 3, supply either `blobVersionedHashes` or an array of 131,072-byte
 hex strings in `blobs`. When you provide blobs, the client derives any
 missing hashes and generates KZG commitments and proofs. If you already
