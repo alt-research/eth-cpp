@@ -563,6 +563,7 @@ def overrides(directory):
     with start(directory, genesis=genesis) as rpc:
         head = rpc("eth_getBlockByNumber", "latest", False)
         state_selectors(rpc, head["hash"])
+        block_lookups(rpc, head["hash"])
         tag = dict(blockHash=head["hash"], requireCanonical=True)
         reader = "0x" + "09" * 20
         call = {"from": SENDER, "to": reader}
@@ -816,6 +817,50 @@ def state_selectors(rpc, origin):
             else:
                 rpc(name, *args, tag, error=-32001)
     print("EIP-1898 selectors, unknown blocks and invalid params matched across state RPCs")
+
+
+def block_lookups(rpc, origin):
+    # ByNumber takes a quantity or tag. ByHash takes only a full hash.
+    pairs = [("eth_getBlockBy", [False]), ("eth_getHeaderBy", []),
+             ("eth_getBlockTransactionCountBy", []), ("eth_getUncleCountByBlock", []),
+             ("eth_getTransactionByBlock", ["0x0"]), ("eth_getRawTransactionByBlock", ["0x0"]),
+             ("eth_getUncleByBlock", ["0x0"])]
+    for prefix, args in pairs:
+        indexed = args == ["0x0"]
+        suffix = "AndIndex" if indexed else ""
+        number = prefix + "Number" + suffix
+        hashed = prefix + "Hash" + suffix
+        assert rpc(number, "0x0", *args) == rpc(hashed, origin, *args)
+        for tag in ({"blockHash": origin}, {"blockNumber": "0x0"}, ZERO, "0x00", 0):
+            rpc(number, tag, *args, error=-32602)
+        for tag in (origin[2:], "0x" + "AB" * 32, "0x1", "latest", {"blockHash": origin}):
+            rpc(hashed, tag, *args, error=-32602)
+        # A 64-digit quantity is an unknown height even if it spells
+        # the hash of an existing block. Padded numbers are malformed.
+        if origin[2] == "0":
+            rpc(number, origin, *args, error=-32602)
+        else:
+            assert rpc(number, origin, *args) is None
+        assert rpc(number, "0x1" + "0" * 64, *args) is None
+        if indexed:
+            for method, tag in ((number, "0x1"), (hashed, ZERO)):
+                for index in (0, "0", "0x00", "0xA", None, "0x10000000000000000"):
+                    rpc(method, tag, index, error=-32602)
+                assert rpc(method, tag, "0xffffffffffffffff") is None
+
+    # Required parameters are validated before the DB lookup.
+    for method, tag in (("eth_getBlockByNumber", "0x1"), ("eth_getBlockByHash", ZERO)):
+        for args in ([], [1], ["false"], [None], [True, False]):
+            rpc(method, tag, *args, error=-32602)
+        assert rpc(method, tag, False) is None
+    for method in ("eth_getTransactionByHash", "eth_getTransactionReceipt",
+                   "eth_getRawTransactionByHash", "debug_getRawTransaction"):
+        rpc(method, origin[2:], error=-32602)
+        rpc(method, ZERO, "0x0", error=-32602)
+    for method in ("debug_getRawHeader", "debug_getRawBlock", "debug_getRawReceipts"):
+        assert rpc(method, origin) == rpc(method, "0x0")
+        rpc(method, ZERO, False, error=-32602)
+    print("Block number, hash, hydration and transaction index types passed")
 
 
 def check_bal_selectors(rpc, origin, block, rows):

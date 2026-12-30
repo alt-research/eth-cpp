@@ -154,7 +154,39 @@ Node::Node(const std::string &path, const Json &spec, unsigned workers, bool orb
     std::cerr << "chain " << db.chain.id << " genesis " << hex_data(first.hash) << " head "
               << hex_data(db.tag("latest")) << '\n';
 }
-Hash Node::resolve_tag(const Json &j) {
+namespace {
+const std::string &rpc_hex(const Json &value) {
+    require(value.is_string(), "expected hex string");
+    const auto &hex = str(value);
+    require(hex.starts_with("0x") && hex.size() > 2 &&
+                hex.find_first_not_of("0123456789abcdef", 2) == std::string::npos,
+            "expected lowercase hex string");
+    return hex;
+}
+Hash rpc_hash(const Json &value) {
+    require(rpc_hex(value).size() == 66, "expected 32-byte hash");
+    return field<Hash>(value);
+}
+const std::string &rpc_quantity(const Json &value) {
+    const auto &hex = rpc_hex(value);
+    require(hex.size() == 3 || hex[2] != '0', "leading zero in quantity");
+    return hex;
+}
+uint64_t rpc_index(const Json &value) {
+    // Like Geth's hexutil.Uint, list indices must fit a machine word.
+    require(rpc_quantity(value).size() <= 18, "index exceeds uint64");
+    return u64(value);
+}
+Hash canonical_height(Database &db, const Json &value) {
+    // A well-formed height beyond the chain index is an unknown block.
+    if (rpc_quantity(value).size() > 18)
+        return {};
+    const auto n = u64(value);
+    return n <= INT64_MAX ? db.canonical(n) : Hash{};
+}
+// A ByNumber query never selects a block by hash, even if the quantity
+// happens to have 64 digits. Callers handle pending samples separately.
+Hash numbered_block(Database &db, const Json &j) {
     if (j == "latest")
         return db.tag(str(j));
     if (j == "safe" || j == "finalized") {
@@ -168,42 +200,28 @@ Hash Node::resolve_tag(const Json &j) {
     }
     if (j == "earliest")
         return db.canonical(0);
+    return canonical_height(db, j);
+}
+} // namespace
+Hash Node::resolve_tag(const Json &j) {
+    if (!j.is_object())
+        return j.is_string() && str(j).size() == 66 ? rpc_hash(j) : numbered_block(db, j);
     // Validate the entire EIP-1898 selector before looking up a block.
     // An unknown hash cannot hide a malformed requireCanonical flag.
-    const bool object = j.is_object();
-    const bool by_hash = object && j.contains("blockHash");
-    if (object) {
-        if (j.contains("requireCanonical"))
-            require(by_hash && j.size() == 2 && j.at("requireCanonical").is_boolean(),
-                    "expected blockHash and boolean requireCanonical");
-        else
-            require(j.size() == 1 && (by_hash || j.contains("blockNumber")),
-                    "expected one of blockNumber or blockHash");
+    if (j.contains("blockNumber")) {
+        require(j.size() == 1, "expected only blockNumber");
+        return canonical_height(db, j.at("blockNumber"));
     }
-    const auto &value = object ? j.at(by_hash ? "blockHash" : "blockNumber") : j;
-    require(value.is_string(), "expected block number, tag or hash");
-    const auto &hex = str(value);
-    require(hex.starts_with("0x") && hex.size() > 2 &&
-                hex.find_first_not_of("0123456789abcdef", 2) == std::string::npos,
-            "expected lowercase hex block number or hash");
-    if (by_hash || (!object && hex.size() == 66)) {
-        require(hex.size() == 66, "expected 32-byte block hash");
-        auto hash = field<Hash>(value);
-        if (by_hash) {
-            if (!db.has(hash))
-                return {};
-            if (j.value("requireCanonical", false) && db.canonical(db.header(hash).number) != hash)
-                throw RpcError(-32000, "noncanonical block");
-        }
-        return hash;
-    }
-    require(hex.size() == 3 || hex[2] != '0', "leading zero in block number");
-    // uint in the schema has no bit limit. An oversized height is
-    // unknown. Never truncate it to an existing block number.
-    if (hex.size() > 18)
+    require(j.contains("blockHash") &&
+                (j.size() == 1 || (j.size() == 2 && j.contains("requireCanonical") &&
+                                   j.at("requireCanonical").is_boolean())),
+            "expected blockHash and optional boolean requireCanonical");
+    auto hash = rpc_hash(j.at("blockHash"));
+    if (!db.has(hash))
         return {};
-    auto n = u64(value);
-    return n <= INT64_MAX ? db.canonical(n) : Hash{};
+    if (j.value("requireCanonical", false) && db.canonical(db.header(hash).number) != hash)
+        throw RpcError(-32000, "noncanonical block");
+    return hash;
 }
 static unsigned payload_arguments(const Json &params, unsigned version, const Chain &chain,
                                   bool allow_bogota_v5) {
@@ -1249,8 +1267,8 @@ Json Node::request(const std::string &method, const Json &params) {
     if (method == "eth_blockNumber")
         return qty(db.header(db.tag("latest")).number);
     if (method == "debug_getRawTransaction") {
-        require(str(params.at(0)).starts_with("0x"), "invalid hash");
-        return transaction(field<Hash>(params.at(0)), Lookup::Raw);
+        require(params.size() == 1, "need a transaction hash");
+        return transaction(rpc_hash(params[0]), Lookup::Raw);
     }
     if (method == "debug_getRawTransactions") {
         require(params.size() == 1, "expected one block");
@@ -1269,7 +1287,7 @@ Json Node::request(const std::string &method, const Json &params) {
         auto kind = method == "eth_getTransactionReceipt"     ? Lookup::Receipt
                     : method == "eth_getRawTransactionByHash" ? Lookup::Raw
                                                               : Lookup::Transaction;
-        return transaction(field<Hash>(params.at(0)), kind);
+        return transaction(rpc_hash(params[0]), kind);
     }
     if (method == "eth_getBlockTransactionCountByHash" ||
         method == "eth_getBlockTransactionCountByNumber" ||
@@ -1280,7 +1298,7 @@ Json Node::request(const std::string &method, const Json &params) {
         bool count = method.starts_with("eth_getBlockTransactionCount");
         require(params.size() == (count ? 1 : 2), "invalid block transaction arguments");
         const bool by_hash = method.find("Hash") != std::string::npos;
-        auto index = count ? 0 : u64(params.at(1));
+        auto index = count ? 0 : rpc_index(params[1]);
         if (!by_hash && params[0] == "pending") {
             auto sample = pending_block();
             const auto &b = sample.block;
@@ -1292,7 +1310,7 @@ Json Node::request(const std::string &method, const Json &params) {
                 return hex_data(b.txs[index]);
             return tx_json(b.txs[index], &b.h, index, sample.result.senders);
         }
-        auto id = by_hash ? field<Hash>(params.at(0)) : resolve_tag(params.at(0));
+        auto id = by_hash ? rpc_hash(params[0]) : numbered_block(db, params[0]);
         if (!db.body_available(id))
             return nullptr;
         auto b = db.block(id);
@@ -1321,10 +1339,10 @@ Json Node::request(const std::string &method, const Json &params) {
         const bool count = method.starts_with("eth_getUncleCount");
         const bool by_hash = method.find("Hash") != std::string::npos;
         require(params.size() == (count ? 1 : 2), "expected block and optional uncle index");
-        auto index = count ? 0 : u64(params[1]);
+        auto index = count ? 0 : rpc_index(params[1]);
         if (!by_hash && params[0] == "pending")
             return nullptr;
-        auto id = by_hash ? field<Hash>(params[0]) : resolve_tag(params[0]);
+        auto id = by_hash ? rpc_hash(params[0]) : numbered_block(db, params[0]);
         if (!db.body_available(id))
             return nullptr;
         // Post-Merge blocks commit to an empty list. Avoid loading all
@@ -1363,20 +1381,19 @@ Json Node::request(const std::string &method, const Json &params) {
         require(params.size() == 1, "expected one block");
         if (method == "eth_getHeaderByNumber" && params[0] == "pending")
             return nullptr;
-        auto id =
-            method == "eth_getHeaderByHash" ? field<Hash>(params.at(0)) : resolve_tag(params.at(0));
+        auto id = method == "eth_getHeaderByHash" ? rpc_hash(params[0]) : numbered_block(db, params[0]);
         return db.has(id) ? db.header(id).json() : Json(nullptr);
     }
     if (method == "eth_getBlockByNumber" || method == "eth_getBlockByHash" ||
         method == "debug_getRawBlock" || method == "debug_getRawHeader" ||
         method == "debug_getRawReceipts" || method == "debug_executionWitness" ||
         method == "debug_executionWitnessByBlockHash") {
-        auto &tag = params.at(0);
+        const bool block = method == "eth_getBlockByNumber" || method == "eth_getBlockByHash";
+        require(block ? params.size() == 2 && params[1].is_boolean() : params.size() == 1,
+                "invalid block arguments");
+        const auto &tag = params[0];
         if (tag == "pending" && (method == "eth_getBlockByNumber" || method == "debug_getRawHeader" ||
                                  method == "debug_getRawReceipts" || method == "debug_getRawBlock")) {
-            const bool block = method == "eth_getBlockByNumber";
-            require(block ? params.size() == 2 && params[1].is_boolean() : params.size() == 1,
-                    "invalid pending block arguments");
             auto sample = pending_block();
             const auto &b = sample.block;
             if (block)
@@ -1390,16 +1407,18 @@ Json Node::request(const std::string &method, const Json &params) {
                 rows.push_back(hex_data(receipt));
             return rows;
         }
-        auto id = (method == "eth_getBlockByHash" || method == "debug_executionWitnessByBlockHash" ||
-                   (method.starts_with("debug_") && tag.is_string() && str(tag).size() == 66))
-                      ? field<Hash>(tag)
-                      : resolve_tag(tag);
+        Hash id;
+        if (method == "eth_getBlockByHash" || method == "debug_executionWitnessByBlockHash")
+            id = rpc_hash(tag);
+        else if (block)
+            id = numbered_block(db, tag);
+        else
+            id = resolve_tag(tag);
         if (method != "debug_getRawHeader" ? !db.body_available(id) : !db.has(id))
             return nullptr;
         if (method == "debug_getRawReceipts" && !db.receipts_available(id))
             return nullptr;
         if (method == "debug_executionWitness" || method == "debug_executionWitnessByBlockHash") {
-            require(params.size() == 1, "expected one block");
             // Retain the original decoded header format of our hash-only replay extension.
             return witness(id, method.ends_with("ByBlockHash") || !tag.is_string() ||
                                    str(tag).size() != 66);

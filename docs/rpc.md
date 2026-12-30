@@ -302,6 +302,13 @@ canonicality requirement on that branch returns `-32000`. Unknown
 state yields `-32001`. A missing block yields `null` for
 `eth_getBlockReceipts` and `eth_getBlockAccessList`.
 
+The [block getters](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/block.yaml)
+that specify `ByNumber` accept only a minimal hex number or a tag.
+Use the corresponding `ByHash` method with a 32-byte lowercase hex hash.
+For `eth_getBlockByNumber` and `eth_getBlockByHash`, pass a second boolean
+argument to select transaction hashes (`false`) or full transactions
+(`true`). Transaction and uncle indices are minimal 64-bit hex quantities.
+
 ## Account and transaction lookups
 
 These read-only [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs) work on the Engine, application and mainnet archive listeners.
