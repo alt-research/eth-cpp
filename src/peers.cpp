@@ -269,10 +269,17 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version, bytes &prefix
         const std::function<bool(View)> append = [&](View raw) {
             return append_receipts(out, raw, first, split, incomplete);
         };
+        const auto serve = [&](const Hash &hash) {
+            if (first) {
+                if (auto tail = db.receipt_suffix(hash, first))
+                    return append_receipts(out, *tail, 0, split, incomplete);
+            }
+            return db.visit_receipts(hash, append);
+        };
         for (size_t i = 0; i < 128 && !args.empty() && out.size() < soft_limit; ++i) {
             Hash hash;
             require(rlp::decode(args, hash), "bad request hash");
-            if (!db.receipts_available(hash) || !db.visit_receipts(hash, append) || incomplete)
+            if (!db.receipts_available(hash) || !serve(hash) || incomplete)
                 break;
             first = 0;
         }

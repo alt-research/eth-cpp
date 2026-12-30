@@ -1,5 +1,6 @@
 #include "node.hpp"
 #include "filters.hpp"
+#include "receipt_range.hpp"
 #include "history.hpp"
 #include "pool_limits.hpp"
 #include <exception>
@@ -874,6 +875,48 @@ bool Database::visit_receipts(const Hash &id, const std::function<bool(View)> &c
     if (!read_value(key('r', id), [&](View row) { accepted = consume(row); }))
         throw Missing("object unavailable in database");
     return accepted;
+}
+// Only ETH/70+ continuations use this probe. On ordinary requests the
+// existing row visitor runs without an extra query or storage allocation.
+std::optional<bytes> Database::receipt_suffix(const Hash &id, uint64_t first) {
+    // Keep the work bounded even for arbitrarily large peer offsets. The
+    // normal contiguous reader handles long scans and WITHOUT ROWID stores.
+    if (!first || first > 4096 ||
+        sqlite3_table_column_metadata(db, "main", "kv", "rowid", nullptr, nullptr, nullptr, nullptr,
+                                      nullptr) != SQLITE_OK)
+        return {};
+    const auto k = key('r', id);
+    sqlite3_stmt *raw = nullptr;
+    // Selecting v directly would materialize the whole overflow chain.
+    check(sqlite3_prepare_v2(db, "SELECT rowid FROM kv WHERE k=?1 AND length(v)>=1048576", -1, &raw,
+                             nullptr));
+    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> statement(raw, sqlite3_finalize);
+    check(sqlite3_bind_blob(raw, 1, k.data(), int(k.size()), SQLITE_STATIC));
+    auto rc = sqlite3_step(raw);
+    if (rc == SQLITE_DONE)
+        return {};
+    if (rc != SQLITE_ROW)
+        check(rc);
+    // Hold the statement open through all blob reads, so the rowid and
+    // content belong to the same read transaction. No view escapes.
+    sqlite3_blob *value = nullptr;
+    check(sqlite3_blob_open(db, "main", "kv", "v", sqlite3_column_int64(raw, 0), 0, &value));
+    std::unique_ptr<sqlite3_blob, decltype(&sqlite3_blob_close)> blob(value, sqlite3_blob_close);
+    const int size = sqlite3_blob_bytes(value);
+    const int pos = receipt_suffix_start(size, first, [&](uint8_t *dst, int n, int offset) {
+        check(sqlite3_blob_read(value, dst, n, offset));
+    });
+    // A large remaining range is cheaper to serve from the normal visitor.
+    const auto remaining = size - pos;
+    if (remaining > 1 << 20)
+        return {};
+    auto result = rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(remaining);
+    const auto start = result.size();
+    if (remaining) {
+        result.resize(start + remaining);
+        check(sqlite3_blob_read(value, result.data() + start, remaining, pos));
+    }
+    return result;
 }
 History Database::history(const Header &parent) {
     History path;

@@ -148,6 +148,8 @@ class Database {
     Block block(const Hash &id);
     bytes peer_body(const Hash &id);
     bytes receipts(const Hash &id);
+    // A rewrapped suffix for large split responses, or nullopt to use the row visitor.
+    std::optional<bytes> receipt_suffix(const Hash &id, uint64_t first);
     // The view is valid only during consume. Do not re-enter this database from it.
     bool visit_receipts(const Hash &id, const std::function<bool(View)> &consume);
     bytes senders(const Block &b);

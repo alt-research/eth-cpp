@@ -1,5 +1,6 @@
 #include "node.hpp"
 #include "../src/filters.hpp"
+#include "../src/receipt_range.hpp"
 #include "../src/frame.hpp"
 #include "../src/history.hpp"
 #include "../src/import_cache.hpp"
@@ -10,7 +11,9 @@
 #include <evmone/constants.hpp>
 #include <test/state/host.hpp>
 #include <test/state/bal.hpp>
+#include <filesystem>
 #include <iostream>
+#include <unistd.h>
 #include <map>
 #include <random>
 #include <set>
@@ -628,6 +631,112 @@ void peer_body_tests() {
         rejected = true;
     }
     require(rejected && !db.body_available(other), "rolled-back body still visible");
+}
+void receipt_range_tests() {
+    // Match the ordinary full-row decoder on valid, truncated, noncanonical
+    // and overflowing headers. A skipped item need not be a receipt itself.
+    auto check = [](View raw, uint64_t skip) {
+        int expected = -1, actual = -1;
+        try {
+            auto rows = single_list(raw);
+            auto left = skip;
+            while (left && !rows.empty()) {
+                take(rows);
+                --left;
+            }
+            expected = int(raw.size() - rows.size());
+        } catch (const Invalid &) {
+        }
+        try {
+            actual = receipt_suffix_start(int(raw.size()), skip, [&](uint8_t *dst, int n, int pos) {
+                if (n <= 0 || n > 9 || pos < 0 || size_t(pos + n) > raw.size())
+                    throw Missing("bad receipt prefix read");
+                std::copy_n(raw.data() + pos, n, dst);
+            });
+        } catch (const Invalid &) {
+        }
+        require(actual == expected, "receipt prefix differs from full RLP");
+    };
+    for (unsigned tag = 0; tag < 256; ++tag) {
+        for (auto next : {0, 1, 55, 56, 128, 255}) {
+            bytes raw(66, uint8_t(next));
+            raw.front() = uint8_t(tag);
+            check(raw, 1);
+            check(list(raw), 1);
+            check(list(raw.substr(0, 2)), 1);
+        }
+    }
+    for (auto n : {0, 1, 55, 56, 255, 256, 65535, 65536}) {
+        auto raw = list(rlp::encode(bytes(n, 0xab)) + list(bytes(n, 0x7f)));
+        for (auto skip : {uint64_t{1}, uint64_t{2}, UINT64_MAX})
+            check(raw, skip);
+        check(View{raw}.substr(0, raw.size() - 1), 1);
+    }
+
+    Database db(":memory:");
+    Block block{};
+    const auto id = block.h.hash = digest(block.h.encode());
+    Result r{};
+    r.receipts = {list(rlp::encode(bytes(1 << 20, 3))), unhex("0x02c0"), bytes{0xc0}};
+    db.save(block, r, {});
+    const auto tail = list(rlp::encode(r.receipts[1]) + r.receipts[2]);
+    require(!db.receipt_suffix(id, 0) && db.receipt_suffix(id, 1) == tail &&
+                db.receipt_suffix(id, 2) == list(r.receipts[2]) &&
+                db.receipt_suffix(id, 4096) == bytes{0xc0} && !db.receipt_suffix(id, UINT64_MAX),
+            "receipt continuation offset");
+    struct Abort {};
+    try {
+        db.import_group([&] {
+            auto shorter = r;
+            shorter.receipts.pop_back();
+            db.save(block, shorter, {});
+            require(db.receipt_suffix(id, 1) == list(rlp::encode(r.receipts[1])),
+                    "stale receipt suffix");
+            throw Abort{};
+        });
+    } catch (const Abort &) {
+    }
+    require(db.receipt_suffix(id, 1) == tail, "rolled-back receipt suffix");
+    r.receipts.insert(r.receipts.begin(), bytes{0x81, 0x01});
+    db.save(block, r, {});
+    bool invalid = false;
+    try {
+        db.receipt_suffix(id, 1);
+    } catch (const Invalid &) {
+        invalid = true;
+    }
+    require(invalid, "noncanonical skipped receipt accepted");
+    r.receipts[0] = bytes{0xc0};
+    db.save(block, r, {});
+    require(!db.receipt_suffix(id, 1) && db.receipts(id) == r.encoded_receipts(),
+            "large suffix should use the full-row visitor");
+    db.save(block, {}, {});
+    require(!db.receipt_suffix(id, 1), "small receipt row entered incremental path");
+
+    // Legacy history stores are WITHOUT ROWID and cannot use sqlite3_blob_open.
+    auto path = (std::filesystem::temp_directory_path() / "eth-receipt-XXXXXX").string();
+    const int fd = mkstemp(path.data());
+    require(fd >= 0, "temporary receipt store");
+    close(fd);
+    struct Remove {
+        const char *file;
+        ~Remove() { unlink(file); }
+    } cleanup{path.c_str()};
+    {
+        sqlite3 *conn = nullptr;
+        const int rc = sqlite3_open(path.c_str(), &conn);
+        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> legacy(conn, sqlite3_close);
+        const char *schema = "CREATE TABLE kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID";
+        require(rc == SQLITE_OK && sqlite3_exec(conn, schema, nullptr, nullptr, nullptr) == SQLITE_OK,
+                "legacy receipt schema");
+    }
+    Database legacy(path);
+    r.receipts.erase(r.receipts.begin());
+    legacy.save(block, r, {});
+    const auto expected = r.encoded_receipts();
+    require(!legacy.receipt_suffix(id, 1) &&
+                legacy.visit_receipts(id, [&](View row) { return row == expected; }),
+            "legacy receipt fallback");
 }
 void receipt_view_tests() {
     Database db(":memory:");
@@ -1438,6 +1547,7 @@ int main() try {
     eth::rpc_read_tests();
     eth::prefetch_tests();
     eth::peer_body_tests();
+    eth::receipt_range_tests();
     eth::receipt_view_tests();
     eth::receipt_checkpoint_tests();
     eth::payload_root_tests();
