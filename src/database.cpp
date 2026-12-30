@@ -17,8 +17,20 @@ struct ResetBindings {
         sqlite3_clear_bindings(statement);
     }
 };
+// Execution and state walks probe millions of binary keys. Keep the bytes
+// in the caller until ResetBindings releases SQLite's borrowed input.
+struct ExecutionKey {
+    char raw[34];
+    ExecutionKey(char kind, const Hash &hash) noexcept {
+        raw[0] = 'X';
+        raw[1] = kind;
+        std::memcpy(raw + 2, hash.bytes, 32);
+    }
+    std::string_view row() const noexcept { return {raw + 1, 33}; }
+    std::string_view staged() const noexcept { return {raw, 34}; }
+};
 std::string key(char kind, const Hash &hash) {
-    return std::string(1, kind) + std::string(reinterpret_cast<const char *>(hash.bytes), 32);
+    return std::string{ExecutionKey(kind, hash).row()};
 }
 std::string height(int64_t n) {
     return "n" + std::to_string(n);
@@ -41,18 +53,18 @@ void execution_rows(const Block &b, const Result &result, const Store &s, Write 
             return std::memcmp(a->first.bytes, b->first.bytes, 32) < 0;
         });
         for (const auto *row : rows)
-            write(key('s', row->first), row->second);
+            write(ExecutionKey('s', row->first), row->second);
     } else {
         for (auto &[hash, value] : s.writes)
-            write(key('s', hash), value);
+            write(ExecutionKey('s', hash), value);
     }
     for (auto &hash : s.code_writes)
-        write(key('c', hash), bytes{1});
-    write(key('r', b.h.hash), result.encoded_receipts());
+        write(ExecutionKey('c', hash), bytes{1});
+    write(ExecutionKey('r', b.h.hash), result.encoded_receipts());
     if (!result.senders.empty())
-        write(key('f', b.h.hash), result.senders);
+        write(ExecutionKey('f', b.h.hash), result.senders);
     if (!result.bal.empty())
-        write(key('a', b.h.hash), result.bal);
+        write(ExecutionKey('a', b.h.hash), result.bal);
 }
 } // namespace
 bytes Result::encoded_receipts() const {
@@ -260,18 +272,18 @@ template <class F> bool Database::read_value(std::string_view k, F consume) {
     consume(n ? View{p, size_t(n)} : View{});
     return true;
 }
-std::optional<bytes> Database::get(const std::string &k) {
+std::optional<bytes> Database::get(std::string_view k) {
     std::optional<bytes> value;
     read_value(k, [&](View row) { value.emplace(row); });
     return value;
 }
-bytes Database::object(const std::string &k) {
+bytes Database::object(std::string_view k) {
     auto v = get(k);
     if (!v)
         throw Missing("object unavailable in database");
     return std::move(*v);
 }
-void Database::put(const std::string &k, View v, sqlite3_stmt *statement) {
+void Database::put(std::string_view k, View v, sqlite3_stmt *statement) {
     if (!statement)
         statement = write;
     if (!statement)
@@ -490,9 +502,9 @@ void Database::save_snapshot_objects(std::span<const Data::value_type *const> ro
     import_group([&] {
         for (auto *row : rows) {
             auto &[hash, value] = *row;
-            put(key('s', hash), value, upsert);
+            put(ExecutionKey('s', hash).row(), value, upsert);
             if (code_writes.contains(hash))
-                put(key('c', hash), bytes{1}, upsert);
+                put(ExecutionKey('c', hash).row(), bytes{1}, upsert);
         }
     });
 }
@@ -637,7 +649,7 @@ int64_t Database::replay_snapshot_batch(unsigned jobs, std::stop_token stop) {
     require(parent.number >= start && parent.number < state_floor &&
                 canonical(parent.number) == parent.hash &&
                 (!progress || (parent.number > start && (parent.number - start) % batch_size == 0 &&
-                               get("X" + key('r', parent.hash)))),
+                               get(ExecutionKey('r', parent.hash).staged()))),
             "snapshot replay checkpoint left the canonical branch");
     const auto end = parent.number + std::min(batch_size, state_floor - parent.number);
     import_group([&] {
@@ -653,13 +665,13 @@ int64_t Database::replay_snapshot_batch(unsigned jobs, std::stop_token stop) {
             auto ancestors = history(parent);
             Store s;
             s.load = [this](const Hash &id) {
-                auto k = key('s', id);
-                if (auto v = get("X" + k))
+                const ExecutionKey k('s', id);
+                if (auto v = get(k.staged()))
                     return std::move(*v);
-                return object(k);
+                return object(k.row());
             };
             auto result = execute(s, ancestors, parent, b, chain, jobs);
-            execution_rows(b, result, s, [&](const auto &k, View v) { put("X" + k, v); });
+            execution_rows(b, result, s, [&](const auto &k, View v) { put(k.staged(), v); });
             parent = b.h;
         }
         if (stop.stop_requested())
@@ -689,14 +701,14 @@ Store Database::state() {
     Store s;
     s.base = fixture_base;
     s.load = [this](const Hash &h) {
-        const auto k = key('s', h);
+        const ExecutionKey k('s', h);
         if (!history_source)
-            return object(k);
+            return object(k.row());
         // Only missing trie and code rows fall through. Local corruption
         // must fail the caller's digest check even if the source is intact.
-        if (auto raw = get(k))
+        if (auto raw = get(k.row()))
             return std::move(*raw);
-        return history_source->object(k);
+        return history_source->object(k.row());
     };
     return s;
 }
@@ -1179,9 +1191,10 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
     auto persist = [&] {
         // Avoid rewriting identical state, but repair a damaged value.
         // Receipts and other block records retain their insert semantics.
-        execution_rows(b, result, s,
-                       [&](const auto &k, View v) { put(k, v, k.front() == 's' ? upsert : nullptr); },
-                       historical_archive);
+        execution_rows(
+            b, result, s,
+            [&](const auto &k, View v) { put(k.row(), v, k.row().front() == 's' ? upsert : nullptr); },
+            historical_archive);
         put(key('h', h.hash), h.encode());
         put(key('b', h.hash), b.encode());
         // Keep the last validated V6 outcome with its block across reorgs.

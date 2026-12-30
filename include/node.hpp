@@ -117,10 +117,10 @@ class Database {
     void mark_heads(const Hash &latest, const Hash &safe, const Hash &finalized);
     void sql(const char *);
     void check(int code);
-    bytes object(const std::string &k);
+    bytes object(std::string_view k);
     template <class F> bool read_value(std::string_view k, F consume);
-    std::optional<bytes> get(const std::string &k);
-    void put(const std::string &k, View data, sqlite3_stmt *statement = nullptr);
+    std::optional<bytes> get(std::string_view k);
+    void put(std::string_view k, View data, sqlite3_stmt *statement = nullptr);
     void mark(const std::string &k, const Hash &h);
     void clear_snapshot_replay();
 

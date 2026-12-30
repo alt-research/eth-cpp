@@ -315,6 +315,12 @@ def test(client, work, legacy=False):
     history(compact, '--audit', '--from', '130', *pin, error='predates retained')
     assert history(compact, '--audit-state', 'latest', *pin) == tip
     assert history(compact, '--status', *pin) == dict(summary, checkpointId=pin[1], checkpointNumber=130)
+    with closing(sqlite3.connect(compact / 'chain.sqlite')) as db:
+        checkpoint_rows = db.execute('SELECT k,v FROM kv ORDER BY k').fetchall()
+        # SQLite bindings must preserve all bytes, including interior zeros.
+        states = {k: v for k, v in checkpoint_rows if len(k) == 33 and k[:1] == b's'}
+        assert any(b'\0' in k[1:-1] for k in states)
+        assert all(table[k] == v for k, v in states.items())
     run(rows[-1], 'requires --checkpoint-id', data=compact)
     assert run(rows[-1], data=compact, extra=pin)['alreadyPresent'] == 1
 
@@ -360,6 +366,21 @@ def test(client, work, legacy=False):
     # The pin authenticates an unextended portable source independently
     # of the full archive. Reusing the same block number is insufficient.
     packed_source = (*pin, '--state-source', compact)
+    assert history(layer, '--audit-state', 'latest', *packed_source) == tip
+    with closing(sqlite3.connect(layer / 'chain.sqlite')) as db:
+        # A damaged descendant in the overlay must shadow the intact base
+        # in both state walks, including the one that writes a new export.
+        local = {k for k, in db.execute('SELECT k FROM kv')}
+        inherited = next(k for k in states if k not in local and k != root_key)
+        db.execute("INSERT INTO kv VALUES(?, x'c0')", (inherited,))
+        db.commit()
+        error = 'corrupt state object 0x' + inherited[1:].hex()
+        history(layer, '--audit-state', 'latest', *packed_source, error=error)
+        bad_export = work / 'bad-overlay-export'
+        history(layer, '--export-checkpoint', bad_export, *packed_source, error=error)
+        assert not bad_export.exists()
+        db.execute('DELETE FROM kv WHERE k=?', (inherited,))
+        db.commit()
     assert history(layer, '--audit-state', 'latest', *packed_source) == tip
     history(layer, '--status', '--checkpoint-id', '0x' + 'ab' * 32, '--state-source', compact,
             error='wrong mainnet checkpoint')
@@ -431,6 +452,10 @@ def test(client, work, legacy=False):
         exported = history(child, '--export-checkpoint', portable, *flags)
         assert exported['checkpointId'] == pin[1]
         assert history(portable, '--audit-state', 'latest', *pin) == audit_state('latest')
+        # An overlay and the full source at the same tip must export the
+        # same keys, markers and bytes regardless of rowid or page layout.
+        with closing(sqlite3.connect(portable / 'chain.sqlite')) as saved:
+            assert saved.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == checkpoint_rows
         assert history(alternate, '--status') == tip
         # Keep the exact source tip for read-only overlay queries after
         # the original archive advances. Use the exported ID independently.
