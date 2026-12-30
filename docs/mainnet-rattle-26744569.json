@@ -1,0 +1,90 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Linux x86-64",
+  "previousReportSHA256": "a19ca1eb6ffaae30f07387d8217d9ab2ff58570d1473d126e43d36a9f0a16c45",
+  "selection": {
+    "selectedAt": "2026-12-30T17:34:15.147871+00:00",
+    "source": "ethereum-rpc.publicnode.com",
+    "tag": "finalized",
+    "provider": "eth-rattle/v0.3.0",
+    "first": 26744348,
+    "last": 26744569,
+    "anchor": {
+      "number": "0x19816f9",
+      "hash": "0x26bec1f0e20f15fe465cbfcf0cdc0849699b72760753d9a2618eb0effd7704d3",
+      "parentHash": "0x231516db707d92eab9f18928e61ed2a047006479e407e75e978f96c148faf022",
+      "stateRoot": "0x7928ce8fff92a971315f69a4bb5e321e38d70fec8a99d30a28969c3a1ce7e928",
+      "gasUsed": "0x201ca3c",
+      "receiptsRoot": "0x2bd4f72f6e7c798bab3b62f8f53ef75f9d114b749a89862cdf0b6af3a9c37a9d"
+    },
+    "parentHash": "0xfdf929d26d6f661efe43519a875b8b767dc17128ec34044867ea11d52216d9b7",
+    "localHeadAtSelection": 26744637,
+    "localFinalizedAtSelection": 26744569
+  },
+  "control": "743d0e79718dc014cf0a59c2837723937be4e3e0",
+  "client": "9f0407b422adc711d51c30a602f1983f0886f470",
+  "builds": {
+    "native": {
+      "controlSHA256": "b3faf7d431cda9bc4a35c36548c0e4baa0b2a76a14f70eafde8049cc8e506bc0",
+      "clientSHA256": "2d53d33bb9083e148707effa94eb12dfd4ef6f515b1e7b878415a194c2b867d8",
+      "controlFailureSHA256": "559007951854a5b724feea744d246de9f96af8883b4cbf97aba32b3d1c50d55c",
+      "ctestLogSHA256": "66c346a6385053f4edafabf4ee79e1ca93e1892c7c126c000a1e8f64f129fbb6"
+    },
+    "levm": {
+      "controlSHA256": "f6a834bf62611787f105a5e740754dabd282c0bb220f045d6e3a4f7d6a6a0b9d",
+      "clientSHA256": "3cb4246a50ffb424c19f0bb3d056bd842ea9541ce6dd91336962c183d588a5f5",
+      "controlFailureSHA256": "d39a7bbbaa25878ecf7dad7df48a7ebc5c7d756efe9b4a214ff663ca28c53579",
+      "ctestLogSHA256": "1bcf1cf42ab18705609cd05f8aa75cbca0459c494d6e7a0259126ff2e5a2a9a5"
+    }
+  },
+  "controlRanges": [
+    [
+      26744348,
+      26744414
+    ],
+    [
+      26744416,
+      26744569
+    ]
+  ],
+  "controlBlocksPassed": 221,
+  "controlUnchecked": 26744415,
+  "controlLogs": {
+    "log": "07d5a004388f717896d3df0fadafe0a79ef435071eb4c0b1b0a209acaf2f07a3",
+    "results.jsonl": "63a0975461c34d35afdd6a3ed80183b574358a908e84261ee382aef8d985145b",
+    "stream.py": "7e7f6e4031041f5363e2a5ddebd3d68ba8cbdbd9cd79b6dbd7c8f126229b7fe5",
+    "suffix/log": "0072e7402c977fa4213e902870927efa5cd8f565bd6e9308198bbd2902c7ba08",
+    "suffix/results.jsonl": "596f29b4c5000cd56f6bbbc716e210aaed931a5f746c18f85ea36393a0c32616",
+    "suffix/stream.py": "e0d6c7e0f82e571c31adf168e99d4116f1bc3c5c3b78d8bf86eb9051b3eb3943"
+  },
+  "fixOnly": {
+    "witness": {
+      "number": 26744415,
+      "hash": "0x0ab8a6723b52da2890911f236fbd1834ba59ef9ca9e91b04b023ada8fc9df745",
+      "gas": 48353250,
+      "parentHash": "0x90768113d499211389dafb6128b11c7b2f81a62bc75739a3ba30a7dda4dfe82a",
+      "witnessFileSHA256": "4ca01fe59e4a0140c29f25bb24ec58510fe9c679c22dcd17770d9810f411e8ea",
+      "transactions": 464,
+      "witnessBytes": 23552864,
+      "stateRoot": "0x13bf40e40ac23719fe3a9e2cff4df302094e2c5327630dda685d0bb6830bc74c",
+      "receiptsRoot": "0x375aa9653ebef6ee86f5ea8a33fb2c274f99e603189fe3a8b73225d0e61e8d0a"
+    },
+    "missingCode": "0xb89c1b3bdf2cf8827818646bce9a8f6e372885f8c55e5c07acbd307cb133b000",
+    "account": "0x7f4517c45398a75b5b9b4bf1b4b83143351e8a3c",
+    "generatedCodeBytes": 171,
+    "originalInput": true,
+    "jobs": [
+      1,
+      2
+    ],
+    "logSHA256": "50c47e3f19b3887733a9381cb14fcf809f57bf6ccc90750d73db0fee29dc5f6b"
+  },
+  "linkedRange": {
+    "blocks": 222,
+    "transactions": 66038,
+    "gas": 6589392202,
+    "inputBytes": 3377174034,
+    "recordsSHA256": "a78a6e56b3b66c9a882ce905f995170ce2fd1b63b25518f2208c254b529829f9"
+  },
+  "driverSHA256": "928f2f3204d3795b37da1c1de58afdeb614930e01473f9810bfb2f747b58fe2a"
+}

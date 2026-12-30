@@ -39,8 +39,21 @@ Each verified 154,702 transactions and 18,900,208,822 gas. The extra
 file at block 21,304,397 is outside that manifest. Both builds returned
 failure on that input. A supplied branch refers to a missing trie node.
 The report records the compressed file digest, branch bytes and missing
-hash. The [ten recent finalized blocks](stateless.md#replaying-eth-rattle-witnesses)
-use a separate input set.
+hash. The [357 linked recent blocks](stateless.md#code-produced-during-a-transaction)
+use a separate input set across three revisions.
+
+The [historical storage proofs](mainnet-storage-21304397.json) isolate
+the failure at **21,304,397**. A slot changed from `0xa70` to zero.
+The parent proof shows a two-child storage branch. Removing the slot
+leaves the child at prefix `76b0fe59`. The client needs the child's RLP
+to decide how to collapse the branch. The post-state exclusion proof
+ends in an extension that refers to the same child by hash.
+
+The [Geth proof checker](../tools/geth/proof/main.go) verified both
+proofs against the canonical roots and rejected altered slot values.
+A search of 9,954,934 objects in 621 retained files found no copy of
+the child. The historical block remains **unchecked**. The supplementary
+proofs leave the original input unchanged.
 
 | Input | Verified | Invalid | Unchecked |
 | --- | ---: | ---: | ---: |

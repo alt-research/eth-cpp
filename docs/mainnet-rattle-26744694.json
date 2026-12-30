@@ -1,0 +1,68 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Linux x86-64",
+  "client": "9f0407b422adc711d51c30a602f1983f0886f470",
+  "builds": {
+    "native": {
+      "clientSHA256": "2d53d33bb9083e148707effa94eb12dfd4ef6f515b1e7b878415a194c2b867d8",
+      "blocks": 125,
+      "ctestsPassed": 24
+    },
+    "levm": {
+      "clientSHA256": "3cb4246a50ffb424c19f0bb3d056bd842ea9541ce6dd91336962c183d588a5f5",
+      "blocks": 125,
+      "ctestsPassed": 24
+    }
+  },
+  "previousReport": "mainnet-rattle-26744569.json",
+  "previousReportSHA256": "29d4ede4e4c891eda0afdc2b195ee21da4b831db79d24e555dd349edbb86b00f",
+  "previousGapBlockCheckedAt": [
+    "ethereum-rpc.publicnode.com",
+    "eth-mainnet.public.blastapi.io"
+  ],
+  "previousGapBlockHeaderSHA256": "a58913b7a482c8fb74fff70eb953606b0ae55483430f2aee97c95fc49ee61438",
+  "selection": {
+    "selectedAt": "2026-12-30T18:03:56.509981+00:00",
+    "source": "ethereum-rpc.publicnode.com",
+    "tag": "finalized",
+    "provider": "eth-rattle/v0.3.0",
+    "first": 26744570,
+    "last": 26744694,
+    "anchor": {
+      "number": "0x1981776",
+      "hash": "0x832f3cced33dcac941b06d28422beb25b7423ca0b4930b2c55f7cd839e26e4a0",
+      "parentHash": "0x01dcd863d5dee208ef625748fb8b7550f4237e296eaa41458e709eaaad0a55cf",
+      "stateRoot": "0x9cd5db4e4d227394ecfb1d7364c482bc285bd0b40626639dc1aaff6b4f04eb68",
+      "gasUsed": "0x15b118d",
+      "receiptsRoot": "0xf0ac9a817abdaa554cfad9c563567c30bbd1098d407b353897c97f4ea76bfd5c"
+    },
+    "parentHash": "0x26bec1f0e20f15fe465cbfcf0cdc0849699b72760753d9a2618eb0effd7704d3",
+    "localHeadAtSelection": 26744782,
+    "localFinalizedAtSelection": 26744694
+  },
+  "transactions": 40028,
+  "gas": 3798040608,
+  "blocks": 125,
+  "inputBytes": 1981031209,
+  "recordsSHA256": "ac2392b504a045aa42e2a37c7d5408e3322909dbd4c9cf005ea63a0c68f1ce38",
+  "logsSHA256": "ea279a408f078ef7d89eea2d82e0832ffbd96b1d5ca6a3469423d99ffc768a0a",
+  "runnerSHA256": "a7c9017bb22241e29f898cb68b1ab8a04f88db70318d7252cd7cf28328c7f9a1",
+  "driverSHA256": "928f2f3204d3795b37da1c1de58afdeb614930e01473f9810bfb2f747b58fe2a",
+  "unavailableRepeatStarts": {
+    "26744348": {
+      "statement": "the state after this block isn't kept",
+      "logSHA256": "a5db53977d18ceba5e16b80a1f5d1991d1b77b99c1e0ac7f4412a86f39a69dd0"
+    },
+    "26744473": {
+      "statement": "the state after this block isn't kept",
+      "logSHA256": "8cd9307bc6eb563e720c0523b8e0e588616d61485fcf12812389b416dce8e13c"
+    }
+  },
+  "combinedAcrossRevisions": {
+    "first": 26744338,
+    "last": 26744694,
+    "blocks": 357,
+    "transactions": 109043,
+    "gas": 10693484135
+  }
+}

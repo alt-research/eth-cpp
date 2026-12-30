@@ -89,6 +89,34 @@ The [driver](../tools/replay_rattle.py) rejected a missing cache entry, a
 symlink, a wrong anchor, a wrong cached parent and a request that would
 cross the configured space reserve.
 
+### Code produced during a transaction
+
+The [next 222 heights](mainnet-rattle-26744569.json) ran from 26,744,348
+through 26,744,569. Both builds at `743d0e7` passed 221. At 26,744,415
+a contract needed the same 171 bytes of runtime code that a successful
+creation had already deposited elsewhere in the transaction. Both builds
+reported the hash as missing. Both [updated builds](../src/world.cpp)
+at `9f0407b` replayed the original file with one and two workers, matching
+464 transactions and 48,353,250 gas. PublicNode and Blast returned the
+same block hash, parent hash, state root, receipts root, transaction
+count and gas.
+
+The stateless store now saves the bytes under the code hash computed at
+successful CREATE or CREATE2 deposit. Account changes still follow the
+EVM journal. A later revert can undo an account change without changing
+the bytes identified by the hash. A failed constructor cannot supply
+runtime code. The [tests](../tests/wallet.py) exercise both creation
+opcodes, rollback, failed initialization and an absent factory.
+
+Both builds at `9f0407b` then passed [125 consecutive blocks](mainnet-rattle-26744694.json)
+through the independently pinned finalized hash at **26,744,694**.
+These added 40,028 transactions and 3,798,040,608 gas. Across all three
+ranges the 357 linked blocks contain 109,043 transactions and
+10,693,484,135 gas. That total combines revisions. The node had pruned
+the states needed to begin repeat runs at 26,744,348 and 26,744,473.
+Stateless replay checks the supplied witnesses separately from building
+the local mainnet database from genesis.
+
 ## Reproducing the cross-client check
 
 From the repository root, use the Geth checkout pinned in [references.lock](../references.lock), with its Go dependencies available locally.
