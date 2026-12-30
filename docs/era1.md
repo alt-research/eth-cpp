@@ -270,6 +270,22 @@ Across both audits the client checked 14,080 blocks starting at
 in the totals of 11,251,288 transactions and 198,689 ommers since genesis.
 See `mainnetHistoryAuditedContinuation` in the [results](conformance.json).
 
+### Reopening the archive on another host
+
+The [Linux transfer](mainnet-portable-2422527.json) used a compact
+checkpoint at 2,422,527. The original archive stayed on the first host.
+The exporter walked the state trie and verified it again after reopening
+the checkpoint. The second host verified the SHA-256 digest of the
+788,049,920-byte file. The native client then reopened a working copy and
+independently walked its state. The block hash, state root, total difficulty and all
+nine audit fields matched. The state contained 1,438,088 accounts,
+1,812,521 storage slots and 119,710 code references.
+
+The continuation uses the verified converter, eight workers and a commit
+every 64 blocks. The report counts only ranges that passed a fresh
+reopen and canonical RLP audit. The compact database needs the original
+archive to serve older history.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
