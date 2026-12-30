@@ -408,6 +408,19 @@ void forkchoice_path_tests() {
     // An immediate extension may supply the same checkpoint for both
     // labels. Resolve it on the candidate path and report the old tip.
     auto extension = db.header(save(1026, child, 3));
+    // A sibling of the direct parent is still off-branch, even at the
+    // same height as the durable tip. Reject it in either checkpoint.
+    for (bool final : {false, true}) {
+        rejected = false;
+        try {
+            db.choose(extension, final ? child : ids.back(), final ? ids.back() : ids[512], true);
+        } catch (const Invalid &) {
+            rejected = true;
+        }
+        require(rejected && db.tag("latest") == child && db.canonical(1026) == Hash{} &&
+                    journal->next == 1029,
+                "direct extension accepted detached checkpoint");
+    }
     auto attached = db.choose(extension, extension.hash, extension.hash, true);
     require(!attached.stale && attached.previous == child && attached.detached.empty() &&
                 db.tag("latest") == extension.hash && db.tag("safe") == extension.hash &&

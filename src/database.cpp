@@ -305,8 +305,9 @@ void Database::mark(const std::string &k, const Hash &h) {
     put(k, {h.bytes, 32}, upsert);
 }
 Hash Database::tag(const std::string &name) {
-    auto v = get(name);
-    return v ? fixed<Hash>(*v) : Hash{};
+    Hash result{};
+    read_value(name, [&](View row) { result = fixed<Hash>(row); });
+    return result;
 }
 Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash expected_genesis) {
     config = spec.at("config");
@@ -772,7 +773,9 @@ Header Database::header(const Hash &id) {
     return require_header(id);
 }
 Block Database::block(const Hash &id) {
-    auto b = Block::decode(object(key('b', id)), chain);
+    Block b;
+    if (!read_value(key('b', id), [&](View row) { b = Block::decode(row, chain); }))
+        throw Missing("object unavailable in database");
     // A full block carries its own header. Match it to the lookup key
     // before using the body, including the prior ommers of a checkpoint.
     if (b.h.hash != id)
@@ -902,8 +905,14 @@ Hash Database::transaction_block(const Hash &id, std::optional<size_t> *index) {
 Database::Choice Database::choose(const Header &head, const Hash &safe, const Hash &finalized,
                                   bool ignore_finalized_ancestor) {
     // Walk the candidate branch only as far as the common canonical ancestor.
-    const auto previous = header(tag("latest"));
-    const auto old_final = header(tag("finalized"));
+    struct Point {
+        int64_t number;
+        Hash hash;
+        explicit Point(const Header &h) : number(h.number), hash(h.hash) {}
+    };
+    const Point previous{header(tag("latest"))};
+    const auto final_id = tag("finalized");
+    const auto old_final = final_id == previous.hash ? previous : Point{header(final_id)};
     // Use the same durable labels for the Engine stale-head check, branch
     // validation and the caller's reorg accounting. Never cache them across requests.
     if (ignore_finalized_ancestor && head.number < old_final.number && head.number <= previous.number &&
@@ -912,23 +921,38 @@ Database::Choice Database::choose(const Header &head, const Hash &safe, const Ha
     // Store only hashes from head down to (but excluding) the common
     // ancestor. Check every height before using its distance from the head.
     std::vector<Hash> path;
-    auto common = head;
-    while (common.number > previous.number || tag(height(common.number)) != common.hash) {
-        require(common.number > 0, "fork has no common genesis");
-        const auto expected = common.number - 1;
-        path.push_back(common.hash);
-        common = header(common.parent_hash);
-        if (common.number != expected)
-            throw Missing("nonconsecutive forkchoice headers");
+    // As in Ethrex fork choice, a direct child needs just one attachment.
+    // Check the durable height mapping as well as the tip label. A mismatch
+    // takes the normal branch walk, which may have to repair that mapping.
+    auto common = previous;
+    const bool direct = head.number > 0 && head.number - 1 == previous.number &&
+                        head.parent_hash == previous.hash &&
+                        tag(height(previous.number)) == previous.hash;
+    if (direct) {
+        path.push_back(head.hash);
+    } else {
+        common = Point{head};
+        auto parent = head.parent_hash;
+        while (common.number > previous.number || tag(height(common.number)) != common.hash) {
+            require(common.number > 0, "fork has no common genesis");
+            path.push_back(common.hash);
+            const auto h = header(parent);
+            if (h.number != common.number - 1)
+                throw Missing("nonconsecutive forkchoice headers");
+            common = Point{h};
+            parent = h.parent_hash;
+        }
     }
     auto ancestor = [&](const Hash &id) {
+        if (direct && id == previous.hash)
+            return previous;
         auto h = find_header(id);
         require(h.has_value(), "unknown forkchoice checkpoint");
         require(h->number <= head.number, "checkpoint ahead of head");
         auto candidate =
             h->number <= common.number ? tag(height(h->number)) : path.at(head.number - h->number);
         require(id == candidate, "checkpoint off branch");
-        return std::move(*h);
+        return Point{*h};
     };
     auto f = finalized == Hash{} ? old_final : ancestor(finalized);
     auto a = safe == Hash{} || safe == finalized ? f : ancestor(safe);
