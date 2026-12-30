@@ -79,11 +79,14 @@ RpcFilter make_filter(std::string_view name, const Json &params, size_t start, u
     if (name == "transactionReceipts") {
         require(count == 0 || (count == 1 && params[start].is_object()), "expected receipt filter");
         RpcFilter filter(RpcFilter::Receipts, next);
-        if (count && params[start].contains("transactionHashes")) {
+        if (count && !params[start].empty()) {
+            // A misspelled selector must never silently subscribe to every receipt.
+            require(params[start].size() == 1 && params[start].contains("transactionHashes"),
+                    "unknown receipt filter field");
             const auto &hashes = params[start].at("transactionHashes");
             require(hashes.is_array() && hashes.size() <= 200, "expected up to 200 hashes");
             for (const auto &hash : hashes)
-                filter.transactions.insert(field<Hash>(hash));
+                filter.transactions.insert(rpc_hash(hash));
         }
         return filter;
     }

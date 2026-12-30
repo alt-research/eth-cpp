@@ -1591,6 +1591,42 @@ def websocket_checks(directory):
                 assert call("eth_unsubscribe", sub)["result"]
 
 
+def receipt_subscriptions(directory):
+    directory.mkdir()
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        address = reservation.getsockname()
+    with start(directory, genesis=extended_genesis(),
+               extra=("--rpc-port", str(address[1]))) as rpc, websocket(address) as ws:
+        subscribe = ("eth_subscribe", "transactionReceipts")
+        for query in ({"transactionHash": ZERO}, {"transactionHashes": [], "address": TO}):
+            assert ws(*subscribe, query)["error"]["code"] == -32602
+        for hashes in (None, ZERO, [None], [ZERO[2:]], [ZERO, "0x" + "AA" * 32],
+                       [ZERO, "0x01"], [ZERO] * 201):
+            assert ws(*subscribe, {"transactionHashes": hashes})["error"]["code"] == -32602
+
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
+        block = proposal(rpc, origin, 1)
+        assert len(block["transactions"]) == 2
+        all_ids = [ws(*subscribe, *args)["result"] for args in
+                   ((), ({},), ({"transactionHashes": []},))]
+        single = ws(*subscribe, {"transactionHashes": [ids[1]] * 200})["result"]
+        miss = ws(*subscribe, {"transactionHashes": [ZERO]})["result"]
+        set_head(rpc, submit(rpc, block))
+        receipts = rpc("eth_getBlockReceipts", "latest")
+        assert len(receipts) == 2
+        expected = {sub: receipts for sub in all_ids}
+        expected[single] = [rpc("eth_getTransactionReceipt", ids[1])]
+        while expected:
+            event = ws()
+            assert event["method"] == "eth_subscription"
+            params = event["params"]
+            assert params["result"] == expected.pop(params["subscription"])
+        # A non-matching filter must not have sent an extra notification.
+        assert ws("eth_unsubscribe", miss)["result"]
+
+
 def trace_chain(directory):
     from unittest.mock import patch
     from bogota_tracing import install
@@ -1801,6 +1837,7 @@ if __name__ == "__main__":
         amsterdam(Path(folder) / "amsterdam")
         listener_ports(Path(folder) / "listener-ports")
         websocket_checks(Path(folder) / "ws")
+        receipt_subscriptions(Path(folder) / "ws-receipts")
         trace_chain(Path(folder) / "trace-chain")
     print("RPC calls, overrides, EIP-1898, witness, polling, WebSocket and bad block persistence passed")
     if len(sys.argv) > 2:
