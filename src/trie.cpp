@@ -158,7 +158,6 @@ template <bool RawKeys> bytes change(Store &s, View ref, std::span<const Edit> e
     body.reserve(529);
     unsigned count = 0;
     uint8_t index = 0;
-    bytes survivor;
     for (uint8_t i = 0; i < 16; ++i) {
         size_t n = 0;
         while (n < edits.size() && edits[n].path.size() > depth && edits[n].path[depth] == i)
@@ -170,10 +169,8 @@ template <bool RawKeys> bytes change(Store &s, View ref, std::span<const Edit> e
             child = next;
             edits = edits.subspan(n);
         }
-        if (child != nil && ++count == 1) {
+        if (child != nil && ++count == 1)
             index = i;
-            survivor = child;
-        }
         body += child;
     }
     require(edits.empty(), "bad edit order");
@@ -189,13 +186,15 @@ template <bool RawKeys> bytes change(Store &s, View ref, std::span<const Edit> e
     }
     if (count == 0)
         return nil;
-    // A deletion outside an extension may leave only the original edge. Its
-    // child need not be in the witness and the original path is already canonical.
-    if (count == 1 && old && !old->branch && (!RawKeys || !old->path.empty()) &&
-        index == old->path.front() && survivor == split)
-        return bytes(ref);
-    if (count == 1)
-        return prefix<RawKeys>(s, bytes{index}, std::move(survivor));
+    if (count == 1) {
+        // Each of the other 15 children is a single RLP empty string.
+        const auto survivor = View(body).substr(index, body.size() - 15);
+        // An unchanged extension can survive without its child in the witness.
+        if (old && !old->branch && (!RawKeys || !old->path.empty()) &&
+            index == old->path.front() && survivor == split)
+            return bytes(ref);
+        return prefix<RawKeys>(s, bytes{index}, bytes(survivor));
+    }
     body += nil;
     return link(s, list(body));
 }
