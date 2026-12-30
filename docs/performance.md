@@ -11,19 +11,70 @@
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
   latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
   favored C++ on 17. Full blocks and block receipts both improved.
-* [ETH/72 and Snap/2 serving](#combined-retest-at-fa2f34a) split the mixed
-  trials evenly, with 14 wins per client. C++ delivered 282.87 MiB/s
-  and Geth 286.64 MiB/s of decoded replies. Receipts dominated the mix.
+* [ETH/72 and Snap/2 serving](#interleaved-peer-requests-at-b2d33bf) favored
+  Geth in 23 of 28 mixed trials. C++ delivered 269.47 MiB/s and Geth
+  302.77 MiB/s of decoded replies when alternating providers per query.
 
 The last three tests ran on an Apple M3 Pro using Geth's devp2p fixture.
 The Linux test used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
-After these comparisons, [probing neighboring cache slots](peer-body-cache.md)
-reduced repeat decodes from 264 to 20 per 600-block pass. In-process
-throughput rose 1.374× at the median of 30 paired trials. The loopback
-test favored whichever server ran second in 27 of 28 body trials, so
-the change's effect on network throughput remains uncertain.
+## Interleaved peer requests at b2d33bf
+
+In the previous mixed peer comparison, whichever client ran second won
+all 28 pairs. The 14 wins per client reflected the order of the two
+providers. We changed the [runner](../tools/peer_serve_bench.py) to send
+each query to both providers before moving on. It alternates the order
+between queries and reverses that order on the second pass. Both
+providers still see the same requests in the same sequence. Each
+exchange has one outstanding request. The timer stops on the last
+reply byte, before validation.
+
+On the [new build](https://github.com/jiayaoqijia/eth-cpp/commit/b2d33bf49a45d24a1f4eb92303f21813320cd120)
+we tested both schedules at two passes per trial. With a whole stream
+per client, the second starter won 26 of 28 mixed trials. C++/Geth
+throughput ratios had medians of 0.657× with C++ starting and 1.310×
+with Geth starting. With interleaving, the second starter won 13 of
+28 mixed trials and the corresponding medians were 0.888× and 0.874×.
+The [raw results](peer-order-b2d33bf.json) include all clocks and
+digests. Every one of the 4,368 timed replies per client matched.
+
+| Interleaved service | Median paired C++/Geth rate | Middle 50% | C++ wins |
+| --- | ---: | ---: | ---: |
+| Headers | 0.695× | 0.683–0.708× | 0/28 |
+| Bodies | 0.657× | 0.648–0.663× | 0/28 |
+| Receipts | 1.006× | 0.899–1.181× | 14/28 |
+| Block access lists | 0.895× | 0.882–0.903× | 0/28 |
+| Bytecode | 0.718× | 0.681–0.734× | 0/28 |
+| Storage | 0.516× | 0.485–0.543× | 0/28 |
+| Accounts | 1.221× | 1.158–1.351× | 28/28 |
+| Mixed | 0.879× | 0.826–0.963× | 5/28 |
+
+Two changes improved C++ in isolation. [Reading the head once](peer-headers.md)
+raised in-process header throughput by 1.244–1.257× across four query
+patterns. [Probing neighboring cache slots](peer-body-cache.md) reduced
+repeat decodes from 264 to 20 per 600-block pass and raised in-process
+body throughput by 1.374×. Geth still delivered both faster on loopback.
+
+Use the [pinned providers and helpers](peer-serving.md#reproduction)
+at the revision above. Set `$client`, `$helper` and `$snappeer` to the
+native client, eth-rlpx and snappeer executables. Run the four fresh
+sessions on the same machine. Compare schedules separately.
+
+```sh
+export GOMAXPROCS=2 GOWORK=off GOPROXY=off
+measure_peer_order() {
+    python3 tools/peer_serve_bench.py run "$client" "$helper" "$snappeer" \
+        --repetitions 2 "$@"
+}
+measure_peer_order >control-a.json
+measure_peer_order --interleave --geth-first >interleave-b.json
+measure_peer_order --interleave >interleave-a.json
+measure_peer_order --geth-first >control-b.json
+for mode in control interleave; do
+    python3 tools/peer_serve_bench.py combine "$mode-a.json" "$mode-b.json"
+done
+```
 
 ## Combined retest at fa2f34a
 
@@ -595,7 +646,7 @@ speedup on the same 7,424 blocks. It compared Release builds of
 [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5).
 Several files changed between revisions, so this comparison cannot isolate
 the cache change. Both builds used `NATIVE=ON` and `BOGOTA=OFF`. Each
-trial ran four jobs on logical CPUs 16–19 of a shared GCP VM with a fresh
+measure_peer_order ran four jobs on logical CPUs 16–19 of a shared GCP VM with a fresh
 copy of the checkpoint. To repeat the test, use the commands above with
 the indicated commit interval and `--min-free-gib 192`.
 
