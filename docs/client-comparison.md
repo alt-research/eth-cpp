@@ -1,7 +1,7 @@
 # Execution client performance by workload
 
-**C++ led all 24 stateless replay pairs against Ethrex, eth-rattle and
-Geth on the portable Linux build. Geth finished all 32 persistent imports
+**C++ led 23 of 24 stateless replay pairs against Ethrex, eth-rattle and
+Geth at `81065d5`. Geth finished all 32 persistent imports
 first across the two older builds tested for that workload.** The fastest client
 depends on the work being timed. These runs cover specific revisions and
 inputs. There is no measured winner for sustained mainnet sync.
@@ -19,7 +19,22 @@ covering 3,345,712,583 gas. Every pass matched height, block hash and gas.
 The shared Linux VM assigned the same CPUs to each side in turn. The
 four-CPU runs used four processes per client on independent inputs.
 Peer download, state reconstruction and writes are outside these times.
-The [portable binary](replay-portable-b0a747a.json) at `b0a747a` used
+The [portable build at 81065d5](replay-portable-81065d5.json) used an
+Intel Xeon VM. We checked the witness and reference executable digests
+against the earlier AMD run. The three single-CPU comparisons ran
+concurrently on separate logical CPUs. The four-CPU comparisons ran in
+sequence. Each comparison had one warmup per client and four timed pairs
+with alternating launch order. Other work on this host included a
+database transfer and a separate build. In the four-CPU run eth-rattle
+finished one pair ahead of C++.
+
+| Client | 1 CPU, C++ / reference Mgas/s | Paired speed | 4 CPUs, C++ / reference Mgas/s | Paired speed | C++ wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethrex | 183.66 / 145.19 | 1.247× | 645.18 / 559.45 | 1.164× | 8/8 |
+| eth-rattle | 184.52 / 135.35 | 1.363× | 711.13 / 542.26 | 1.304× | 7/8 |
+| Geth | 179.49 / 70.14 | 2.572× | 718.83 / 237.20 | 3.030× | 8/8 |
+
+The [earlier AMD portable run](replay-portable-b0a747a.json) at `b0a747a` used
 `NATIVE=OFF`. The [setup and times](performance.md#portable-replay-at-b0a747a)
 include both the ratio of median rates and the median paired ratio.
 
