@@ -52,6 +52,14 @@ def check(refs, work):
     if chain.read_bytes() != complete:
         raise ValueError("Nimbus ERE and Nethermind Era1 disagree")
 
+    head = "0xa6860fefa339c963e1bb622526cc8dd4344eedd2a9b969e74de5cccc445fbed4"
+    run("--end", "1", "--archive-head", f"8191:{head}", ere)
+    single = chain.read_bytes()
+    assert single and complete.startswith(single)
+    run("--end", "1", "--archive-head", f"8190:{head}", ere, failure="trusted checkpoint")
+    run("--end", "1", "--archive-head", f"8191:{head[:-1]}5", ere, failure="trusted checkpoint")
+    assert chain.read_bytes() == single
+
     run("--start", "8191", "--end", "8192", *archives[:2])
     pair = chain.read_bytes()
     if hashlib.sha256(pair).hexdigest() != (

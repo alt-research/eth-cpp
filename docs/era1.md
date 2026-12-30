@@ -50,7 +50,8 @@ the names and SHA-256 digests from the
 Pass `--offline DIR` to use existing files with the same checks. The
 converter validates the whole archive even when the requested range
 starts or ends partway through it. The last supported target for automated
-downloads is the terminal PoW block, 15,537,393. See below for ERE import.
+downloads is the terminal PoW block, 15,537,393. A [local ERE
+manifest](#continue-through-the-merge) can extend the same job beyond it.
 
 Run the same command again to continue. The importer takes an exclusive
 lock. Close the archive server before using it. The tool reads the durable
@@ -153,6 +154,44 @@ archive, including the SHA-256 of the concatenated raw blocks in height
 order. The final 17,280 Linux blocks have only been checked on Linux.
 The [results file](conformance.json) records the reopened heads and
 range digests in `mainnetReopenedArchives`.
+
+## Continue through the Merge
+
+Use `--ere-manifest FILE` to switch to locally stored ERE files starting
+at the first epoch listed. Keep the files beside the manifest. Each line
+contains the last block number in decimal, its independently trusted full
+block hash, the file's SHA-256 digest and the filename. Use lowercase hex.
+For example, the pinned Nimbus sample at epoch zero has this entry.
+
+```text
+8191 0xa6860fefa339c963e1bb622526cc8dd4344eedd2a9b969e74de5cccc445fbed4 0cb10df02385fbe3a54e8be1a7d983f7d5e3823a5888460a3f991f71a7962b2a mainnet-00000-a6860fef.ere
+```
+
+For the transition from the Geth Era1 series, start the manifest at
+epoch 01896, which contains both PoW and PoS blocks. Supply consecutive
+8,192-block epochs through the requested height. Only the final file may
+end early. Names may include Geth's `-noproofs` suffix. The following
+example needs the transition ERE and its checkpoint.
+
+```sh
+python3 tools/history_sync.py build/eth-cpp --data .cache/history/db \
+    --through 15537394 --ere-manifest /path/to/mainnet/checkpoints.txt --jobs 6
+```
+
+Earlier epochs use the pinned Era1 series. A job resuming halfway through
+an ERE still checks the entire file. Each ERE is imported separately even
+with `--batch-eras`. The converter checks the file digest, receipt data,
+header ancestry and final height and hash before passing any RLP to the
+importer. This also checks the omitted suffix if the target falls inside
+the file. The importer requires the first new block to extend the stored
+tip and verifies the state transitions. A manifest gap after the terminal
+block stops the job before import.
+
+The operator supplies the trusted checkpoints. A digest and a hash
+derived solely from the downloaded file cannot establish finality.
+Already committed history is not replayed when the target is reached.
+The automated path requires receipts. The standalone converter below
+also accepts `--archive-head NUMBER:0xHASH` for its final input file.
 
 ## Use other archives
 

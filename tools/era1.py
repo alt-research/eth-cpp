@@ -64,6 +64,8 @@ def export(args, binary, *, stderr=None, timeout=None):
         if args.chain:
             with outputs[args.chain.resolve()].open("wb") as out:
                 command = [binary, "-start", str(args.start), "-end", str(args.end)]
+                if args.archive_head is not None:
+                    command.extend(["-archive-head", args.archive_head])
                 if args.allow_no_receipts:
                     command.append("-allow-no-receipts")
                 subprocess.run([*command, *archives], stdout=out, stderr=stderr, check=True, timeout=timeout)
@@ -79,6 +81,7 @@ def parse_args(argv=None):
     parser.add_argument("--chain", type=Path, help="write RLP blocks, excluding genesis")
     parser.add_argument("--start", type=int, default=0, help="first child to export, inclusive")
     parser.add_argument("--end", type=int, default=0, help="last child to export, inclusive")
+    parser.add_argument("--archive-head", help="trusted NUMBER:0xHASH of the last input block, even with --end")
     parser.add_argument("--allow-no-receipts", action="store_true",
                         help="permit ERE profiles omitting receipts, still checked during C++ execution")
     parser.add_argument("eras", nargs="*", type=Path,
@@ -86,7 +89,9 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if not (args.genesis or args.chain):
         parser.error("specify --genesis or --chain")
-    if not args.chain and (args.eras or args.start or args.end or args.allow_no_receipts):
+    if args.archive_head == "":
+        parser.error("empty --archive-head")
+    if not args.chain and (args.eras or args.start or args.end or args.allow_no_receipts or args.archive_head):
         parser.error("archives and ranges need --chain")
     if min(args.start, args.end) < 0 or (args.end and args.end < args.start):
         parser.error("invalid block range")

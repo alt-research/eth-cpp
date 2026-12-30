@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -54,6 +55,13 @@ func TestTransitionERE(t *testing.T) {
 		}
 		if err := s.appendFile(path); err != nil {
 			t.Fatal(err)
+		}
+		if err := s.checkHead(fmt.Sprintf("%d:%s", firstPoSBlock+i, parent)); err != nil {
+			t.Fatal(err)
+		}
+		if s.checkHead(fmt.Sprintf("%d:%s", firstPoSBlock+i, common.Hash{})) == nil ||
+			s.checkHead(fmt.Sprintf("%d:%s", firstPoSBlock+i+1, parent)) == nil {
+			t.Fatal("accepted incorrect ERE checkpoint")
 		}
 	}
 	if s.exported != 3 || !bytes.Equal(got.Bytes(), want.Bytes()) {

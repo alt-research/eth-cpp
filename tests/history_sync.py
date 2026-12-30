@@ -1,4 +1,5 @@
-"""Resume a mainnet import using pinned Nethermind samples, without HTTP."""
+"""Resume a mainnet import using pinned Nethermind and Nimbus samples, without HTTP."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -6,6 +7,7 @@ import sys
 import tempfile
 
 SAMPLES = Path(".cache/refs/nethermind/src/Nethermind/Nethermind.Era1.Test/testdata/mainnet")
+ERE = Path(".cache/refs/nimbus-eth1/tests/replay/mainnet-00000-a6860fef.ere")
 
 
 def check(client, tmp):
@@ -42,10 +44,42 @@ def check(client, tmp):
     again, = sync(130, source=tmp)
     for key in ("number", "hash", "totalDifficulty", "stateRoot"):
         assert again[key] == tip[key]
+    # The entire Nimbus ERE must match the trusted checkpoint, even when
+    # importing only the first few blocks or resuming a partial Era1 import.
+    listing = tmp / "checkpoints.txt"
+    flags = ["--ere-manifest", str(listing)]
+    (tmp / ERE.name).symlink_to(ERE.resolve(strict=True))
+    digest = hashlib.sha256(ERE.read_bytes()).hexdigest()
+    head = "0xa6860fefa339c963e1bb622526cc8dd4344eedd2a9b969e74de5cccc445fbed4"
+    row = f"8191 {head} {digest} {ERE.name}\n"
+    for invalid, error in [
+        ("", "does not cover"),
+        (row + row, "nonconsecutive"),
+        (row.replace(ERE.name, "../" + ERE.name), "invalid ERE checkpoint"),
+        (row.replace("00000-", "00001-"), "invalid ERE checkpoint"),
+        (row.replace(digest, "0" * 64), "SHA-256 mismatch"),
+        (row.replace(head, head[:-1] + "5"), "trusted checkpoint"),
+        (row.replace("8191", "8190", 1), "trusted checkpoint"),
+    ]:
+        listing.write_text(invalid)
+        sync(131, *flags, source=tmp, error=error)
+    listing.write_text(row)
+    sync(8192, *flags, error="does not cover")
+    resumed, extended = sync(133, *flags, "--batch-eras", "4", source=tmp)
+    assert resumed["hash"] == tip["hash"] and resumed["number"] == 130
+    assert extended["first"] == 131 and extended["number"] == 133 and extended["imported"] == 3
+    db = tmp / "ere-db"
+    (fresh,) = sync(130, *flags, source=tmp)
+    for key in ("number", "hash", "totalDifficulty", "stateRoot"):
+        assert fresh[key] == tip[key]
+    db = tmp / "gap"
+    listing.write_text(f"15548415 {head} {digest} mainnet-01897-{head[2:10]}-noproofs.ere\n")
+    sync(15_537_394, *flags, error="gap between available")
+    assert not (db / "chain.sqlite").exists()
     assert not any(db.rglob("*.rlp"))
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         check(sys.argv[1], Path(directory))
-    print("Pinned Era1 checksums, disk guard, resume and completed-target checks passed")
+    print("Era1 and ERE digests, checkpoints, disk guard, resume and completed-target checks passed")

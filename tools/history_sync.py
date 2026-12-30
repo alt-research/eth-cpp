@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resume mainnet PoW execution from Era1 files pinned by go-ethereum."""
+"""Resume mainnet execution from Geth-pinned Era1 files and trusted ERE checkpoints."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from typing import NamedTuple
 
 import era1
 
@@ -18,6 +19,39 @@ SOURCE = "https://data.ethpandaops.io/era1/mainnet/"
 SPAN = 8192
 TERMINAL = 15_537_393
 GIB = 1024**3
+
+
+class Checkpoint(NamedTuple):
+    last: int
+    block_hash: str
+    digest: str
+    name: str
+
+
+def ere_manifest(path, through):
+    """Local, operator-trusted ERE tail. Each file ends at its own checkpoint."""
+    if path is None:
+        return {}
+    entries = {}
+    previous = None
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        if len(fields) != 4 or not re.fullmatch(r"[1-9][0-9]{0,8}", fields[0]):
+            raise ValueError("expected LAST HASH SHA256 NAME in ERE manifest")
+        entry = Checkpoint(int(fields[0]), *fields[1:])
+        epoch = entry.last // SPAN
+        if not (re.fullmatch(r"0x[0-9a-f]{64}", entry.block_hash)
+                and re.fullmatch(r"[0-9a-f]{64}", entry.digest)
+                and re.fullmatch(rf"mainnet-{epoch:05d}-{entry.block_hash[2:10]}(?:-noproofs)?\.ere",
+                                 entry.name)):
+            raise ValueError("invalid ERE checkpoint or filename")
+        if previous is not None and previous + 1 != epoch * SPAN:
+            raise ValueError("nonconsecutive ERE manifest")
+        entries[epoch] = entry
+        previous = entry.last
+    if previous is None or previous < through:
+        raise ValueError("ERE manifest does not cover --through")
+    return entries
 
 
 def manifest(geth):
@@ -53,6 +87,8 @@ def sync(args):
     # Path("./client") loses its leading ./, which would make subprocess
     # search PATH instead of executing the supplied local binary.
     client = args.client.resolve(strict=True)
+    checkpoints = ere_manifest(args.ere_manifest, args.through)
+    cutover = min(checkpoints) * SPAN if checkpoints else TERMINAL + 1
     interval = [] if args.commit_interval is None else ["--commit-interval", str(args.commit_interval)]
     deadline = time.monotonic() + args.max_seconds if args.max_seconds else None
 
@@ -86,21 +122,37 @@ def sync(args):
         if (args.data / "chain.sqlite").exists():
             status = run("--status")
             head = status["number"]
+            entry = checkpoints.get(head // SPAN)
+            if entry and head == entry.last and status["hash"] != entry.block_hash:
+                raise ValueError("stored head differs from trusted ERE checkpoint")
             print(json.dumps(dict(status, resumed=True)), flush=True)
+        if head < args.through and min(args.through, cutover - 1) > max(head, TERMINAL):
+            raise ValueError("gap between available mainnet history and ERE manifest")
         while head < args.through:
             first = (head + 1) // SPAN
-            end = min(args.through, (first + args.batch_eras) * SPAN - 1)
-            files = entries[first:end // SPAN + 1]
+            anchor = []
+            source = args.offline
+            if head + 1 >= cutover:
+                # Keep each ERE's checkpoint independent, even for a partial
+                # import. The helper validates the whole file before publication.
+                entry = checkpoints[first]
+                end = min(args.through, entry.last)
+                files = [(entry.digest, entry.name)]
+                source = args.ere_manifest.parent
+                anchor = ["--archive-head", f"{entry.last}:{entry.block_hash}"]
+            else:
+                end = min(args.through, cutover - 1, (first + args.batch_eras) * SPAN - 1)
+                files = entries[first:end // SPAN + 1]
             space()
             start_time = time.monotonic()
             with tempfile.TemporaryDirectory(dir=work) as batch:
                 batch = Path(batch)
                 with ThreadPoolExecutor(min(4, len(files))) as pool:
-                    paths = list(pool.map(lambda e: verified_file(e, batch, args.offline, remaining), files))
+                    paths = list(pool.map(lambda e: verified_file(e, batch, source, remaining), files))
                 space()
                 chain = batch / "chain.rlp"
                 export = era1.parse_args(["--chain", str(chain), "--start", str(head + 1), "--end",
-                                          str(end), *map(str, paths)])
+                                          str(end), *anchor, *map(str, paths)])
                 era1.export(export, helper, timeout=remaining())
                 space()
                 result = run("--chain", chain, "--jobs", str(args.jobs), *interval)
@@ -122,14 +174,15 @@ def parse_args():
     p.add_argument("--refs", type=Path, default=era1.ROOT / ".cache/refs")
     p.add_argument("--through", type=int, required=True, help="last block to verify, inclusive")
     p.add_argument("--offline", type=Path, help="read existing .era1 files from this directory only")
+    p.add_argument("--ere-manifest", type=Path, help="trusted LAST HASH SHA256 NAME list beside local ERE files")
     p.add_argument("--batch-eras", type=int, default=1, help="combine up to 16 eras per import")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--commit-interval", type=int, help="maximum new blocks per durable commit (1..512)")
     p.add_argument("--min-free-gib", type=int, default=20, help="free-space check before each stage")
     p.add_argument("--max-seconds", type=int, default=0, help="limit child processes, 0 for unlimited")
     args = p.parse_args()
-    if not 1 <= args.through <= TERMINAL:
-        p.error(f"--through must be in 1..{TERMINAL}")
+    if args.through < 1 or (args.through > TERMINAL and not args.ere_manifest):
+        p.error(f"--through must be positive and needs --ere-manifest above {TERMINAL}")
     if not 1 <= args.batch_eras <= 16 or not 1 <= args.jobs <= 64:
         p.error("use 1..16 eras and 1..64 jobs")
     if args.commit_interval is not None and not 1 <= args.commit_interval <= 512:

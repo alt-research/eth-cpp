@@ -208,11 +208,21 @@ func (s *stream) appendFile(file string) error {
 	return nil
 }
 
+// An export can stop in the middle of an archive. Check the head of the
+// entire validated input, including any suffix omitted from the RLP output.
+func (s *stream) checkHead(expected string) error {
+	if expected != "" && (!s.seen || expected != fmt.Sprintf("%d:%s", s.next-1, s.parent)) {
+		return errors.New("archive head differs from trusted checkpoint")
+	}
+	return nil
+}
+
 func run() error {
 	var s stream
 	flag.Uint64Var(&s.start, "start", 0, "first exported child")
 	flag.Uint64Var(&s.end, "end", 0, "last exported child")
 	flag.BoolVar(&s.allowNoReceipts, "allow-no-receipts", false, "accept ERE files without receipts")
+	head := flag.String("archive-head", "", "expected last input block number:hash")
 	genesis := flag.Bool("genesis", false, "emit pinned genesis on stdout")
 	flag.Parse()
 	if *genesis {
@@ -227,6 +237,9 @@ func run() error {
 	}
 	if s.exported == 0 || (s.end != 0 && s.next <= s.end) {
 		return errors.New("requested range absent or incomplete")
+	}
+	if err := s.checkHead(*head); err != nil {
+		return err
 	}
 	if err := out.Flush(); err != nil {
 		return err
