@@ -271,6 +271,9 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             (method.starts_with("engine_newPayload") ||
              method.starts_with("engine_executeStatelessPayload")))
             throw RpcError(-32602, "Duplicate payload member");
+        if (repeated != RpcInput::Duplicate::None &&
+            method == "engine_exchangeTransitionConfigurationV1")
+            throw RpcError(-32602, "Duplicate transition configuration member");
         if (repeated == RpcInput::Duplicate::Request && method.starts_with("engine_forkchoiceUpdated"))
             throw RpcError(-32602, "Duplicate forkchoice member");
         static const Json empty = Json::array();

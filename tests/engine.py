@@ -238,6 +238,42 @@ def check_request_contracts(folder):
             assert rpc("eth_getStorageAt", account, "0x0", "latest") == "0x" + word(int(account, 16)).hex()
 
 
+def check_transition_configuration(directory):
+    method = "engine_exchangeTransitionConfigurationV1"
+    own = dict(terminalTotalDifficulty="0x0", terminalBlockNumber="0x0", terminalBlockHash=ZERO)
+    undecided = hex(2**256 - 2**10)
+    with start(directory, keep_alive=True) as rpc:
+        assert method in rpc("engine_exchangeCapabilities", [])
+        assert rpc(method, own) == own
+        # Read the local settings even if the CL's differ. A block number
+        # alone never selects a terminal block. Ignore future fields.
+        remote = dict(terminalTotalDifficulty="0xC70D808a128D7380000",
+                      terminalBlockNumber="0xFFFFFFFFFFFFFFFF",
+                      terminalBlockHash="0x" + "aB" * 32, extraField=True)
+        assert rpc(method, remote) == own
+        assert rpc(method, dict(own, terminalTotalDifficulty="0x" + "f" * 64)) == own
+        assert rpc(method, dict(own, terminalBlockNumber="0x1")) == own
+        for args in [(), (None,), (list(own.values()),), (own, own)]:
+            rpc(method, *args, error=-32602)
+        for field, invalid in (("terminalTotalDifficulty", "0x1" + "0" * 64),
+                               ("terminalBlockNumber", "0x10000000000000000"),
+                               ("terminalBlockHash", ZERO[:-2])):
+            rpc(method, {k: v for k, v in own.items() if k != field}, error=-32602)
+            for value in (None, 0, "0x", "0x00", "0X0", "0xg", invalid):
+                rpc(method, dict(own, **{field: value}), error=-32602)
+        body = json.dumps(dict(jsonrpc="2.0", method=method, params=[own], id=1))
+        bad = body.replace('"terminalBlockHash":', r'"terminalBlock\u0048ash":null,"terminalBlockHash":')
+        replies = rpc.post("[" + bad + "," + body + "]")
+        assert replies[0]["error"]["code"] == -32602 and replies[1]["result"] == own
+
+    # Omission differs from an explicit zero, including on a post-Merge chain.
+    genesis = extended_genesis()
+    del genesis["config"]["terminalTotalDifficulty"]
+    (directory / "unset").mkdir()
+    with start(directory / "unset", genesis=genesis) as rpc:
+        assert rpc(method, own) == dict(own, terminalTotalDifficulty=undecided)
+
+
 def check_terminal_genesis(directory):
     # The genesis itself reaches terminal total difficulty. Its encoded PoW
     # difficulty must survive a restart, while block 1 must be a PoS block.
@@ -250,6 +286,8 @@ def check_terminal_genesis(directory):
     with start(directory, genesis=spec) as rpc:
         parent = rpc("eth_getBlockByNumber", "earliest", False)
         assert parent["difficulty"] == "0x20000"
+        settings = dict(terminalTotalDifficulty="0x20000", terminalBlockHash=ZERO, terminalBlockNumber="0x0")
+        assert rpc("engine_exchangeTransitionConfigurationV1", settings) == settings
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO)
         method = "engine_forkchoiceUpdatedV1"
         job = rpc(method, fc(parent["hash"]), attrs)
@@ -260,6 +298,7 @@ def check_terminal_genesis(directory):
         assert rpc("eth_getBlockByNumber", "earliest", False)["hash"] == parent["hash"]
         tip = rpc("eth_getBlockByNumber", "latest", False)
         assert tip["hash"] == child["blockHash"] and tip["difficulty"] == "0x0"
+        assert rpc("engine_exchangeTransitionConfigurationV1", settings) == settings
 
     # A genesis below TTD would require further PoW blocks.
     cfg["terminalTotalDifficulty"] += 1
@@ -1638,6 +1677,8 @@ if __name__ == "__main__":
         check_receipt_fork(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_request_contracts(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_transition_configuration(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_terminal_genesis(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

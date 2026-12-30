@@ -1189,6 +1189,27 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
                                  {"version", ETHCPP_VERSION},
                                  {"commit", std::string{client_commit}}}});
     }
+    if (method == "engine_exchangeTransitionConfigurationV1") {
+        require(params.size() == 1 && params[0].is_object(), "expected transition configuration");
+        const auto &remote = params[0];
+        const auto &ttd = remote.at("terminalTotalDifficulty");
+        const auto &hex = str(ttd);
+        require(hex.starts_with("0x") && hex.size() >= 3 && hex.size() <= 66 &&
+                    (hex.size() == 3 || hex[2] != '0') &&
+                    hex.find_first_not_of("0123456789abcdefABCDEF", 2) == std::string::npos,
+                "invalid terminal total difficulty");
+        const PayloadReader read{true};
+        const auto hash = read.field<Hash>(remote.at("terminalBlockHash"));
+        read.number(remote.at("terminalBlockNumber"));
+        // Paris steps 1, 2 and 7. Report our own settings, using 2^256 - 2^10
+        // for an undecided threshold. We have no terminal block hash override.
+        const auto local = db.terminal_total_difficulty().value_or(uint256{0} - 1024);
+        if (quantity(ttd) != local || hash != Hash{})
+            std::cerr << "Engine transition configuration mismatch with consensus client\n";
+        return {{"terminalTotalDifficulty", qty(local)},
+                {"terminalBlockHash", hex_data(Hash{})},
+                {"terminalBlockNumber", "0x0"}};
+    }
     if (method == "engine_exchangeCapabilities") {
         require(params.size() == 1 && params[0].is_array() &&
                     std::all_of(params[0].begin(), params[0].end(),
@@ -1197,6 +1218,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         auto methods = Json::array();
         for (auto [name, n] :
              std::initializer_list<std::pair<std::string, int>>{{"getClientVersion", 1},
+                                                                {"exchangeTransitionConfiguration", 1},
                                                                 {"newPayload", 6},
                                                                 {"getInclusionList", 1},
                                                                 {"forkchoiceUpdated", 5},

@@ -20,6 +20,16 @@ a lower version.
 
 The authenticated listener checks forkchoice hashes, payload attributes and payload body requests against the Engine [DATA and QUANTITY formats](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md). For example, a 32-byte hash needs its `0x` prefix, and the quantity zero is `"0x0"`.
 
+For older consensus clients the Engine listener advertises
+[`engine_exchangeTransitionConfigurationV1`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_exchangetransitionconfigurationv1).
+It validates the three fields and returns the local terminal total
+difficulty or `2^256 - 2^10` when the setting is absent. This client has no
+terminal block override, so the returned hash and number are zero.
+Like [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/exchange_transition_config.rs#L152-L175),
+it warns on a difficulty or hash mismatch and ignores a difference in
+the number alone. [Cancun deprecated this exchange](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#L212-L220).
+The node never requires polling.
+
 For `engine_forkchoiceUpdatedV1` through `V5`, the
 [second parameter](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/openrpc/methods/forkchoice.yaml)
 can be absent, `null` or an object. Other types, malformed forkchoice hashes
