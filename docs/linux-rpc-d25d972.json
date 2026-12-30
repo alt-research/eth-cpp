@@ -1,0 +1,68 @@
+{
+  "source": "d25d97288e90fddfaca31be2c32673a69f312c05",
+  "platform": "Linux x86-64",
+  "fixtureHead": "0x52bccfc9c4d4874b1898c0fbd0ae3b598a0edc7b94d9b796857dbbe1093c32e0",
+  "pins": {
+    "ethereum/execution-apis": "074c220c6a19b89f5c75642c23a44e036c35a60c",
+    "ethereum/go-ethereum": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+    "status-im/nimbus-eth1": "3aff763823ae669b5f832daabe73abe4c985f773"
+  },
+  "rpcFilesSHA256": {
+    "api.tar": "73b202d3043febc2ed0b3eafde86d21b2d8719767c272b1288ada5bc294d2498",
+    "check": "24abc31d599f254f7b73f6461383df96e6b54083973968025578c2bc8c2b1e25",
+    "specgen": "e1c3f60f6a10645cba48a15abe2f8707a3243e7f72c59dbc25ca185451bbabc6",
+    "refs-openrpc.json": "eea1c4ace5dfdaaa7112a7ee6af825b80be0db17c7813d96db8f721df2cb577f",
+    "eth-rlpx": "b582b25f069c204d977e84b566234a59724141f3fb54f2f26308c2409e801ce8"
+  },
+  "backends": {
+    "native": {
+      "clientSHA256": "194f6f136984de40696f99b7dd1cda5935246d458c7f0e3858b60d2aedc94900",
+      "ctestsPassed": 24,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "witnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "getPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "logSHA256": {
+        "executionApis": "d501a82919d3ba50bd8a5c580e52aea631ddff7d735b0acacb7fa1381b7e795e",
+        "nimbus": "0c3b9bee8e98a787dac41c67eafe60979c613f40859a4661d20bd524e73617a0",
+        "geth": "3465290bbea031df02caaaf0d688d24c56ab1bc222cc5769e47c4765e501def5"
+      }
+    },
+    "levm": {
+      "clientSHA256": "b1742a3590b33ad9cc4568df8e963074881e2d886b075d875ee95e495c4764ff",
+      "ctestsPassed": 24,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "witnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "getPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "logSHA256": {
+        "executionApis": "9234d2d0c192d642bae4101955079cfc4948bf21cded4fdcda93efc4f0d96d17",
+        "nimbus": "02fd740cddec82852f289d8490ae7182ae2dddfd5a1ba9fde57a36f45ebea029",
+        "geth": "a74abf686035355f2dab063c9faaeb611e8a44b60af22b03c8b791c33ae0344d"
+      }
+    }
+  },
+  "sortedCaseNamesSHA256": "55c95c2bcd1b8a7d4b3830579114125d7c1c22d04491cbe14ca82efa1782f33a"
+}
