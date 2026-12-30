@@ -51,6 +51,7 @@ struct FrameTrace {
 TransactionReceipt bogota_transition(const StateView &, const Header &, History &, const Transaction &,
                                      Interpreter &, TransactionProperties, bool lift_cap = false);
 bool frame_sphincs(View key, View message, View signature);
+void check_frame_peer_payload(View raw, uint64_t chain);
 struct FrameTransition {
     TransactionReceipt receipt;
     bytes encoded;

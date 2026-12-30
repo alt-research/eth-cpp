@@ -437,6 +437,71 @@ def frame_relay(root, client, version, blob):
     print(f"ETH/{version} frame payload relay and RPC transaction ID passed, blob={blob}")
 
 
+def frame_peer_rejections(root, client):
+    from bogota_tracing import install
+    from frame import rlp, signed
+    from inclusion import attrs, genesis
+
+    raw, txid = signed(0)
+    bad, same = signed(0, bad=True)
+    future, _ = signed(1)
+    assert same == txid
+
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), \
+            node(root / "reject", client, 72, genesis=genesis(), count=6) as (rpc, peers):
+        for sock in peers:
+            send(sock, 0, receive(sock, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x6")
+        peer, early, malformed, static, wrong_chain, missing_blob = peers
+
+        def packet(frames, *, chain=31337, hashes=()):
+            return encode(b"\x06" + rlp([chain, [], 0, data(SENDER), frames, [10**16, 10**9], hashes]))
+
+        def still_connected():
+            # An ordered header request acts as a barrier after peer admission.
+            send(peer, 3, group(integer(7), group(integer(0) * 4)))
+            assert receive(peer, 4) == group(integer(7), group())
+            assert rpc("txpool_status") == dict(pending="0x0", queued="0x0")
+
+        # A peer can cross a fork before our head. Static invalidity and
+        # bad proofs are still distinguishable from a local fork mismatch.
+        send(peer, 2, group(encode(data(raw))))
+        still_connected()
+        send(early, 2, group(encode(data(bad))))
+        await_value(lambda: rpc("net_peerCount"), "0x5")
+        send(malformed, 2, group(encode(data(raw)[:-1])))
+        await_value(lambda: rpc("net_peerCount"), "0x4")
+        send(static, 2, group(packet([])))
+        await_value(lambda: rpc("net_peerCount"), "0x3")
+        verify = [1, 3, b"", [10000, 0], 0, b""]
+        send(wrong_chain, 2, group(packet([verify], chain=1)))
+        await_value(lambda: rpc("net_peerCount"), "0x2")
+        send(missing_blob, 2, group(packet([verify], hashes=[b"\x01" + bytes(31)])))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        head = install(rpc, parent, attrs(1, []))["hash"]
+        # An oversized verification prefix is a public pool restriction.
+        send(peer, 2, group(packet([[1, 3, b"", [100001, 0], 0, b""]])))
+        still_connected()
+        # A requested future nonce and a broadcast of an already mined
+        # transaction are both valid payloads rejected by the local pool.
+        key = data(rpc("web3_sha3", future))
+        send(peer, 8, group(b"\x06", group(integer(len(data(future)))), group(encode(key)),
+                            encode(bytes(16))))
+        token, _, requested = take(take(receive(peer, 9))[1])
+        assert requested == group(encode(key))
+        send(peer, 10, group(token, group(encode(data(future)))))
+        still_connected()
+        assert rpc("eth_sendRawTransaction", raw) == txid
+        assert install(rpc, head, attrs(2, []))["transactions"] == [txid]
+        send(peer, 2, group(encode(data(raw))))
+        still_connected()
+        send(peer, 2, group(encode(data(bad))))
+        await_value(lambda: rpc("net_peerCount"), "0x0")
+    print("ETH/72 frame fork and nonce rejection, static validity and proof checks passed")
+
+
 def check(root, client, version):
     spec = peer_genesis(version)
     with node(root / "a", client, version, wallet=True, genesis=spec, keep_alive=True) as (a, first), \
@@ -557,6 +622,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
         fork_handshake(Path(d), sys.argv[1])
         fork_gas(Path(d), sys.argv[1])
+        frame_peer_rejections(Path(d), sys.argv[1])
     for version, blob in ((71, False), (72, True)):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             frame_relay(Path(d), sys.argv[1], version, blob)

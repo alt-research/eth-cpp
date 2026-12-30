@@ -214,6 +214,19 @@ void check_secp(const Frame &f) {
     require(std::equal(key.bytes, key.bytes + 32, f.data.begin() + 2), "wrong secp256k1 key");
 }
 
+bool check_protocol_proof(const Frame &f) {
+    if (f.target == secp)
+        check_secp(f);
+    else if (f.target == sphincs)
+        require(f.gas >= 23600 && f.data[0] == 40 && f.data[1] == 40 &&
+                    frame_sphincs(View{f.data}.substr(2, 40), View{f.data}.substr(42, 40),
+                                  View{f.data}.substr(f.claim)),
+                "invalid leanSPHINCS proof");
+    else
+        return false;
+    return true;
+}
+
 struct FrameReceipt {
     uint64_t status = 0;
     int64_t gas = 0, state = 0;
@@ -655,14 +668,7 @@ class Execution final : public FrameContext {
     FrameReceipt run(const Frame &f, bool pool) {
         FrameReceipt r{.gas = int64_t(f.gas)};
         if (f.mode == proof_mode) {
-            if (f.target == secp)
-                check_secp(f);
-            else if (f.target == sphincs)
-                require(f.gas >= 23600 && f.data[0] == 40 && f.data[1] == 40 &&
-                            frame_sphincs(View{f.data}.substr(2, 40), View{f.data}.substr(42, 40),
-                                          View{f.data}.substr(f.claim)),
-                        "invalid leanSPHINCS proof");
-            else
+            if (!check_protocol_proof(f))
                 contract_proof(f);
             r.status = 1;
             return r;
@@ -864,6 +870,19 @@ class Execution final : public FrameContext {
     }
 };
 } // namespace
+
+void check_frame_peer_payload(View raw, uint64_t chain) {
+    // Recheck the state-independent rules even when the local head or pool
+    // policy rejected the frame before reaching proof verification.
+    auto tx = decode_frame(raw, nullptr);
+    require(tx.info.chain == chain, "frame chain id");
+    for (const auto &f : tx.frames) {
+        if (f.mode != proof_mode)
+            break;
+        // Contract verifiers depend on state and are excluded by pool policy.
+        check_protocol_proof(f);
+    }
+}
 
 #ifndef ETHCPP_BOGOTA
 FrameInfo frame_info(View raw, const Header *h, bool admission) {

@@ -2,6 +2,7 @@
 #include "cells.hpp"
 #include "node.hpp"
 #include "filters.hpp"
+#include "frame.hpp"
 #include "pool_limits.hpp"
 #include <ckzg.h>
 #include <cstring>
@@ -328,9 +329,6 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
     std::vector<Hash> hashes;
     uint64_t state_nonce;
     if (frame) {
-        require(rules.bogota && !db.chain.legacy_queues, "premature frame transaction");
-        auto history = db.history(head);
-        validate_frame(store, history, head, rules.blob, tx.raw);
         auto fields = single_list(View{tx.raw}.substr(1));
         for (unsigned i = 0; i < 5; ++i)
             take(fields);
@@ -345,9 +343,25 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
         tx.nonce = frame->nonce;
         tx.fee_cap = max_fee / frame->gas;
         tx.frame = std::make_unique<PoolTx::FrameTerms>(max_fee, frame->deadline, payload_hash);
-        const auto sender = read_account(store, head.state_root, frame->sender);
-        state_nonce = sender ? sender->info.nonce : 0;
-        require(sender.value_or(Record{}).info.balance >= max_fee, "insufficient frame fee balance");
+        try {
+            require(rules.bogota && !db.chain.legacy_queues, "premature frame transaction");
+            auto history = db.history(head);
+            validate_frame(store, history, head, rules.blob, tx.raw);
+            const auto sender = read_account(store, head.state_root, frame->sender);
+            state_nonce = sender ? sender->info.nonce : 0;
+            require(sender.value_or(Record{}).info.balance >= max_fee,
+                    "insufficient frame fee balance");
+        } catch (const Invalid &e) {
+            if (!expected)
+                throw;
+            // EIP-8141 peer handling: disconnect only on invalid payloads.
+            // Either execution backend may reject a valid peer's transaction
+            // against our fork, admission policy or sender state.
+            check_frame_peer_payload(tx.raw, db.chain.id);
+            require(hashes.size() <= rules.blob.max, "too many blobs");
+            verify_sidecar(tx, hashes, head.rev);
+            throw RpcError(-32000, e.what());
+        }
     } else {
         auto signed_tx = signed_transaction(tx.raw, head.rev);
         require(!signed_tx.chain_id_protected() || signed_tx.chain_id == db.chain.id, "wrong chain id");
