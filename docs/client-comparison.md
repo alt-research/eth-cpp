@@ -153,6 +153,33 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Linux Snap bytecodes at 743d0e7
+
+The [Linux measurements](peer-bytecodes-743d0e7.json) compare the new
+verified code cache with the previous C++ client at `247f66b`. Repeated
+bytecode replies were **1.084× faster** by paired median, winning 23 of
+28 pairs. The middle half of the ratios was 1.040–1.145×. This comparison
+includes all changes between the builds. Each trial requested the same
+21 positions ten times at an unchanged head. The client checked every
+reply against the pinned Geth output. Writes invalidate this cache, so
+these results describe repeated reads and leave cold sync speed open.
+
+The separate Geth comparison used the same 600-block chain, two
+opposite starting orders, 14 pairs per order and 39 reply digests.
+Both providers had two workers and shared CPUs 8–15. Rates are items
+per second except for mixed throughput, which is in MiB/s.
+
+| Service | C++ | Geth | Paired speed | C++ wins |
+| --- | ---: | ---: | ---: | ---: |
+| ETH headers | 109,586 | 110,194 | 1.003× | 16/28 |
+| ETH bodies | 105,806 | 143,449 | 0.743× | 0/28 |
+| Snap block access lists | 65,060 | 63,479 | 0.997× | 13/28 |
+| Snap bytecodes | 53,563 | 60,538 | 0.874× | 5/28 |
+| Snap storage slots | 548,942 | 263,327 | 2.083× | 28/28 |
+| Snap accounts | 35,987 | 16,353 | 2.215× | 28/28 |
+| ETH receipts | 11,670 | 7,200 | 1.652× | 28/28 |
+| Mixed throughput | 141.71 | 95.57 | 1.470× | 28/28 |
+
 ### Linux body serving at 27fb73f
 
 The newer build appended verified bodies directly to the output buffer.

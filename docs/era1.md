@@ -360,6 +360,13 @@ accounts, 1,814,495 slots and 119,855 code references. The overlay grew
 to 10,180,239,360 bytes. The report links to its predecessor by SHA-256
 and includes the cumulative 11,360,239 transactions and 201,664 ommers.
 
+The [epoch 298 audit](mainnet-overlay-2449407.json) extended the replay
+through **2,449,407**, adding 47,032 transactions and 816 ommers in
+8,192 blocks. All 9,008 seals and the fresh RLP export matched.
+The reopened state contained 17,050,691 accounts, 1,814,582 storage
+slots and 119,861 code references. The 12,888,952,832-byte overlay
+still depends on the portable checkpoint at 2,429,823.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both

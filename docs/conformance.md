@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [247f66b](linux-247f66b.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [743d0e7](linux-743d0e7.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -17,6 +17,14 @@ On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed
 | Sync | 18 | 27 |
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
+
+At [743d0e7](linux-743d0e7.json), each build passed all 24 CTest targets
+including fork activations at the maximum unsigned timestamp,
+EIP-7702 opcode refunds and bytecode availability after pruning.
+The LEVM worker stopped before CTest at a storage guard and resumed with
+the same binary. Both passed the strict Engine, execution-apis, Nimbus,
+archive, Geth and retained ten-block checks below. The Besu totals
+were unchanged.
 
 After the EIP-7702 witness fix, [both builds at 247f66b](linux-247f66b.json)
 passed 24/24 CTest targets, 432,746 overlapping strict Engine RPC reruns,
