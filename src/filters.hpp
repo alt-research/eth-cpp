@@ -43,6 +43,16 @@ struct RpcFilter {
 struct FilterSet {
     // Subscription iteration follows registration order on each connection.
     std::map<uint64_t, RpcFilter> filters;
+    // Historical trace streams need no event journal. Retain just the ID
+    // after the last block so the client can still unsubscribe.
+    struct TraceChain {
+        int64_t next, end;
+        Hash anchor;
+        Json options;
+    };
+    std::map<uint64_t, TraceChain> traces;
+    std::unordered_set<uint64_t> completed;
+    uint64_t last_trace = 0;
     uint64_t counter = 0;
     std::shared_ptr<EventLog> source;
     std::chrono::steady_clock::time_point next_expiry{};

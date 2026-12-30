@@ -746,7 +746,7 @@ def amsterdam(directory):
 
 
 @contextmanager
-def websocket(address, expected=101, authority=None, extra=""):
+def websocket(address, expected=101, authority=None, extra="", close_reason=None):
     authority = authority or "127.0.0.1:" + str(address[1])
     with socket.create_connection(address, timeout=3) as connection:
         key = base64.b64encode(os.urandom(16)).decode()
@@ -762,11 +762,13 @@ def websocket(address, expected=101, authority=None, extra=""):
 
             def call(method=None, *params):
                 if method is not None:
-                    data = json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)).encode()
-                    assert len(data) < 126
+                    body = method if isinstance(method, list) else dict(
+                        jsonrpc="2.0", id=1, method=method, params=params)
+                    data = json.dumps(body).encode()
+                    size = bytes([128 + len(data)]) if len(data) < 126 else b"\xfe" + len(data).to_bytes(2, "big")
                     mask = os.urandom(4)
                     framed = bytes(byte ^ mask[i % 4] for i, byte in enumerate(data))
-                    connection.sendall(bytes([0x81, 128 + len(data)]) + mask + framed)
+                    connection.sendall(b"\x81" + size + mask + framed)
                 first, size = reader.read(2)
                 assert first == 0x81 and size <= 126
                 if size == 126:
@@ -774,7 +776,12 @@ def websocket(address, expected=101, authority=None, extra=""):
                 return json.loads(reader.read(size))
 
             yield call
-            if expected == 101:
+            if close_reason is not None:
+                first, size = reader.read(2)
+                assert first == 0x88 and size <= 125
+                assert reader.read(size) == (1011).to_bytes(2, "big") + close_reason.encode()
+                connection.sendall(bytes([0x88, 0x82, 1, 2, 3, 4, 2, 241]))
+            elif expected == 101:
                 # Close with code 1000 and a four-byte mask.
                 connection.sendall(bytes([0x88, 0x82, 1, 2, 3, 4, 2, 234]))
                 assert reader.read(4) == bytes([0x88, 2, 3, 232])
@@ -795,6 +802,8 @@ def websocket_checks(directory):
                 assert call("eth_chainId")["result"] == "0x7a69"
                 clients.append(call)
             assert clients[0]("eth_subscribe", "unknown")["error"]["code"] == -32602
+            assert clients[0]("debug_subscribe", "traceChain", "0x0", "latest")["error"]["code"] == -32601
+            assert clients[0]("debug_unsubscribe", "0x1")["error"]["code"] == -32601
             assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
             for method in ("txpool_besuStatistics", "txpool_besuTransactions",
@@ -823,6 +832,136 @@ def websocket_checks(directory):
                 assert call()["params"] == {"subscription": sub, "result": expected}
             for sub in ids:
                 assert call("eth_unsubscribe", sub)["result"]
+
+
+def trace_chain(directory):
+    from unittest.mock import patch
+    from bogota_tracing import install
+    from frame import signed
+    from inclusion import attrs
+
+    def listen():
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            address = reservation.getsockname()
+        return address, ("--rpc-port", str(address[1]), "--rpc-trace")
+
+    def event(sub, n, rows):
+        item = dict(block=hex(n), hash=ids[n], traces=rows)
+        return dict(jsonrpc="2.0", method="debug_subscription", params=dict(subscription=sub, result=item))
+
+    subscribe = "debug_subscribe", "traceChain"
+    address, extra = listen()
+    directory.mkdir()
+    with start(directory, genesis=extended_genesis(), extra=(*extra, "--retain-states", "2")) as rpc:
+        ids = [rpc("eth_getBlockByNumber", "latest", False)["hash"]]
+        hashes = []
+        for n, raw in enumerate((RAW, None, LOG_CALLS[1][1], None), 1):
+            if raw:
+                hashes.append(rpc("eth_sendRawTransaction", raw))
+            ids.append(submit(rpc, proposal(rpc, ids[-1], n)))
+            set_head(rpc, ids[-1])
+        before = rpc("eth_getBlockByNumber", "latest", False)
+        rpc(*subscribe, "0x0", "latest", error=-32601)
+        config = dict(tracer="callTracer", tracerConfig={"withLog": True})
+        with websocket(address) as call, websocket(address) as other:
+            # Match Geth's TestTraceChain transfer row. Skip empty block
+            # two, but always send block four to signal the end.
+            reply = call(*subscribe, "earliest", "latest")
+            assert "result" in reply, reply
+            sub = reply["result"]
+            tx = dict(gas=21000, failed=False, returnValue="0x", structLogs=[])
+            assert call() == event(sub, 1, [dict(txHash=hashes[0], result=tx)])
+            assert call() == event(sub, 3, rpc("debug_traceBlockByHash", ids[3]))
+            assert call() == event(sub, 4, [])
+            assert other("debug_unsubscribe", sub)["error"]["code"] == -32000
+            assert call("debug_unsubscribe", sub)["result"]
+            assert call("debug_unsubscribe", sub)["error"]["code"] == -32000
+            assert call("debug_subscribe", "newHeads")["error"]["code"] == -32601
+            assert call("eth_subscribe", "traceChain")["error"]["code"] == -32602
+            assert call("debug_traceChain", "0x0", "0x4")["error"]["code"] == -32601
+            for args in [(), ("0x0",), ("0x00", "0x4"), ("0x0", "pending"), (ids[0], "0x2"),
+                         ("0x1", "0x2", []), ("0x1", "0x2", dict(tracer="unknown")),
+                         ("0x1", "0x2", dict(limit=-1)), ("0x1", "0x2", dict(timeout="bad")),
+                         ("0x0", "0x2", dict(tracerConfig={"extra": "x" * 16384}))]:
+                assert call(*subscribe, *args)["error"]["code"] == -32602, args
+            for args in [("0x0", "0x5"), ("0x3", "0x2"), ("latest", "latest")]:
+                assert call(*subscribe, *args)["error"]["code"] == -32000, args
+
+            # A single connection can replay two ranges in order and still
+            # receive ordinary events. IDs remain valid through completion.
+            batch = [dict(jsonrpc="2.0", id=i, method=method, params=params)
+                     for i, (method, *params) in enumerate([
+                         ("eth_subscribe", "newHeads"), (*subscribe, "0x1", "0x3", config),
+                         (*subscribe, "0x0", "0x2", None)])]
+            heads, a, b = [r["result"] for r in call(batch)]
+            assert call() == event(b, 1, [dict(txHash=hashes[0], result=tx)])
+            assert call() == event(a, 3, rpc("debug_traceBlockByHash", ids[3], config))
+            assert call() == event(b, 2, [])
+            assert not call("eth_unsubscribe", a)["result"]
+            assert call("debug_unsubscribe", a)["result"] and call("debug_unsubscribe", b)["result"]
+            assert rpc("eth_getBlockByNumber", "latest", False) == before
+            ids.append(submit(rpc, proposal(rpc, ids[-1], 5)))
+            set_head(rpc, ids[-1], ids[-1])
+            head = call()["params"]
+            assert head["subscription"] == heads and head["result"]["hash"] == ids[-1]
+            assert call("eth_unsubscribe", heads)["result"]
+            assert rpc("admin_prune")["oldestBlock"] == "0x4"
+            assert call(*subscribe, "0x3", "0x5")["error"]["message"] == "parent state unavailable"
+            sub = call(*subscribe, "0x4", "finalized")["result"]
+            assert call() == event(sub, 5, [])
+            # A cancellation within a batch must prevent even the first
+            # notification. IDs are sequential within this connection.
+            next_id = hex(int(sub, 16) + 1)
+            replies = call([dict(jsonrpc="2.0", id=1, method="debug_subscribe",
+                                 params=["traceChain", "0x4", "safe"]),
+                            dict(jsonrpc="2.0", id=2, method="debug_unsubscribe", params=[next_id])])
+            assert [r["result"] for r in replies] == [next_id, True]
+            assert call("eth_blockNumber")["result"] == "0x5"
+
+            # The shared limit includes active eth streams and completed
+            # debug streams. Releasing an ID makes room immediately.
+            reg = [dict(jsonrpc="2.0", id=i, method="eth_subscribe", params=["newHeads"])
+                   for i in range(32)]
+            for i in range(4):
+                group = other(reg)
+                assert len(group) == 32 and all("result" in r for r in group)
+            assert other(*subscribe, "0x4", "0x5")["error"]["code"] == -32005
+            assert other("eth_unsubscribe", group[0]["result"])["result"]
+            done = other(*subscribe, "0x4", "0x5")["result"]
+            assert other() == event(done, 5, [])
+            assert other("eth_subscribe", "newHeads")["error"]["code"] == -32005
+            assert other("debug_unsubscribe", done)["result"]
+            assert other("eth_subscribe", "newHeads")["result"]
+
+    # Once the subscription ID has been sent, a block exceeding the replay
+    # budget closes the stream instead of sending an incomplete trace.
+    address, extra = listen()
+    with patch.dict(os.environ, ETHCPP_TRACE_BYTES="64"), start(
+            directory / "small", extra=extra) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        rpc("eth_sendRawTransaction", RAW)
+        set_head(rpc, submit(rpc, proposal(rpc, parent, 1)))
+        with websocket(address, close_reason="trace exceeds response budget") as call:
+            assert call(*subscribe, "0x0", "0x1")["result"]
+
+    address, extra = listen()
+    bogota = directory / "bogota"
+    bogota.mkdir()
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), start(
+            bogota, genesis=fork_genesis(), extra=extra) as rpc, websocket(address) as call:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        activation = install(rpc, parent, attrs(1, []))["hash"]
+        raw, txid = signed(0)
+        assert rpc("eth_sendRawTransaction", raw) == txid
+        block = install(rpc, activation, attrs(2, [LOG_CALLS[1][1]]))
+        assert txid in block["transactions"]
+        ids = [parent, activation, block["hash"]]
+        rows = rpc("debug_traceBlockByHash", ids[2], config)
+        assert len(rows) == 2 and [r["txHash"] for r in rows] == block["transactions"]
+        sub = call(*subscribe, "0x0", "latest", config)["result"]
+        assert call() == event(sub, 2, rows)
+    print("Geth traceChain WebSocket ranges, replay, pruning and budgets passed")
 
 
 def historical(chain):
@@ -865,6 +1004,7 @@ if __name__ == "__main__":
         amsterdam(Path(folder) / "amsterdam")
         listener_ports(Path(folder) / "listener-ports")
         websocket_checks(Path(folder) / "ws")
+        trace_chain(Path(folder) / "trace-chain")
     print("RPC calls, overrides, EIP-1898, witness, polling, WebSocket and bad block persistence passed")
     if len(sys.argv) > 2:
         historical(Path(sys.argv[2]))

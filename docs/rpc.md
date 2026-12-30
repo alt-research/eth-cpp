@@ -67,6 +67,30 @@ For subscriptions, send a JSON text frame on the application WebSocket.
 
 Additional streams include `newHeads`, `newPendingTransactions`, `transactionReceipts` and `syncing`. Reorgs emit removed logs before replacement logs. Use `eth_unsubscribe` on the same connection. There are four socket slots and 128 subscriptions per socket. Slow readers can be disconnected.
 
+With `--rpc-trace`, the same socket supports
+[Geth's `traceChain`](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L207-L233)
+subscription. For example, this request traces canonical blocks after genesis
+through the head at registration.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"debug_subscribe","params":["traceChain","0x0","latest",{"tracer":"callTracer"}]}
+```
+
+Each `debug_subscription` notification contains the subscription ID and a
+result with `block`, `hash` and the `traces` array from `debug_traceBlockByHash`.
+Empty intermediate blocks are skipped. The last block is always sent, even
+when its array is empty. Pass the ID to `debug_unsubscribe` on the same socket
+to cancel or release a completed stream.
+
+Use canonical block numbers or `earliest`, `latest`, `safe` and `finalized`.
+The start must precede the end and its state must still be available.
+[Trace options](tracing.md) are optional and limited to 16 KiB. Each block
+has its own replay deadline and response budget. Streams take turns one block
+at a time and share the socket's 8 MiB notification limit. If a reorg removes
+the selected end block, pruning overtakes the replay or a block fails to trace,
+the server closes the socket with code 1011. Resume from the last confirmed
+canonical block on a new connection.
+
 For full pending transactions on the WebSocket, send this request.
 
 ```json
@@ -283,6 +307,25 @@ For EIP-1898 state reads, a known side branch can be queried with `{"blockHash":
 * [`engine_forkchoiceUpdatedWithWitnessV1` through `V4`](stateless.md#building-a-payload-with-a-witness) request a proposal whose `getPayload` envelope includes the RLP witness.
 * [`engine_executeStatelessPayloadV1` through `V5`](stateless.md) recompute state and receipt roots from an RLP witness on the authenticated endpoint. The caller checks those roots against the original block. The client leaves its canonical state unchanged.
 * `debug_getBadBlocks` returns recent decodable invalid Engine blocks. The database retains ten entries. Reason files live under `bad/` in the data directory.
+
+## Checking traceChain against Geth
+
+The [offline comparison](../tools/geth_trace_chain.py) needs a clean Geth checkout
+at the revision in `references.lock`, the matching Go toolchain and local Go
+module archives for `eth/tracers`. Use `--geth` and `--modcache` to change the
+source and module cache paths.
+
+```sh
+python3 tools/geth_trace_chain.py build/eth-cpp build-native/eth-cpp
+```
+
+The tool enables `--rpc-trace` and `--testing` on disposable loopback nodes.
+It submits the same 1,276 signed transfers to Geth and each C++ client.
+Geth's WebSocket client reads three ranges and compares every transaction
+hash and default trace result with Geth's in-memory chain. The two chains
+use different header schedules, so each block hash is checked against the
+local commit. The tool also checks cancellation, an empty end block and
+socket closure with a 64-byte trace budget.
 
 ## Loopback discovery and reproduction
 

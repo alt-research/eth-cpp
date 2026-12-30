@@ -1,4 +1,5 @@
 #include "filters.hpp"
+#include "trace.hpp"
 
 namespace eth {
 using namespace std::chrono_literals;
@@ -101,9 +102,52 @@ Json Node::filter_request(const std::string &method, const Json &params, FilterS
     auto &filters = group.filters;
     auto now = std::chrono::steady_clock::now();
     bool subscribe = method == "eth_subscribe";
-    if (subscribe || method.starts_with("eth_new")) {
-        if (filters.size() >= (connection ? 128u : 256u))
+    const bool trace = method == "debug_subscribe";
+    if (subscribe || trace || method.starts_with("eth_new")) {
+        if (filters.size() + group.traces.size() + group.completed.size() >= (connection ? 128u : 256u))
             throw RpcError(-32005, "too many filters");
+        if (trace) {
+            if (str(params.at(0)) != "traceChain")
+                throw RpcError(-32601, "unknown debug subscription");
+            require(params.size() == 3 || params.size() == 4,
+                    "expected start, end and optional trace options");
+            auto endpoint = [&](const Json &tag) {
+                require(tag != "pending", "traceChain requires canonical blocks");
+                if (tag != "earliest" && tag != "latest" && tag != "safe" && tag != "finalized")
+                    require(payload_quantity(tag) <= INT64_MAX, "block number larger than int64");
+                auto hash = resolve_tag(tag);
+                if (!db.has(hash))
+                    throw RpcError(-32000, "block not found");
+                auto header = db.header(hash);
+                if (db.canonical(header.number) != hash)
+                    throw RpcError(-32000, "noncanonical block");
+                return header;
+            };
+            auto start = endpoint(params[1]).number;
+            auto end = endpoint(params[2]);
+            if (start >= end.number)
+                throw RpcError(-32000, "end block (#" + std::to_string(end.number) +
+                                           ") needs to come after start block (#" +
+                                           std::to_string(start) + ")");
+            if (start < db.state_floor)
+                throw RpcError(-32000, "parent state unavailable");
+            auto opts = params.size() == 4 && !params[3].is_null() ? params[3] : Json::object();
+            require(opts.dump().size() <= 16384, "trace options too large");
+            // Validate named tracer configs now, even for an empty range.
+            TraceBudget budget(opts);
+            auto name = opts.value("tracer", "");
+            if (name == "muxTracer")
+                mux_options(opts);
+            else if (!name.empty() && name != "opcodeTracer") {
+                auto &config = opts["tracerConfig"];
+                if (config.is_null())
+                    config = Json::object();
+                mux_options(Json{{"tracerConfig", {{name, config}}}});
+            }
+            group.traces.emplace(++group.counter, FilterSet::TraceChain{start + 1, end.number, end.hash,
+                                                                        std::move(opts)});
+            return qty(group.counter);
+        }
         auto source = db.events.lock();
         if (!source)
             source = std::make_shared<EventLog>();
@@ -125,6 +169,12 @@ Json Node::filter_request(const std::string &method, const Json &params, FilterS
         return qty(group.counter);
     }
     require(params.size() == 1, "expected a filter identifier");
+    if (method == "debug_unsubscribe") {
+        auto id = payload_quantity(params[0]);
+        if (group.traces.erase(id) || group.completed.erase(id))
+            return true;
+        throw RpcError(-32000, "subscription not found");
+    }
     auto id = u64(params[0]);
     if (method == "eth_uninstallFilter" || method == "eth_unsubscribe") {
         bool removed = filters.erase(id) != 0;
@@ -229,17 +279,50 @@ Json Node::changes(RpcFilter &filter, const EventLog &events) {
 std::vector<std::string> Node::notifications(FilterSet &connection) {
     std::vector<std::string> result;
     size_t total = 0;
+    auto emit = [&](const char *method, uint64_t id, Json &&item) {
+        Json message{{"jsonrpc", "2.0"}, {"method", method}};
+        auto &params = message["params"];
+        params["subscription"] = qty(id);
+        params["result"] = std::move(item);
+        total += result.emplace_back(message.dump()).size();
+        if (result.size() > 4096 || total > 8 * 1024 * 1024)
+            throw RpcError(-32005, "subscriber too slow");
+    };
     for (auto &[id, filter] : connection.filters) {
         if (filter.kind != RpcFilter::Syncing && filter.cursor == connection.source->next)
             continue;
-        for (auto &item : changes(filter, *connection.source)) {
-            Json message{{"jsonrpc", "2.0"},
-                         {"method", "eth_subscription"},
-                         {"params", {{"subscription", qty(id)}, {"result", std::move(item)}}}};
-            total += result.emplace_back(message.dump()).size();
-            if (result.size() > 4096 || total > 8 * 1024 * 1024)
-                throw RpcError(-32005, "subscriber too slow");
+        for (auto &item : changes(filter, *connection.source))
+            emit("eth_subscription", id, std::move(item));
+    }
+    // Replay at most one block per read/write cycle, alternating between
+    // streams. No history or pending results accumulate behind a slow socket.
+    if (!connection.traces.empty()) {
+        auto it = connection.traces.upper_bound(connection.last_trace);
+        if (it == connection.traces.end())
+            it = connection.traces.begin();
+        auto &[id, stream] = *it;
+        connection.last_trace = id;
+        if (db.canonical(stream.end) != stream.anchor)
+            throw RpcError(-32000, "traceChain end block is no longer canonical");
+        if (stream.next <= db.state_floor)
+            throw RpcError(-32000, "traceChain parent state unavailable");
+        auto hash = db.canonical(stream.next);
+        if (!db.body_available(hash))
+            throw RpcError(-32000, "traceChain block body unavailable");
+        const bool last = stream.next == stream.end;
+        // Each replay starts from that block's stored parent state. There
+        // is no VM work to carry forward through an empty intermediate.
+        if (last || db.header(hash).tx_root != EMPTY_MPT_HASH) {
+            Json block{{"block", qty(stream.next)}, {"hash", hex_data(hash)}};
+            block["traces"] =
+                trace_past("debug_traceBlockByHash", Json::array({hex_data(hash), stream.options}));
+            emit("debug_subscription", id, std::move(block));
         }
+        if (last) {
+            connection.completed.insert(id);
+            connection.traces.erase(it);
+        } else
+            ++stream.next;
     }
     return result;
 }

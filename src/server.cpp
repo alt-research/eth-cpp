@@ -241,12 +241,14 @@ Json dispatch(Node &node, const Json &req, bool repeated = false, bool authentic
         if (req.contains("id"))
             response["id"] = req.at("id");
         auto &method = str(req.at("method"));
+        const bool debug_subscription = method == "debug_subscribe" || method == "debug_unsubscribe";
         if (archive && !archive_method(method))
             throw RpcError(-32601, "Method not found");
         if (!authenticated_api &&
-            !(rpc_trace && (parity_method(method) || method == "debug_traceCall" ||
-                            method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
-                            method == "debug_traceBlockByNumber")) &&
+            !(rpc_trace &&
+              (debug_subscription || parity_method(method) || method == "debug_traceCall" ||
+               method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
+               method == "debug_traceBlockByNumber")) &&
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&
             method != "admin_nodeInfo" && method != "debug_getRawHeader" &&
             method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&
@@ -265,8 +267,11 @@ Json dispatch(Node &node, const Json &req, bool repeated = false, bool authentic
         const auto &params = args == req.end() ? empty : *args;
         if (authenticated_api && wallet && Wallet::handles(method))
             response["result"] = wallet->request(node, method, params);
-        else if (subscriptions && (method == "eth_subscribe" || method == "eth_unsubscribe"))
-            response["result"] = node.filter_request(method, req.at("params"), subscriptions);
+        else if (debug_subscription && !subscriptions)
+            throw RpcError(-32601, "notifications not supported");
+        else if (subscriptions &&
+                 (debug_subscription || method == "eth_subscribe" || method == "eth_unsubscribe"))
+            response["result"] = node.filter_request(method, params, subscriptions);
         else if (wait && method == "eth_sendRawTransactionSync")
             response["result"] = wait->submit(node, req.at("params"));
         else
@@ -806,9 +811,11 @@ int serve(int argc, char **argv) {
             if (++sockets > max_sockets)
                 return;
             FilterSet subscriptions;
-            ws.set_read_timeout(0, 50000);
             try {
                 while (ws.is_open()) {
+                    // Poll for cancellation between trace blocks without the
+                    // full event-journal idle delay. Zero waits indefinitely.
+                    ws.set_read_timeout(0, subscriptions.traces.empty() ? 50000 : 1000);
                     std::string body;
                     auto frame = ws.read(body);
                     if (frame == httplib::ws::Fail)
@@ -819,7 +826,7 @@ int serve(int argc, char **argv) {
                     }
                     if (frame == httplib::ws::Text && !ws.send(respond(body, false, &subscriptions)))
                         break;
-                    if (subscriptions.filters.empty())
+                    if (subscriptions.filters.empty() && subscriptions.traces.empty())
                         continue;
                     std::vector<std::string> news;
                     {
@@ -831,8 +838,16 @@ int serve(int argc, char **argv) {
                         if (!ws.send(message))
                             return;
                 }
+            } catch (const RpcError &e) {
+                // A failed stream has no JSON-RPC request ID to reply to.
+                // RFC 6455 permits at most 123 bytes after the status code.
+                std::string reason = e.what();
+                ws.close(httplib::ws::CloseStatus::InternalError,
+                         reason.size() <= 123 ? reason : "subscription failed");
             } catch (const std::exception &e) {
                 std::cerr << "WebSocket closed: " << e.what() << '\n';
+                if (!subscriptions.traces.empty())
+                    ws.close(httplib::ws::CloseStatus::InternalError, "traceChain replay failed");
             }
         });
         if (!rpc.bind_to_port("127.0.0.1", public_port))
