@@ -8,7 +8,9 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 
 
@@ -60,14 +62,32 @@ def parent_hash(block):
 
 
 def check(args, path, number, expected):
-    result = subprocess.run([args.client, "replay", "--network", "mainnet", "--jobs",
-                             str(args.jobs), path], check=True, text=True,
-                            stdout=subprocess.PIPE, timeout=180)
-    match = re.fullmatch(rf"{number} {expected} is valid, with ([0-9]+) gas\n?", result.stdout)
-    if not match:
-        raise ValueError(f"replay did not match pinned block {number} {expected}")
-    contents = path.read_bytes()
-    return dict(number=number, hash=expected, gas=int(match[1]),
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_size > LIMIT:
+        raise ValueError(f"invalid or oversized witness {path}")
+    gas = None
+    for client in (args.client, getattr(args, "compare_client", None)):
+        if client is None:
+            continue
+        result = subprocess.run([client, "replay", "--network", "mainnet", "--jobs",
+                                 str(args.jobs), path], check=True, text=True,
+                                stdout=subprocess.PIPE, timeout=180)
+        after = path.lstat()
+        if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
+            raise ValueError(f"witness changed during replay: {path}")
+        match = re.fullmatch(rf"{number} {expected} is valid, with ([0-9]+) gas\n?", result.stdout)
+        if not match:
+            raise ValueError(f"{client} did not match pinned block {number} {expected}")
+        if gas is not None and gas != int(match[1]):
+            raise ValueError(f"clients disagree on gas at {number}: {gas} vs {match[1]}")
+        gas = int(match[1])
+    with path.open("rb") as stream:
+        contents = stream.read(before.st_size + 1)
+        after = os.fstat(stream.fileno())
+    if (not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns
+            or len(contents) != before.st_size):
+        raise ValueError(f"witness changed during replay: {path}")
+    return dict(number=number, hash=expected, gas=gas,
                 parentHash=parent_hash(json.loads(contents)["block"]),
                 witnessFileSHA256=hashlib.sha256(contents).hexdigest())
 
@@ -80,8 +100,8 @@ def replay(args):
         if path.is_symlink():
             raise ValueError(f"refusing symlink {path}")
         if path.exists() or args.offline:
-            if not path.is_file() or path.stat().st_size > LIMIT:
-                raise ValueError(f"missing or oversized witness {path}")
+            if not path.is_file():
+                raise ValueError(f"missing witness {path}")
             row = check(args, path, number, expected)
         else:
             if not connected:
@@ -97,11 +117,19 @@ def replay(args):
             data = json.dumps(dict(block=block, witness=witness), separators=(",", ":")).encode()
             if len(data) > LIMIT:
                 raise ValueError("witness file too large")
-            with tempfile.TemporaryDirectory(dir=args.cache) as tmp:
-                candidate = Path(tmp) / path.name
-                candidate.write_bytes(data)
+            # An unverified input must never be mistaken for a cache hit.
+            with tempfile.NamedTemporaryFile(dir=args.cache, prefix=f"pending-{number}-",
+                                             suffix=".json", delete=False) as tmp:
+                candidate = Path(tmp.name)
+                tmp.write(data)
+            try:
                 row = check(args, candidate, number, expected)
-                os.link(candidate, path)  # Publish once, without replacing earlier inputs.
+                if not getattr(args, "stream", False):
+                    os.link(candidate, path)  # Publish once, never replace a racing writer.
+            except BaseException:
+                print(f"Retained witness at {candidate}", file=sys.stderr)
+                raise
+            candidate.unlink()
         print(json.dumps(row), flush=True)
         expected = row["parentHash"]
 
@@ -109,6 +137,9 @@ def replay(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path)
+    p.add_argument("--compare-client", type=Path, help="require a second client to agree on every block")
+    p.add_argument("--stream", action="store_true",
+                   help="with --port, discard only fresh witnesses after successful replay")
     p.add_argument("--cache", type=Path, required=True, help="directory of NUMBER.json witnesses")
     p.add_argument("--end", type=int, required=True, help="height of the newest block")
     p.add_argument("--end-hash", required=True, help="independently trusted canonical hash at --end")
@@ -123,9 +154,17 @@ def main():
         p.error("expected a positive range and a lowercase 32-byte --end-hash")
     if args.port is not None and not 1 <= args.port <= 65535:
         p.error("invalid port")
+    if args.stream and args.offline:
+        p.error("--stream requires --port")
     if not 1 <= args.jobs <= 64 or args.min_free_gib < 0:
         p.error("jobs must be 1..64 and min-free-gib nonnegative")
     args.client = args.client.resolve(strict=True)
+    if args.compare_client:
+        args.compare_client = args.compare_client.resolve(strict=True)
+        if args.client.samefile(args.compare_client):
+            p.error("--compare-client must be a different binary")
+    if args.cache.is_symlink():
+        p.error("refusing symlink as witness cache")
     if not args.offline:
         args.cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     replay(args)

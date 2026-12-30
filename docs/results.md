@@ -39,8 +39,8 @@ Each verified 154,702 transactions and 18,900,208,822 gas. The extra
 file at block 21,304,397 is outside that manifest. Both builds returned
 failure on that input. A supplied branch refers to a missing trie node.
 The report records the compressed file digest, branch bytes and missing
-hash. The [357 linked recent blocks](stateless.md#code-produced-during-a-transaction)
-use a separate input set across three revisions.
+hash. The [linked recent blocks](stateless.md#code-produced-during-a-transaction)
+use a separate input set across multiple revisions.
 
 The [historical storage proofs](mainnet-storage-21304397.json) isolate
 the failure at **21,304,397**. A slot changed from `0xa70` to zero.

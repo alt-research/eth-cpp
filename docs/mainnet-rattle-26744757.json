@@ -1,0 +1,57 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Linux x86-64",
+  "client": "9f0407b422adc711d51c30a602f1983f0886f470",
+  "previousReport": "mainnet-rattle-26744694.json",
+  "previousReportSHA256": "144c08928ce935ab4c852948144345221478952a9fc9c8e57d95a983729448ef",
+  "builds": {
+    "native": {
+      "clientSHA256": "2d53d33bb9083e148707effa94eb12dfd4ef6f515b1e7b878415a194c2b867d8",
+      "blocks": 63,
+      "offline": 10
+    },
+    "levm": {
+      "clientSHA256": "3cb4246a50ffb424c19f0bb3d056bd842ea9541ce6dd91336962c183d588a5f5",
+      "blocks": 63,
+      "offline": 10
+    }
+  },
+  "selection": {
+    "selectedAt": "2026-12-30T18:16:01.388501+00:00",
+    "source": "ethereum-rpc.publicnode.com",
+    "tag": "finalized",
+    "provider": "eth-rattle/v0.3.0",
+    "first": 26744695,
+    "last": 26744757,
+    "anchor": {
+      "number": "0x19817b5",
+      "hash": "0xc6fe1ade52ae9def57855bce594663d340c350c8d35f6458e8b5a46ad30e64f8",
+      "parentHash": "0x5c5f92b6523de901e266aa0080265c30f8b4bf1bcd05791c125ab0c837f6be0a",
+      "stateRoot": "0x65376f4ae74a06c50cb41e686d4930ad02bf84038dc3f8c99eaee440c409940f",
+      "gasUsed": "0x190139e",
+      "receiptsRoot": "0xa448fe95a16d39fc2dfe65b87d4f0bf89c9d1b6cd4e60c20a985cc5373e29165"
+    },
+    "parentHash": "0x832f3cced33dcac941b06d28422beb25b7423ca0b4930b2c55f7cd839e26e4a0",
+    "localHeadAtSelection": 26744841,
+    "localFinalizedAtSelection": 26744757
+  },
+  "transactions": 19016,
+  "gas": 1955795627,
+  "blocks": 63,
+  "rangeOrder": "descending",
+  "combinedAcrossRevisions": {
+    "first": 26744338,
+    "last": 26744757,
+    "blocks": 420,
+    "transactions": 128059,
+    "gas": 12649279762
+  },
+  "recordsSHA256": "4fa530809ecd296ecd70f7217cea97cf01537006872143106372f54d7bc73f08",
+  "logsSHA256": "caefaf3265d45ee30af041e52f6a63d0300780f36713e92d584d1620b88286d1",
+  "driverSHA256": "9e21b365c394d05dfa1c2ad40e3b69b71746a9dc1a7345da4fa7dcf8a359ddef",
+  "testSHA256": "853f694f9135bb0125fdeec93405c68cb1f8f685e5acffa16fe63ee416840d09",
+  "offlineSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+  "unitLogSHA256": "ffa77479aa6d65a25bed60839a4f69a4ceffac768533719f5653693eb4f33df6",
+  "stream": true,
+  "remainingCacheEntries": 0
+}

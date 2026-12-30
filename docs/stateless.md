@@ -117,6 +117,35 @@ the states needed to begin repeat runs at 26,744,348 and 26,744,473.
 Stateless replay checks the supplied witnesses separately from building
 the local mainnet database from genesis.
 
+### Reusing a witness cache
+
+On a Linux test VM, set `CACHE` to a directory of files named
+`NUMBER.json`. Set `HEIGHT` and `HASH` to a finalized height and its
+independently verified block hash. Both binaries must accept the same
+file and report the expected height, exact hash and equal gas. The
+driver takes the next expected parent from the raw block just checked.
+
+```sh
+python3 tools/replay_rattle.py "$NATIVE" --compare-client "$LEVM" \
+    --cache "$CACHE" --end "$HEIGHT" --end-hash "$HASH" --count 10 --offline
+```
+
+With a running local eth-rattle user RPC on that VM, replace `--offline`
+with `--port "$PORT" --stream`. The driver fetches missing inputs by
+block hash. It removes a freshly fetched file only after verification
+and keeps all existing cache entries. A failed check leaves the new
+input under a unique `pending-NUMBER-*.json` name and prints its path
+to standard error. Omit `--stream` to keep new verified files for
+offline use. Omit `--compare-client` for a single binary.
+
+At `9f0407b` the [streaming run](mainnet-rattle-26744757.json) verified
+**26,744,695–26,744,757** on both builds against the same independently
+pinned finalized hash. The 63 blocks added 19,016 transactions and
+1,955,795,627 gas. Both builds also replayed the ten cached files
+offline. The stream left no files in its separate, initially empty
+directory. The linked ranges through that endpoint cover 420 blocks
+across three revisions, 128,059 transactions and 12,649,279,762 gas.
+
 ## Reproducing the cross-client check
 
 From the repository root, use the Geth checkout pinned in [references.lock](../references.lock), with its Go dependencies available locally.
