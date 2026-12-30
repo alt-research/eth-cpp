@@ -6,7 +6,7 @@ A C++23 Ethereum execution client for post-Merge chains, [mainnet archive import
 
 [Feature coverage and gaps](docs/coverage.md) · [Peer sync and retention](docs/peers.md) · [RPC and events](docs/rpc.md) · [Tracing](docs/tracing.md) · [Specification and cross-client tests](docs/conformance.md) · [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
-In [matched CPU tests](docs/performance.md#replay-with-equal-cpu-counts-at-94dccdf), eth-c++ replayed 115 mainnet witnesses faster than Ethrex, eth-rattle and Geth in all 24 timed pairs. [Other comparisons](docs/performance.md#cross-client-results-by-workload) were mixed. C++ had lower latency on 14 of 19 warm RPC workloads. Geth finished 23 of 24 synthetic disk imports sooner and served the mixed peer workload faster in 27 of 28 trials. Live sync speed remains unranked.
+In [matched CPU tests](docs/performance.md#replay-with-equal-cpu-counts-at-94dccdf), eth-c++ replayed 115 mainnet witnesses faster than Ethrex, eth-rattle and Geth in all 24 timed pairs. [Other comparisons](docs/performance.md#cross-client-results-by-workload) were mixed. C++ had lower paired latency on 16 of 19 warm RPC workloads. Geth finished 23 of 24 synthetic disk imports sooner and served the mixed peer workload faster in all 28 trials with the updated body encoder. Live sync speed remains unranked.
 
 ## Build and test
 

@@ -8,12 +8,14 @@
 * [Persistent import](#geth-import-retest-at-a807026) finished sooner in Geth
   in 23 of 24 pairs on a synthetic 600-block chain. C++ used less CPU time
   in 23 pairs. The largest consistent gap was fork choice.
-* [Public HTTP RPC](#warm-rpc-latency-against-geth) had lower median paired
-  latency in C++ on 14 of 19 matching workloads. Geth was faster on proofs,
-  storage, code, transaction lookup and receipt lookup.
+* [Warm HTTP RPC](#rpc-retest-at-07073b2) had lower median paired latency
+  in C++ on 16 of 19 matching workloads after [reusing verified trie
+  reads](rpc-state.md). Geth led on transaction and receipt lookup.
+  Full block retrieval was essentially tied.
 * [ETH/72 and Snap/2 serving](peer-serving.md) favored Geth in 27 of 28
-  mixed trials. C++ delivered 136.85 MiB/s and Geth 201.38 MiB/s of
-  decoded replies. C++ led on account ranges. Receipts dominated the mix.
+  mixed trials. A [retest with the new body encoder](peer-bodies.md)
+  favored Geth in all 28. C++ delivered 224.81 MiB/s and Geth 311.04 MiB/s
+  of decoded replies on that retest. Receipts dominated the mix.
 
 The last three tests ran on an Apple M3 Pro using Geth's devp2p fixture.
 The Linux test used real mainnet witnesses. These different workloads
@@ -1066,6 +1068,40 @@ for n in 1 2 3 4 5 6; do
     python3 tools/geth_rpc_bench.py build-portable/eth-cpp "$geth" "$@" > ".cache/rpc-$n.json"
 done
 ```
+
+### RPC retest at 07073b2
+
+[07073b2](https://github.com/jiayaoqijia/eth-cpp/commit/07073b2763d8f513471346da5177202aac2692a9)
+repeated the six starts above against the same Geth executable and its
+default cache. C++ had lower median paired latency in **16 of 19**
+workloads, with 14 ahead in each of the six starts. All 131,328 timed
+calls per client matched on the 357 distinct inputs. The same separate
+contract estimate differed by 160 gas. Both estimates still produced
+the expected call result. No timed connection reopened.
+
+| Workload | C++ µs | Geth µs | Median paired Geth / C++ | C++ lower |
+| --- | ---: | ---: | ---: | ---: |
+| Four-key proof | 126.5 | 170.3 | 1.316× | 72/72 |
+| Storage read | 81.6 | 91.6 | 1.132× | 72/72 |
+| Contract code | 82.1 | 91.4 | 1.126× | 71/72 |
+| Logs over 600 blocks | 753.3 | 993.9 | 1.300× | 72/72 |
+| Fee history with rewards | 116.5 | 155.1 | 1.200× | 72/72 |
+| Full block by number | 110.0 | 112.9 | 0.996× | 35/72 |
+| Transaction by hash | 101.1 | 90.7 | 0.895× | 15/72 |
+| Transaction receipt | 107.6 | 106.6 | 0.945× | 29/72 |
+
+The [round means](geth-rpc-07073b2.json) cover all 19 workloads. The
+latency columns show medians taken separately. The paired column divides
+within each round before taking the median, so the ordering can differ
+for close results such as full blocks. Use the same commands and build
+flags as above, with the new source revision.
+
+The separate [three-way comparison](rpc-state.md) isolates the read
+cache change. It reduced paired latency by 18.7% across 1,152 distinct
+populated storage slots and by 28.9% on four-key proofs. The cache is
+local to the database connection and holds at most 4,096 verified
+objects with at most 2 MiB of byte buffers. A write invalidates reuse.
+Pending state and execution witnesses keep their own reads.
 
 ## Transaction and receipt lookups
 
