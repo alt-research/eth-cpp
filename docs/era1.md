@@ -133,6 +133,27 @@ range. A second machine has yet to verify the entire extension.
 | State root | `0x6f1785ede7a6689ac2a1f9ad3a89738d641ab26996ef6c314f80ddc95f7c38df` |
 | Total difficulty | `0x3739668958c8f5885` |
 
+## Durable heads after interruption
+
+Both timed runs reached their limit during a 32,768-block batch.
+After the importers stopped, `history --status` reopened each archive
+and checked the committed tip against its mainnet configuration.
+The batch totals above exclude partially completed batches.
+
+| Archive | Durable block | Cumulative transactions | Cumulative ommers |
+| --- | ---: | ---: | ---: |
+| macOS | 1,442,559 | 3,968,375 | 110,230 |
+| Linux | 2,319,231 | 10,499,231 | 181,731 |
+
+For each block after the last complete batch, a read-only scan followed
+the canonical hash index, checked the parent link, block number, stored
+header and running total difficulty, and counted the RLP transactions
+and ommers. The macOS extension of 25,344 blocks also matched the Linux
+archive, including the SHA-256 of the concatenated raw blocks in height
+order. The final 17,280 Linux blocks have only been checked on Linux.
+The [results file](conformance.json) records the reopened heads and
+range digests in `mainnetReopenedArchives`.
+
 ## Use other archives
 
 Pass consecutive local files in ascending order. The optional `--start` and

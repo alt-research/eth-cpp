@@ -2256,5 +2256,31 @@
         "skippedGraphs": 0
       }
     }
+  },
+  "mainnetReopenedArchives": {
+    "mac": {
+      "hash": "0x7b35012c0478710eb9f08acbaf6502eee12848eb70168ea98d78144b9b98ca36",
+      "number": 1442559,
+      "stateRoot": "0x4b22fcf61c48ba2a042300ebe6c2c8f7308801fa2bf47b8aaed31c9af3fdcf4a",
+      "totalDifficulty": "0xeaa84ec582fa9a71",
+      "firstBlockAfterBatch": 1417216,
+      "blocksAfterBatch": 25344,
+      "rawBlocksSha256AfterBatch": "dbccee21c94d4493855ffdea07c08feb751e37bf4e35bc729c837961752256c6",
+      "matchedOnBothHosts": true,
+      "transactions": 3968375,
+      "ommers": 110230
+    },
+    "linux": {
+      "hash": "0x38bddaa7a0795e267ecd57f72145ee8bb67e972f94496955112df4ce2aeafe37",
+      "number": 2319231,
+      "stateRoot": "0x8d7a2321ccffedf0b37ba522a2e9b060f4101217bd6cdd47c84d3fac969cea3b",
+      "totalDifficulty": "0x3852c958a4da23aed",
+      "firstBlockAfterBatch": 2301952,
+      "blocksAfterBatch": 17280,
+      "rawBlocksSha256AfterBatch": "b650b78e1466e200f664429a7ff20dae0de7785681d8612d101af9a60f62ce41",
+      "matchedOnBothHosts": false,
+      "transactions": 10499231,
+      "ommers": 181731
+    }
   }
 }
