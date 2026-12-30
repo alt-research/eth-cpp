@@ -483,6 +483,12 @@ transactions and 208,616 ommers. The reopened state held 19,796,045
 accounts, 1,835,127 storage slots and 121,780 code references. This
 21,282,951,168-byte overlay still requires the base at 2,429,823.
 
+The [portable export at 2,506,751](mainnet-portable-2506751.json)
+reopened independently of that overlay. The 6,089,674,752-byte file
+retained the same state root and total difficulty. The second traversal
+matched all state counts. It provides a new base for forward replay while
+the earlier database retains the historical range.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
