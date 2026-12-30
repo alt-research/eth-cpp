@@ -50,8 +50,9 @@ const Def *lookup(Text type, Text name) {
 // Validation reports a source location before any resolver runs. Count UTF-8
 // characters, including characters in preceding comments, rather than bytes.
 struct ValidationError : Invalid {
-    size_t line = 1, column = 1;
-    ValidationError(Text prefix, const std::string &message) : Invalid(message) {
+    Json locations;
+    static Json location(Text prefix) {
+        size_t line = 1, column = 1;
         char previous = 0;
         for (unsigned char ch : prefix) {
             if (ch == '\n' || ch == '\r') {
@@ -62,6 +63,12 @@ struct ValidationError : Invalid {
                 ++column;
             previous = ch;
         }
+        return {{"line", line}, {"column", column}};
+    }
+    ValidationError(Text prefix, const std::string &message, std::optional<Text> related = {})
+        : Invalid(message), locations(Json::array({location(prefix)})) {
+        if (related)
+            locations.push_back(location(*related));
     }
 };
 
@@ -154,6 +161,24 @@ bool compatible(Text declared, Text expected, bool has_default) {
                           expected.substr(1, expected.size() - 2), false);
     return declared == expected;
 }
+// Compare parser-built arguments before variable substitution. Two uses of
+// the same variable have different source locations but the same identity.
+bool same_input(const Json &a, const Json &b) {
+    if (a.type() != b.type() || a.size() != b.size())
+        return false;
+    if (a.is_array())
+        return std::equal(a.begin(), a.end(), b.begin(), same_input);
+    if (!a.is_object())
+        return a == b;
+    if (a.contains("$"))
+        return b.contains("$") && a.at("$") == b.at("$");
+    for (auto &[key, value] : a.items()) {
+        auto other = b.find(key);
+        if (other == b.end() || !same_input(value, *other))
+            return false;
+    }
+    return true;
+}
 struct Selection {
     // A spread has no response key. An inline fragment also has no name.
     std::string key, name;
@@ -178,8 +203,14 @@ struct Fragment {
 struct Variable {
     std::string type;
     Json value;
-    size_t bytes;
+    size_t bytes, offset, name_offset;
     bool has_default, used = false;
+};
+struct Input {
+    bool literal = true, allow_negative = false;
+    Json *errors = nullptr;
+    Text variable{};
+    size_t offset = 0;
 };
 
 // Parse the whole document before expanding its fragments. Merge by response
@@ -187,6 +218,8 @@ struct Variable {
 // and a repeated mutation is executed only once.
 class Parser {
     Text source, text;
+    std::string op;
+    size_t op_offset = 0;
     Json variables;
     std::map<std::string, Variable> declared;
     std::map<std::string, Fragment> fragments;
@@ -196,23 +229,42 @@ class Parser {
         require(bytes <= input_left, "expanded input too large");
         input_left -= bytes;
     }
-    void validate(Text type, Json &v, bool literal = true, bool allow_negative = false,
-                  Json *errors = nullptr) {
+    void validate(Text type, Json &v, Input input = {}) {
         // Only parser-built values can carry these markers. Neither '$' nor
         // '#' can be a GraphQL input field name. Never expand supplied JSON.
-        if (literal && v.contains("$")) {
-            auto it = declared.find(str(v.at("$")));
-            require(it != declared.end(), "undeclared variable");
+        if (input.literal && v.contains("$")) {
+            auto &key = str(v.at("$"));
+            auto use = source.substr(0, v.at("@").get<size_t>());
+            auto it = declared.find(key);
+            if (it == declared.end())
+                throw ValidationError(use,
+                                      "Variable \"$" + key + "\" is not defined" +
+                                          (op.empty() ? "" : " by operation \"" + op + "\"") + ".",
+                                      source.substr(0, op_offset));
             auto &var = it->second;
-            require(compatible(var.type, type, var.has_default), "incompatible variable type");
+            if (!compatible(var.type, type, var.has_default)) {
+                auto effective = var.type;
+                if (var.has_default && !effective.ends_with('!'))
+                    effective += '!';
+                throw ValidationError(source.substr(0, var.offset),
+                                      "Variable \"$" + key + "\" of type \"" + effective +
+                                          "\" used in position expecting type \"" + std::string(type) +
+                                          "\".",
+                                      use);
+            }
             var.used = true;
             charge(var.bytes);
             v = var.value;
-            literal = false;
+            input.literal = false;
         }
-        if (literal && v.contains("#"))
+        if (input.literal && v.contains("#"))
             v = Json(v.at("#"));
         if (v.is_null()) {
+            if (type.ends_with('!') && !input.variable.empty())
+                throw ValidationError(source.substr(0, input.offset),
+                                      "Variable \"" + std::string(input.variable) +
+                                          "\" has invalid value null.\nExpected type \"" +
+                                          std::string(type) + "\", found null.");
             require(!type.ends_with('!'), "missing required value");
             return;
         }
@@ -225,8 +277,9 @@ class Parser {
             if (!v.is_array())
                 v = Json::array({std::move(v)});
             require(v.size() <= 1024, "invalid input list");
+            input.allow_negative = false;
             for (auto &entry : v)
-                validate(type.substr(1, type.size() - 2), entry, literal, false, errors);
+                validate(type.substr(1, type.size() - 2), entry, input);
         } else if (type == "Address")
             v = hex_data(field<Address>(v));
         else if (type == "Bytes32")
@@ -236,15 +289,15 @@ class Parser {
         else if (type == "Long") {
             // Convert supplied JSON when binding it to an argument, where we
             // know whether negative indices are allowed and which field failed.
-            if (!literal && !errors && v.is_primitive())
+            if (!input.variable.empty() && v.is_primitive())
                 return;
             try {
-                v = long_value(v, allow_negative);
+                v = long_value(v, input.allow_negative);
             } catch (const ScalarError &e) {
-                if (!errors)
+                if (!input.errors)
                     throw;
-                require(errors->size() < max_errors, "too many GraphQL errors");
-                errors->push_back({{"message", e.what()}});
+                require(input.errors->size() < max_errors, "too many GraphQL errors");
+                input.errors->push_back({{"message", e.what()}});
             }
         } else if (type == "BigInt")
             v = qty(quantity(v));
@@ -253,11 +306,17 @@ class Parser {
         else if (type == "String")
             require(v.is_string(), "expected String");
         else {
+            if (!v.is_object() && !input.variable.empty())
+                throw ValidationError(source.substr(0, input.offset),
+                                      "Variable \"" + std::string(input.variable) +
+                                          "\" must be an input object of type \"" + std::string(type) +
+                                          "\".");
             require(v.is_object() && input_object(type), "expected input object");
+            input.allow_negative = false;
             for (auto &[k, value] : v.items()) {
                 auto f = lookup(type, k);
                 require(f && f->owner == type, "invalid input field");
-                validate(f->type, value, literal, false, errors);
+                validate(f->type, value, input);
             }
             for (auto it = v.begin(); it != v.end();) {
                 if (it->is_null())
@@ -304,7 +363,8 @@ class Parser {
         require(depth < 20 && ++nodes <= 4096, "input too complex");
         if (eat('$')) {
             require(!constant, "variable in default value");
-            return Json{{"$", name()}};
+            auto offset = source.size() - text.size() - 1;
+            return Json{{"$", name()}, {"@", offset}};
         }
         if (eat('{'))
             return pairs('}', depth + 1, constant);
@@ -477,7 +537,8 @@ class Parser {
                 pos = out.end() - 1;
                 pos->field = f.field;
             } else {
-                require(pos->name == f.name && pos->args == f.args, "conflicting response key");
+                require(pos->name == f.name && same_input(pos->args, f.args),
+                        "conflicting response key");
                 // Serial mutation order follows the first included occurrence.
                 if (pos->omit && !omit) {
                     std::rotate(pos, pos + 1, out.end());
@@ -498,7 +559,7 @@ class Parser {
             for (auto &[k, v] : f.args.items()) {
                 const bool allow_negative = (type == "Query" && f.name == "block" && k == "number") ||
                                             (type == "Block" && k == "index");
-                validate(def.args.at(k), v, true, allow_negative, &errors);
+                validate(def.args.at(k), v, {.allow_negative = allow_negative, .errors = &errors});
             }
             // Like Geth, omit fields whose arguments failed scalar conversion.
             // Continue validating every selection before resolving siblings.
@@ -514,21 +575,28 @@ class Parser {
     void variable() {
         require(++nodes <= 4096, "too many variables");
         expect('$');
+        auto offset = source.size() - text.size() - 1;
+        skip();
+        auto name_offset = source.size() - text.size();
         auto key = name();
+        if (auto it = declared.find(key); it != declared.end())
+            throw ValidationError(source.substr(0, it->second.name_offset),
+                                  "There can be only one variable named \"" + key + "\".",
+                                  source.substr(0, name_offset));
         expect(':');
         auto type = variable_type();
         Json fallback;
         if (eat('=')) {
             fallback = value(0, true);
-            validate(type, fallback, true, true);
+            validate(type, fallback, {.allow_negative = true});
         }
         bool has_default = !fallback.is_null();
         auto supplied = variables.find(key);
         auto input = supplied == variables.end() ? std::move(fallback) : std::move(*supplied);
-        validate(type, input, false, true);
+        validate(type, input, {.literal = false, .variable = key, .offset = offset});
         size_t bytes = input.dump().size();
-        require(declared.emplace(key, Variable{type, std::move(input), bytes, has_default}).second,
-                "duplicate variable");
+        declared.emplace(key,
+                         Variable{type, std::move(input), bytes, offset, name_offset, has_default});
     }
 
   public:
@@ -541,10 +609,10 @@ class Parser {
     }
     Operation parse(const Json &request) {
         Text root;
-        std::string op;
         std::vector<Selection> operation;
         for (skip(); !text.empty(); skip()) {
             require(++nodes <= 4096, "too many definitions");
+            auto offset = source.size() - text.size();
             auto kind = text.starts_with('{') ? "query" : name();
             if (kind == "fragment") {
                 auto key = name();
@@ -556,6 +624,7 @@ class Parser {
             }
             require(root.empty(), "expected one operation");
             require(kind == "query" || kind == "mutation", "expected a query or mutation");
+            op_offset = offset;
             root = kind == "mutation" ? "Mutation" : "Query";
             skip();
             if (!text.starts_with('(') && !text.starts_with('{'))
@@ -575,8 +644,11 @@ class Parser {
         for (const auto &[_, frag] : fragments)
             require(frag.used, "unused fragment");
         bind(root, result.fields, result.errors);
-        for (const auto &[_, var] : declared)
-            require(var.used, "unused variable");
+        for (const auto &[name, var] : declared)
+            if (!var.used)
+                throw ValidationError(source.substr(0, var.offset),
+                                      "Variable \"$" + name + "\" is never used" +
+                                          (op.empty() ? "" : " in operation \"" + op + "\"") + ".");
         return result;
     }
 };
@@ -602,6 +674,7 @@ class Executor {
     Node &node;
     bool legacy;
     Json historical_price;
+    std::optional<uint64_t> query_height;
     size_t remaining = 32768, bytes_left = 16u << 20, calls = 1024, simulations = 8;
     Json errors;
     // A transaction can appear on multiple branches. Keep at most one block
@@ -660,6 +733,15 @@ class Executor {
         charge_lookup();
         return node.request(method, params);
     }
+    uint64_t height() {
+        // The chain head stays pinned throughout this operation.
+        if (!query_height)
+            query_height = u64(rpc("eth_blockNumber"));
+        return *query_height;
+    }
+    static void check_order(uint64_t first, uint64_t last) {
+        require(first <= last, "invalid from and to block combination: from > to");
+    }
     Json current_price() {
         const auto head = rpc("eth_getHeaderByNumber", {"latest"});
         const auto tip = quantity(rpc("eth_maxPriorityFeePerGas"));
@@ -698,12 +780,26 @@ class Executor {
         Json result = arg.contains("hash")
                           ? rpc("eth_getBlockByHash", {arg.at("hash"), true})
                           : rpc("eth_getBlockByNumber", {arg.value("number", "latest"), true});
-        require(!result.is_null(), "block not found");
+        require(!result.is_null(),
+                arg.contains("hash") ? "header for hash not found" : "block not found");
         return result;
     }
     Json logs(Json filter, const Json &where) {
         if (!where.is_null())
             filter["blockHash"] = where;
+        else if (filter.contains("fromBlock") || filter.contains("toBlock")) {
+            // Both omitted bounds default to latest. Explicit reversed bounds
+            // fail before the log filter evaluates defaults and the head.
+            auto tip = height();
+            const bool from = filter.contains("fromBlock"), to = filter.contains("toBlock");
+            auto first = from ? u64(filter.at("fromBlock")) : tip;
+            auto last = to ? u64(filter.at("toBlock")) : tip;
+            if (from && to)
+                check_order(first, last);
+            else
+                require(first <= last, "invalid block range params");
+            require(last <= tip, "block range extends beyond current head block");
+        }
         if (filter.contains("addresses")) {
             if (!filter["addresses"].empty())
                 filter["address"] = filter["addresses"];
@@ -816,10 +912,11 @@ class Executor {
                 return block(args);
             if (k == "blocks") {
                 require(args.contains("from"), "from block number must be specified");
-                auto tip = u64(rpc("eth_blockNumber"));
+                auto tip = height();
                 auto first = u64(args.at("from"));
                 auto last = args.contains("to") ? u64(args.at("to")) : tip;
-                require(first <= last && last - first < 128, "invalid block range");
+                check_order(first, last);
+                require(last - first < 128, "invalid block range");
                 last = std::min(last, tip);
                 // Stream the range one full block at a time.
                 return rows(path, s, first > last ? 0 : last - first + 1,
@@ -1003,8 +1100,7 @@ GraphResponse graphql(Node &node, const Json &request, bool legacy) {
         return gql::Executor(node, legacy).execute(gql::Parser(request).parse(request));
     } catch (const gql::ValidationError &e) {
         auto response = error(400, e.what());
-        response.body["errors"][0]["locations"] =
-            Json::array({{{"line", e.line}, {"column", e.column}}});
+        response.body["errors"][0]["locations"] = e.locations;
         return response;
     } catch (const RpcError &e) {
         return error(400, e.what());

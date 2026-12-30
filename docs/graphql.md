@@ -43,6 +43,10 @@ lowercase.
 The client validates the full document before running any mutation.
 Unknown fields, unknown arguments and missing required field arguments
 include a one-based source line and column in `errors[].locations`.
+For a variable type mismatch the two locations identify its declaration
+and the incompatible use, including uses inside fragments and directives.
+Null entries in a required list element point to the variable declaration
+and name the expected element type.
 
 `Long` accepts unsigned 64-bit integers, decimal strings and canonical
 `0x` quantities. Negative block selectors and transaction or ommer indices
@@ -110,9 +114,11 @@ retain their individual execution cost.
 As in [Geth's range resolver](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/graphql.go#L1348-L1392),
 `blocks` requires `from` and includes both endpoints. Omit `to` to read
 through the current head. An explicit range that extends beyond the head
-stops there. A negative `block(number: …)` returns `null`. Unavailable
-positive block numbers and unknown block hashes return HTTP 400, following
-the pinned Hive cases.
+stops there. A negative `block(number: …)` returns `null`. An unavailable
+positive height or unknown block hash yields a null field and a resolver
+error with HTTP 400. This follows [Besu](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/test/resources/org/hyperledger/besu/ethereum/api/graphql/eth_getBlock_byNumberInvalid.json)
+and Hive. [EIP-1767](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-1767.md#L317)
+allows a nullable block result and leaves the HTTP status unspecified.
 
 The [pinned Geth schema](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/schema.go#L279-L283)
 adds two nullable Amsterdam fields. `slotNumber` is the consensus slot and

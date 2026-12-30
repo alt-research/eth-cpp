@@ -118,6 +118,24 @@ def resolver_errors(post):
     assert post("{ chainID history:blocks { number } }", status=400) == {
         "errors": [dict(message="from block number must be specified", path=["history"])],
         "data": None}
+    # Unknown heights keep the nullable field and the Hive/Besu HTTP error.
+    for number in [1, "1", "0x1"]:
+        assert post("query($n:Long!){chainID b:block(number:$n){hash}}",
+                    variables=dict(n=number), status=400) == {
+            "errors": [dict(message="block not found", path=["b"])],
+            "data": dict(chainID="0x7a69", b=None)}
+    assert post(f'{{b:block(hash:"{ZERO}"){{number}} chainID}}', status=400) == {
+        "errors": [dict(message="header for hash not found", path=["b"])],
+        "data": dict(chainID="0x7a69", b=None)}
+    reversed_range = "invalid from and to block combination: from > to"
+    for field, message in [
+            ("blocks(from:1){number}", reversed_range),
+            ("blocks(from:2,to:1){number}", reversed_range),
+            ("logs(filter:{fromBlock:1,toBlock:0}){index}", reversed_range),
+            ("logs(filter:{fromBlock:1}){index}", "invalid block range params"),
+            ("logs(filter:{toBlock:1}){index}", "block range extends beyond current head block")]:
+        assert post("{chainID r:" + field + "}", status=400) == {
+            "errors": [dict(message=message, path=["r"])], "data": None}
 
     # A call is nullable, whereas estimateGas must propagate a failure up
     # through its enclosing block. Successful aliases retain their data.
@@ -311,6 +329,42 @@ def legacy_profile(root, post, flags):
         assert result.returncode and reason in result.stderr.decode(), result
 
 
+def variable_errors(post):
+    def check(query, variables, message, *locations):
+        assert post(query, variables=variables, status=400) == {
+            "errors": [dict(message=message, locations=[dict(line=i, column=j) for i, j in locations])]}
+
+    check("query($a:Address!){logs(filter:{addresses:$a}){index}}", dict(a=SENDER),
+          'Variable "$a" of type "Address!" used in position expecting type "[Address!]".',
+          (1, 7), (1, 43))
+    check("fragment F on Query { block {account(address:$n){address}} }\r\n query Test($n:Long!){...F}",
+          dict(n=0), 'Variable "$n" of type "Long!" used in position expecting type "Address!".',
+          (2, 13), (1, 46))
+    check("query($n:Long=1){ ...F @include(if:$n) } fragment F on Query {chainID}", {},
+          'Variable "$n" of type "Long!" used in position expecting type "Boolean!".',
+          (1, 7), (1, 36))
+    check("query Foo{block(number:$n){hash}}", {}, 'Variable "$n" is not defined by operation "Foo".',
+          (1, 24), (1, 1))
+    check("query Foo($n:Long){chainID}", {}, 'Variable "$n" is never used in operation "Foo".', (1, 11))
+    check("query Foo($n:Long,$n:Long){block(number:$n){hash}}", dict(n=0),
+          'There can be only one variable named "n".', (1, 12), (1, 20))
+    check("query($f:FilterCriteria!){logs(filter:$f){index}}", dict(f=True),
+          'Variable "f" must be an input object of type "FilterCriteria".', (1, 7))
+    for values in [{}, {"a": None}]:
+        check("query($a:Address!){block{account(address:$a){address}}}", values,
+              'Variable "a" has invalid value null.\nExpected type "Address!", found null.', (1, 7))
+    for topics, expected in [([None], "[Bytes32!]!"), ([[None]], "Bytes32!")]:
+        check("query($t:[[Bytes32!]!]){logs(filter:{topics:$t}){index}}", dict(t=topics),
+              f'Variable "t" has invalid value null.\nExpected type "{expected}", found null.', (1, 7))
+    # The source offsets are different, but the same argument still merges.
+    assert post("""query($a:Address!){
+        logs(filter:{addresses:[$a]}) { index } logs(filter:{addresses:[$a]}) { topics }
+    }""", variables=dict(a=SENDER)) == {"logs": []}
+    post("""query($a:Address!, $b:Address!){
+        logs(filter:{addresses:[$a]}) { index } logs(filter:{addresses:[$b]}) { topics }
+    }""", variables=dict(a=SENDER, b=SENDER), status=400)
+
+
 def scalar_inputs(post):
     mixed = "0x" + SENDER[2:].upper()
     assert post("""query ($a:Address!, $i:Long!, $n:Long="+000") {
@@ -419,6 +473,7 @@ def test(root):
         assert post("{chainID syncing { currentBlock }}") == {"chainID": "0x7a69", "syncing": None}
         fragments(post, header["hash"])
         resolver_errors(post)
+        variable_errors(post)
         scalar_inputs(post)
         gas = post("{ gasPrice maxPriorityFeePerGas }")
         assert int(gas["gasPrice"], 16) == int(gas["maxPriorityFeePerGas"], 16) + int(header["baseFeePerGas"], 16)
