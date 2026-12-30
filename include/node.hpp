@@ -315,6 +315,7 @@ class Node {
     Json pool_info(const std::string &, const Json &);
     Hash resolve_tag(const Json &);
     enum class PrunedState { Legacy, HistoryUnavailable };
+    void require_retained_state(const Header &, PrunedState = PrunedState::Legacy) const;
     std::pair<Header, Store> state_at(const Json &, PrunedState = PrunedState::Legacy);
 
   public:

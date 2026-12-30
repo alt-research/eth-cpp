@@ -585,6 +585,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (!db.has(hash))
         throw RpcError(trace ? -32000 : -32001, "Unknown block");
     auto h = candidate ? candidate->block.h : db.header(hash);
+    if (!candidate && !trace)
+        require_retained_state(h);
     auto rules = db.chain.at(h.timestamp);
     if (trace && rules.bogota)
         request->bogota();

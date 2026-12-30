@@ -684,6 +684,15 @@ Json envelope(const Block &b, const Result &r) {
     return response;
 }
 } // namespace
+void Node::require_retained_state(const Header &header, PrunedState pruned) const {
+    // Trie nodes can survive pruning when shared with a newer root. The
+    // advertised retention boundary applies even if a read would still work.
+    if (header.number >= db.state_floor)
+        return;
+    if (pruned == PrunedState::HistoryUnavailable)
+        throw RpcError(4444, "Pruned history unavailable");
+    throw RpcError(-32000, "historical state unavailable");
+}
 std::pair<Header, Store> Node::state_at(const Json &tag, PrunedState pruned) {
     if (tag == "pending") {
         auto sample = pending_block();
@@ -693,11 +702,7 @@ std::pair<Header, Store> Node::state_at(const Json &tag, PrunedState pruned) {
     if (!db.has(hash))
         throw RpcError(-32001, "Unknown block");
     auto header = db.header(hash);
-    if (header.number < db.state_floor) {
-        if (pruned == PrunedState::HistoryUnavailable)
-            throw RpcError(4444, "Pruned history unavailable");
-        throw RpcError(-32000, "historical state unavailable");
-    }
+    require_retained_state(header, pruned);
     return {std::move(header), db.state()};
 }
 PendingBlock Node::pending_block() {

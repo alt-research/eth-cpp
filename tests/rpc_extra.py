@@ -960,7 +960,7 @@ def overrides(directory):
     directory.mkdir()
     genesis = extended_genesis()
     genesis["config"].update(pragueTime=12)
-    with start(directory, genesis=genesis) as rpc:
+    with start(directory, genesis=genesis, keep_alive=True) as rpc:
         head = rpc("eth_getBlockByNumber", "latest", False)
         state_selectors(rpc, head["hash"])
         block_lookups(rpc, head["hash"])
@@ -1138,7 +1138,9 @@ def check(directory):
         strict = dict(side, requireCanonical=True)
         queries = [("eth_getProof", [SENDER, []]), ("eth_getBalance", [SENDER]),
                    ("eth_getTransactionCount", [SENDER]), ("eth_getCode", [SENDER]),
-                   ("eth_getStorageAt", [TO, ZERO]), ("eth_call", [call]),
+                   ("eth_getStorageAt", [TO, ZERO]), ("eth_getStorageValues", [{TO: [ZERO]}]),
+                   ("eth_call", [call]), ("eth_estimateGas", [call]), ("eth_createAccessList", [call]),
+                   ("eth_simulateV1", [{"blockStateCalls": [{"calls": [call]}]}]),
                    ("eth_getAccount", [SENDER]), ("eth_getAccountInfo", [SENDER]),
                    ("eth_getMultiProof", [[[SENDER, []], [TO, [ZERO]]]])]
         for name, params in queries:
@@ -1199,21 +1201,29 @@ def invalid_selectors(origin):
 def state_selectors(rpc, origin):
     # Exercise the same selector across direct reads, proof construction,
     # call simulation and receipt lookup. Malformed input wins over a miss.
+    # Keep the child before the Prague activation in this override fixture.
+    child = dict(calls=[{"to": TO}], blockOverrides={"time": "0x1"})
     methods = [("eth_getBalance", [SENDER]), ("eth_getCode", [TO]),
                ("eth_getTransactionCount", [SENDER]), ("eth_getStorageAt", [TO, "0x0"]),
                ("eth_getStorageValues", [{TO: [ZERO]}]), ("eth_getProof", [TO, []]),
-               ("eth_call", [{"to": TO}]), ("eth_getBlockReceipts", [])]
+               ("eth_call", [{"to": TO}]), ("eth_estimateGas", [{"to": TO}]),
+               ("eth_createAccessList", [{"to": TO}]),
+               ("eth_simulateV1", [{"blockStateCalls": [child]}]),
+               ("eth_getBlockReceipts", [])]
     for name, args in methods:
         expected = rpc(name, *args, "latest")
         for tag in (origin, {"blockHash": origin, "requireCanonical": True}, {"blockNumber": "0x0"}):
             assert rpc(name, *args, tag) == expected
         for tag in invalid_selectors(origin):
-            if name == "eth_call" and tag is None:  # Positional placeholder for overrides.
+            if tag is None and name in ("eth_call", "eth_estimateGas", "eth_createAccessList", "eth_simulateV1"):
+                assert rpc(name, *args, tag) == expected  # Optional block defaults to latest.
                 continue
             rpc(name, *args, tag, error=-32602)
         for tag in ({"blockNumber": "0x10000000000000000"}, {"blockHash": ZERO}):
             if name == "eth_getBlockReceipts":
                 assert rpc(name, *args, tag) is None
+            elif name == "eth_simulateV1" and "blockNumber" in tag:
+                rpc(name, *args, tag, error=-32000)  # Preserve the future-number simulation error.
             else:
                 rpc(name, *args, tag, error=-32001)
     print("EIP-1898 selectors, unknown blocks and invalid params matched across state RPCs")

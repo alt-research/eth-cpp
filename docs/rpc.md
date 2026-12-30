@@ -516,7 +516,9 @@ This call temporarily installs a contract that returns the simulated timestamp a
 * To [replace or relocate a precompile](tracing.md#overriding-precompiles), override its code or set `movePrecompileToAddress`. An inactive source or an overridden destination returns `-32000`.
 * Call and estimate overrides can [cross Bogota](tracing.md#bogota-execution) in either direction when the EVM revision and blob schedule stay the same. Other fork changes return `-32000`. Both Bogota backends accept an [exact `blobBaseFee` override](tracing.md#overriding-the-blob-base-fee) up to 256 bits.
 
-For EIP-1898 state reads, a known side branch can be queried with `{"blockHash":"0x…"}`. Adding `"requireCanonical":true` returns `-32000` for a known side block. An unknown hash returns `-32001`. The regression test checks these results before and after fork choice for balances, nonces, code, storage, proofs and calls.
+For [EIP-1898 state reads](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/block.yaml#L246-L276), use `{"blockHash":"0x…"}` to query a known side block. Adding `"requireCanonical":true` returns `-32000` for a known side block. An unknown hash in this object returns `-32001`, including for `eth_simulateV1`. A future block number still returns `-32000` on that method.
+
+`eth_call`, `eth_estimateGas`, `eth_createAccessList` and `eth_simulateV1` check canonicality before state availability. A selected block below `eth_capabilities.state.oldestBlock` returns `-32000` with `historical state unavailable` even if a newer block shares its state root. The oldest retained block itself remains usable.
 
 ## Block diagnostics
 

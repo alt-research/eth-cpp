@@ -48,6 +48,12 @@ def wait(rpc, **expected):
         time.sleep(0.002)
 
 
+def state_calls():
+    tx = {"to": "0x" + "09" * 20}
+    return [("eth_call", tx), ("eth_estimateGas", tx), ("eth_createAccessList", tx),
+            ("eth_simulateV1", {"blockStateCalls": [{"calls": [tx]}]})]
+
+
 def check_manual(root):
     contract = "0x" + "09" * 20
     with start(root) as rpc:
@@ -75,6 +81,11 @@ def check_manual(root):
                     {"blockHash": ids[6], "requireCanonical": True}):
             assert rpc("eth_getProof", TO, [], tag, error=4444) == dict(
                 code=4444, message="Pruned history unavailable")
+            for method, arg in state_calls():
+                assert rpc(method, arg, tag, error=-32000)["message"] == "historical state unavailable"
+        for method, arg in state_calls():
+            boundary = {"blockHash": ids[7], "requireCanonical": True}
+            assert rpc(method, arg, boundary) == rpc(method, arg, "0x7")
         rpc("eth_getProof", TO, ["0xzz"], "0x6", error=-32602)
         rpc("eth_getProof", TO, [], ZERO, error=-32001)
         rpc("eth_getMultiProof", [[TO, []]], "0x6", error=-32000)
@@ -132,6 +143,16 @@ def check_automatic(root):
         head(rpc, ids[9], ids[9])
         # Manual maintenance can still prune before the next automatic interval.
         assert rpc("admin_prune")["oldestBlock"] == "0x7"
+        # Side block 6 shares the retained root of canonical block 8. A
+        # readable trie must not bypass the declared retention boundary.
+        assert rpc("eth_getBlockByHash", side6, False)["stateRoot"] == rpc(
+            "eth_getBlockByHash", ids[8], False)["stateRoot"]
+        for method, arg in state_calls():
+            side = {"blockHash": side6, "requireCanonical": False}
+            assert rpc(method, arg, side, error=-32000)["message"] == "historical state unavailable"
+            strict = dict(side, requireCanonical=True)
+            assert rpc(method, arg, strict, error=-32000)["message"] == "noncanonical block"
+            rpc(method, arg, dict(side, requireCanonical=1), error=-32602)
     with start(root) as rpc:
         grow(rpc, ids, 14)
         head(rpc, ids[14], ids[14])

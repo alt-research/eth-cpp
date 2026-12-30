@@ -298,9 +298,15 @@ Json Node::simulate_blocks(const Json &args) {
     const bool pending = args.size() > 1 && args[1] == "pending";
     auto id = pending || args.size() == 1 || args.at(1).is_null() ? db.tag("latest")
                                                                   : resolve_tag(args.at(1));
-    if (!db.has(id))
+    if (!db.has(id)) {
+        // EIP-1898 distinguishes an unknown hash from a noncanonical block.
+        // Keep the simulation-specific error for future block numbers.
+        if (args.size() > 1 && args[1].is_object() && args[1].contains("blockHash"))
+            throw RpcError(-32001, "Unknown block");
         throw RpcError(-32000, "header not found");
+    }
     auto parent = db.header(id);
+    require_retained_state(parent);
     auto history = db.history(parent);
     auto store = db.state();
     if (pending) {
