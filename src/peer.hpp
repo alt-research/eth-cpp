@@ -55,6 +55,11 @@ struct BlockRange {
 struct SyncBlock {
     Header header;
     bytes body, receipts;
+    // Recent canonical headers, newest first. Genesis may be separated
+    // from this window by a gap in the retained history.
+    std::vector<std::pair<Hash, bytes>> recent;
+    std::pair<Hash, bytes> genesis;
+    bytes headers(View origin, uint64_t count, uint64_t skip, bool reverse) const;
 };
 bytes serve_sync_block(uint8_t code, unsigned version, uint64_t id, View fields,
                        const Header &advertised, const SyncBlock *block);
@@ -293,17 +298,21 @@ class Transport {
                     require(v.empty() && rlp::decode_multi(args, count, skip, reverse) && args.empty() &&
                                 reverse <= 1 && !origin.is_list,
                             "bad GetBlockHeaders during sync");
-                    bool match;
-                    if (origin.payload.size() == 32)
-                        match = fixed<Hash>(origin.payload) == advertised->hash;
+                    if (block)
+                        items = block->headers(origin.raw, count, skip, reverse);
                     else {
-                        uint64_t number;
-                        auto value = origin.raw;
-                        require(rlp::decode(value, number), "bad header origin during sync");
-                        match = number == uint64_t(advertised->number);
+                        bool match;
+                        if (origin.payload.size() == 32)
+                            match = fixed<Hash>(origin.payload) == advertised->hash;
+                        else {
+                            uint64_t number;
+                            auto value = origin.raw;
+                            require(rlp::decode(value, number), "bad header origin during sync");
+                            match = number == uint64_t(advertised->number);
+                        }
+                        if (count && match)
+                            items = advertised->encode();
                     }
-                    if (count && match)
-                        items = advertised->encode();
                 } else if (code == 18 || code == snap_base + 8) {
                     auto hashes = take(v);
                     require(hashes.is_list, "expected BAL hashes");

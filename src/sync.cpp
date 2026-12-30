@@ -1682,8 +1682,29 @@ int sync_chain(int argc, char **argv) {
                 auto block = db.block(head.hash);
                 auto receipts = db.receipts(head.hash);
                 verify_stored_roots(block, receipts);
-                dl.advertised = std::make_shared<wire::SyncBlock>(
-                    wire::SyncBlock{head, block.encode_body(), std::move(receipts)});
+                auto snapshot = std::make_shared<wire::SyncBlock>();
+                snapshot->header = head;
+                snapshot->body = block.encode_body();
+                snapshot->receipts = std::move(receipts);
+                snapshot->genesis = {dl.genesis.hash, dl.genesis.encode()};
+                // A checkpoint retains the anchor and its 255 predecessors.
+                // Follow verified parent links before any worker is started.
+                const auto floor = std::max<int64_t>(1, db.state_floor - 255);
+                auto id = head.hash;
+                size_t size = 0;
+                for (auto n = head.number; n >= floor && snapshot->recent.size() < 512; --n) {
+                    auto h = db.header(id);
+                    auto raw = h.encode();
+                    require(h.number == n && db.canonical(n) == id && digest(raw) == id &&
+                                (n != 1 || h.parent_hash == dl.genesis.hash),
+                            "inconsistent sync header window");
+                    size += raw.size();
+                    if (size > (2u << 20))
+                        break;
+                    snapshot->recent.emplace_back(id, std::move(raw));
+                    id = h.parent_hash;
+                }
+                dl.advertised = std::move(snapshot);
             }
             auto staging = height - head.number > Download::max_extension ? &windows : nullptr;
             path = dl.headers(height, target, false, &head, staging, files.online());

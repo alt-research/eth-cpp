@@ -1135,6 +1135,19 @@ void block_reply_tests() {
 }
 void receipt_range_tests() {
     {
+        wire::SyncBlock s{};
+        s.header.number = 1000;
+        s.genesis = {digest(bytes{1}), bytes{1}};
+        s.recent = {{digest(bytes{3}), bytes{3}}, {digest(bytes{2}), bytes{2}}};
+        auto tip = rlp::encode(s.recent.front().first);
+        require(s.headers(tip, 3, 0, true) == bytes{3, 2} &&
+                    s.headers(tip, 3, 999, true) == bytes{3, 1} &&
+                    s.headers(rlp::encode(uint64_t{998}), 3, 0, false).empty() &&
+                    s.headers(rlp::encode(s.genesis.first), 3, UINT64_MAX, false) == bytes{1} &&
+                    s.headers(tip, 0, 0, true).empty(),
+                "sync header window gap and stride boundaries");
+    }
+    {
         Block block{};
         const auto receipt = list(unhex("0x01825208") + rlp::encode(bytes(256, 0)) + list({}));
         const auto typed = bytes{2} + receipt;

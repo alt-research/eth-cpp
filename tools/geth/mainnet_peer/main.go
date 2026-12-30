@@ -234,13 +234,32 @@ func main() {
 						return errors.New("expected empty test receipts")
 					}
 					hashes := []common.Hash{block.Hash()}
-					for _, probe := range []struct {
+					type request struct {
 						code       uint64
 						args, want []any
-					}{
+					}
+					probes := []request{
 						{eth.GetBlockBodiesMsg, []any{uint64(71), hashes}, []any{uint64(71), []*types.Body{block.Body()}}},
 						{eth.GetReceiptsMsg, []any{uint64(72), uint64(0), hashes}, []any{uint64(72), uint64(0), []any{[]any{}}}},
-					} {
+					}
+					if base == 0 && localIndex >= 4 {
+						headers := func(origin any, skip uint64, reverse bool, indices ...uint64) {
+							id := uint64(71 + len(probes))
+							var want []*types.Header
+							for _, i := range indices {
+								want = append(want, blocks[i].Header())
+							}
+							args := []any{origin, uint64(3), skip, reverse}
+							probes = append(probes, request{eth.GetBlockHeadersMsg, []any{id, args}, []any{id, want}})
+						}
+						n := localIndex
+						headers(block.Hash(), 1, true, n, n-2, n-4)
+						headers(n-2, 0, false, n-2, n-1, n)
+						headers(blocks[0].Hash(), 0, false, 0, 1, 2)
+						headers(n, ^uint64(0), true, n)
+						headers(common.Hash{}, 0, false)
+					}
+					for _, probe := range probes {
 						if err := p2p.Send(rw, probe.code, probe.args); err != nil {
 							return err
 						}

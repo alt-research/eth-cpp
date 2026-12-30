@@ -201,6 +201,34 @@ struct SessionCount {
 };
 } // namespace
 
+bytes wire::SyncBlock::headers(View origin, uint64_t count, uint64_t skip, bool reverse) const {
+    const auto tip = uint64_t(header.number);
+    uint64_t n = 0;
+    if (origin.size() == 33) {
+        Hash hash;
+        require(rlp::decode(origin, hash) && origin.empty(), "bad header hash during sync");
+        if (hash != genesis.first) {
+            auto it = std::find_if(recent.begin(), recent.end(),
+                                   [&](const auto &row) { return row.first == hash; });
+            if (it == recent.end())
+                return {};
+            n = tip - size_t(it - recent.begin());
+        }
+    } else
+        require(rlp::decode(origin, n) && origin.empty(), "bad header origin during sync");
+    bytes out;
+    for (auto left = std::min<uint64_t>(count, 1024); left && n <= tip; --left) {
+        if (n && tip - n >= recent.size())
+            break;
+        out += n ? recent[tip - n].second : genesis.second;
+        // Check the distance before adding one to an arbitrary skip.
+        if (out.size() >= soft_limit || skip >= (reverse ? n : tip - n))
+            break;
+        n = reverse ? n - skip - 1 : n + skip + 1;
+    }
+    return out;
+}
+
 bytes wire::serve_sync_block(uint8_t code, unsigned version, uint64_t id, View fields,
                              const Header &advertised, const SyncBlock *block) {
     const bool split = code == 15 && version >= 70;
