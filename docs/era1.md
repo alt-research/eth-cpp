@@ -472,6 +472,13 @@ bringing the cumulative totals to 11,757,700 and 208,007. The reopened
 state contained 19,792,840 accounts, 1,827,875 storage slots and
 121,079 code references.
 
+The [epoch 305 audit](mainnet-overlay-2506751.json) reached **2,506,751**.
+All 8,192 blocks matched an independent export, with 8,801 seals and
+68,077 transactions checked. Cumulative execution covered 11,825,777
+transactions and 208,616 ommers. The reopened state held 19,796,045
+accounts, 1,835,127 storage slots and 121,780 code references. This
+21,282,951,168-byte overlay still requires the base at 2,429,823.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
