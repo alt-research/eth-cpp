@@ -508,6 +508,20 @@ void rpc_read_tests() {
     }
     read();
     require(loads == 6, "retained too many RPC objects");
+
+    // A partial Snap walk that encounters an absent child must discard
+    // even the objects it borrowed from an earlier successful read.
+    try {
+        auto s = db.state();
+        s.load = [](const Hash &) -> bytes { throw Missing("missing storage node"); };
+        Database::RpcReads reuse(db, s, false);
+        require(s.known.contains(id), "missing verified node on a shared read");
+        s.get(digest(bytes{0x42}));
+        require(false, "accepted missing child");
+    } catch (const Missing &) {
+    }
+    read();
+    require(loads == 7, "retained partial storage walk");
 }
 
 void prefetch_tests() {
