@@ -391,10 +391,24 @@ def frame_reservations(root, client):
         assert rpc("trace_call", call, flags) == traced
         assert rpc("trace_callMany", [[dict(call, gas=hex(total)), flags]]) == [traced]
         rpc("trace_call", dict(call, gas=hex(total - 1)), flags, error=-32602)
+        assert rpc("eth_call", call, "latest") == "0x"
+        assert rpc("eth_estimateGas", call, "latest") == hex(total)
+        assert "error" not in rpc("eth_createAccessList", call, "latest")
+        assert not rpc("debug_traceCall", call, "latest", {})["failed"]
+        for method in ("eth_call", "eth_estimateGas", "eth_createAccessList"):
+            rpc(method, dict(call, gas=hex(total - 1)), "latest", error=-32000)
+        for strict in (False, True):
+            plan = dict(validation=strict, blockStateCalls=[dict(calls=[call])])
+            block, = rpc("eth_simulateV1", plan, "latest")
+            assert block["calls"][0]["status"] == "0x1"
         choose(same)
         assert rpc("eth_getRawTransactionByHash", txid) == raw
         choose(lower)
         assert rpc("eth_getRawTransactionByHash", txid) is None
+        # The same envelope on the competing branch exceeds just the state
+        # pool by one. A larger RPC allowance cannot make it fit.
+        rpc("eth_call", call, "latest", error=-32000)
+        rpc("eth_simulateV1", dict(blockStateCalls=[dict(calls=[call])]), "latest", error=-38015)
         choose(same)
         assert rpc("eth_getRawTransactionByHash", txid) == raw
         assert install(rpc, same, attributes(4))["transactions"] == [txid]
@@ -406,6 +420,8 @@ def frame_reservations(root, client):
 
     # An operator's cap on call gas still applies to the combined reservation.
     with patch.dict(os.environ, ETHCPP_RPC_GAS_CAP=str(total - 1)), start(root, client, spec) as rpc:
+        rpc("eth_call", call, "0x1", error=-32000)
+        rpc("eth_simulateV1", dict(blockStateCalls=[dict(calls=[call])]), "0x1", error=-38015)
         rpc("trace_call", call, flags, "0x1", error=-32602)
         rpc("trace_rawTransaction", raw, flags, "0x1", error=-32000)
 

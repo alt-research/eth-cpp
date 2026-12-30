@@ -698,14 +698,16 @@ Json Node::simulate_blocks(const Json &args) {
                 // Check the caller's allowance first, even when adding the
                 // two uint64 limits would overflow. The exact reservation
                 // below also accounts for intrinsic gas and calldata floors.
-                uint256 declared{};
+                uint256 declared{}, state_grants{};
                 for (const auto &f : call.at("frames")) {
                     declared += u64(f.at("executionGas"));
-                    declared += u64(f.at("stateGas"));
+                    state_grants += u64(f.at("stateGas"));
                 }
+                declared += state_grants;
                 if (call.contains("gas") && declared > gas)
                     throw RpcError(-32602, "frame budgets exceed specified gas limit");
-                if (declared > remaining || declared > budget)
+                if (declared > budget || state_grants > uint64_t(state_left) ||
+                    declared - state_grants > uint64_t(regular))
                     throw RpcError(-38015, "frame gas exceeds simulation allowance");
                 const auto blob_gas = call.contains("blobVersionedHashes")
                                           ? call.at("blobVersionedHashes").size() * GAS_PER_BLOB
@@ -716,7 +718,8 @@ Json Node::simulate_blocks(const Json &args) {
                     const auto info = frame_info(raw);
                     if (call.contains("gas") && info.gas > gas)
                         throw RpcError(-32602, "frame budgets exceed specified gas limit");
-                    if (info.gas > remaining || info.gas > budget || blob_gas > blob_left)
+                    if (info.gas - uint64_t(state_grants) > uint64_t(regular) ||
+                        info.gas > budget || blob_gas > blob_left)
                         throw RpcError(-38015, "frame gas exceeds simulation allowance");
                     auto frame = execute_frame(execution, env, orbit, raw, regular, state_left,
                                                blob_left, cumulative);

@@ -722,7 +722,10 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     // transaction. Estimate from the normal allowance in that case.
     // Frame gas is a separate budget and remains binding.
     const uint64_t base_gas = h.rev >= Revision::AMSTERDAM ? 12000 : 21000;
-    auto limit = std::min<uint64_t>(h.gas_limit, rpc_gas_budget());
+    // A frame's aggregate gas may exceed either individual block pool.
+    auto limit = rpc_gas_budget();
+    if (!frame)
+        limit = std::min<uint64_t>(h.gas_limit, limit);
     if (auto gas = call.find("gas"); gas != call.end()) {
         const auto requested = u64(*gas);
         if (!estimate || frame || requested >= base_gas)
@@ -732,7 +735,16 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     // signature rules cannot be simulated by that decoder.
     if (frame && db.chain.legacy_queues)
         throw RpcError(-32000, "frames require Hegota devnet 1");
-#ifndef ETHCPP_BOGOTA
+#ifdef ETHCPP_BOGOTA
+    if (frame && limit > uint64_t(h.gas_limit)) {
+        // LEVM's generic calls take a single allowance. Enforce both block
+        // dimensions before lifting that allowance above the block limit.
+        auto env = h;
+        const auto raw = frame_envelope(call, env, state, false);
+        if (!frame_fits_pool_gas(raw, uint64_t(h.gas_limit)))
+            throw RpcError(-32000, "frame block gas capacity");
+    }
+#else
     if (frame) {
         auto item =
             frame_call(call, h, state, history, rules.blob, limit, estimate, access_list, trace);

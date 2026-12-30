@@ -16,6 +16,15 @@ The C++ path is experimental. The fixture driver selects its rules from each fix
 
 ## Calls, estimates and access lists
 
+Frame calls, estimates, access lists, debug traces and block simulations
+check execution and state reservations against separate block allowances.
+For example, a 12 million gas block can accept a 12 million state grant
+alongside a 3 million execution grant when the execution costs fit.
+An explicit transaction gas allowance and `ETHCPP_RPC_GAS_CAP` still
+bound the combined reservation. The [two-branch test](../tests/frame.py)
+checks both backends against the same transaction after reducing the
+block limit by one.
+
 The [RPC implementation](../src/query.cpp) supports `eth_call`, `eth_estimateGas` and `eth_createAccessList` for ordinary and type-6 transactions. Each trial executes against the selected state with an isolated delegation and vouch journal. Ordinary calls may use the entire RPC gas allowance for execution. Estimates and access list generation apply the execution and state gas limits used by block validation.
 
 Frame calls follow [Ethrex's conversion rules](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/common/types/transaction.rs#L6281). An omitted nonce defaults to the sender's nonce. A zero fee budget disables the base fees. The client reproduces the envelope and verifies its proofs and approvals. Successful calls return empty data. An estimate returns the maximum gas declared by the transaction because changing the frame budgets would change the signed message. Type 6 has no access list field, so the RPC reports touched storage and actual gas from a single execution.

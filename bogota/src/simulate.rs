@@ -311,7 +311,13 @@ impl Call {
                 };
                 frame.max_priority_fee_per_gas = tip;
             }
-            if tx.gas_limit() > limit || tx.gas_limit() > budget {
+            let exceeds_block = match &tx {
+                Transaction::FrameTransaction(frame) => {
+                    frame.execution_reservation() > left || frame.total_frame_state_gas() > available
+                }
+                _ => tx.gas_limit() > limit,
+            };
+            if exceeds_block || tx.gas_limit() > budget {
                 return Err(self.rpc_error(-38015, "frame gas exceeds block or request allowance"));
             }
             blob_gas += tx.blob_versioned_hashes().len() as u64 * u64::from(GAS_PER_BLOB);
