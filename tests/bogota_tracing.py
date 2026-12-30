@@ -1700,7 +1700,48 @@ def check_frame_simulation(rpc, tx):
         simulate([underpriced], strict=strict, error=-38012)
         simulate([dict(tx, nonce="0x1")], strict=strict, error=-38011)
         simulate([tx, dict(tx, nonce="0x0")], strict=strict, error=-38010)
+        simulate([dict(tx, nonce=hex(2**64 - 1))], strict=strict, error=-38011)
+        for bad in [dict(gas="0x1"), dict(maxFee=hex(2**128)),
+                    dict(maxPriorityFeePerGas=hex(2**128)), dict(frames=[]),
+                    dict(nonceKeys=[ZERO]), dict(frames=tx["frames"] * 33),
+                    dict(frames=[*tx["frames"], dict(tx["frames"][1], mode="0x3")]),
+                    dict(frames=[dict(tx["frames"][0], flags="0x8")]),
+                    dict(blobVersionedHashes=tx["blobVersionedHashes"] * 7)]:
+            simulate([dict(tx, **bad)], strict=strict, error=-32602)
     assert rpc("eth_getTransactionCount", tx["from"], "latest") == "0x0"
+
+
+def check_frame_tips(rpc, tx):
+    import hashlib
+    from blobs import data
+    from frame import rlp
+
+    # EIP-8141 signs the full tip even when the total budget caps GASPRICE.
+    sender, maximum = tx["from"], 2**128 - 1
+    state = {sender: dict(balance=hex(2**180)), TO: dict(code="0x3a5f5260205ff3")}
+    env = dict(baseFeePerGas="0x1")
+    frames = [[int(f["mode"], 16), int(f["flags"], 16), data(f.get("target", "0x")),
+               [int(f["executionGas"], 16), int(f["stateGas"], 16)],
+               int(f["value"], 16), data(f["data"])] for f in tx["frames"]]
+    for tip in (2**64 - 1, 2**64, 2**64 + 1, maximum):
+        call = {"from": sender, "frames": tx["frames"], "maxFee": hex(maximum),
+                "maxPriorityFeePerGas": hex(tip)}
+        wire = b"\x06" + rlp([31337, [], 0, data(sender), frames, [maximum, tip], []])
+        row = dict(calls=[call], stateOverrides=state, blockOverrides=env)
+        for strict in (False, True):
+            plan = dict(blockStateCalls=[row], validation=strict, returnFullTransactions=True)
+            [block] = rpc("eth_simulateV1", plan)
+            [item] = block["transactions"]
+            price = min(1 + tip, maximum // int(item["gas"], 16))
+            assert item["gasPrice"] == hex(price) and item["maxPriorityFeePerGas"] == hex(tip)
+            assert item["hash"] == "0x" + hashlib.shake_256(wire).hexdigest(32)
+        assert rpc("eth_call", call, "latest", state, env) == "0x"
+        assert rpc("eth_estimateGas", call, "latest", state, env) == item["gas"]
+        assert rpc("eth_createAccessList", call, "latest", state)["accessList"] == []
+        trace = rpc("debug_traceCall", call, "latest", dict(stateOverrides=state, blockOverrides=env))
+        steps = trace["structLogs"]
+        index = next(i for i, op in enumerate(steps) if op["op"] == "GASPRICE")
+        assert int(steps[index + 1]["stack"][-1], 16) == price
 
 
 def test_frame_vm(binary):
@@ -1749,6 +1790,7 @@ def test_frame_vm(binary):
                 assert paid["calls"][0]["status"] == "0x1"
 
             check_frame_simulation(rpc, tx)
+            check_frame_tips(rpc, tx)
 
             def trace(*actions):
                 tx = {"type": "0x6", "from": sender, "frames": [verify, *actions]}

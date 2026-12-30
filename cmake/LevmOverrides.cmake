@@ -45,6 +45,7 @@ function(prepare_levm root output)
                     [=[pub precompile_moves: Option<Arc<PrecompileMoves>>,
     pub rpc_blob_base_fee: Option<U256>,
     pub rpc_gas_caps: Option<(U256, U256)>,
+    pub rpc_frame_tip: Option<U256>,
     pub rpc_pre_floor_gas: Option<u64>,
     pub rpc_authorities: Vec<Option<Address>>,
     pub rpc_frame_receipts: Option<Vec<Vec<(u8, u64, u64)>>>,]=])
@@ -52,6 +53,7 @@ function(prepare_levm root output)
                     [=[            precompile_moves,
             rpc_blob_base_fee: _,
             rpc_gas_caps: _,
+            rpc_frame_tip: _,
             rpc_pre_floor_gas: _,
             rpc_authorities: _,
             rpc_frame_receipts: _,]=])
@@ -59,6 +61,7 @@ function(prepare_levm root output)
                     [=[precompile_moves: None,
             rpc_blob_base_fee: None,
             rpc_gas_caps: None,
+            rpc_frame_tip: None,
             rpc_pre_floor_gas: None,
             rpc_authorities: Vec::new(),
             rpc_frame_receipts: None,]=])
@@ -272,6 +275,14 @@ impl VM<'_> {
                 # Only the private staged crate exposes these two functions.
                 levm_patch("pub(crate) fn call_from_generic(" "pub fn call_from_generic(")
                 levm_patch("\nfn vm_from_generic<'a>(" "\npub fn vm_from_generic<'a>(")
+                # GenericTransaction narrows the tip to u64. Restore a wide
+                # frame tip before the VM prices or hashes the transaction.
+                levm_patch("let converted_tx = Transaction::FrameTransaction(frame_tx.clone());"
+                    [=[let mut frame_tx = frame_tx;
+    if let Some(tip) = db.rpc_frame_tip.take() {
+        frame_tx.max_priority_fee_per_gas = tip;
+    }
+    let converted_tx = Transaction::FrameTransaction(frame_tx.clone());]=])
                 # This pin stores typed transaction caps as u64, but LEVM
                 # prices and validates transactions with U256. Install the
                 # full caps for just this simulated transaction, before

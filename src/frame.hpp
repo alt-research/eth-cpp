@@ -7,7 +7,7 @@ StateDiff bogota_system(World &, const Header &, const OrbitHashes &, Address, V
                         std::vector<Requests> *);
 std::array<Address, 6> bogota_requests(const Chain &);
 
-bytes frame_envelope(const Json &, Header &, World &, bool strict);
+bytes frame_envelope(const Json &, Header &, World &, bool strict, int invalid = -32000);
 // Keep normal block and call rejections intact. The simulator also reports
 // the validation category, just as it does for ordinary transactions.
 struct FrameValidationError : Invalid {

@@ -22,8 +22,29 @@ type Failure = Box<dyn Error>;
 // the unsigned wire envelope must both see the original quantities.
 type GasCaps = (U256, U256);
 
-fn simulation_call(mut input: Value) -> Result<(GenericTransaction, Option<GasCaps>), Failure> {
+struct ParsedCall {
+    tx: GenericTransaction,
+    caps: Option<GasCaps>,
+    frame_tip: Option<U256>,
+}
+
+fn simulation_call(mut input: Value) -> Result<ParsedCall, Failure> {
     let mut caps = None;
+    let mut frame_tip = None;
+    // EIP-8141 carries a uint128 tip independently of its total maxFee.
+    // Preserve the signed value even when the budget limits the actual tip.
+    if input.get("frames").is_some_and(Value::is_array)
+        && input
+            .get("maxPriorityFeePerGas")
+            .and_then(Value::as_str)
+            .is_some_and(|hex| hex.len() > 2 + 16)
+    {
+        let tip: U256 = serde_json::from_value(input["maxPriorityFeePerGas"].take())?;
+        if tip > U256::from(u128::MAX) {
+            return Err("maxPriorityFeePerGas must be below 2**128".into());
+        }
+        frame_tip = Some(tip);
+    }
     // Canonical gas caps above 16 hex digits cannot pass this pin's
     // u64 deserializer. Preserve the full pair for the VM instead.
     if input
@@ -51,7 +72,11 @@ fn simulation_call(mut input: Value) -> Result<(GenericTransaction, Option<GasCa
         caps = Some((call.gas_price, call.gas_price));
         call.gas_price = U256::zero();
     }
-    Ok((call, caps))
+    Ok(ParsedCall {
+        tx: call,
+        caps,
+        frame_tip,
+    })
 }
 
 fn simulation_wire(tx: &Transaction, caps: Option<GasCaps>) -> Result<Vec<u8>, Failure> {
@@ -90,9 +115,10 @@ impl Call {
     // Every direct call, estimate, access-list trial and trace pass gets
     // its own VM. Install the same full-width caps as in block simulation.
     pub(super) fn direct_call(vm: &mut Evm, input: Value) -> Result<GenericTransaction, Failure> {
-        let (tx, caps) = simulation_call(input)?;
-        vm.db.rpc_gas_caps = caps;
-        Ok(tx)
+        let call = simulation_call(input)?;
+        vm.db.rpc_gas_caps = call.caps;
+        vm.db.rpc_frame_tip = call.frame_tip;
+        Ok(call.tx)
     }
 
     fn rpc_error(&self, code: i32, message: impl ToString) -> Failure {
@@ -135,11 +161,10 @@ impl Call {
         access: bool,
     ) -> Result<Transaction, Failure> {
         if call.is_frame() {
-            return Ok(Transaction::FrameTransaction(call.to_frame_transaction(
-                self.chain,
-                nonce,
-                U256::zero(),
-            )?));
+            let tx = call
+                .to_frame_transaction(self.chain, nonce, U256::zero())
+                .map_err(|e| self.rpc_error(-32602, e))?;
+            return Ok(Transaction::FrameTransaction(tx));
         }
         call.nonce = Some(nonce);
         call.chain_id = Some(self.chain);
@@ -238,8 +263,11 @@ impl Call {
         let (mut regular, mut state, mut cumulative, mut blob_gas) = (0u64, 0u64, 0u64, 0u64);
         for (i, input) in calls.iter().enumerate() {
             vm.set_bal_index(u32::try_from(i + 1)?);
-            let (call, caps) =
-                simulation_call(input.clone()).map_err(|e| self.rpc_error(-32602, e))?;
+            let ParsedCall {
+                tx: call,
+                caps,
+                frame_tip,
+            } = simulation_call(input.clone()).map_err(|e| self.rpc_error(-32602, e))?;
             if call.chain_id.is_some_and(|id| id != self.chain) {
                 return Err(self.rpc_error(-32000, "wrong chain id"));
             }
@@ -277,6 +305,12 @@ impl Call {
                 input.get("gasPrice").is_some(),
                 input.get("accessList").is_some(),
             )?;
+            if let Some(tip) = frame_tip {
+                let Transaction::FrameTransaction(frame) = &mut tx else {
+                    return Err("unexpected frame tip on ordinary transaction".into());
+                };
+                frame.max_priority_fee_per_gas = tip;
+            }
             if tx.gas_limit() > limit || tx.gas_limit() > budget {
                 return Err(self.rpc_error(-38015, "frame gas exceeds block or request allowance"));
             }

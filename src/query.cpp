@@ -193,23 +193,23 @@ Address created(const Transaction &tx) {
 } // namespace
 // A type-6 call carries its own approval program. Preserve every signed
 // field, run normal proof verification, and discard the resulting state.
-bytes frame_envelope(const Json &call, Header &h, World &state, bool strict) {
+bytes frame_envelope(const Json &call, Header &h, World &state, bool strict, int invalid) {
     auto amount = [&](const char *key) {
         return call.contains(key) ? quantity(call.at(key)) : uint256{};
     };
     if ((call.contains("to") && !call.at("to").is_null()) || amount("value") || amount("gasPrice") ||
         call.contains("maxFeePerGas") || call.contains("maxFeePerBlobGas") ||
         call.contains("authorizationList"))
-        throw RpcError(-32000, "incompatible frame transaction fields");
+        throw RpcError(invalid, "incompatible frame transaction fields");
     for (auto name : {"input", "data"})
         if (call.contains(name) && !data_of(call.at(name)).empty())
-            throw RpcError(-32000, "frame input belongs in each frame");
+            throw RpcError(invalid, "frame input belongs in each frame");
     for (auto name : {"nonceKeys", "accessList"})
         if (call.contains(name) && (!call.at(name).is_array() || !call.at(name).empty()))
-            throw RpcError(-32000, "frame transaction requires empty nonce keys and access list");
+            throw RpcError(invalid, "frame transaction requires empty nonce keys and access list");
     if (!call.contains("frames") || !call.at("frames").is_array() || call.at("frames").empty() ||
         call.at("frames").size() > 64)
-        throw RpcError(-32000, "invalid frame count");
+        throw RpcError(invalid, "invalid frame count");
 
     const auto sender = call.contains("from") ? field<Address>(call.at("from")) : Address{};
     const auto nonce = call.contains("nonce")

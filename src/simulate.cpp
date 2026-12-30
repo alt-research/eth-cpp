@@ -86,8 +86,35 @@ void validate_simulation_calls(const Json &calls, const Rules &rules) {
         require(call.is_object(), "expected call");
         validate_transaction_fields(call, TransactionSchema::Simulation);
         // EIP-8141 uses a total fee budget and per-frame targets.
-        if (rules.bogota && frame_fields(call))
+        if (rules.bogota && frame_fields(call)) {
+            // EIP-8141 bounds both fee fields to uint128. Nonce UINT64_MAX
+            // is already out of range, independent of the sender's state.
+            if (call.contains("nonce") && u64(call.at("nonce")) == UINT64_MAX)
+                throw RpcError(-38011, "frame nonce too high");
+            require(!call.contains("nonceKeys") || call.at("nonceKeys").empty(),
+                    "frame nonce keys must be empty");
+            const auto frames = call.find("frames");
+            require(frames != call.end() && frames->is_array() && !frames->empty() &&
+                        frames->size() <= 64,
+                    "invalid frame count");
+            bool proofs = true;
+            for (const auto &frame : *frames) {
+                const auto mode = u64(frame.at("mode"));
+                const auto flags = u64(frame.at("flags"));
+                require(mode <= 3 && flags <= 7, "invalid frame mode or flags");
+                // Proof frames form an unflagged prefix of the frame list.
+                if (mode == 3)
+                    require(proofs && !flags, "invalid proof frame");
+                else
+                    proofs = false;
+            }
+            for (auto name : {"maxFee", "maxPriorityFeePerGas"})
+                if (auto value = call.find(name); value != call.end())
+                    require(!(quantity(*value) >> 128), "frame fee exceeds uint128");
+            if (const auto blobs = call.find("blobVersionedHashes"); blobs != call.end())
+                require(blobs->size() <= MAX_TX_BLOB_COUNT, "too many frame blobs");
             continue;
+        }
         // Match Geth's CallDefaults and preCheck. An omitted cap is zero,
         // and the tip is checked before the block base fee.
         if (const auto tip = call.find("maxPriorityFeePerGas");
@@ -638,7 +665,7 @@ Json Node::simulate_blocks(const Json &args) {
             if (rules.bogota && frame_fields(call)) {
                 if (db.chain.legacy_queues)
                     throw RpcError(-32000, "frames require Hegota devnet 1");
-                auto raw = frame_envelope(call, env, state, strict);
+                auto raw = frame_envelope(call, env, state, strict, -32602);
                 const auto blob_gas = call.contains("blobVersionedHashes")
                                           ? call.at("blobVersionedHashes").size() * GAS_PER_BLOB
                                           : 0;

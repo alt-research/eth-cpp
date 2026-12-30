@@ -542,6 +542,13 @@ the fields determine the transaction type and the selected account
 supplies the nonce. The client validates both hints before looking up
 the block. Bogota frame calls use their own field rules.
 
+Bogota frame calls and simulations preserve both
+[`maxFee` and `maxPriorityFeePerGas` through 128 bits](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-8141.md#constraints).
+The total budget can limit the effective gas price. The full priority fee
+still contributes to the transaction hash. For a simulated frame, a nonce
+of `0xffffffffffffffff` returns `-38011`. A fee above the 128-bit limit or
+an explicit gas limit below the frame reservation returns `-32602`.
+
 In `eth_simulateV1`, a Bogota frame transaction with an omitted or zero
 `maxFee` runs at zero base fees when validation is disabled. Its reported
 `gasPrice` is zero. The simulated block and other transactions retain
