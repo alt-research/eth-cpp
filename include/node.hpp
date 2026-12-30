@@ -67,6 +67,9 @@ class Database {
     struct PeerBody {
         Hash id;
         bytes block, response;
+        // Set only after checking availability and the complete stored
+        // row on this exclusive autocommit connection.
+        sqlite3_int64 checked_at = -1;
     };
     using PeerBodies = std::array<std::unique_ptr<PeerBody>, 1024>;
     std::unique_ptr<PeerBodies> peer_bodies;
@@ -103,6 +106,13 @@ class Database {
     sqlite3_stmt *query = nullptr, *write = nullptr, *upsert = nullptr;
     sqlite3_stmt *parent_range = nullptr, *peer_rows = nullptr;
     sqlite3_stmt *begin_write = nullptr, *commit_write = nullptr, *head_labels = nullptr;
+    // Read snapshots on other connections can outlive our local change
+    // counter. Only the exclusive writer sees every change to its DB.
+    sqlite3_int64 peer_revision() const {
+        return write && !fixture_base && !history_source && sqlite3_get_autocommit(db)
+                   ? sqlite3_total_changes64(db)
+                   : -1;
+    }
     void transact(sqlite3_stmt *);
     void mark_heads(const Hash &latest, const Hash &safe, const Hash &finalized);
     void sql(const char *);

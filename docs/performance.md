@@ -297,9 +297,9 @@ combined test.
   0.40% reduction and 33 wins. The parent variant uses the same import
   helper with both labels set to each payload's `parentHash`.
 * Like [Ethrex's body reader](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/storage/store.rs#L6372-L6417),
-  the C++ peer server reuses recent small bodies. It rereads the current
-  SQLite row and verifies that the hash and all bytes match. At most
-  1,024 entries retain 8 KiB each including raw block and reply bytes.
+  the C++ peer server reuses recent small bodies. The measured version
+  reread the SQLite row and checked that the hash and all bytes matched.
+  At most 1,024 entries retain 8 KiB each including raw block and reply bytes.
   The [loopback workload](peer-bodies.md#what-each-timer-measures)
   matched all 2,800 replies per version and improved repeated throughput
   by 15.3% paired, winning 23 of 28 pairs. In-process throughput rose

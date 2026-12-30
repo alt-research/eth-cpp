@@ -884,6 +884,22 @@ void peer_body_row_tests() {
         db.save(b, {}, {});
         require(db.peer_body(id, true) == b.encode_body(), "body query did not recover");
     }
+    // A trigger can remove just the header. A previously decoded header
+    // must not turn the retained block row back into an available reply.
+    sql("CREATE TRIGGER orphan AFTER INSERT ON kv "
+        "WHEN length(NEW.k)=33 AND substr(NEW.k,1,1)=x'62' "
+        "BEGIN DELETE FROM kv WHERE length(k)=33 AND substr(k,1,1)=x'68'; END");
+    {
+        Database db(path);
+        require(db.header(id).hash == id && db.peer_body(id, true) == b.encode_body(),
+                "failed to warm body and header");
+        db.save(b, {}, {});
+        require(db.peer_body(id, true).empty() && db.peer_body(id) == b.encode_body(),
+                "orphan served through a cached header");
+        db.block_floor = 1;
+        require(db.peer_body(id, true).empty(), "orphan served through the genesis exception");
+    }
+    sql("DROP TRIGGER orphan");
     sql("DELETE FROM kv WHERE substr(k,1,1)=x'68'");
     Database db(path);
     require(db.peer_body(id, true).empty(), "orphan body without a header was served");
@@ -989,12 +1005,34 @@ void peer_body_tests() {
     require(db.peer_body(id) == empty, "repaired body missing");
     require(db.peer_body(id, true) == empty, "available repaired body missing");
 
+    // The total change count includes a transaction's rolled-back writes.
+    // A body read within that transaction must never get a reusable stamp.
+    struct Abort {};
+    auto replacement = block;
+    replacement.txs = {list(rlp::encode(uint64_t(12)))};
+    const auto alternate = replacement.encode_body();
+    require(alternate != empty && db.peer_body(id, true) == empty, "missing committed body");
+    try {
+        db.import_group([&] {
+            db.save(replacement, {}, {});
+            require(db.peer_body(id, true) == alternate && db.peer_body(id, true) == alternate,
+                    "cached body hid uncommitted replacement");
+            throw Abort{};
+        });
+    } catch (const Abort &) {
+    }
+    require(db.peer_body(id, true) == empty && db.peer_body(id, true) == empty,
+            "rolled-back replacement survived");
+    db.save(replacement, {}, {});
+    require(db.peer_body(id, true) == alternate, "committed replacement hidden");
+    db.save(block, {}, {});
+    require(db.peer_body(id, true) == empty, "restored body hidden");
+
     // A rolled-back row must disappear even if it populated a cache slot.
     auto child = block;
     child.h.parent_hash = id;
     child.h.number = 1;
     const auto other = child.h.hash = digest(child.h.encode());
-    struct Abort {};
     try {
         db.import_group([&] {
             db.save(child, {}, {});
@@ -2176,6 +2214,9 @@ void snap_marker_tests() {
     captured = nullptr;
     require(handle && sqlite3_db_readonly(handle, "main") == 1, "expected read-only Snap store");
     warm(*reader);
+    const auto child = reader->canonical(1);
+    require(reader->header(child).number == 1 && !reader->peer_body(child, true).empty(),
+            "missing read-only body");
     const auto changes = sqlite3_total_changes64(handle);
     require(sqlite3_exec(handle, "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK,
             "end read-only Snap snapshot");
@@ -2184,6 +2225,11 @@ void snap_marker_tests() {
                 sqlite3_changes(writer) == 1 && sqlite3_total_changes64(handle) == changes,
             "expected external marker deletion only");
     unmarked(*reader);
+    require(sqlite3_exec(writer, "DELETE FROM kv WHERE length(k)=33 AND substr(k,1,1)=x'68'",
+                         nullptr, nullptr, nullptr) == SQLITE_OK &&
+                sqlite3_changes(writer) == 2 && sqlite3_total_changes64(handle) == changes,
+            "expected external header deletion");
+    require(reader->peer_body(child, true).empty(), "body outlived its read-only snapshot");
 }
 
 void snap_batch_tests() {

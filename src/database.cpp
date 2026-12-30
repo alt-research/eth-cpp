@@ -922,29 +922,40 @@ bytes Database::peer_body(const Hash &id, bool check_available) {
     return out;
 }
 bool Database::append_peer_body(const Hash &id, bytes &out, size_t room, bool check_available) {
-    // The block row must still exist and match every byte checked on the
-    // original read. A hash alone would miss a replaced or damaged body.
     const auto start = out.size();
+    // Only an unchanged exclusive writer can establish that the verified
+    // row and its header are still present without reading both again.
+    // Always consult the retention floor when it applies.
+    const auto revision = check_available && !block_floor ? peer_revision() : -1;
+    constexpr auto capacity = std::tuple_size_v<PeerBodies>;
+    auto index = std::hash<Hash>{}(id) % capacity;
+    PeerBody *hit = nullptr;
+    if (peer_bodies) {
+        // Entries are only overwritten or cleared together, so the first
+        // empty slot ends a bounded search. Evict the home slot on overflow.
+        for (size_t offset = 0; offset < 8; ++offset) {
+            const auto probe = (index + offset) % capacity;
+            auto *row = (*peer_bodies)[probe].get();
+            if (row && row->id != id)
+                continue;
+            index = probe;
+            hit = row;
+            break;
+        }
+    }
+    if (hit && revision >= 0 && hit->checked_at == revision) {
+        if (hit->response.size() > room)
+            return false;
+        out += hit->response;
+        return true;
+    }
     auto convert = [&](View raw) {
-        // Probe a bounded run of neighboring slots before evicting the
-        // home slot. Entries are only overwritten or cleared together,
-        // so an empty slot ends the search.
-        constexpr auto capacity = std::tuple_size_v<PeerBodies>;
-        auto index = std::hash<Hash>{}(id) % capacity;
-        if (peer_bodies) {
-            for (size_t offset = 0; offset < 8; ++offset) {
-                auto probe = (index + offset) % capacity;
-                const auto &hit = (*peer_bodies)[probe];
-                if (hit && hit->id != id)
-                    continue;
-                if (hit && hit->block == raw) {
-                    if (hit->response.size() <= room)
-                        out += hit->response;
-                    return;
-                }
-                index = probe;
-                break;
-            }
+        // A write, rollback or snapshot change requires an exact row match.
+        if (hit && hit->block == raw) {
+            hit->checked_at = revision;
+            if (hit->response.size() <= room)
+                out += hit->response;
+            return;
         }
         // Validate the entire stored block before borrowing any fields.
         // The body is its canonical transaction, ommer and withdrawal lists
@@ -963,16 +974,22 @@ bool Database::append_peer_body(const Hash &id, bytes &out, size_t room, bool ch
         if (raw.size() + size <= 8192) {
             if (!peer_bodies)
                 peer_bodies = std::make_unique<PeerBodies>();
-            (*peer_bodies)[index] = std::make_unique<PeerBody>(id, bytes{raw}, out.substr(start));
+            (*peer_bodies)[index] =
+                std::make_unique<PeerBody>(id, bytes{raw}, out.substr(start), revision);
         }
     };
     // Keep the binary lookup key on the stack until the statement resets.
     std::array<char, 33> b{'b'};
     std::memcpy(b.data() + 1, id.bytes, 32);
-    if (check_available && !block_floor && !cached_header(id)) {
+    if (check_available) {
+        if (block_floor) {
+            const auto *h = lookup_header(id);
+            if (!h || (h->number && h->number < block_floor))
+                return false;
+        }
         // One indexed statement checks header existence without reading its
-        // payload. LEFT JOIN distinguishes an unknown hash from a missing
-        // block for a known header. Both keys outlive the static bindings.
+        // payload. A decoded header may outlive the row. LEFT JOIN distinguishes
+        // an unknown hash from a missing block for a known header.
         if (!peer_rows)
             check(sqlite3_prepare_v2(db,
                                      "SELECT b.v FROM kv h LEFT JOIN kv b ON b.k=?2 "
@@ -994,8 +1011,6 @@ bool Database::append_peer_body(const Hash &id, bytes &out, size_t room, bool ch
         auto data = static_cast<const uint8_t *>(sqlite3_column_blob(peer_rows, 0));
         convert(n ? View{data, size_t(n)} : View{});
     } else {
-        if (check_available && block_floor && !body_available(id))
-            return false;
         if (!read_value({b.data(), b.size()}, convert))
             throw Missing("object unavailable in database");
     }

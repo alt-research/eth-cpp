@@ -4,6 +4,22 @@ The [bounded lookup in dc2ac00](https://github.com/jiayaoqijia/eth-cpp/commit/dc
 
 All three variants use [the same base](https://github.com/jiayaoqijia/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574). The linear variant applies just the measured `Database::peer_body` method to that base. The [timings and digests](peer-body-cache.json) describe the isolated builds, separate from the combined branch at dc2ac00.
 
+## Reuse on an unchanged writer
+
+The peer server can reuse a checked response on the exclusive SQLite writer
+when the complete hash matches and the connection's total change count
+is unchanged. It records that count only after confirming header presence
+and verifying the block row. A write forces another header lookup and
+a byte comparison before reuse. Rows with different bytes go through
+the complete decoder. An already decoded header alone cannot authorize
+a reply for an orphaned block.
+
+Read-only handles, explicit transactions, fixture bases, history overlays
+and databases with a retention floor always check the row. Entries
+created during a transaction cannot authorize a reply after rollback.
+The [regressions](../tests/core.cpp) cover a replaced block, a header
+removed by a trigger, an expired read snapshot and a moving floor.
+
 ## Why repeated reads cost time
 
 The original cache mapped every hash to a single slot. A second block at that slot replaced the first. In two diagnostic sessions over the [600-block Geth fixture](peer-serving.md), the server decoded all 600 bodies on first access and 264 per repeated pass. Block 14 alone exceeded the admission limit. Its 6,723-byte block and 6,112-byte reply totaled more than 8,192 bytes. The other 263 repeated decodes came from slot conflicts.

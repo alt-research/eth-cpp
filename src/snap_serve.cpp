@@ -202,14 +202,12 @@ bytes nodes(Store &s, const Hash &root, View groups, uint64_t budget) {
 bytes Database::snap_bytecodes(View hashes, uint64_t budget) {
     // Only the exclusive writer sees every change in its connection counter.
     // A read-only handle can lose its snapshot after an SQLite error.
-    const bool reuse = write && sqlite3_get_autocommit(db) && !fixture_base && !history_source;
-    if (reuse) {
-        // Pruning can remove just the 'c' marker of an otherwise live object.
-        const auto changes = sqlite3_total_changes64(db);
-        if (snap_changes != changes) {
-            snap_codes.reset();
-            snap_changes = changes;
-        }
+    const auto changes = peer_revision();
+    const bool reuse = changes >= 0;
+    // Pruning can remove just the 'c' marker of an otherwise live object.
+    if (reuse && snap_changes != changes) {
+        snap_codes.reset();
+        snap_changes = changes;
     }
     struct Entry {
         Hash hash;
