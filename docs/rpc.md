@@ -144,8 +144,11 @@ failure. The [signed blob tests](../tests/blobs.py) cover both orders.
 V4 through V6 also check the common payload fields, execution requests,
 and any required slot and inclusion list fields before returning
 `-38005`. This checks their encoding without running the transactions.
-As in [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L7707-L7752),
-the fork check precedes the Amsterdam block access list check.
+As in [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L573-L589),
+V5 and V6 check that a supplied `blockAccessList` is hex DATA before
+the fork check. A boolean, odd-length hex string or non-hex digit yields
+`-32602`. The fork check still precedes the presence and RLP checks,
+so an absent list or `"0x01"` on an unsupported fork yields `-38005`.
 [Engine requests](../src/rpc_input.hpp) reject duplicate JSON members
 on payload import and stateless execution with `-32602`. The parser
 compares decoded names, including escaped spellings, and handles each

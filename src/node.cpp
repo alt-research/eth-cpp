@@ -295,8 +295,11 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
             PayloadReader::check_v3_fields(j);
             if (version >= 4)
                 read.execution_requests(params.at(3));
-            if (version >= 5)
+            if (version >= 5) {
                 read.number(j.at("slotNumber"));
+                if (supplied(j, "blockAccessList"))
+                    read.data(j.at("blockAccessList"));
+            }
             if (version == 6) {
                 require(params.at(4).is_array(), "expected inclusion list");
                 for (const auto &item : params.at(4))

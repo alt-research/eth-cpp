@@ -777,6 +777,8 @@ def check_later_envelopes(rpc, early):
                          ["0x0203", "0x0102"], ["0011"], [32]):
                 check(block, -32602, requests=reqs)
             if version >= 5:
+                for malformed in (False, "0x1", "0xgg"):
+                    check(dict(block, blockAccessList=malformed), -32602)
                 check(dict(block, blockAccessList="0x01"), -38005)
                 # The deferred BAL presence check must not leave room for
                 # a different field to replace it before the fork check.
