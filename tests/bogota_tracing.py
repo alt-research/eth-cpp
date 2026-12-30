@@ -856,13 +856,22 @@ def test_relaxed_gas_limits(client):
             # pay the exact floor above 2^24, but never one gas less.
             floor = 15000 + 64 * (1 << 18)
             large = dict(tx, to=TO, gas=hex(floor), input="0x" + "01" * (1 << 18))
+            # EIP-7981 prices each occurrence of a storage key. The byte
+            # floor here fits below 2^24 while the intrinsic charge exceeds it.
+            count = 4400
+            byte_floor = 15000 + 64 * (20 + 32 * count)
+            intrinsic = byte_floor + 2900 + 2000 * count
+            assert byte_floor < cap < intrinsic < budget
+            keys = [dict(address=TO, storageKeys=[ZERO] * count)]
+            listed = dict(tx, to=TO, gas=hex(intrinsic), accessList=keys)
             for stamp in (20, 30):
-                block, = simulate(stamp, [large])
-                call, = block["calls"]
-                assert call["status"] == "0x1"
-                assert call["gasUsed"] == call["maxUsedGas"] == block["gasUsed"] == hex(floor)
-                simulate(stamp, [dict(large, gas=hex(floor - 1))], error=-38013)
-                simulate(stamp, [large], strict=True, error=-38013)
+                for item, charge in ((large, floor), (listed, intrinsic)):
+                    block, = simulate(stamp, [item])
+                    call, = block["calls"]
+                    assert call["status"] == "0x1"
+                    assert call["gasUsed"] == call["maxUsedGas"] == block["gasUsed"] == hex(charge)
+                    simulate(stamp, [dict(item, gas=hex(charge - 1))], error=-38013)
+                    simulate(stamp, [item], strict=True, error=-38013)
 
 
 def test_simulation_refund(client):
