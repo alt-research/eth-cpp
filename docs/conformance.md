@@ -266,6 +266,10 @@ gas differences, including the exact case diagnostics. Each also passed
 controls. The original vector comparison exited with failure on both
 builds. The controls use separate inputs and counts.
 
+The [repeat at ebede0b](linux-upstream-ebede0b.json) after the Snap
+bytecode change reproduced each count and all 68 diagnostics on both
+production builds.
+
 The [Linux controls](linux-upstream-controls-743d0e7.json) keep the original
 fixture failures separate from the following checks.
 

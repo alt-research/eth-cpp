@@ -1,0 +1,63 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Linux x86-64",
+  "client": "19eb9a7a9430fef6c1dbc7f06f911f0ffa3b354b",
+  "previousReport": "mainnet-rattle-26744896.json",
+  "previousReportSHA256": "cb49dbd18539c20b8dd7b2e8352d4d7e1dc6319d11096d2e75cf630466cc096b",
+  "builds": {
+    "native": {
+      "clientSHA256": "e9b020425a91e37bf6650dc0d22757a9a12d34066ee1ec438aed4a824d1e44ba",
+      "blocks": 20
+    },
+    "levm": {
+      "clientSHA256": "079275f4c0d186e5e9aa0216494e050fa1e31ac6a88191121a7dcf45cd7a3985",
+      "blocks": 20
+    }
+  },
+  "selection": {
+    "selectedAt": "2026-12-30T18:45:02.131997+00:00",
+    "source": "ethereum-rpc.publicnode.com",
+    "tag": "finalized",
+    "provider": "eth-rattle/v0.3.0",
+    "first": 26744897,
+    "last": 26744916,
+    "anchor": {
+      "number": "0x1981854",
+      "hash": "0x09680f39b655a9d014b1100070ce552600f9e1868416e94a8ecb5b6bc22bb8d4",
+      "parentHash": "0xf77a35926adcac236c40fbd0fa4757c7e6948f28c1554a4ad3fe138159f4fe1c",
+      "stateRoot": "0x0fc5eb1102d5a80545bb93dbcf702bd8a2bc4e5f6a4a71ed570cc23ff4e43eea",
+      "gasUsed": "0x1c67f6c",
+      "receiptsRoot": "0x98d866e9823d58f047df8817ad5ee23be18dc823a47948e1b82b6c3c2727d049"
+    },
+    "parentHash": "0x7a5579eaf6dee7c0db6cc8c940c3a994be69f1f208ae9076471969be403ce0d7",
+    "localHeadAtSelection": 26744985,
+    "localFinalizedAtSelection": 26744916
+  },
+  "recheck": {
+    "localFinalized": 26744916,
+    "observedAt": "2026-12-30T18:45:30.313397+00:00",
+    "hashAtEndHeight": "0x09680f39b655a9d014b1100070ce552600f9e1868416e94a8ecb5b6bc22bb8d4",
+    "observedLatest": 26744987,
+    "observedFinalized": 26744916
+  },
+  "transactions": 5589,
+  "gas": 584437878,
+  "blocks": 20,
+  "rangeOrder": "ascending",
+  "requiresPinnedParent": true,
+  "combinedAcrossRevisions": {
+    "first": 26744338,
+    "last": 26744916,
+    "blocks": 579,
+    "transactions": 174805,
+    "gas": 17373774346
+  },
+  "recordsSHA256": "452d0ef47965fa34abb2f3895b5aecb26479fd428fd5bd85d1230bca5ec5eebb",
+  "logsSHA256": "f827b1884e21e35bc9744f82b63d42f29d1a5b570d9cf28fee5196bf2b9b3571",
+  "driverSHA256": "d115d64d87d130f0a907f7bb47335a67fc8057075c83ccd5a3c113de72db3212",
+  "testSHA256": "e07c627e152e967e7341430361087401b571675436a33408895f29510c429ebe",
+  "priorOfflineSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+  "priorUnitLogSHA256": "25591760d28c475e729a4adb469bd3568298a144988440a4ad6af11241fc886b",
+  "stream": true,
+  "remainingCacheEntries": 0
+}

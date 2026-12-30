@@ -167,6 +167,14 @@ finalized height was 26,744,820. The 559 linked blocks through
 **26,744,896** include a provisional suffix and span four revisions,
 169,216 transactions and 16,789,336,468 gas.
 
+The next [20 blocks](mainnet-rattle-26744916.json) connected that
+provisional suffix to the independently observed finalized block at
+**26,744,916**. The previous tip matched by number before replay. The
+two builds verified the connecting parent and every intervening block.
+After replay, both nodes reported finality through the selected height
+and agreed on its hash. The linked sample now contained 579 blocks,
+174,805 transactions and 17,373,774,346 gas across four revisions.
+
 ## Reproducing the cross-client check
 
 From the repository root, use the Geth checkout pinned in [references.lock](../references.lock), with its Go dependencies available locally.
