@@ -24,7 +24,8 @@ type GasCaps = (U256, U256);
 
 fn simulation_call(mut input: Value) -> Result<(GenericTransaction, Option<GasCaps>), Failure> {
     let mut caps = None;
-    // The C++ schema has already checked canonical quantities and tip <= cap.
+    // Canonical gas caps above 16 hex digits cannot pass this pin's
+    // u64 deserializer. Preserve the full pair for the VM instead.
     if input
         .get("maxFeePerGas")
         .and_then(Value::as_str)
@@ -86,6 +87,14 @@ fn simulation_wire(tx: &Transaction, caps: Option<GasCaps>) -> Result<Vec<u8>, F
 }
 
 impl Call {
+    // Every direct call, estimate, access-list trial and trace pass gets
+    // its own VM. Install the same full-width caps as in block simulation.
+    pub(super) fn direct_call(vm: &mut Evm, input: Value) -> Result<GenericTransaction, Failure> {
+        let (tx, caps) = simulation_call(input)?;
+        vm.db.rpc_gas_caps = caps;
+        Ok(tx)
+    }
+
     fn rpc_error(&self, code: i32, message: impl ToString) -> Failure {
         self.send(18, &code.to_be_bytes());
         message.to_string().into()

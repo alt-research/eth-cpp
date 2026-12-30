@@ -276,13 +276,32 @@ impl VM<'_> {
                 # prices and validates transactions with U256. Install the
                 # full caps for just this simulated transaction, before
                 # constructing the VM. An overflowing base + tip exceeds cap.
+                string(APPEND source [=[
+
+fn apply_rpc_caps(env: &mut Environment, db: &mut GeneralizedDatabase) {
+    if let Some((cap, tip)) = db.rpc_gas_caps.take() {
+        env.tx_max_fee_per_gas = Some(cap);
+        env.tx_max_priority_fee_per_gas = Some(tip);
+        env.gas_price = env.base_fee_per_gas.checked_add(tip).map_or(cap, |price| price.min(cap));
+    }
+}
+]=])
                 levm_patch("env.trace_eth_transfers = trace_eth_transfers;"
                     [=[env.trace_eth_transfers = trace_eth_transfers;
-        if let Some((cap, tip)) = db.rpc_gas_caps.take() {
-            env.tx_max_fee_per_gas = Some(cap);
-            env.tx_max_priority_fee_per_gas = Some(tip);
-            env.gas_price = env.base_fee_per_gas.checked_add(tip).map_or(cap, |price| price.min(cap));
-        }]=])
+        apply_rpc_caps(&mut env, db);]=])
+                # Set the price before the generic call's zero-fee adjustment.
+                levm_patch("let mut env = env_from_generic(tx, header, db, vm_type)?;"
+                    [=[let mut env = env_from_generic(tx, header, db, vm_type)?;
+    apply_rpc_caps(&mut env, db);]=])
+                # Even if both submitted fields fit u64, base + tip can exceed it.
+                levm_patch([=[min(
+            tx.max_priority_fee_per_gas.unwrap_or(0) + basefee,
+            tx.max_fee_per_gas.unwrap_or(0),
+        )
+        .into()]=] [=[min(
+            U256::from(tx.max_priority_fee_per_gas.unwrap_or(0)) + basefee,
+            U256::from(tx.max_fee_per_gas.unwrap_or(0)),
+        )]=])
                 # Preserve the ordinary transaction's pre-refund gas before
                 # LEVM floors the regular dimension for block accounting.
                 levm_patch("vm.execute().map_err(SimulationTxError::from)"

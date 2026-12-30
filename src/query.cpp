@@ -334,9 +334,10 @@ std::optional<Json> access_fees(const Json &call, const Header &h, auto suggest_
     if (blob_cap && !quantity(call.at("maxFeePerBlobGas")))
         throw RpcError(-32000, "maxFeePerBlobGas must be non-zero");
     if (call.contains("gasPrice")) {
+        const auto price = quantity(call.at("gasPrice"));
         if (blobs || call.contains("authorizationList") || cap || tip)
             throw RpcError(-32000, "incompatible gasPrice fields");
-        if (!quantity(call.at("gasPrice")))
+        if (!price)
             throw RpcError(-32000, "gasPrice must be non-zero after London");
         return {};
     }
@@ -703,15 +704,6 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             h.state_root = state.commit();
 #endif
     }
-#ifdef ETHCPP_BOGOTA
-    if (rules.bogota && trace) {
-        Block b;
-        b.h = h;
-        auto input = bogota_input(gas_limit());
-        return TraceBudget::finish(
-            trace_bogota(store, history, state.commit(), b, rules.blob, *trace, &input));
-    }
-#endif
     if (h.rev < Revision::PARIS)
         h.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(h.difficulty)});
     auto limit = gas_limit();
@@ -732,6 +724,17 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (access_list && !frame)
         priced = access_fees(call, h, [&] { return fees("eth_maxPriorityFeePerGas", Json::array()); });
     auto tx = frame ? Transaction{} : parse_call(priced ? *priced : call, h, state, access_list);
+#ifdef ETHCPP_BOGOTA
+    // Ordinary debug calls go through the same fee and envelope checks
+    // before LEVM decodes the input. Frames use their own budget rules.
+    if (rules.bogota && trace) {
+        Block b;
+        b.h = h;
+        auto input = bogota_input(limit);
+        return TraceBudget::finish(
+            trace_bogota(store, history, state.commit(), b, rules.blob, *trace, &input));
+    }
+#endif
     auto account = state.get_account(tx.sender);
     state.check();
     const CallValidation validation(state, tx.sender);

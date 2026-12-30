@@ -145,14 +145,13 @@ impl Call {
             return self.emit_updates(&mut vm);
         }
         if self.mode == 8 {
-            use ethrex_common::types::GenericTransaction;
             use ethrex_vm::{
                 TxResult,
                 backends::levm::{call_from_generic, vm_from_generic},
             };
             use serde_json::json;
-            let tx: GenericTransaction =
-                serde_json::from_value(self.rpc_args(&mut vm)?["call"].take())?;
+            let input = self.rpc_args(&mut vm)?["call"].take();
+            let tx = Self::direct_call(&mut vm, input)?;
             // Run exactly one pass. Only ordinary transactions can warm a
             // subsequent pass with the C++ recorder's expanded access list.
             let (env, converted) = call_from_generic(&tx, &block.header, &mut vm.db, vm.vm_type)?;
@@ -218,8 +217,8 @@ impl Call {
             } else {
                 ExecutionGasCap::Enforced
             };
-            let tx: ethrex_common::types::GenericTransaction =
-                serde_json::from_value(self.rpc_args(&mut vm)?["call"].take())?;
+            let input = self.rpc_args(&mut vm)?["call"].take();
+            let tx = Self::direct_call(&mut vm, input)?;
             // Resolve an omitted frame nonce against the pre-execution state.
             let frame_nonce = if self.mode == 4 && tx.is_frame() {
                 Some(match tx.nonce {

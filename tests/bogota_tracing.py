@@ -700,6 +700,50 @@ def test_access_list(rpc):
     assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x0", "latest") == original
 
 
+def test_wide_call_prices(rpc):
+    # GASPRICE, the sender's balance after prepayment, and BASEFEE.
+    code = "0x3a5f5233316020524860405260605ff3"
+    gas = 0x50000
+    tx = {"from": SENDER, "to": LOG_CONTRACT, "gas": hex(gas)}
+    head = rpc("eth_getBlockByNumber", "latest", False)
+    base = int(head["baseFeePerGas"], 16)
+    # Even a 64-bit tip can exceed 64 bits when added to the base fee.
+    for cap, tip in [((1 << 64) - base, (1 << 64) - base), ((1 << 64) - 1, (1 << 64) - 1),
+                     (1 << 64, 1),
+                     ((1 << 200) + 79, (1 << 96) + 3)]:
+        call = dict(tx, maxFeePerGas=hex(cap), maxPriorityFeePerGas=hex(tip))
+        price = min(cap, base + tip)
+        balance = gas * cap
+        state = {LOG_CONTRACT: dict(code=code), SENDER: dict(balance=hex(balance))}
+        expected = "0x" + f"{price:064x}{balance - gas * price:064x}{base:064x}"
+        assert rpc("eth_call", call, "latest", state) == expected
+        estimate = rpc("eth_estimateGas", call, "latest", state)
+        assert rpc("eth_call", dict(call, gas=estimate), "latest", state).startswith("0x" + f"{price:064x}")
+        opts = dict(stateOverrides=state)
+        steps = rpc("debug_traceCall", call, "latest", opts)
+        assert steps["returnValue"] == expected and steps["gas"] == int(estimate, 16)
+        tree = rpc("debug_traceCall", call, "latest", dict(opts, tracer="callTracer"))
+        assert tree["output"] == expected
+        flags = ["trace", "stateDiff", "vmTrace"]
+        item = rpc("trace_call", call, flags, "latest", state)
+        assert item["output"] == expected
+        paid = item["stateDiff"][SENDER]["balance"]["*"]
+        assert int(paid["from"], 16) - int(paid["to"], 16) == price * int(estimate, 16)
+        # Balance validation uses the cap, even when execution pays less.
+        state[SENDER]["balance"] = hex(balance - 1)
+        rpc("eth_call", call, "latest", state, error=-32000)
+        rpc("debug_traceCall", call, "latest", opts, error=-32000)
+        state[SENDER]["balance"] = hex(int(estimate, 16) * cap - 1)
+        rpc("eth_estimateGas", call, "latest", state, error=-32000)
+    for bad, error in [(dict(maxPriorityFeePerGas="0x1"), -32000),
+                       (dict(maxFeePerGas=hex(1 << 256)), -32602),
+                       (dict(gasPrice="0x1", maxFeePerGas=hex(1 << 128)), -32602)]:
+        rpc("debug_traceCall", dict(tx, **bad), "latest", {}, error=error)
+    rpc("eth_createAccessList", dict(tx, gasPrice=hex(1 << 256),
+                                     blobVersionedHashes=["0x01" + "00" * 31]), "latest", error=-32602)
+    assert rpc("eth_getBlockByNumber", "latest", False) == head
+
+
 def test_access_list_fees(rpc):
     # Geth api_test.go TestCreateAccessListFeeDefaults and
     # TestCreateAccessListBlobFeeDefault. A fee opcode selects the SLOAD
@@ -730,6 +774,11 @@ def test_access_list_fees(rpc):
 
         priority = dict(call, maxPriorityFeePerGas="0x1")
         check(priority, dict(priority, maxFeePerGas=hex(2 * base + 1)), "3a", base + 1)
+        # Repeated access-list trials must retain the entire fee pair.
+        wide = (1 << 128) + 3
+        partial = dict(call, maxPriorityFeePerGas=hex(wide))
+        check(partial, dict(partial, maxFeePerGas=hex(2 * base + wide)), "3a", base + wide,
+              (2 * base + wide) * int(call["gas"], 16))
         priced = dict(blob, maxFeePerGas=hex(2 * base + premium))
         full = dict(priced, maxPriorityFeePerGas=hex(premium), maxFeePerBlobGas="0x2")
         check(priced, full, "3a", base + premium)
@@ -1960,6 +2009,7 @@ if __name__ == "__main__":
             print("Amsterdam and Bogota transfer, branch and blob estimates passed")
             test_access_list(rpc)
             test_access_list_fees(rpc)
+            test_wide_call_prices(rpc)
             print("Bogota access-list convergence, fee defaults, reverted reads, refunds and bounds passed")
             test_simulated_gas_split(rpc)
             test_simulated_prices(rpc)

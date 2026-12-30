@@ -346,6 +346,13 @@ subsequent simulated blocks. The canonical database stays unchanged.
 
 ## Estimating gas
 
+For ordinary calls, `eth_call`, `eth_estimateGas`, `eth_createAccessList`
+and call traces retain the full 256-bit fee cap and priority fee across
+execution attempts. `GASPRICE` uses the smaller of the cap and the base
+fee plus the priority fee. The sum can exceed 64 bits even when each
+input fits in 64 bits. See [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/transaction_args.go#L487-L516)
+and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/vm/backends/levm/mod.rs#L24617-L24631).
+
 For a nonzero execution fee cap, `eth_estimateGas` subtracts the transfer
 value and maximum blob fees from the sender's available balance before
 calculating how much execution gas it can afford. It reads the balance

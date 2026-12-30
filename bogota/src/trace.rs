@@ -223,7 +223,7 @@ impl Call {
         let empty = !diff && flag("includeEmpty");
         let call: Option<GenericTransaction> = args
             .get("call")
-            .map(|v| serde_json::from_value(v.clone()))
+            .map(|v| Self::direct_call(vm, v.clone()))
             .transpose()?;
         let index = args["index"].as_u64().map(|i| i as usize);
         let opcode_prices = args
