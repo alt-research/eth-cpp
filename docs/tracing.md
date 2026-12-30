@@ -295,6 +295,21 @@ returns the [declared reservation](https://github.com/lambdaclass/ethrex/blob/4e
 on success. A caller-supplied gas limit below that reservation fails.
 Changing the frame budgets would change the signed message.
 
+### Comparing two builds
+
+Run the two binaries with matching build options on the same machine.
+
+```sh
+python3 tools/bench_estimate_gas.py build-before/eth-cpp build/eth-cpp --rounds 15 --calls 1024
+```
+
+The [benchmark](../tools/bench_estimate_gas.py) checks each reply against the
+first binary, warms both processes and alternates their order each round.
+It reports the median microseconds per request including local pipe I/O.
+Prague and Amsterdam workloads include storage refunds and a contract that
+takes different paths depending on the gas available. The results measure
+these requests through `rpc-fixtures` and exclude process startup.
+
 ## Creating access lists
 
 For ordinary calls, `eth_createAccessList` deduplicates the supplied entries
