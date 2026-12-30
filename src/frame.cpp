@@ -186,10 +186,12 @@ FrameTx decode_frame(View raw, const BlockInfo *h) {
     }
     const uint256 base = h ? h->base_fee : 0;
     const auto blob = h ? h->blob_base_fee.value_or(0) : uint256{};
-    require(t.blobs.empty() || blob <= t.fee, "blob base fee above budget");
+    if (!t.blobs.empty() && blob > t.fee)
+        throw FrameValidationError(INSUFFICIENT_MAX_FEE_PER_BLOB_GAS, "blob base fee above budget");
     t.blob_fee = blob * (GAS_PER_BLOB * t.blobs.size());
     const auto required = base * info.gas + t.blob_fee;
-    require(t.fee >= required, "frame fee budget");
+    if (t.fee < required)
+        throw FrameValidationError(INSUFFICIENT_MAX_FEE_PER_GAS, "frame fee budget");
     const auto tip = std::min(t.fee - required, t.priority * info.gas);
     t.max_cost = required + tip;
     intx::be::unsafe::store(info.price, base + tip / info.gas);
@@ -769,7 +771,9 @@ class Execution final : public FrameContext {
         while (pool && receipts.size() < count && tx.frames[receipts.size()].mode == proof_mode)
             receipts.push_back(run(tx.frames[receipts.size()], true));
         auto &sender = state.get(tx.info.sender);
-        require(sender.nonce == tx.info.nonce, "frame nonce");
+        if (sender.nonce != tx.info.nonce)
+            throw FrameValidationError(tx.info.nonce < sender.nonce ? NONCE_TOO_LOW : NONCE_TOO_HIGH,
+                                       "frame nonce");
         sender.access_status = EVMC_ACCESS_WARM;
         state.access(block.coinbase).access_status = EVMC_ACCESS_WARM;
         bool skip = false;

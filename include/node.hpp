@@ -409,10 +409,12 @@ class Node {
     Json filter_request(const std::string &, const Json &, FilterSet *connection = nullptr);
     std::vector<std::string> notifications(FilterSet &connection);
 };
-Json tx_json(View raw, const Header *header = nullptr, size_t index = 0, View senders = {});
+Json tx_json(View raw, const Header *header = nullptr, size_t index = 0, View senders = {},
+             bool relaxed_frames = false);
 Json transaction_json(View raw, const Transaction &, const Header *header = nullptr, size_t index = 0);
 std::string inspect_transaction(const Json &tx);
-Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index = {});
+Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index = {},
+                  bool relaxed_frames = false);
 void reorg_case(const Json &test);
 Json fixture_rpc(Node &, const Json &request);
 inline constexpr auto orbit_genesis =

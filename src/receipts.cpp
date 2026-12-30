@@ -134,8 +134,7 @@ Transaction stored_transaction(View raw, size_t index, View senders, Revision re
     tx->sender = fixed<Address>(senders.substr(index * 20, 20));
     return std::move(*tx);
 }
-Json frame_json(View raw, const Header *h, size_t index) {
-    auto info = frame_info(raw, h);
+Json frame_json(View raw, const Header *h, size_t index, bool relaxed = false) {
     auto body = single_list(raw.substr(1));
     take(body); // chain ID
     require(sublist(body).empty(), "nonempty nonce keys");
@@ -165,6 +164,9 @@ Json frame_json(View raw, const Header *h, size_t index) {
     require(rlp::decode_multi(budget, fee, tip) && budget.empty() && rlp::decode(body, blobs) &&
                 body.empty(),
             "bad frame budget or blobs");
+    // A relaxed simulation can run a zero-budget frame at zero base fees.
+    // Reconstruct its price in that environment and keep the actual block identity.
+    const auto info = frame_info(raw, relaxed && !fee ? nullptr : h);
     Json out = {{"type", "0x6"},
                 {"hash", hex_data(info.hash)},
                 {"from", hex_data(info.sender)},
@@ -191,11 +193,11 @@ Json frame_json(View raw, const Header *h, size_t index) {
     return out;
 }
 } // namespace
-Json tx_json(View raw, const Header *header, size_t index, View senders) {
+Json tx_json(View raw, const Header *header, size_t index, View senders, bool relaxed_frames) {
     auto rev = header ? header->rev : Revision::PARIS;
     auto result =
         !raw.empty() && raw.front() == 6
-            ? frame_json(raw, header, index)
+            ? frame_json(raw, header, index, relaxed_frames)
             : transaction_json(raw, stored_transaction(raw, index, senders, rev), header, index);
     if (!header)
         result["blockTimestamp"] = nullptr;
@@ -320,7 +322,7 @@ struct ReceiptPosition {
 };
 void decode_receipts(Json &out, const Block &b, View raw, View senders, std::optional<size_t> selected,
                      const LogFilter *filter, std::vector<ReceiptPosition> *positions = nullptr,
-                     LogPage *page = nullptr) {
+                     LogPage *page = nullptr, bool relaxed_frames = false) {
     auto items = single_list(raw);
     size_t log_index = 0, start = 0;
     uint64_t previous = 0;
@@ -441,7 +443,7 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
                     {"logsBloom", hex_data(bloom)},
                     {"contractAddress", nullptr}});
         if (framed) {
-            auto tx = frame_json(b.txs[i], &b.h, i);
+            auto tx = frame_json(b.txs[i], &b.h, i, relaxed_frames);
             size_t begin = 0;
             for (auto &frame : frames) {
                 auto end = frame.at("end").get<size_t>();
@@ -490,9 +492,10 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
     require(items.empty() && !selected, "receipt count mismatch");
 }
 } // namespace
-Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index) {
+Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index,
+                  bool relaxed_frames) {
     auto out = Json::array();
-    decode_receipts(out, b, raw, senders, index, nullptr);
+    decode_receipts(out, b, raw, senders, index, nullptr, nullptr, nullptr, relaxed_frames);
     return out;
 }
 // Adjacent transaction queries often read the same block. Keep a single

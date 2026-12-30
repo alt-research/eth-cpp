@@ -1,5 +1,6 @@
 #pragma once
 #include "block.hpp"
+#include <test/state/errors.hpp>
 namespace eth {
 struct OrbitHashes;
 StateDiff bogota_system(World &, const Header &, const OrbitHashes &, Address, View,
@@ -7,6 +8,13 @@ StateDiff bogota_system(World &, const Header &, const OrbitHashes &, Address, V
 std::array<Address, 6> bogota_requests(const Chain &);
 
 bytes frame_envelope(const Json &, Header &, World &, bool strict);
+// Keep normal block and call rejections intact. The simulator also reports
+// the validation category, just as it does for ordinary transactions.
+struct FrameValidationError : Invalid {
+    std::error_code reason;
+    FrameValidationError(ErrorCode code, const char *message)
+        : Invalid(message), reason(make_error_code(code)) {}
+};
 // EIP-8141 payment approval checks the sender at execution time.
 evmc_status_code charge_frame_sender(uint64_t nonce, bool empty, int64_t &state_gas) noexcept;
 struct Interpreter;

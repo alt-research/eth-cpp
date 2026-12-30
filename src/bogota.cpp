@@ -496,7 +496,7 @@ std::pair<bytes, Json> simulate_bogota_block(Store &store, History &history, con
         else
             raw += receipt;
     }
-    auto events = receipt_list(block, list(raw), out.senders);
+    auto events = receipt_list(block, list(raw), out.senders, {}, !strict);
     for (size_t i = 0; i < count; ++i) {
         auto &entry = ctx.traces[i];
         entry["logs"] = std::move(events[i].at("logs"));

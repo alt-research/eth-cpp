@@ -542,6 +542,14 @@ the fields determine the transaction type and the selected account
 supplies the nonce. The client validates both hints before looking up
 the block. Bogota frame calls use their own field rules.
 
+In `eth_simulateV1`, a Bogota frame transaction with an omitted or zero
+`maxFee` runs at zero base fees when validation is disabled. Its reported
+`gasPrice` is zero. The simulated block and other transactions retain
+their own fees. An insufficient reservation for block gas returns `-38015`.
+An insufficient fee budget returns `-38012`. A low or high sender nonce
+returns `-38010` or `-38011`, respectively, following the
+[simulation errors](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L223-L234).
+
 `eth_call` and `eth_estimateGas` accept `[transaction, block, stateOverrides, blockOverrides]`. For `eth_createAccessList` the last supported argument is `stateOverrides`. These optional positional arguments follow the [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L881) and [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs#L259) extensions. Pass `null` for an omitted argument before another override. The default block is `latest`.
 
 `eth_estimateGas` treats a `gas` value below the base cost of any ordinary

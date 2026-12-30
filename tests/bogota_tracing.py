@@ -1670,6 +1670,39 @@ def test_mixed_frames(binary):
                     dict(row, result=row.get("result")) for row in rows[i]["flatCallTracer"]]
 
 
+def check_frame_simulation(rpc, tx):
+    def simulate(calls, *, strict=False, full=True, limit=None, error=None):
+        overrides = dict(baseFeePerGas="0x1")
+        if limit is not None:
+            overrides["gasLimit"] = hex(limit)
+        row = dict(blockOverrides=overrides, calls=calls)
+        plan = dict(blockStateCalls=[row], validation=strict, returnFullTransactions=full)
+        return rpc("eth_simulateV1", plan, "latest", error=error)
+
+    # Relaxing a free frame changes its pricing, not the simulated header
+    # or another frame's budget. Both response formats use the same block.
+    free = dict(tx, maxFee="0x0")
+    for first in (free, {k: v for k, v in tx.items() if k != "maxFee"}):
+        calls = [first, tx]
+        [block] = simulate(calls)
+        a, b = block["transactions"]
+        assert [a["gasPrice"], b["gasPrice"]] == ["0x0", "0x1"]
+        assert block["baseFeePerGas"] == "0x1" and block["blobGasUsed"] == "0x40000"
+        assert a["blockHash"] == b["blockHash"] == block["hash"]
+        assert [r["status"] for r in block["calls"]] == ["0x1", "0x1"]
+        assert simulate(calls, full=False) == [dict(block, transactions=[a["hash"], b["hash"]])]
+        simulate(calls, strict=True, error=-38012)
+    for strict in (False, True):
+        # Reservation before pricing, pricing before nonce. The second
+        # transaction sees the nonce change made by the first one.
+        underpriced = dict(tx, maxFee="0x1", nonce="0x1")
+        simulate([underpriced], strict=strict, limit=50000, error=-38015)
+        simulate([underpriced], strict=strict, error=-38012)
+        simulate([dict(tx, nonce="0x1")], strict=strict, error=-38011)
+        simulate([tx, dict(tx, nonce="0x0")], strict=strict, error=-38010)
+    assert rpc("eth_getTransactionCount", tx["from"], "latest") == "0x0"
+
+
 def test_frame_vm(binary):
     # Erigon frame_tracing_test.go's two-frame setup and stack/memory cases.
     sender, target = ("0x" + "00" * 18 + suffix for suffix in ("1000", "2000"))
@@ -1714,6 +1747,8 @@ def test_frame_vm(binary):
                 priced = dict(tx, maxPriorityFeePerGas="0x1")
                 [paid] = rpc("eth_simulateV1", dict(plan, blockStateCalls=[dict(row, calls=[priced])]))
                 assert paid["calls"][0]["status"] == "0x1"
+
+            check_frame_simulation(rpc, tx)
 
             def trace(*actions):
                 tx = {"type": "0x6", "from": sender, "frames": [verify, *actions]}

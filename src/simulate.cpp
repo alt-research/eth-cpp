@@ -514,7 +514,7 @@ Json Node::simulate_blocks(const Json &args) {
                     transactions.push_back(transaction_json(raw, legacy->second, &h, i));
                     ++legacy;
                 } else
-                    transactions.push_back(full ? tx_json(raw, &h, i, senders)
+                    transactions.push_back(full ? tx_json(raw, &h, i, senders, !strict)
                                                 : Json(hex_data(transaction_id(raw))));
                 for (auto &log : result.at(i).at("logs"))
                     log["blockHash"] = hex_data(h.hash);
@@ -643,8 +643,10 @@ Json Node::simulate_blocks(const Json &args) {
                                           ? call.at("blobVersionedHashes").size() * GAS_PER_BLOB
                                           : 0;
                 try {
-                    const auto info = frame_info(raw, &env);
-                    if (info.gas > gas)
+                    // Check the signed reservation before pricing. execute_frame
+                    // validates the fee budget against env, then the sender nonce.
+                    const auto info = frame_info(raw);
+                    if (call.contains("gas") && info.gas > gas)
                         throw RpcError(-32602, "frame budgets exceed specified gas limit");
                     if (info.gas > remaining || info.gas > budget || blob_gas > blob_left)
                         throw RpcError(-38015, "frame gas exceeds simulation allowance");
@@ -653,6 +655,10 @@ Json Node::simulate_blocks(const Json &args) {
                     senders.append(info.sender.bytes, 20);
                     block.txs.push_back(std::move(raw));
                     record(std::move(frame.receipt), blob_gas, {}, {}, std::move(frame.encoded));
+                } catch (const FrameValidationError &e) {
+                    state.check();
+                    history.check();
+                    throw RpcError(simulation_error_code(e.reason), e.what());
                 } catch (const Invalid &e) {
                     state.check();
                     history.check();
