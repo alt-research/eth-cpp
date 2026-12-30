@@ -1,6 +1,7 @@
 #pragma once
 #include "world.hpp"
 #include "request_contracts.hpp"
+#include <optional>
 namespace eth {
 struct Rules {
     Revision rev;
@@ -9,8 +10,11 @@ struct Rules {
 };
 struct Chain {
     uint64_t id = 1;
-    uint64_t shanghai = 1681338455, cancun = 1710338135, prague = 1746612311, osaka = 1764798551,
-             bpo1 = 1765290071, bpo2 = 1767747671, amsterdam = 1800974423;
+    // Engine timestamps cover all 64 bits. An absent fork must stay
+    // distinct from one explicitly scheduled at UINT64_MAX.
+    std::optional<uint64_t> shanghai = 1681338455, cancun = 1710338135, prague = 1746612311,
+                            osaka = 1764798551, bpo1 = 1765290071, bpo2 = 1767747671,
+                            amsterdam = 1800974423;
     std::optional<Rules> fixed_rules;
     std::optional<Rules> later_rules;
     bool orbit_devnet_1 = false;

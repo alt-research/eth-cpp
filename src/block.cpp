@@ -80,26 +80,25 @@ Rules Chain::at(uint64_t t) const {
         return *later_rules;
     if (fixed_rules)
         return *fixed_rules;
-    if (t < cancun)
-        return {t < shanghai ? R::PARIS : R::SHANGHAI, {0, 0, 1}};
+    const auto before = [t](const std::optional<uint64_t> &fork) { return !fork || t < *fork; };
+    if (before(cancun))
+        return {before(shanghai) ? R::PARIS : R::SHANGHAI, {0, 0, 1}};
+    const auto rev = before(prague)      ? R::CANCUN
+                     : before(osaka)     ? R::PRAGUE
+                     : before(amsterdam) ? R::OSAKA
+                                         : R::AMSTERDAM;
     if (!test_blob_schedule.empty()) {
         auto after = test_blob_schedule.upper_bound(t);
-        if (after != test_blob_schedule.begin()) {
-            auto rev = t < prague      ? R::CANCUN
-                       : t < osaka     ? R::PRAGUE
-                       : t < amsterdam ? R::OSAKA
-                                       : R::AMSTERDAM;
+        if (after != test_blob_schedule.begin())
             return {rev, std::prev(after)->second};
-        }
     }
-    if (t < prague)
+    if (rev == R::CANCUN)
         return {R::CANCUN, {3, 6, 3338477}};
-    auto rev = t < osaka ? R::PRAGUE : (t < amsterdam ? R::OSAKA : R::AMSTERDAM);
-    if (t < bpo1)
+    if (before(bpo1))
         return {rev, {6, 9, 5007716}};
-    if (t < bpo2)
+    if (before(bpo2))
         return {rev, {10, 15, 8346193}};
-    return {rev, {14, 21, 11684671}, orbit_devnet_1 || (bogota && t >= *bogota)};
+    return {rev, {14, 21, 11684671}, orbit_devnet_1 || !before(bogota)};
 }
 Chain Chain::network(std::string_view name) {
     if (name == "mainnet")

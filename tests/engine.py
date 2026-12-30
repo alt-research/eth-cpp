@@ -946,6 +946,66 @@ def check_attribute_versions(directory):
                     rpc(method, state, dict(fields, **{key: value}), error=-38003)
 
 
+def check_last_timestamp(directory, version):
+    from inclusion import attrs, genesis
+
+    # An absent milestone must never activate. An explicitly configured
+    # milestone at the maximum uint64 must activate at exactly that time.
+    last = 2**64 - 1
+    spec = genesis()
+    cfg = spec["config"]
+    if version < 5:
+        del cfg["bogotaTime"]
+    if version == 3:
+        del cfg["amsterdamTime"]
+    else:
+        cfg["amsterdamTime" if version == 4 else "bogotaTime"] = last
+    if version == 5:
+        # Neither absent prerequisite may be treated as an activation
+        # simultaneous with Bogota, even at the last possible timestamp.
+        for missing in ("amsterdamTime", "bpo2Time"):
+            invalid = dict(spec, config={k: v for k, v in cfg.items() if k != missing})
+            path = directory / "missing-fork.json"
+            path.write_text(json.dumps(invalid))
+            run = subprocess.run([sys.argv[1], "serve", "--genesis", str(path),
+                                  "--data", str(directory / missing), "--port", "0"],
+                                 timeout=5, capture_output=True, text=True,
+                                 env=dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"))
+            assert run.returncode != 0 and "bad Bogota fork order" in run.stderr, run
+    limits = dict(timestamp=hex(last), slotNumber=hex(last))
+    bogota = dict(attrs(1, []), **limits)
+    amsterdam = {k: v for k, v in bogota.items() if k != "inclusionListTransactions"}
+    osaka = {k: v for k, v in amsterdam.items() if k not in ("slotNumber", "targetGasLimit")}
+    fields = {3: osaka, 4: amsterdam, 5: bogota}
+    method = f"engine_forkchoiceUpdatedV{version}"
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), start(
+            directory, genesis=spec, keep_alive=True) as rpc:
+        state = fc(rpc("eth_getBlockByNumber", "latest", False)["hash"])
+        for v, a in fields.items():
+            if v != version:
+                rpc(f"engine_forkchoiceUpdatedV{v}", state, a, error=-38005)
+        if version > 3:
+            rpc(method, state, dict(fields[version], timestamp=hex(last - 1)), error=-38005)
+        rpc(method, state, dict(fields[version], timestamp=hex(last + 1)), error=-38003)
+        pid = rpc(method, state, fields[version])["payloadId"]
+        rpc("engine_getPayloadV6" if version == 3 else "engine_getPayloadV5", pid, error=-38005)
+        built = rpc("engine_getPayloadV5" if version == 3 else "engine_getPayloadV6", pid)
+        block = built["executionPayload"]
+        assert block["timestamp"] == hex(last)
+        assert block.get("slotNumber") == (None if version == 3 else hex(last))
+        requests = built["executionRequests"]
+        if version == 4:
+            rpc("engine_newPayloadV6", block, [], ZERO, requests, [], error=-38005)
+        else:
+            wire = dict(block, slotNumber=hex(last), blockAccessList="0xc0") if version == 3 else block
+            rpc("engine_newPayloadV5", wire, [], ZERO, requests, error=-38005)
+        tail = [[]] if version == 5 else []
+        result = rpc(f"engine_newPayloadV{version + 1}", block, [], ZERO, requests, *tail)
+        assert result["status"] == "VALID" and result["latestValidHash"] == block["blockHash"]
+        assert rpc(method, fc(block["blockHash"]), None)["payloadStatus"] == result
+        assert rpc("eth_getBlockByNumber", "latest", False)["timestamp"] == hex(last)
+
+
 def check_forkchoice_envelope(directory):
     spec = amsterdam_genesis()
     method = "engine_forkchoiceUpdatedV4"
@@ -1885,6 +1945,9 @@ if __name__ == "__main__":
         check_witness_refresh(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_attribute_versions(Path(folder))
+    for version in (3, 4, 5):
+        with tempfile.TemporaryDirectory() as folder:
+            check_last_timestamp(Path(folder), version)
     with tempfile.TemporaryDirectory() as folder:
         check_forkchoice_envelope(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

@@ -102,24 +102,31 @@ Chain Chain::from_config(const Json &cfg, bool orbit_test, uint64_t genesis_diff
 #endif
         c.bogota = u64(cfg.at("bogotaTime"));
     }
-    c.shanghai = number(cfg, "shanghaiTime", UINT64_MAX);
-    c.cancun = number(cfg, "cancunTime", UINT64_MAX);
-    c.prague = number(cfg, "pragueTime", UINT64_MAX);
-    c.osaka = number(cfg, "osakaTime", UINT64_MAX);
-    c.bpo1 = number(cfg, "bpo1Time", UINT64_MAX);
-    c.bpo2 = number(cfg, "bpo2Time", UINT64_MAX);
-    c.amsterdam = number(cfg, "amsterdamTime", UINT64_MAX);
-    require(c.shanghai <= c.cancun && c.cancun <= c.prague && c.prague <= c.osaka &&
-                c.osaka <= c.amsterdam && c.osaka <= c.bpo1 && c.bpo1 <= c.bpo2,
+    auto activation = [&](const char *key) -> std::optional<uint64_t> {
+        if (!cfg.contains(key))
+            return {};
+        return u64(cfg.at(key));
+    };
+    c.shanghai = activation("shanghaiTime");
+    c.cancun = activation("cancunTime");
+    c.prague = activation("pragueTime");
+    c.osaka = activation("osakaTime");
+    c.bpo1 = activation("bpo1Time");
+    c.bpo2 = activation("bpo2Time");
+    c.amsterdam = activation("amsterdamTime");
+    auto ordered = [](const auto &a, const auto &b) { return !b || (a && *a <= *b); };
+    require(ordered(c.shanghai, c.cancun) && ordered(c.cancun, c.prague) &&
+                ordered(c.prague, c.osaka) && ordered(c.osaka, c.amsterdam) &&
+                ordered(c.osaka, c.bpo1) && ordered(c.bpo1, c.bpo2),
             "bad fork order");
     if (c.bogota)
-        require(*c.bogota >= c.amsterdam && *c.bogota >= c.bpo2, "bad Bogota fork order");
+        require(ordered(c.amsterdam, c.bogota) && ordered(c.bpo2, c.bogota), "bad Bogota fork order");
     if (cfg.contains("blobSchedule")) {
         for (auto &[name, b] : cfg.at("blobSchedule").items()) {
-            auto t = number(cfg, (name + "Time").c_str(), UINT64_MAX);
-            if (t == UINT64_MAX)
+            auto t = activation((name + "Time").c_str());
+            if (!t)
                 continue;
-            auto p = c.at(t).blob;
+            auto p = c.at(*t).blob;
             // Several forks may activate at genesis. Only the last schedule applies.
             if ((name == "cancun" && t == c.prague) || (name == "prague" && t == c.bpo1) ||
                 (name == "bpo1" && t == c.bpo2))

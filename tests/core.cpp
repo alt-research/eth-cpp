@@ -64,6 +64,50 @@ void frame_rpc_tests() {
             "frame logs and gas");
 }
 #endif
+void fork_schedule_tests() {
+    Json cfg = {{"chainId", "0x1"}};
+    require(Chain::from_config(cfg).at(UINT64_MAX).rev == Revision::PARIS,
+            "missing timestamp forks must stay inactive");
+    // Add each milestone at the same last representable second. Each
+    // partial schedule must stop at its last explicitly configured fork.
+    auto activate = [&](const char *key, Revision rev, uint64_t target) {
+        cfg[key] = UINT64_MAX;
+        const auto chain = Chain::from_config(cfg);
+        const auto at = chain.at(UINT64_MAX);
+        require(chain.at(UINT64_MAX - 1).rev == Revision::PARIS && at.rev == rev &&
+                    at.blob.target == target && !at.bogota,
+                "wrong fork or blob schedule at the uint64 boundary");
+    };
+    activate("shanghaiTime", Revision::SHANGHAI, 0);
+    activate("cancunTime", Revision::CANCUN, 3);
+    activate("pragueTime", Revision::PRAGUE, 6);
+    activate("osakaTime", Revision::OSAKA, 6);
+    activate("bpo1Time", Revision::OSAKA, 10);
+    activate("bpo2Time", Revision::OSAKA, 14);
+    activate("amsterdamTime", Revision::AMSTERDAM, 14);
+
+    auto reject = [](const Json &bad, std::string_view reason) {
+        try {
+            Chain::from_config(bad);
+        } catch (const Invalid &e) {
+            require(std::string_view(e.what()) == reason, "unexpected schedule rejection");
+            return;
+        }
+        throw Invalid("invalid fork schedule accepted");
+    };
+    for (auto key :
+         {"cancunTime", "pragueTime", "osakaTime", "bpo1Time", "bpo2Time", "amsterdamTime"})
+        reject({{"chainId", "0x1"}, {key, UINT64_MAX}}, "bad fork order");
+    auto early = cfg;
+    early["amsterdamTime"] = UINT64_MAX - 1;
+    reject(early, "bad fork order");
+    cfg["blobSchedule"]["bpo2"] = {{"target", 14u}, {"max", 21u},
+                                   {"baseFeeUpdateFraction", 11684671u}};
+    Chain::from_config(cfg);
+    cfg["blobSchedule"]["bpo2"]["target"] = 13u;
+    reject(cfg, "unsupported blob schedule");
+}
+
 void fork_filter_tests() {
     // Published mainnet vectors from EIP-2124 and Geth core/forkid.
     const auto genesis =
@@ -971,7 +1015,7 @@ void peer_body_tests() {
     // Rewrap a canonical body with legacy and typed transactions, including
     // the single-byte and long RLP forms. Keep the availability floor exact.
     child.h.rev = Revision::SHANGHAI;
-    child.h.timestamp = db.chain.shanghai;
+    child.h.timestamp = db.chain.shanghai.value();
     child.h.withdrawals.push_back({0, 128, {}, 42});
     child.txs = {list(rlp::encode(uint64_t(12))), bytes{1}, bytes(96, 2)};
     const auto shanghai = child.h.hash = digest(child.h.encode());
@@ -2082,6 +2126,7 @@ int main() try {
 #ifdef ETHCPP_BOGOTA
     eth::frame_rpc_tests();
 #endif
+    eth::fork_schedule_tests();
     eth::fork_filter_tests();
     eth::orbit_precompile_tests();
     eth::creation_storage_tests();

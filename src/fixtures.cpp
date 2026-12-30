@@ -63,11 +63,10 @@ void difficulty_case(const Json &row, const Chain &chain) {
 void transaction_case(const Json &test, const std::string &fork, const Json &expected) {
     Json cfg = {{"chainid", "0x1"}, {"blobSchedule", Json::object()}};
     const Chain mainnet;
-    auto blob = mainnet
-                    .at(fork == "Cancun"                      ? mainnet.cancun
-                        : fork == "Prague" || fork == "Osaka" ? mainnet.prague
-                                                              : mainnet.amsterdam)
-                    .blob;
+    const auto time = fork == "Cancun"                      ? mainnet.cancun
+                      : fork == "Prague" || fork == "Osaka" ? mainnet.prague
+                                                            : mainnet.amsterdam;
+    auto blob = mainnet.at(time.value()).blob;
     cfg["blobSchedule"][fork] = {{"target", blob.target},
                                  {"max", blob.max},
                                  {"baseFeeUpdateFraction", blob.base_fee_update_fraction}};
@@ -78,7 +77,7 @@ void transaction_case(const Json &test, const std::string &fork, const Json &exp
                    : fork == "Cancnun"        ? "Cancun"
                                               : fork;
     if (network == "Cancun" && fork != network) {
-        auto schedule = mainnet.at(mainnet.cancun).blob;
+        auto schedule = mainnet.at(mainnet.cancun.value()).blob;
         cfg["blobSchedule"]["Cancun"] = {{"target", schedule.target},
                                          {"max", schedule.max},
                                          {"baseFeeUpdateFraction", schedule.base_fee_update_fraction}};

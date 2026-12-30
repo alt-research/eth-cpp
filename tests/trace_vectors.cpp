@@ -8,15 +8,17 @@ Json replay_trace(const Json &input) {
     auto config = genesis.at("config");
     auto &ctx = input.at("context");
     Chain chain;
-    auto time = [&](const char *key) {
-        return config.contains(key) ? u64(config.at(key)) : UINT64_MAX;
+    auto time = [&](const char *key) -> std::optional<uint64_t> {
+        if (!config.contains(key))
+            return {};
+        return u64(config.at(key));
     };
     chain.shanghai = time("shanghaiTime");
     chain.cancun = time("cancunTime");
     chain.prague = time("pragueTime");
     chain.osaka = time("osakaTime");
     chain.amsterdam = time("amsterdamTime");
-    chain.bpo1 = chain.bpo2 = UINT64_MAX;
+    chain.bpo1 = chain.bpo2 = std::nullopt;
     chain.test_schedule(config);
     Header h;
     h.number = u64(ctx.at("number"));
