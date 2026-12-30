@@ -85,11 +85,16 @@ class Transport {
         posix_spawn_file_actions_t actions;
         auto e = posix_spawn_file_actions_init(&actions);
         if (!e) {
+            const char *mode = local_node ? "--mux-node" : "--mux";
+            const char *limit = max_eth == 71 ? "--eth71" : nullptr;
+            if (max_snapshot == 1) {
+                // Both Snap/1 profiles already limit ETH to version 71.
+                if (!local_node)
+                    mode = "--mux-one";
+                limit = local_node ? "--snap1" : nullptr;
+            }
             char *args[]{const_cast<char *>(binary.c_str()), const_cast<char *>(node.c_str()),
-                         const_cast<char *>(local_node ? "--mux-node" :
-                                            max_snapshot == 1 ? "--mux-one" : "--mux"),
-                         max_eth == 71 && max_snapshot != 1 ? const_cast<char *>("--eth71") : nullptr,
-                         nullptr};
+                         const_cast<char *>(mode), const_cast<char *>(limit), nullptr};
             e = posix_spawn_file_actions_addclose(&actions, sockets[0]) ||
                 posix_spawn_file_actions_adddup2(&actions, sockets[1], STDIN_FILENO) ||
                 posix_spawn_file_actions_adddup2(&actions, sockets[1], STDOUT_FILENO) ||

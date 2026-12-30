@@ -90,7 +90,8 @@ struct Download {
     PeerForks forks{};
     const wire::Sessions *sessions = nullptr;
     std::shared_ptr<wire::Queries> active{};
-    std::optional<unsigned> snap_bootstrap{};
+    bool snap_bootstrap = false;
+    unsigned max_snapshot = 2;
     std::vector<std::string> header_misses{};
     const Header *advertised = nullptr;
     // ETH range announcements can lag the actual head. Avoid addition
@@ -113,7 +114,7 @@ struct Download {
     }
     std::unique_ptr<Peer> connect_peer(const std::string &url) const {
         return std::make_unique<Peer>(binary, url, genesis, db.chain.id, advertised, -1, View{}, forks,
-                                      snap_bootstrap.value_or(2));
+                                      max_snapshot);
     }
     // BAL and code gaps can be provider-specific. Keep the range session and
     // normal failover order. Allow one extra connection, trying at most
@@ -614,6 +615,8 @@ struct Download {
         std::atomic_bool incomplete{};
         parallel_for(workers, unsigned(workers), [&](size_t t) {
             Download worker{db, genesis, cache, binary, {}, 0, {}, db_lock, stop, forks, sessions};
+            worker.max_snapshot = max_snapshot;
+            worker.snap_bootstrap = snap_bootstrap;
             worker.advertised = advertised;
             for (auto i = first + t; i < peers.size(); i += workers)
                 worker.peers.push_back(peers[i]);
@@ -936,10 +939,11 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     Download dl{db, db.header(db.canonical(0)), cache, binary, {}, 0, {}, &lock, stop};
     db.configuration(&dl.forks);
     const bool bootstrap = use_snap && !db.state_floor && !initialized();
+    // A provider that requires a Snap/1-only Hello also needs it on
+    // subsequent ETH downloads, including after a persisted pivot.
+    dl.max_snapshot = snap_version;
+    dl.snap_bootstrap = bootstrap;
     if (bootstrap) {
-        // Limit only sessions opened for initial state download. Serving and
-        // ordinary catch-up continue to negotiate the full protocol set.
-        dl.snap_bootstrap = snap_version;
         if (peers.empty())
             dl.peers = dns_bootstrap;
     } else {

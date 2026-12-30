@@ -567,6 +567,7 @@ def repair_ranges(root, client, genesis, options, head, peers, enode, damaged):
 def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper):
     # The remote offers both versions. Only the downloader pins Snap/1.
     staged, full = root / "snap-one-staged", root / "snap-one-full"
+    previous = source("eth_getBlockByNumber", hex(HEIGHT - 1), False)["hash"]
     options = ["--sync", "snap", "--snap-version", "1", "--peers", peers, "--transport", wrapper]
     full_options = ["--gossip", "--peers", peers, "--transport", helper]
     staged.mkdir()
@@ -577,7 +578,7 @@ def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper
     for expected in (64, 128):
         waiting.unlink(missing_ok=True)
         with start(staged, client, genesis, options) as target:
-            target("engine_forkchoiceUpdatedV4", fc(head), None)
+            target("engine_forkchoiceUpdatedV4", fc(previous), None)
             deadline = time.monotonic() + 30
             while not waiting.exists():
                 assert time.monotonic() < deadline, "waiting for interrupted Snap/1 download"
@@ -602,15 +603,27 @@ def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper
     for directory, flags, prefix in ((full, full_options, 16), (staged, options, 0)):
         with start(directory, client, genesis, flags) as target:
             assert target("eth_blockNumber") == hex(prefix)
-            target("engine_forkchoiceUpdatedV4", fc(head), None)
-            deadline = time.monotonic() + 30
-            while target("eth_blockNumber") != hex(HEIGHT):
-                assert time.monotonic() < deadline, "corrupt staged body blocked recovery"
-                time.sleep(0.05)
+            # The second fork choice opens an ordinary ETH connection
+            # after the pivot. The proxy accepts only a Snap/1 offer.
+            for height, block in ((HEIGHT - 1, previous), (HEIGHT, head)):
+                target("engine_forkchoiceUpdatedV4", fc(block), None)
+                deadline = time.monotonic() + 30
+                while target("eth_blockNumber") != hex(height):
+                    assert time.monotonic() < deadline, ("stalled recovery", directory, height)
+                    time.sleep(0.05)
+                assert target("eth_getBlockByNumber", "latest", False)["hash"] == block
             assert target("eth_getBlockByNumber", "latest", False) == source("eth_getBlockByNumber", "latest", False)
             assert target("eth_getBalance", TO, "latest") == source("eth_getBalance", TO, "latest")
             for name, raw in originals.items():
                 assert (directory / "blocks" / name).read_bytes() == raw
+    # Reopen at the verified head and negotiate a persistent outbound
+    # session through the same Snap/1-only proxy.
+    with start(staged, client, genesis, [*options, "--gossip"]) as target:
+        deadline = time.monotonic() + 10
+        while target("net_peerCount") != "0x1":
+            assert time.monotonic() < deadline, "Snap/1 gossip reconnect stalled"
+            time.sleep(0.05)
+        assert target("eth_blockNumber") == hex(HEIGHT)
     assert ranges.stat().st_size == prior
     print("Two Snap/1 interruptions, cached range reuse and damaged body recovery in both modes passed")
 

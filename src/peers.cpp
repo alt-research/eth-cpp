@@ -327,6 +327,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         cell_cache = std::make_shared<wire::CellCache>();
     auto cache = cell_cache;
     bool local = !enr.empty() && !key.empty();
+    const auto max_snapshot = accepted < 0 ? snap_version : 2u;
     PeerForks forks;
     db.configuration(&forks);
     guard.unlock();
@@ -341,8 +342,8 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         slot.reserved = true;
         return true;
     };
-    wire::Peer peer(binary, url, genesis, db.chain.id, &tip, accepted, key, forks, 2, allow, earliest,
-                    local);
+    wire::Peer peer(binary, url, genesis, db.chain.id, &tip, accepted, key, forks, max_snapshot, allow,
+                    earliest, local);
     SessionCount active(connected, lock, tx_fetching, active_sessions,
                         accepted < 0 ? url : "inbound:" + std::to_string(accepted), peer, accepted >= 0);
     auto &stream = peer.transport;

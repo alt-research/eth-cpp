@@ -232,6 +232,12 @@ def check(root):
         with node("D") as again:
             assert again("admin_nodeInfo")["id"] == own_id
             wait_for(lambda: again("net_peerCount") != "0x0")
+        with node("pinned", "--sync", "snap", "--snap-version", "1") as pinned:
+            assert pinned("admin_addPeer", a["enr"])
+            wait_for(lambda: pinned("net_peerCount") != "0x0")
+            peer = next(p for p in pinned("admin_peers") if p["id"] == a["id"])
+            assert set(peer["caps"]) == {"eth/71", "snap/1"}, peer
+            assert peer["name"].startswith("eth-cpp/")
 
 
 if __name__ == "__main__":
