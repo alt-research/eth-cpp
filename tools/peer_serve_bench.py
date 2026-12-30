@@ -182,8 +182,23 @@ def round_trip(sock, raw):
     return packet(sock)
 
 
-def run_trial(sockets, plan, payloads, pair, repetitions, order):
-    samples, total_bytes = {}, defaultdict(int)
+def request_order(order, width, repetitions, interleave):
+    """Keep each socket's requests in order and balance who sees each query first."""
+    if not interleave:
+        for client in order:
+            for i in range(width * repetitions):
+                yield client, i
+        return
+    require(repetitions == 2, "interleaving requires two passes")
+    for repeat in range(repetitions):
+        for i in range(width):
+            first = (i + repeat) % 2
+            for client in (order[first], order[1 - first]):
+                yield client, repeat * width + i
+
+
+def run_trial(sockets, plan, payloads, pair, repetitions, order, interleave=False):
+    total_bytes = defaultdict(int)
     labels = list(plan)
     labels = labels[pair % len(labels):] + labels[:pair % len(labels)]
     stream = []
@@ -196,27 +211,27 @@ def run_trial(sockets, plan, payloads, pair, repetitions, order):
                 req = group(user_id, fields)
                 wire = bytes([kind]) + len(req).to_bytes(4, 'big') + req
                 stream.append((name, i, kind, user_id, wire, want))
-    for client in order:
-        elapsed = defaultdict(int)
+    samples = {c: defaultdict(int) for c in order}
+    width = len(stream) // repetitions
+    for client, index in request_order(order, width, repetitions, interleave):
         sock = sockets[client]
-        for name, i, kind, user_id, wire, want in stream:
-            # Prebuild each query. Time one outstanding request through
-            # receipt of the entire RLP reply, then validate outside that interval.
-            start = time.perf_counter_ns()
-            typ, raw = round_trip(sock, wire)
-            elapsed[name] += time.perf_counter_ns() - start
-            require(typ == kind + 1, f"{client} unexpected response {typ} for {name}")
-            rid, _, body = take(one(raw))
-            require(rid == user_id, 'request id mismatch')
-            key = name, i
-            if key not in payloads:
-                validate(name, body, want)
-                payloads[key] = body
-            require(body == payloads[key] and raw == group(user_id, payloads[key]),
-                    f"{client} non-identical RLP for {name} batch {i}")
-            if client == order[0]:
-                total_bytes[name] += len(raw)
-        samples[client] = dict(elapsed)
+        name, i, kind, user_id, wire, want = stream[index]
+        # Prebuild each query. Time one outstanding request through
+        # receipt of the entire RLP reply, then validate outside that interval.
+        start = time.perf_counter_ns()
+        typ, raw = round_trip(sock, wire)
+        samples[client][name] += time.perf_counter_ns() - start
+        require(typ == kind + 1, f"{client} unexpected response {typ} for {name}")
+        rid, _, body = take(one(raw))
+        require(rid == user_id, 'request id mismatch')
+        key = name, i
+        if key not in payloads:
+            validate(name, body, want)
+            payloads[key] = body
+        require(body == payloads[key] and raw == group(user_id, payloads[key]),
+                f"{client} non-identical RLP for {name} batch {i}")
+        if client == order[0]:
+            total_bytes[name] += len(raw)
     return dict(order=order, ns=samples, bytes=dict(total_bytes))
 
 
@@ -282,13 +297,15 @@ def benchmark(args, root):
             # Remain below the C++ peer's 128 ETH requests/s and 128 MiB/s limits.
             time.sleep(1.15)
             order = first[::-1] if i % 2 else first
-            results.append(run_trial(sockets, plan, cache, i, args.repetitions, order))
+            results.append(run_trial(sockets, plan, cache, i, args.repetitions, order, args.interleave))
             print(f"Completed pair {i+1} of {args.pairs}", file=sys.stderr, flush=True)
         info = dict(geth=pin, head=head, state_root=tip['stateRoot'], fixture_sha256=digest(fixture),
                     status=peers['cpp'][1].hex(), warmup=warm, rounds=results, repetitions=args.repetitions,
                     executables={p.name: digest(p.read_bytes())
                                  for p in [args.client, args.helper, args.snappeer]},
                     hashes={f'{n}/{i}': digest(b) for (n, i), b in cache.items()})
+        if args.interleave:
+            info["interleaved"] = True
         if len(results) > 1:
             info['summary'] = stats(plan, results, args.repetitions)
     require(geth.returncode == 0, 'abnormal Geth exit')
@@ -301,12 +318,17 @@ def combine(paths):
     first = reports[0]
     keys = ('geth', 'head', 'state_root', 'fixture_sha256', 'status', 'executables', 'hashes', 'repetitions')
     result = {key: first[key] for key in keys}
+    interleaved = first.get("interleaved", False)
+    if interleaved:
+        require(first["repetitions"] == 2, "interleaving requires two passes")
+        result["interleaved"] = True
     names = list(first["summary"])
     trials = []
     work = {name: {key: item[key] for key in ('units', 'exchanges', 'reply_bytes')}
             for name, item in first["summary"].items()}
     for run, report in enumerate(reports):
         require(all(report[key] == result[key] for key in keys), "input, binary or response mismatch")
+        require(report.get("interleaved", False) == interleaved, "different provider scheduling")
         require(list(report['summary']) == names, "different workload order")
         for name in names:
             require(all(report['summary'][name][key] == count for key, count in work[name].items()),
@@ -332,11 +354,21 @@ def combine(paths):
             units, size = work[name]['units'], work[name]['reply_bytes']
             times = {c: [t[c][index] / 1e9 for t in trials] for c in CLIENTS}
         ratios = [b / a for a, b in zip(times['cpp'], times['geth'])]
+        # The second socket can benefit from scheduling and cache effects.
+        # Preserve the direction of that effect even in a balanced sample.
+        by_first = {}
+        for first in CLIENTS:
+            group = [r for r, trial in zip(ratios, trials) if trial['first'] == first]
+            by_first[first] = dict(pairs=len(group), median_cpp_over_geth=statistics.median(group),
+                                   cpp_wins=sum(r > 1 for r in group))
         summary[name] = dict(
             units_per_s={c: statistics.median(units / t for t in times[c]) for c in CLIENTS},
             MiB_per_s={c: statistics.median(size / (1 << 20) / t for t in times[c]) for c in CLIENTS},
             paired_quartiles=statistics.quantiles(ratios, n=4, method="inclusive"),
-            cpp_wins=sum(value > 1 for value in ratios))
+            cpp_wins=sum(value > 1 for value in ratios),
+            by_first=by_first,
+            second_starter_wins=sum(r < 1 if trial['first'] == 'cpp' else r > 1
+                                     for r, trial in zip(ratios, trials)))
     result['summary'] = summary
     return result
 
@@ -354,10 +386,13 @@ if __name__ == '__main__':
     parser.add_argument("--pairs", type=int, default=14)
     parser.add_argument("--geth-first", action="store_true")
     parser.add_argument("--repetitions", type=int, choices=range(1, 4), default=3)
+    parser.add_argument("--interleave", action="store_true",
+                        help="pair each query, reversing the first provider on pass two")
     args = cli.parse_args()
     if args.command == "combine":
         print(json.dumps(combine(args.inputs), indent=2))
         sys.exit(0)
+    require(not args.interleave or args.repetitions == 2, "use --interleave with --repetitions 2")
     for name in ("client", "helper", "snappeer"):
         setattr(args, name, getattr(args, name).resolve())
     require(2 <= args.pairs <= 100 and args.pairs % 2 == 0, 'expected an even pair count')
