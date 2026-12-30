@@ -136,7 +136,8 @@ def short_replies(root, client, version):
     spec = extended_genesis()
     if version == 72:
         spec["config"].update(pragueTime=0, osakaTime=0)
-    with node(root / "partial", client, version, wallet=True, count=2, genesis=spec) as (rpc, peers):
+    with node(root / "partial", client, version, wallet=True, count=2,
+              genesis=spec, keep_alive=True) as (rpc, peers):
         primary, alternate = peers
         for sock in peers:
             send(sock, 0, receive(sock, 0))
@@ -212,7 +213,7 @@ def short_replies(root, client, version):
 def replacement_origin(root, client, version):
     # A local discount applies in neither direction across the peer boundary.
     with node(root / "bump", client, version, wallet=True, genesis=peer_genesis(version),
-              options=["--txpool-local-price-bump", "0"]) as (rpc, peer):
+              options=["--txpool-local-price-bump", "0"], keep_alive=True) as (rpc, peer):
         send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc("net_peerCount"), "0x1")
         local = rpc("eth_sendTransaction", LEGACY)
@@ -361,7 +362,7 @@ def fork_gas(root, client):
                     "0x0000bff46984e3725691fa540a8c7589300d8282",
                     "0x000064d678505ad48f8ccb093bc65613800e8282"):
         chain["alloc"][address] = {"balance": "0x0", "code": "0x00"}
-    with node(root / "gas", client, 71, wallet=True, genesis=chain) as (rpc, peer):
+    with node(root / "gas", client, 71, wallet=True, genesis=chain, keep_alive=True) as (rpc, peer):
         send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc("net_peerCount"), "0x1")
         transfer = dict(LEGACY, gas=hex(12000), to=SENDER, value="0x0")
@@ -405,8 +406,8 @@ def fork_gas(root, client):
 
 def check(root, client, version):
     spec = peer_genesis(version)
-    with node(root / "a", client, version, wallet=True, genesis=spec) as (a, first), \
-            node(root / "b", client, version, genesis=spec) as (b, second):
+    with node(root / "a", client, version, wallet=True, genesis=spec, keep_alive=True) as (a, first), \
+            node(root / "b", client, version, genesis=spec, keep_alive=True) as (b, second):
         status = receive(first, 0)
         assert status == receive(second, 0)
         for sock in (first, second):
@@ -508,7 +509,7 @@ def check(root, client, version):
         origins = {row["hash"]: row["isReceivedFromLocalSource"] for row in b(entries)}
         assert tid not in origins and origins[replacement] and sum(origins.values()) == 1
         print(f"ETH/{version} announcements, pool retrieval, headers, bodies and receipts passed")
-    with start(root / "b", client, genesis=spec) as restored:
+    with start(root / "b", client, genesis=spec, keep_alive=True) as restored:
         assert restored(stats) == dict(maxSize=4096, localCount=1, remoteCount=1)
         assert {row["hash"]: row["isReceivedFromLocalSource"] for row in restored(entries)} == origins
 

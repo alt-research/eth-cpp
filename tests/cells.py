@@ -48,7 +48,7 @@ def packet(request, mask, cells):
 
 @contextmanager
 def connected(root, client, version=72, wallet=False, spec=None):
-    with node(root, client, version, genesis=spec or genesis(), wallet=wallet) as (rpc, peer):
+    with node(root, client, version, genesis=spec or genesis(), wallet=wallet, keep_alive=True) as (rpc, peer):
         send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc("net_peerCount"), "0x1")
         yield rpc, peer
@@ -69,7 +69,7 @@ def fork_boundary(root, client):
     assert hashlib.sha256(before).hexdigest() == FIXTURE["wrappers"][0]
     marker = [FIXTURE["blobHash"]]
     method = "engine_forkchoiceUpdatedV3"
-    with node(root, client, 71, genesis=spec) as (rpc, peer):
+    with node(root, client, 71, genesis=spec, keep_alive=True) as (rpc, peer):
         send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc("net_peerCount"), "0x1")
 
@@ -306,7 +306,7 @@ def complementary(root, client, cells, geth):
         assert request == group(integer(2), group(HASH), encode(expected))
         return request
 
-    with node(root / "mesh", client, 72, genesis=genesis(), count=5) as (rpc, peers):
+    with node(root / "mesh", client, 72, genesis=genesis(), count=5, keep_alive=True) as (rpc, peers):
         for peer in peers:
             send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc("net_peerCount"), "0x5")
@@ -358,7 +358,8 @@ def capacity(root, client, cells):
     one, two, both = (bytes([i]) + bytes(15) for i in (1, 2, 3))
     # Use a separate connection per case to stay below the ordinary packet
     # rate limit even on faster machines.
-    with node(root / "capacity", client, 72, genesis=genesis(), wallet=True, count=2) as (rpc, peers):
+    with node(root / "capacity", client, 72,
+              genesis=genesis(), wallet=True, count=2, keep_alive=True) as (rpc, peers):
         for peer in peers:
             send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc("net_peerCount"), "0x2")
@@ -432,12 +433,12 @@ def cancun_loopback(root, client, helper):
 
     flags = ["--p2p-port", "0", "--transport", helper, "--wallet-key", maker / "wallet",
              "--local-discovery"]
-    with start(maker, client, extended_genesis(), flags) as a:
+    with start(maker, client, extended_genesis(), flags, keep_alive=True) as a:
         peers = maker / "peers"
         peers.write_text(a("admin_nodeInfo")["enode"] + "\n")
         opts = ["--gossip", "--connections", "1", "--peers", peers, "--transport", helper,
                 "--wallet-key", relay / "wallet"]
-        with start(relay, client, extended_genesis(), opts) as b:
+        with start(relay, client, extended_genesis(), opts, keep_alive=True) as b:
             await_value(lambda: a("net_peerCount"), "0x1")
             await_value(lambda: b("net_peerCount"), "0x1")
             caps = a("admin_peers")[0]["caps"]
@@ -479,11 +480,11 @@ def loopback(root, client, helper):
     maker.mkdir()
     replica.mkdir()
     flags = ["--p2p-port", "0", "--transport", helper, "--local-discovery"]
-    with start(maker, client, genesis(), flags) as source:
+    with start(maker, client, genesis(), flags, keep_alive=True) as source:
         peers = root / "peers"
         peers.write_text(source("admin_nodeInfo")["enode"] + "\n")
         opts = ["--gossip", "--connections", "1", "--peers", peers, "--transport", helper]
-        with start(replica, client, genesis(), opts) as target:
+        with start(replica, client, genesis(), opts, keep_alive=True) as target:
             await_value(lambda: target("net_peerCount"), "0x1")
             await_value(lambda: source("net_peerCount"), "0x1")
             assert "eth/72" in source("admin_peers")[0]["caps"]

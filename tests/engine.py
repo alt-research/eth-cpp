@@ -77,10 +77,20 @@ def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False):
         if keep_alive:
             shared = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
 
+        last_request = None
+
         def post(body, age=0, forged=False):
+            nonlocal last_request
             claims = json.dumps({"iat": int(time.time()) - age}).encode()
             msg = enc(b'{"alg":"HS256","typ":"JWT"}') + b"." + enc(claims)
             tag = hmac.digest(b"wrong" if forged else key, msg, "sha256")
+            if shared is not None:
+                # The server expires idle connections after one second. Leave
+                # headroom after slow peer exchanges and never retry a POST.
+                now = time.monotonic()
+                if last_request is not None and now - last_request >= 0.5:
+                    shared.close()
+                last_request = now
             conn = shared or http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             conn.request("POST", "/", body, {"Authorization": "Bearer " + (msg + b"." + enc(tag)).decode(),
                                            "Content-Type": "application/json"})
@@ -181,7 +191,7 @@ def check_request_contracts(folder):
         queues.append(bytes([i]) + word(int(account, 16)).ljust(size, b"\0"))
     requests = [b"\0" + b"".join(fields), *queues]
     commitment = hashlib.sha256(b"".join(hashlib.sha256(r).digest() for r in requests))
-    with start(folder, genesis=genesis) as rpc:
+    with start(folder, genesis=genesis, keep_alive=True) as rpc:
         system = rpc("eth_config")["current"]["systemContracts"]
         assert system["DEPOSIT_CONTRACT_ADDRESS"] == LOG_CONTRACT
         assert system["WITHDRAWAL_REQUEST_PREDEPLOY_ADDRESS"] == withdrawal
@@ -404,7 +414,7 @@ def check_checkpoints(directory):
             else:
                 assert block["hash"] == header["hash"] == expected, tag
 
-    with start(directory, genesis=spec) as rpc:
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
         origin = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
         method = "engine_forkchoiceUpdatedV1"
         labels(rpc, None, None)
@@ -431,14 +441,14 @@ def check_checkpoints(directory):
         db.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON kv
                       WHEN NEW.k=CAST('finalized' AS BLOB)
                       BEGIN SELECT RAISE(ABORT, 'checkpoint failure'); END""")
-    with start(directory, genesis=spec) as rpc:
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
         rpc(method, fc(alternate, alternate), None, error=-32603)
         assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == head
         assert rpc("eth_getBlockByNumber", "0x1", False)["hash"] == head
         labels(rpc, origin, None)
     with closing(sqlite3.connect(directory / "chain.sqlite")) as db:
         db.execute("DROP TRIGGER interrupt")
-    with start(directory, genesis=spec) as rpc:
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
         labels(rpc, origin, None)
         repeat(rpc, fc(head, origin))
         labels(rpc, origin, origin)
@@ -448,7 +458,7 @@ def check_checkpoints(directory):
         repeat(rpc, dict(fc(alternate, origin), safeBlockHash=alternate))
         labels(rpc, alternate, origin)
         repeat(rpc, dict(fc(head, origin), safeBlockHash=head))
-    with start(directory, genesis=spec) as rpc:
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
         labels(rpc, head, origin)
         repeat(rpc, fc(head, head))
         rpc(method, fc(alternate, origin), None, error=-38006)
@@ -459,7 +469,7 @@ def check_checkpoints(directory):
         db.execute("""CREATE TRIGGER detect_retry BEFORE INSERT ON kv
                       WHEN NEW.k=CAST('latest' AS BLOB)
                       BEGIN SELECT RAISE(ABORT, 'redundant publication'); END""")
-    with start(directory, genesis=spec) as rpc:
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
         repeat(rpc, fc(head, head))
         rpc(method, fc(alternate, origin), None, error=-38006)
         labels(rpc, head, head)
@@ -619,7 +629,7 @@ def check_engine_transitions(directory):
     fcu2, fcu3 = "engine_forkchoiceUpdatedV2", "engine_forkchoiceUpdatedV3"
     get2, get3 = "engine_getPayloadV2", "engine_getPayloadV3"
     new2, new3 = "engine_newPayloadV2", "engine_newPayloadV3"
-    with start(directory, genesis=spec) as rpc:
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
         origin = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO)
         rpc(fcu2, fc(origin), dict(attrs, withdrawals=[]), error=-38003)
@@ -706,7 +716,8 @@ def check_engine_transitions(directory):
 
     # An unknown parent must not defer the versioned hash check. A corrected
     # submission can be queued and completed as soon as the ancestors arrive.
-    with tempfile.TemporaryDirectory() as folder, start(Path(folder), genesis=spec) as rpc:
+    with tempfile.TemporaryDirectory() as folder, \
+            start(Path(folder), genesis=spec, keep_alive=True) as rpc:
         head = fc(cancun["blockHash"])
         rpc(fcu3, dict(head, safeBlockHash="0x01"), None, error=-32602)
         bad = rpc(new3, cancun, [ZERO], ZERO)
@@ -1016,7 +1027,7 @@ def check_builder_limit(directory):
         extra = ["--builder-gas-limit", str(target)] if target else []
         work = directory / str(target)
         work.mkdir()
-        with start(work, extra=extra) as rpc:
+        with start(work, extra=extra, keep_alive=True) as rpc:
             head = rpc("eth_getBlockByNumber", "latest", False)
             assert int(head["gasLimit"], 16) == initial
             attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
@@ -1424,7 +1435,7 @@ def check(directory):
 
 
 def check_logs(folder, writer=None, reader=None):
-    with start(folder, writer, extended_genesis()) as rpc:
+    with start(folder, writer, extended_genesis(), keep_alive=True) as rpc:
         genesis = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient="0x" + "11" * 20,
@@ -1435,7 +1446,7 @@ def check_logs(folder, writer=None, reader=None):
         assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
         block_hash = block["blockHash"]
         rpc("engine_forkchoiceUpdatedV3", fc(block_hash), None)
-    with start(folder, reader, extended_genesis()) as rpc:
+    with start(folder, reader, extended_genesis(), keep_alive=True) as rpc:
         receipts = rpc("eth_getBlockReceipts", "latest")
         assert len(receipts) == 2
         full = rpc("eth_getBlockByHash", block_hash, True)
