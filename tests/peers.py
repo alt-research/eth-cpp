@@ -364,6 +364,78 @@ def fork_gas(root, client):
         print("ETH/71 EIP-2780 self-transfer at activation passed")
 
 
+def frame_receipts(rpc, peer, head, version):
+    # The type moves inside the wire list. The remaining fields are the
+    # entire consensus payload, with no status or bloom at transaction level.
+    from frame import rlp
+
+    receipts = rpc("eth_getBlockReceipts", head)
+    raw = rpc("debug_getRawReceipts", head)
+    assert len(receipts) == len(raw) > 0
+    rows = []
+    for item, stored in zip(receipts, raw):
+        assert rpc("eth_getTransactionReceipt", item["transactionHash"]) == item
+        frames = []
+        for frame in item["frameReceipts"]:
+            gas = [int(frame[k], 16) for k in ("executionGasUsed", "stateGasUsed")]
+            logs = [[data(log["address"]), list(map(data, log["topics"])), data(log["data"])]
+                    for log in frame["logs"]]
+            frames.append([int(frame["status"], 16), gas, logs])
+        fields = [int(item["cumulativeGasUsed"], 16), data(item["payer"]), frames]
+        assert data(stored) == b"\x06" + rlp(fields)
+        rows.append(rlp([6, *fields]))
+    key = encode(data(head))
+    for skip in ([0, 1] if version >= 70 else [0]):
+        index = integer(skip) if version >= 70 else b""
+        flag = integer(0) if version >= 70 else b""
+        send(peer, 15, group(integer(27), index, group(key, key)))
+        assert receive(peer, 16) == group(integer(27), flag, group(group(*rows[skip:]), group(*rows)))
+    return receipts
+
+
+def frame_prices(root, client):
+    # Both fee budgets are tight at the declared reservation. At settlement
+    # only one cap still binds. Price each receipt using its own gas delta.
+    from bogota_tracing import install
+    from engine import LOG_CONTRACT
+    from frame import rlp
+    from inclusion import attrs, genesis
+
+    spec = genesis()
+    balance, fee = 10**18, 10**15
+    tips = [10**9, 10**11]
+    packets = []
+    for i, tip in enumerate(tips):
+        sender = bytes([0x42 + i]) * 20
+        spec["alloc"]["0x" + sender.hex()] = dict(balance=hex(balance), code="0x60035f5faa")
+        verify = [1, 3, b"", [20000, 0], 0, b""]
+        action = [2, 0, data(LOG_CONTRACT), [1_000_000, 0], 0, b""]
+        packets.append(b"\x06" + rlp([31337, [], 0, sender, [verify, action], [fee, tip], []]))
+
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), \
+            node(root / "prices", client, 72, genesis=spec) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        head = install(rpc, parent, attrs(1, []))["hash"]
+        send(peer, 2, group(*(encode(raw) for raw in packets)))
+        await_value(lambda: rpc("txpool_status")["pending"], "0x2")
+        block = install(rpc, head, attrs(2, []))
+        base = int(block["baseFeePerGas"], 16)
+        receipts = frame_receipts(rpc, peer, block["hash"], 72)
+        assert len(receipts) == 2
+        rewards = []
+        for i, receipt in enumerate(receipts):
+            tx = rpc("eth_getTransactionByHash", receipt["transactionHash"])
+            used = int(receipt["gasUsed"], 16)
+            charged = balance - int(rpc("eth_getBalance", receipt["payer"], "latest"), 16)
+            assert charged == min(fee, used * (base + tips[i]))
+            assert len(receipt["frameReceipts"][1]["logs"]) == 2
+            assert tx["gasPrice"] == hex(fee // int(tx["gas"], 16))
+            assert receipt["effectiveGasPrice"] == hex(charged // used)
+            rewards.append(hex(charged // used - base))
+        assert rpc("eth_feeHistory", "0x1", "latest", [0, 100])["reward"] == [rewards]
+
+
 def frame_relay(root, client, version, blob, *, elided=False):
     # EIP-8141 gives an exact payload its own network identity. The
     # transaction hash used by RPC omits the variable proof bytes.
@@ -468,6 +540,7 @@ def frame_relay(root, client, version, blob, *, elided=False):
         result = b("engine_newPayloadV6", block, hashes, ZERO, made["executionRequests"], [])
         assert result["status"] == "VALID" and result["inclusionListSatisfied"] is True
         assert b("engine_forkchoiceUpdatedV5", fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+        frame_receipts(b, observer, block["blockHash"], version)
         assert b("eth_getTransactionReceipt", txid)["transactionHash"] == txid
         assert b("eth_getTransactionReceipt", key) is None
         assert b("txpool_status")["pending"] == "0x0"
@@ -660,6 +733,7 @@ if __name__ == "__main__":
         fork_handshake(Path(d), sys.argv[1])
         fork_gas(Path(d), sys.argv[1])
         frame_peer_rejections(Path(d), sys.argv[1])
+        frame_prices(Path(d), sys.argv[1])
     for version, blob in ((71, False), (72, True)):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             frame_relay(Path(d), sys.argv[1], version, blob)

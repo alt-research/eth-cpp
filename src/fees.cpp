@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "frame_price.hpp"
 #include "rpc_fields.hpp"
 #include <algorithm>
 
@@ -22,9 +23,23 @@ uint256 child_blob_fee(const Header &h, const BlobParams &bp) {
     return compute_blob_gas_price(bp, next);
 }
 
-uint256 tip(View raw, const Header &h) {
+uint256 tip(View raw, const Header &h, std::optional<uint64_t> used = {}) {
     if (raw.front() == 6) {
-        auto info = frame_info(raw, &h);
+        // Validate the complete stored envelope before reading its fee fields.
+        const auto info = frame_info(raw, &h);
+        if (used) {
+            require(*used <= info.gas, "invalid stored frame gas");
+            auto fields = single_list(raw.substr(1));
+            for (unsigned i = 0; i < 5; ++i)
+                take(fields);
+            auto budget = sublist(fields);
+            uint256 fee, priority;
+            std::vector<Hash> hashes;
+            require(rlp::decode_multi(budget, fee, priority) && budget.empty() &&
+                        rlp::decode(fields, hashes) && fields.empty(),
+                    "invalid stored frame budget");
+            return settled_frame_price(h, fee, priority, hashes.size(), *used) - h.base_fee;
+        }
         return intx::be::load<uint256>(info.price) - h.base_fee;
     }
     auto tx = decode_transaction(raw);
@@ -51,7 +66,7 @@ GasWeights gas_weights(const Block &b, View encoded) {
         uint64_t gas;
         if (!rlp::decode(fields, gas) || gas < total || gas > INT64_MAX)
             throw Missing("invalid receipt gas");
-        const auto price = tip(tx, b.h);
+        const auto price = tip(tx, b.h, gas - total);
         if (!sorted.empty() && sorted.back().first == price)
             sorted.back().second += gas - total;
         else

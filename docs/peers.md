@@ -31,6 +31,15 @@ node still checks the frame's encoding, chain ID, protocol proofs and blob
 sidecar. A valid payload rejected for a local reason leaves the connection
 open. Malformed payloads and invalid protocol proofs close it.
 
+Frame receipts carry the type inside the peer list, followed by cumulative
+gas, payer and the frame results. Each frame retains its status, execution
+and state gas, and logs. The [peer tests](../tests/peers.py) compare these
+fields with the stored receipt and check continuation offsets. The
+transaction's `gasPrice` uses the signed reservation. The receipt's
+`effectiveGasPrice` and the rewards in `eth_feeHistory` use the actual
+charge per gas after excluding blob fees, following
+[eth-rattle's settlement calculation](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/frames.rs#L267-L282).
+
 [GetBlockHeaders](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L469-L488) by number follows the canonical chain. An unavailable origin returns an empty list. Like [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L175-L214) and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L118-L187), the client also serves a retained side branch by exact hash. A reverse request follows its parents. A forward request from a side branch returns just the requested header because it has no unique canonical child.
 
 The server limits a reply to 1,024 headers with a 2 MiB soft target. With a nonzero skip, it follows at most [100 side-branch links](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/headerchain.go#L352-L382) per request. It can jump by height after confirming an ancestor on the canonical chain. Serving headers never changes fork choice or the range advertised to peers.

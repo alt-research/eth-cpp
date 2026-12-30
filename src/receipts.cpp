@@ -1,5 +1,6 @@
 #include "node.hpp"
 #include "filters.hpp"
+#include "frame_price.hpp"
 #include "rpc_fields.hpp"
 #include <test/state/bloom_filter.hpp>
 #include <cstdlib>
@@ -452,13 +453,19 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
                 begin = end;
             }
             require(frames.size() == tx.at("frames").size(), "wrong frame receipt count");
+            const auto blobs = tx.at("blobVersionedHashes").size();
+            const auto fee = quantity(tx.at("maxFee"));
+            const auto price =
+                relaxed_frames && !fee
+                    ? uint256{}
+                    : settled_frame_price(b.h, fee, quantity(tx.at("maxPriorityFeePerGas")), blobs,
+                                          gas - previous);
             row.update({{"from", tx.at("from")},
                         {"to", nullptr},
                         {"type", "0x6"},
                         {"payer", hex_data(payer)},
                         {"frameReceipts", std::move(frames)},
-                        {"effectiveGasPrice", tx.at("gasPrice")}});
-            auto blobs = tx.at("blobVersionedHashes").size();
+                        {"effectiveGasPrice", qty(price)}});
             if (blobs) {
                 row["blobGasUsed"] = qty(blobs * 131072);
                 row["blobGasPrice"] = qty(b.h.blob_base_fee.value());
