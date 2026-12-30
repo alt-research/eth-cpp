@@ -211,7 +211,8 @@ configurations can be empty objects or `null` to use defaults.
   floor. The simulator still checks the full gas charge, sender funds,
   block limits and shared RPC allowance. Strict Osaka calls keep the
   EIP-7825 transaction cap. An explicit Osaka gas limit above the cap
-  fails even when the remaining RPC allowance is smaller than the cap.
+  returns `-32602` before the block gas check or the RPC allowance can
+  change the outcome. An omitted limit is capped automatically.
   See the [Geth call limits](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/simulate.go#L549-L581).
 * For blob and set-code calls, `gasPrice` sets both `maxFeePerGas` and
   `maxPriorityFeePerGas`, as in

@@ -837,12 +837,16 @@ def test_relaxed_gas_limits(client):
             over = dict(tx, gas=hex(cap + 1))
             block, = simulate(10, [over])
             assert block["transactions"][0]["gas"] == over["gas"]
-            simulate(10, [over], strict=True, error=-32000)
+            simulate(10, [over], strict=True, error=-32602)
+            # Only Osaka has an independent per-transaction cap. For
+            # oversized calls on later forks the block runs out of gas.
+            for stamp, code in ((10, -32602), (20, -38015), (30, -38015)):
+                simulate(stamp, [dict(tx, gas=hex(limit + 1))], strict=True, error=code)
 
             # Deplete the shared RPC budget below 2^24. This must not
             # hide an oversized strict Osaka envelope on the second call.
             spend = dict(tx, to=TO, input="0x" + "01" * 100_000)
-            rejection = simulate(10, [spend, over], strict=True, error=-32000)
+            rejection = simulate(10, [spend, over], strict=True, error=-32602)
             assert "GAS_LIMIT_EXCEEDS_MAXIMUM" in rejection["message"]
             for stamp, strict in ((10, False), (20, True), (30, True)):
                 block, = simulate(stamp, [spend, over], strict=strict)
