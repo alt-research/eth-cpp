@@ -20,6 +20,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/eth/protocols/eth"
+	"github.com/ethereum/go-ethereum/ethdb"
 	"github.com/ethereum/go-ethereum/p2p"
 	"github.com/ethereum/go-ethereum/p2p/netutil"
 	"github.com/ethereum/go-ethereum/params"
@@ -33,6 +34,7 @@ var (
 	earliest = flag.Uint64("earliest", 0, "first body height served")
 	latest   = flag.Uint64("latest", 0, "last height served (defaults to the end of input)")
 	limit    = flag.Uint("limit", 128, "maximum bodies per reply")
+	extend   = flag.Uint64("extend", 0, "extend the available range to this height after the first body request")
 	rewind   = flag.Uint64("rewind", 0, "announce a lower latest block after the first body request")
 	missing  = flag.Uint64("missing", 0, "serve through Geth with this interior body omitted")
 	headers  = flag.Uint64("headers", 0, "use Geth queries with non-genesis headers starting at this height")
@@ -158,6 +160,11 @@ func main() {
 	}
 	// Exercise Geth's query handlers against sparse stores. A missing
 	// body alone leaves its header available to the reverse walk.
+	if *extend != 0 && (*headers == 0 || *mode != "normal" || *extend < max(base, *headers) ||
+		*extend > base+last || (*extend >= first && *extend <= base+lastAvailable)) {
+		log.Fatal("invalid history extension")
+	}
+	var db ethdb.Database
 	var sparse *core.BlockChain
 	if *missing != 0 || *headers != 0 {
 		if *missing != 0 && (*missing <= first || *missing >= base+lastAvailable || *rewind != 0 || *mode != "normal") {
@@ -166,7 +173,7 @@ func main() {
 		if *headers != 0 && (*headers > base+lastAvailable || *rewind != 0 || *missing != 0 || len(omitted) != 0) {
 			log.Fatal("invalid sparse header scenario")
 		}
-		db := rawdb.NewMemoryDatabase()
+		db = rawdb.NewMemoryDatabase()
 		defer db.Close()
 		sparse, err = core.NewBlockChain(db, core.DefaultGenesisBlock(), ethash.NewFaker(), nil)
 		if err != nil {
@@ -229,6 +236,7 @@ func main() {
 			return nil
 		}
 		end := lastAvailable
+		expanded := false
 		if visit > 1 && *mode == "redial-rewind" && *rewind != 0 {
 			end = *rewind - base
 		}
@@ -356,6 +364,23 @@ func main() {
 				}
 				if trace != nil {
 					if err := json.NewEncoder(trace).Encode([2][]uint64{requested, delivered}); err != nil {
+						return err
+					}
+				}
+				if *extend != 0 && !expanded {
+					// Build the first response from the old store. Make
+					// the new range available before announcing it.
+					lo, hi := min(first, *extend), max(base+end, *extend)
+					for _, b := range blocks {
+						n := b.NumberU64()
+						if n >= lo && n <= hi && (n < first || n > base+end) {
+							rawdb.WriteHeader(db, b.Header())
+							rawdb.WriteBody(db, b.Hash(), n, b.Body())
+						}
+					}
+					expanded = true
+					update := eth.BlockRangeUpdatePacket{EarliestBlock: lo, LatestBlock: hi, LatestBlockHash: hashes[hi-base]}
+					if err := p2p.Send(rw, eth.BlockRangeUpdateMsg, &update); err != nil {
 						return err
 					}
 				}

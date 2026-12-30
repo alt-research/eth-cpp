@@ -528,7 +528,9 @@ struct Download {
     // Visit the configured providers once per window, including shorter
     // chains that could not serve the target header.
     bool dedicated_bodies(std::span<const Header> path, size_t connections, bool archive = false) {
-        if ((!db_lock && !archive) || !current || peers.size() < 2 || path.empty())
+        // A sole archive provider can still stage a verified suffix for
+        // a restart with a peer that has only the missing prefix or gap.
+        if (!current || path.empty() || (!archive && (!db_lock || peers.size() < 2)))
             return false;
         if (sessions) {
             auto lock = guard();
@@ -589,9 +591,15 @@ struct Download {
                 else if (complete && !deferred && last == end)
                     path = path.first(path.size() - span.size());
                 trim();
-                if (complete || !source)
+                if (!source)
                     return;
-                // A range update or a fresh Status interrupted the transfer.
+                // A range update can also add history while an earlier
+                // reservation succeeds. Use the same bounded second plan
+                // as a shrink or redial, keeping all verified bodies.
+                const bool expanded =
+                    source->range.first < available.first || source->range.last > available.last;
+                if (complete && (!archive || !expanded))
+                    return;
             }
         };
         trim();
@@ -731,7 +739,7 @@ struct Download {
         auto plan = [&](size_t slots) {
             // A restored window or a retry after parallel workers have
             // joined may no longer have its header connection.
-            if (archive && peers.size() > 1 && !current)
+            if (archive && !peers.empty() && !current)
                 attempt([](Peer &) {});
             return dedicated_bodies(path, slots, archive);
         };

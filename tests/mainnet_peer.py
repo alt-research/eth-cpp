@@ -462,6 +462,68 @@ def check(client, refs, work):
         assert rows(data) == origin and not list(cache.iterdir())
     print("Mainnet ETH/72 archive redial, empty Cells, fork and mask checks passed")
 
+    # Stage a lone provider's available history even when the rest of
+    # the window is absent. A different archive can complete just the gap.
+    for label, source, first, last in (
+        ("solo-floor", (137, LAST, "normal", "-headers", "1"), 1, 136),
+        ("solo-hole", (0, LAST, "normal", "-missing", "136"), 136, 136),
+        ("solo-compact", (0, LAST, "normal", "-omit", "190"), 190, 190),
+    ):
+        data, cache = work / label, work / (label + "-cache")
+        data.mkdir()
+        commits = []
+        with providers(label, source) as logs:
+            sync(LAST, hashes[-1], online=True, error="no remaining peers", progress=commits)
+        expected = [i for i in range(1, LAST + 1) if not first <= i <= last]
+        records = list(map(json.loads, logs[0].read_text().splitlines()))
+        assert [i for req, sent in records for i in sent] == expected
+        assert not commits and rows(data) == origin
+        assert {p.stem for p in cache.glob("*.rlp")} == {hashes[i] for i in expected}
+        if first == 1:
+            supplied(logs[0], last + 1, LAST)
+        with providers(label + "-fill", (first, last, "normal", "-headers", "1")) as logs:
+            assert sync(LAST, hashes[-1], online=True) == reference
+        supplied(logs[0], first, last)
+        assert rows(data) == rows(baseline)
+
+    # A corrupt compacted reply must not publish its shifted suffix.
+    data, cache = work / "solo-bad", work / "solo-bad-cache"
+    data.mkdir()
+    with providers("solo-bad", (0, LAST, "malformed", "-omit", "190")):
+        sync(LAST, hashes[-1], online=True, error="no remaining peers")
+    assert rows(data) == origin
+    assert {p.stem for p in cache.glob("*.rlp")} == set(hashes[1:190])
+
+    # A Geth provider backfills older bodies while the first reply is
+    # in flight. Its existing connection must serve the new interval.
+    for floor in (1, 73):
+        label = f"backfill-{floor}"
+        data, cache = work / label, work / (label + "-cache")
+        data.mkdir()
+        ranges = [(137, LAST, "normal", "-headers", "1", "-extend", str(floor), "-eth72")]
+        if floor > 1:
+            ranges.append((0, floor - 1, "normal", "-headers", "1"))
+        with providers(label, *ranges) as logs:
+            assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
+        records = list(map(json.loads, logs[0].read_text().splitlines()))
+        assert [i for req, sent in records for i in sent] == [*range(137, LAST + 1), *range(floor, 137)]
+        assert [v for v, code, _ in sessions(logs[0]) if code == 0] == [1]
+        if floor > 1:
+            supplied(logs[1], 1, floor - 1)
+        assert rows(data) == rows(baseline)
+
+    # A secondary provider can also announce a newer tip in flight.
+    data, cache = work / "advance", work / "advance-cache"
+    data.mkdir()
+    with providers("advance", (137, LAST, "normal", "-headers", "1"),
+                   (0, 72, "normal", "-headers", "1", "-extend", "136", "-eth72")) as logs:
+        assert sync(LAST, hashes[-1], "--connections", "2", online=True) == reference
+    supplied(logs[0], 137, LAST)
+    supplied(logs[1], 1, 136)
+    assert [v for v, code, _ in sessions(logs[1]) if code == 0] == [1]
+    assert rows(data) == rows(baseline)
+    print("Mainnet single-provider restart and live Geth range extensions across ETH/71 and 72 passed")
+
     # Geth truncates a reply at the first missing body. Its next reply
     # starting at that hash is empty, even though it has the entire suffix.
     # A second peer has only that block. Never request the suffix from it.

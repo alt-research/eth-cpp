@@ -73,8 +73,10 @@ The advertised history floor applies to bodies and receipts. Headers
 can be available below it. When a provider advertises partial history, the
 importer requests the intersection of each provider's advertised range
 with the missing interval. Each body request uses the anchored header
-hashes. A range update can narrow the next request. Neither a peer's
-status nor an update can change the target.
+hashes. An update can narrow the next request or announce older history
+or a newer tip. The importer can replan once per provider per window
+on the same connection, including after a successful batch. Neither a
+peer's status nor an update can change the target.
 
 Use `--connections 1` for serial handoff between providers. With more
 slots the importer can keep the header connection open while fetching
@@ -92,8 +94,8 @@ a timeout or malformed data does not trigger this reconnect. Rebuild
 the helper with the client to enable the notification.
 
 [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L229-L251)
-ends a reply at the first unavailable hash. With multiple providers,
-the range planner can try the next height after an empty reply.
+ends a reply at the first unavailable hash. The range planner can try
+the next height after an empty reply, even with a single provider.
 [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L394-L449)
 and [Besu](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/manager/EthServer.java#L234-L258)
 can instead skip missing hashes and continue in request order.
@@ -109,9 +111,10 @@ for that hash alone. A second ambiguity ends the attempt. Other
 providers can supply any unresolved heights.
 
 If a gap remains, the affected window stops before import.
-Keep the cache and retry the same anchor with a provider that covers
-the gap. An untrusted or unavailable peer cannot authorize skipping a
-height.
+Even a single provider can leave a verified suffix in the cache when
+it lacks earlier bodies. Keep the cache and retry the same anchor with
+a provider that covers the gap. An untrusted or unavailable peer cannot
+authorize skipping a height.
 
 For a longer extension, the downloader still checks every parent link
 back to the local tip before it imports any child. It keeps up to 1,024
