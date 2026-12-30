@@ -280,6 +280,8 @@ void writeback_tests() {
     World cleared(store, check.commit());
     require(cleared.get_account_code(account).empty() && cleared.get_storage(account, slot) == value,
             "code removal ignored");
+    require(!store.writes.contains(evmone::state::Account::EMPTY_CODE_HASH),
+            "code removal stored an empty bytecode object");
     cleared.check();
 }
 void forkchoice_path_tests() {

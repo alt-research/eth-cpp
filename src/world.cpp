@@ -158,8 +158,11 @@ void World::apply(const StateDiff &d) {
         auto &info = c.record->info;
         info.nonce = m.nonce;
         info.balance = m.balance;
+        // Clearing code still changes the account. Empty bytecode has a
+        // well-known hash and is never fetched from the object store.
         if (m.code)
-            info.code_hash = store.save_code(*m.code);
+            info.code_hash =
+                m.code->empty() ? evmone::state::Account::EMPTY_CODE_HASH : store.save_code(*m.code);
         for (auto &[k, v] : m.modified_storage) {
             c.dirty[k] = v;
             if (v != Bytes32{})
