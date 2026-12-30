@@ -911,6 +911,18 @@ def log_reorg(directory):
             receipt = rpc("eth_getTransactionReceipt", shared)
             assert receipt["logs"] == expected[:2]
             assert rpc("eth_getTransactionByHash", shared)["blockHash"] == expected[0]["blockHash"]
+            # A warm result belongs to one canonical location, never to a
+            # request ID. Compare individual replies with the batch path.
+            lookups = [dict(jsonrpc="2.0", id=identifier, method=method, params=[shared])
+                       for identifier, method in (('tx"\\\n', "eth_getTransactionByHash"),
+                                                  (None, "eth_getTransactionReceipt"))]
+            batch = rpc.post(json.dumps(lookups))
+            assert batch[0]["result"]["blockHash"] == expected[0]["blockHash"]
+            assert batch[1]["result"] == receipt
+            for item, reply in zip(lookups, batch):
+                assert reply["id"] == item["id"]
+                assert rpc.post(json.dumps(item)) == reply
+                rpc(item["method"], shared, None, error=-32602)
             sibling = rpc("eth_getTransactionReceipt", detached)
             if tip == first:
                 assert sibling["logs"] == a[2:]

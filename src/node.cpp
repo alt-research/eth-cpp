@@ -1148,7 +1148,8 @@ std::string Node::metrics(const std::string &prefix) {
     out << prefix << "block_seconds_sum " << std::setprecision(9) << block_seconds << '\n';
     return out.str();
 }
-Json Node::request(const std::string &method, const Json &params, bool duplicate_attributes) {
+Json Node::request(const std::string &method, const Json &params, bool duplicate_attributes,
+                   std::string *encoded) {
     if (polling)
         polling->expire();
     // Testing methods can advance forkchoice. They require an isolated
@@ -1439,7 +1440,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         auto kind = method == "eth_getTransactionReceipt"     ? Lookup::Receipt
                     : method == "eth_getRawTransactionByHash" ? Lookup::Raw
                                                               : Lookup::Transaction;
-        return transaction(rpc_hash(params[0]), kind);
+        return transaction(rpc_hash(params[0]), kind, encoded);
     }
     if (method == "eth_getBlockTransactionCountByHash" ||
         method == "eth_getBlockTransactionCountByNumber" ||

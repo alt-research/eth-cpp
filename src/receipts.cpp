@@ -524,10 +524,51 @@ struct TransactionWindow {
         return true;
     }
 };
-Json Node::transaction(const Hash &id, Lookup kind) {
+// As in Ethrex's RPC result cache, only retain immutable mined results.
+// Re-read the canonical owner and position on every lookup. This also
+// covers re-inclusion at another position and pruning under a live server.
+struct TransactionReplies {
+    struct Entry {
+        Hash owner;
+        size_t index;
+        int64_t number;
+        std::string transaction, receipt;
+    };
+    std::unordered_map<Hash, Entry> rows;
+    std::deque<Hash> order;
+    // At most 4 MiB of encoded values plus keys and container overhead.
+    Entry &insert(const Hash &id, Hash owner, size_t index, int64_t number) {
+        auto [it, fresh] = rows.try_emplace(id);
+        if (fresh) {
+            if (order.size() == 256) {
+                rows.erase(order.front());
+                order.pop_front();
+            }
+            order.push_back(id);
+        }
+        auto &entry = it->second;
+        if (fresh || entry.owner != owner || entry.index != index)
+            entry = {owner, index, number, {}, {}};
+        return entry;
+    }
+};
+Json Node::transaction(const Hash &id, Lookup kind, std::string *encoded) {
     std::optional<size_t> index;
     auto owner = db.transaction_block(id, &index);
     if (owner != Hash{}) {
+        if (encoded && kind != Lookup::Raw && transaction_replies) {
+            auto it = transaction_replies->rows.find(id);
+            if (it != transaction_replies->rows.end()) {
+                const auto &entry = it->second;
+                const bool receipt = kind == Lookup::Receipt;
+                const auto &value = receipt ? entry.receipt : entry.transaction;
+                if (!value.empty() && entry.owner == owner && (!index || entry.index == *index) &&
+                    (!receipt || entry.number >= db.receipt_floor)) {
+                    *encoded = value;
+                    return nullptr;
+                }
+            }
+        }
         auto window = transaction_window;
         if (!window || window->block.h.hash != owner) {
             window = std::make_shared<TransactionWindow>();
@@ -549,6 +590,18 @@ Json Node::transaction(const Hash &id, Lookup kind) {
             return hex_data(b.txs[i]);
         if (!window->senders)
             window->senders = db.senders(b);
+        auto output = [&](Json result) -> Json {
+            if (!encoded)
+                return result;
+            *encoded = result.dump();
+            if (encoded->size() <= 8192) {
+                if (!transaction_replies)
+                    transaction_replies = std::make_shared<TransactionReplies>();
+                auto &entry = transaction_replies->insert(id, owner, i, b.h.number);
+                (kind == Lookup::Receipt ? entry.receipt : entry.transaction) = *encoded;
+            }
+            return nullptr;
+        };
         if (kind == Lookup::Receipt) {
             if (b.h.number < db.receipt_floor)
                 return nullptr;
@@ -561,9 +614,9 @@ Json Node::transaction(const Hash &id, Lookup kind) {
             Json row;
             decode_receipts(row, b, *window->receipts, *window->senders, i, nullptr,
                             &window->positions);
-            return row;
+            return output(std::move(row));
         }
-        return tx_json(b.txs[i], &b.h, i, *window->senders);
+        return output(tx_json(b.txs[i], &b.h, i, *window->senders));
     }
     if (kind != Lookup::Receipt)
         for (auto &tx : pool)

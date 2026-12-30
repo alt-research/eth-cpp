@@ -339,7 +339,7 @@ class Node {
     Json fetch_blobs(const Json &, unsigned);
     Json blob_bundle(const Block &) const;
     enum class Lookup { Transaction, Receipt, Raw };
-    Json transaction(const Hash &, Lookup);
+    Json transaction(const Hash &, Lookup, std::string *encoded = nullptr);
     Json sender_transaction(const Address &, uint64_t nonce);
     Json fees(const std::string &, const Json &);
     Json proof(const Json &, bool multi);
@@ -349,6 +349,7 @@ class Node {
     Json fill_transaction(const Json &);
     std::shared_ptr<FilterSet> polling;
     std::shared_ptr<struct TransactionWindow> transaction_window;
+    std::shared_ptr<struct TransactionReplies> transaction_replies;
     std::shared_ptr<struct LogWindow> log_window;
     std::shared_ptr<struct FeeWindow> fee_window;
     Json changes(RpcFilter &, const EventLog &);
@@ -435,7 +436,9 @@ class Node {
     size_t graph_pool_size() const { return pool.size(); }
     Json graph_pool_tx(size_t index) const;
     Transaction prepare_transaction(const Json &params, TransactionSidecar &);
-    Json request(const std::string &method, const Json &params, bool duplicate_attributes = false);
+    // Single requests can consume an already serialized result instead of a JSON tree.
+    Json request(const std::string &method, const Json &params, bool duplicate_attributes = false,
+                 std::string *encoded = nullptr);
     Json filter_request(const std::string &, const Json &, FilterSet *connection = nullptr);
     std::vector<std::string> notifications(FilterSet &connection);
 };
