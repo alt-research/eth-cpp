@@ -372,8 +372,19 @@ at 1,444,607 with the [same identifier](mainnet-checkpoint.json).
 Reopening each export and traversing its state gave the same counts
 and root as the original extension.
 
-For a shorter timing comparison, the same LEVM executable imported the
-first 512 blocks of this range into fresh APFS clones of each database.
+A [longer Linux replay](mainnet-checkpoint-audit.json) used the
+standalone build at `eb58ba7` and a fresh copy of the macOS checkpoint.
+It executed and audited 40,192 blocks through 1,482,751, with 256,425
+transactions, 3,033 ommers and 43,225 seal checks. Each of the five
+reopened ranges reproduced the digest of its original RLP stream.
+The block hash, state root and total difficulty matched a separate
+full archive at 1,449,983 and 1,482,751. The final state traversal
+covered 193,763 accounts, 743,504 storage slots and 22,290 code
+references.
+
+For a shorter timing comparison, one macOS LEVM executable imported
+blocks 1,442,560–1,443,071 into fresh APFS clones of the full archive
+and the compact checkpoint.
 The order alternated across four pairs. Both used four jobs and committed
 every 256 blocks. Median elapsed time fell from **35.71 seconds to 2.27
 seconds**. Each process started from the same height and processed the
