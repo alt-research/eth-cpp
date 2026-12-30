@@ -60,7 +60,10 @@ though its public receipt index starts at the next height. Dedicated
 sessions also answer header probes by hash or number using genesis and up
 to 512 recent canonical headers (2 MiB). The downloader checks parent links
 before sharing this window. A query stops at the first unavailable header
-in its requested sequence. The downloader checks
+in its requested sequence. For ETH/71–72 and Snap/2 block access list
+requests, a dedicated session can return the advertised block's verified
+list. It distinguishes a committed empty list from an unavailable list
+and preserves the position of each missing hash. The downloader checks
 network ID, genesis and [EIP-2124](https://eips.ethereum.org/EIPS/eip-2124)
 compatibility. Archive sessions can negotiate ETH/69 through 72 at any
 height. They do not relay pending blob transactions. The client follows

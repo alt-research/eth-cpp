@@ -267,13 +267,13 @@ bytes wire::serve_sync_block(uint8_t code, unsigned version, uint64_t id, View f
 }
 
 // Both ETH/71 and SNAP/2 require positional BALs, including unknown hashes.
-bytes Node::serve_access_lists(View hashes, uint64_t limit) {
+static bytes encode_access_lists(View hashes, uint64_t limit, auto lookup) {
     bytes out;
     limit = std::min<uint64_t>(limit, soft_limit);
     for (size_t i = 0; i < 1024 && !hashes.empty(); ++i) {
         Hash hash;
         require(rlp::decode(hashes, hash), "bad BAL hash");
-        auto bal = db.peer_access_list(hash);
+        auto bal = lookup(hash);
         if (!bal)
             out += uint8_t{0x80};
         else {
@@ -285,6 +285,24 @@ bytes Node::serve_access_lists(View hashes, uint64_t limit) {
             break;
     }
     return list(out);
+}
+
+bytes Node::serve_access_lists(View hashes, uint64_t limit) {
+    return encode_access_lists(hashes, limit, [&](const Hash &id) { return db.peer_access_list(id); });
+}
+
+bytes wire::sync_access_lists(View hashes, uint64_t limit, const Header &advertised,
+                              const SyncBlock *block) {
+    const bytes empty_list{0xc0};
+    return encode_access_lists(hashes, limit, [&](const Hash &id) -> std::optional<View> {
+        if (id != advertised.hash || advertised.rev < Revision::AMSTERDAM)
+            return std::nullopt;
+        if (advertised.bal == EmptyListHash)
+            return View{empty_list};
+        if (block && block->access_list)
+            return View{*block->access_list};
+        return std::nullopt;
+    });
 }
 
 // Called with the node lock held. Never block the RPC server on socket I/O.

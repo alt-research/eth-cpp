@@ -55,6 +55,7 @@ struct BlockRange {
 struct SyncBlock {
     Header header;
     bytes body, receipts;
+    std::optional<bytes> access_list;
     // Recent canonical headers, newest first. Genesis may be separated
     // from this window by a gap in the retained history.
     std::vector<std::pair<Hash, bytes>> recent;
@@ -63,6 +64,7 @@ struct SyncBlock {
 };
 bytes serve_sync_block(uint8_t code, unsigned version, uint64_t id, View fields,
                        const Header &advertised, const SyncBlock *block);
+bytes sync_access_lists(View hashes, uint64_t limit, const Header &advertised, const SyncBlock *block);
 
 // A separate, replaceable RLPx transport handles key management, Snappy,
 // encryption and the base protocol. It has no access to the database API.
@@ -236,7 +238,7 @@ class Transport {
         return {frame[0], std::move(data)};
     }
     bytes receive(uint8_t expected, unsigned version = 69, const Header *advertised = nullptr,
-                  BlockRange *range = nullptr, const SyncBlock *block = nullptr) {
+                  BlockRange *range = nullptr, const SyncBlock *block = nullptr, unsigned snap = 0) {
         auto until = Clock::now() + timeout;
         for (int packets = 0; packets < 256; ++packets) {
             auto [code, data] = read_packet(until);
@@ -314,14 +316,13 @@ class Transport {
                             items = advertised->encode();
                     }
                 } else if (code == 18 || code == snap_base + 8) {
-                    auto hashes = take(v);
-                    require(hashes.is_list, "expected BAL hashes");
-                    auto rest = hashes.payload;
-                    while (!rest.empty() && items.size() < 1024) {
-                        Hash hash;
-                        require(rlp::decode(rest, hash), "invalid BAL hash");
-                        items += uint8_t{0x80};
-                    }
+                    auto hashes = sublist(v);
+                    uint64_t limit = max_message;
+                    require(advertised && (code == 18 ? version >= 71 :
+                                             snap == 2 && rlp::decode(v, limit)) && v.empty(),
+                            "invalid access list request during sync");
+                    send(code + 1, list(reply + sync_access_lists(hashes, limit, *advertised, block)));
+                    break;
                 }
                 send(code + 1, list(reply + list(items)));
                 break;
@@ -510,7 +511,7 @@ struct Peer {
     }
     bytes exchange(uint8_t code, bytes request_body) {
         transport.send(code, list(rlp::encode(++request) + request_body));
-        auto raw = transport.receive(code + 1, version, &advertised, &range, sync_block.get());
+        auto raw = transport.receive(code + 1, version, &advertised, &range, sync_block.get(), snapshot);
         auto body = single_list(raw);
         uint64_t reply;
         require(rlp::decode(body, reply) && reply == request, "wrong eth request ID");

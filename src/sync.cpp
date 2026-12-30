@@ -1686,6 +1686,8 @@ int sync_chain(int argc, char **argv) {
                 snapshot->header = head;
                 snapshot->body = block.encode_body();
                 snapshot->receipts = std::move(receipts);
+                if (head.rev >= Revision::AMSTERDAM)
+                    snapshot->access_list = db.peer_access_list(head.hash);
                 snapshot->genesis = {dl.genesis.hash, dl.genesis.encode()};
                 // A checkpoint retains the anchor and its 255 predecessors.
                 // Follow verified parent links before any worker is started.

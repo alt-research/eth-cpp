@@ -1171,7 +1171,19 @@ void receipt_range_tests() {
     {
         wire::SyncBlock snapshot{};
         snapshot.header.number = 1;
+        snapshot.header.rev = Revision::AMSTERDAM;
+        snapshot.header.blob_gas_used = 0;
+        snapshot.header.excess_blob_gas = 0;
+        snapshot.header.slot_number = 1;
+        snapshot.access_list = list(list({}));
+        snapshot.header.bal = digest(*snapshot.access_list);
         snapshot.header.hash = digest(snapshot.header.encode());
+        auto requests = rlp::encode(Hash{}) + rlp::encode(snapshot.header.hash);
+        require(wire::sync_access_lists(requests, 2, snapshot.header, &snapshot) ==
+                    list(bytes{0x80} + *snapshot.access_list) &&
+                    wire::sync_access_lists(requests, 2, snapshot.header, nullptr) ==
+                        list(bytes{0x80, 0x80}),
+                "sync access list missing and available positions");
         const auto hashes = list(rlp::encode(snapshot.header.hash));
         const auto fields = unhex("0x01825208");
         const auto stored = list(fields + rlp::encode(bytes(256, 0)) + list({}));

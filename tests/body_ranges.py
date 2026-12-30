@@ -243,7 +243,7 @@ def dedicated(root, head, header, body):
     """Inject a range update on a dedicated downloader's outstanding header request."""
     mode = sys.argv[1].split("://")[1]
     with socket.socket(fileno=0) as peer:
-        send(peer, 254, bytes((72, 0)))
+        send(peer, 254, bytes((72, 2)))
         send(peer, 0, receive(peer, 0))
         token, _, _ = take(take(receive(peer, 3))[1])
         update = group(integer(2 if mode == "reversed" else 1), integer(1),
@@ -263,6 +263,12 @@ def dedicated(root, head, header, body):
                     for ids, expected in (([missing, genesis], b""), ([genesis, missing], item)):
                         send(peer, code, group(integer(17), args, group(*ids)))
                         assert receive(peer, code + 1) == group(integer(17), args, group(expected))
+                ids = group(missing, genesis, missing)
+                rows = group(b"\x80", group(), b"\x80")
+                for code, budget, expected in ((18, b"", rows), (0x28, integer(512), rows),
+                                               (0x28, integer(1), group(b"\x80"))):
+                    send(peer, code, group(integer(18), ids, budget))
+                    assert receive(peer, code + 1) == group(integer(18), expected)
             send(peer, 4, group(token, group(header)))
             kind, request = packet(peer)
         except (EOFError, BrokenPipeError, ConnectionResetError):
