@@ -439,23 +439,34 @@ class DownloadState {
     static bool has_accounts(const fs::path &dir, const Hash &root) {
         return fs::is_regular_file(cache_file(dir, 0, account_request(root, {}, first_page_bytes)));
     }
-    // Resume only an ancestor on this verified branch. A matching state root
-    // alone is insufficient: the BAL request binds all hashes through the old
-    // pivot. File presence is a scheduling hint; request() rechecks each reply.
-    size_t resume(std::span<const Header> path, size_t &count) {
+    static fs::path pivot_marker(const fs::path &dir, const Header &h) {
+        return dir / ("pivot-" + hex_data(h.hash));
+    }
+    // Resume only an ancestor on this branch. The prefix is the original
+    // BAL request size, or zero for proofs taken at the pivot itself.
+    // A marker selects the candidate but never replaces proof verification.
+    std::optional<size_t> resume(std::span<const Header> path, size_t &count) {
         if (!fs::exists(directory.parent_path()) || has_accounts(directory, path.back().state_root) ||
             has_accounts(directory, path[path.size() - count - 1].state_root))
-            return 0;
-        // Bound the whole catch-up, including its original prefix. Aged
-        // bases must pass replay_ranges before any network extension.
-        for (size_t gap = 1; gap < max_catch_up && gap + 1 < path.size(); ++gap) {
+            return {};
+        for (size_t gap = 1; gap <= max_catch_up && gap < path.size(); ++gap) {
             check();
-            auto prior = path.first(path.size() - gap);
-            auto old = window_size(prior);
-            if (!old || old + gap > max_catch_up)
+            if (path[path.size() - gap].rev < Revision::AMSTERDAM)
                 break;
+            auto prior = path.first(path.size() - gap);
             auto candidate = directory.parent_path() / hex_data(prior.back().state_root);
-            if (!fs::is_directory(candidate) ||
+            if (!fs::is_directory(candidate))
+                continue;
+            if (fs::is_regular_file(pivot_marker(candidate, prior.back())) &&
+                has_accounts(candidate, prior.back().state_root)) {
+                directory = std::move(candidate);
+                count = gap;
+                return 0;
+            }
+            // The cached BAL request binds the entire original prefix to
+            // this fork. Its size counts toward the total catch-up limit.
+            auto old = window_size(prior);
+            if (!old || old + gap > max_catch_up ||
                 !has_accounts(candidate, prior[prior.size() - old - 1].state_root) ||
                 !fs::is_regular_file(cache_file(candidate, 8, bal_request(prior.last(old)))))
                 continue;
@@ -463,7 +474,7 @@ class DownloadState {
             count = gap + old;
             return old;
         }
-        return 0;
+        return {};
     }
 
     // Another restart can move the target beyond one or more staged suffixes.
@@ -514,7 +525,8 @@ class DownloadState {
     }
 
     template <class Apply>
-    std::vector<bytes> access_lists(std::span<const Header> headers, size_t prefix, Apply apply) {
+    std::vector<bytes> access_lists(std::span<const Header> headers, std::optional<size_t> prefix,
+                                    Apply apply) {
         std::vector<bytes> result;
         result.reserve(std::min(headers.size(), snap::window_blocks));
         snap::Windows windows{headers.size()};
@@ -523,8 +535,8 @@ class DownloadState {
             auto remaining = headers.subspan(pos);
             // Keep the old request boundaries, including any short replies.
             // The extension shares the same byte budget and root checks.
-            if (pos < prefix)
-                remaining = remaining.first(prefix - pos);
+            if (prefix && pos < *prefix)
+                remaining = remaining.first(*prefix - pos);
             else if (prefix)
                 remaining = extension_request(remaining.first(std::min(batch_size, remaining.size())));
             auto budget = windows.packet_budget(remaining.size());
@@ -577,11 +589,12 @@ class DownloadState {
                 // request by hash can still span a much longer interval.
                 bool replayed = false;
                 auto &base = path[path.size() - count - 1];
-                if (prefix && (count >= 64 || peer.range.last >= uint64_t(base.number) + 128)) {
+                if (prefix &&
+                    (*prefix == 0 || count >= 64 || peer.range.last >= uint64_t(base.number) + 128)) {
                     replayed = replay_ranges(base.state_root);
                     if (!replayed) {
                         directory = result.directories.front();
-                        prefix = 0;
+                        prefix.reset();
                         count = window_size(path);
                     }
                 }
@@ -612,6 +625,9 @@ class DownloadState {
         fs::create_directories(directory);
         try {
             ranges(path.back().state_root);
+            // This also covers Snap/1 and fallback after a missing BAL.
+            // Losing this hint on a crash only costs another download.
+            std::ofstream marker(pivot_marker(directory, path.back()), std::ios::app);
         } catch (const Unavailable &) {
             throw SnapshotUnavailable{};
         }

@@ -765,7 +765,9 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     def queue(method, *params):
         messages.append(json.dumps(dict(jsonrpc="2.0", id=len(messages), method=method, params=params)))
 
-    for n in range(1, limit + 2):
+    direct_limit = first + 1024
+    head = limit if sparse or codes else direct_limit
+    for n in range(1, head + 2):
         withdrawal = dict(index=hex(n), validatorIndex="0x1", address=TO, amount=hex(n))
         attrs = dict(timestamp=hex(12 * n), prevRandao=ZERO, suggestedFeeRecipient=TO,
                      withdrawals=[withdrawal], slotNumber=hex(n), parentBeaconBlockRoot=ZERO,
@@ -780,7 +782,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     answers = [json.loads(row)["result"] for row in replies]
     blocks, lists = {}, {}
     with chain.open("wb") as out:
-        for n in range(1, limit + 2):
+        for n in range(1, head + 2):
             block, blocks[n], raw, lists[n] = answers[4 * (n - 1):4 * n]
             assert blocks[n]["hash"] == block
             out.write(data(raw))
@@ -977,6 +979,66 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
             return check_sparse()
         if codes:
             return check_codes()
+        # A direct pivot already has complete range proofs. Moving the
+        # target across a restart only needs the intervening Snap/2 BALs.
+        (root / "genesis-hash").write_bytes(data(source("eth_getBlockByNumber", "earliest", False)["hash"]))
+        (root / "genesis-header").write_bytes(data(source("debug_getRawHeader", "earliest")))
+        for mode in ("old-root", "legacy"):
+            direct = root / ("direct-" + mode)
+            direct.mkdir()
+            select_head(first)
+            provider(mode)
+            proof = sync(direct, first, pause=True)
+            assert any(r["code"] == 0 for r in proof)
+            assert any(r["code"] == 2 for r in proof)
+            assert any(r["code"] == 8 for r in proof) == (mode == "old-root")
+            # The first base was refused, or the provider only spoke
+            # Snap/1. In either case the state at the pivot itself is staged.
+            assert any(r["code"] == 0 and data(blocks[initial]["stateRoot"]) in
+                       b64decode(r["request"]) for r in proof)
+            saved = root / ("saved-" + mode)
+            shutil.copytree(direct, saved)
+            provider("clean")
+            if mode == "legacy":
+                # A direct pivot has no initial BAL prefix, so the entire
+                # 1,024-block catch-up allowance is available for extensions.
+                for height in (direct_limit, direct_limit + 1):
+                    copy = root / f"direct-bound-{height}"
+                    shutil.copytree(saved, copy)
+                    select_head(height)
+                    rows = sync(copy, height)
+                    if height == direct_limit:
+                        extension(rows, initial + 1, height - 64)
+                    else:
+                        assert {r["code"] for r in rows} == {0, 2, 4, 8}
+                        extension([r for r in rows if r["code"] == 8], height - 95, height - 64)
+            select_head(last)
+            # Reuse both the pivot and a short extension packet on restart.
+            cut = first + 37
+            extension(sync(direct, cut, pause=True), initial + 1, cut - 64)
+            extra = sync(direct, last)
+            extension(extra, cut - 63, pivot)
+            assert not list((direct / "snap").glob("*/*"))
+            with start(direct, client, genesis, keep_alive=True) as restarted:
+                assert restarted("eth_getBlockByNumber", "latest", False) == blocks[last]
+                restarted("debug_getRawBlockAccessList", hex(initial), error=4444)
+                for i in range(initial + 1, pivot + 1):
+                    assert restarted("debug_getRawBlockAccessList", hex(i)) == lists[i]
+            # A missing proof or incorrect branch marker forces a fresh
+            # window. No network request should refer to the expired root.
+            if mode == "old-root":
+                next((saved / "snap").glob("*/2-*")).unlink()
+            else:
+                entry = next((saved / "snap").glob("*/pivot-*"))
+                entry.rename(entry.with_name("pivot-" + ZERO))
+            rows = sync(saved, last)
+            extension([r for r in rows if r["code"] == 8], last - 95, pivot)
+            assert {r["code"] for r in rows} == {0, 2, 4, 8}
+            for row in rows:
+                if row["code"] in (0, 2):
+                    assert data(blocks[last - 96]["stateRoot"]) in b64decode(row["request"])
+            print(f"Resumed {mode} direct pivot, two extensions and cold fallback passed")
+        select_head(first)
         provider("wrong-bal", "shifted-bal", "extra-bal", "clean")
         original = sync(folder, first, pause=True)
         assert sum(r["invalid"] for r in original) >= 3
