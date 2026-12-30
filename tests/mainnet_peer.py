@@ -1,6 +1,6 @@
 """Import a pinned mainnet prefix over Geth RLPx, including failure and restart."""
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import json
 import os
 from pathlib import Path
@@ -43,9 +43,9 @@ def check(client, refs, work):
                        cwd=geth, check=True, timeout=180)
 
     @contextmanager
-    def peer(mode, head, segment=None):
+    def peer(mode, head, segment=None, extra=()):
         source = ["-from-head", segment] if segment else [chain]
-        with subprocess.Popen([work / "mainnet_peer", "-head", str(head), "-mode", mode, *source],
+        with subprocess.Popen([work / "mainnet_peer", "-head", str(head), "-mode", mode, *extra, *source],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
             try:
                 assert select.select([proc.stdout], [], [], 10)[0], "Geth test peer failed to start"
@@ -63,6 +63,29 @@ def check(client, refs, work):
                     proc.kill()
                     raise
                 assert proc.returncode == 0
+
+    @contextmanager
+    def providers(label, *ranges):
+        logs, endpoints = [], []
+        with ExitStack() as stack:
+            for i, (first, last, mode, *flags) in enumerate(ranges):
+                log = work / f"{label}-{i}.jsonl"
+                options = ["-earliest", str(first), "-latest", str(last), "-limit", "17",
+                           "-requests", log, *flags]
+                stack.enter_context(peer(mode, 0, extra=options))
+                logs.append(log)
+                endpoints.append((work / "peers").read_text())
+            (work / "peers").write_text("".join(endpoints))
+            yield logs
+
+    def supplied(log, first, last, announced=None):
+        next_height = first
+        for req, sent in map(json.loads, log.read_text().splitlines()):
+            end = announced if next_height == first and announced else last
+            assert req == list(range(next_height, next_height + len(req))) and req[-1] <= end, req
+            assert sent == req[:17], (req, sent)
+            next_height += len(sent)
+        assert next_height == last + 1, (log, next_height)
 
     def run(*argv, error=None, progress=None, diagnostic=None):
         flags = ["--progress"] if progress is not None else []
@@ -282,6 +305,46 @@ def check(client, refs, work):
     print(f"Mainnet ETH/69+71 matched file import for {LAST} blocks and {reference['ommers']} ommers",
           reference["hash"], reference["totalDifficulty"])
 
+    # A shorter archive cannot send the target header. Its valid empty
+    # header reply must not eliminate the only source of the older bodies.
+    data, cache = work / "split", work / "split-cache"
+    data.mkdir()
+    with providers("split", (0, 136, "normal"), (137, LAST, "normal")) as logs:
+        assert sync(LAST, hashes[-1], "--connections", "1", online=True,
+                    diagnostic="empty header reply") == reference
+    supplied(logs[0], 1, 136)
+    supplied(logs[1], 137, LAST)
+    assert rows(data) == rows(baseline)
+
+    # A range update accompanying a short reply removes part of the
+    # advertised prefix. A malformed fallback cannot fill that gap.
+    data, cache = work / "moving", work / "moving-cache"
+    data.mkdir()
+    with providers("moving", (137, LAST, "normal"), (0, 136, "normal", "-rewind", "72"),
+                   (73, 136, "body"), (73, 136, "normal")) as logs:
+        assert sync(LAST, hashes[-1], "--connections", "2", online=True,
+                    diagnostic="switching peer (ommers hash)") == reference
+    supplied(logs[0], 137, LAST)
+    supplied(logs[1], 1, 72, announced=136)
+    assert len(logs[2].read_text().splitlines()) == 1
+    supplied(logs[3], 73, 136)
+    assert rows(data) == rows(baseline)
+
+    # A genuine one-block gap must not publish this window. A later peer
+    # with just that block can finish without retransmitting any checked body.
+    data, cache = work / "gap", work / "gap-cache"
+    data.mkdir()
+    with providers("gap", (137, LAST, "normal"), (0, 135, "normal")) as logs:
+        sync(LAST, hashes[-1], online=True, error="no remaining peers")
+    supplied(logs[0], 137, LAST)
+    supplied(logs[1], 1, 135)
+    assert rows(data) == origin and not (cache / (hashes[136] + ".rlp")).exists()
+    with providers("missing", (136, 136, "normal")) as logs:
+        assert sync(LAST, hashes[-1], online=True) == reference
+    supplied(logs[0], 136, 136)
+    assert rows(data) == rows(baseline)
+    print("Mainnet ETH/71 split provider ranges, update, malformed fallback and single-hole restart passed")
+
     # Two complete windows and an uneven prefix. The bad terminal seal
     # must roll back the final commit, including after restoring headers.
     count = LAST + 2 * 1024
@@ -323,6 +386,19 @@ def check(client, refs, work):
     assert sync(count, canonical[-1], *limit, progress=replay) == reference
     assert replay == expected
     assert rows(data) == rows(work / "long-file")
+    # No single peer covers this import. Redialing across the three
+    # staged windows must not duplicate requests or reset progress.
+    data, cache = work / "long-split", work / "long-split-cache"
+    data.mkdir()
+    ranges = [(0, 400, "normal"), (401, 2199, "normal"), (2200, count, "normal")]
+    updates = []
+    with providers("windows", *ranges) as logs:
+        assert sync(count, canonical[-1], *limit, "--connections", "1",
+                    online=True, progress=updates) == reference
+    for log, (first, last, _) in zip(logs, ranges):
+        supplied(log, max(first, 1), last)
+    assert updates == expected and rows(data) == rows(work / "long-file")
+
     # Both restored windows may encounter previously cached but corrupt
     # entries. A damaged header must not make a sibling branch selectable.
     data = work / "long-repair"
@@ -333,8 +409,10 @@ def check(client, refs, work):
     staged[1].write_bytes(good[1][:-1])
     staged[2].write_bytes(good[0])
     updates = []
-    with peer("normal", 0):
+    with providers("staged", *ranges) as logs:
         assert sync(count, canonical[-1], *limit, online=True, progress=updates) == reference
+    for log, height in zip(logs, (276, 2050, 2300)):
+        supplied(log, height, height)
     assert updates == expected and [p.read_bytes() for p in staged] == good
     assert rows(data) == rows(work / "long-file")
     print(f"Mainnet multi-window seal failure, resume, replay and {count}-block cache repair matched file import")

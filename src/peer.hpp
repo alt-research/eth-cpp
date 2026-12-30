@@ -374,7 +374,8 @@ struct Peer {
     bytes query(uint8_t code, bytes request_body) {
         auto raw = exchange(code, std::move(request_body));
         auto items = single_list(raw);
-        require(!items.empty(), "peer lacks requested data");
+        // Empty ETH header and body lists are valid misses. The downloader
+        // decides whether to try this provider again for a different range.
         return bytes{items};
     }
 };

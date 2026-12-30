@@ -227,7 +227,7 @@ struct Download {
     // No peer can choose the branch by advertising a taller chain.
     std::vector<Header> headers(int64_t height, Hash id, bool defer_validation = false,
                                 const Header *ancestor = nullptr, MainnetWindows *windows = nullptr,
-                                bool repair = false) {
+                                bool archive = false) {
         std::vector<Header> path;
         auto remember = [&](const Header &h) {
             if (windows && !path.empty()) {
@@ -266,7 +266,7 @@ struct Download {
                         discard(id, err);
                         continue;
                     }
-                    if (!repair)
+                    if (!archive)
                         throw;
                     // Keep the original. Ask for this exact hash below.
                 }
@@ -294,7 +294,7 @@ struct Download {
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                     data = peer.query(3, request);
                 }
-                if (data.empty() && active && next < peers.size())
+                if (data.empty() && (active || archive) && next < peers.size())
                     header_misses.push_back(peers[next - 1]);
                 require(!data.empty(), "empty header reply");
                 View items{data};
@@ -327,7 +327,18 @@ struct Download {
             validate_header(h, parent, db.chain);
             parent = h;
         }
+        if (archive && current && next > 1)
+            prioritize_header_peer();
         return path;
+    }
+    // A shorter chain can lack the target header and still serve an
+    // earlier body interval. Keep valid misses, excluding malformed
+    // responses and failed handshakes, behind the successful provider.
+    void prioritize_header_peer() {
+        peers.erase(peers.begin(), peers.begin() + (next - 1));
+        peers.insert(peers.end(), header_misses.begin(), header_misses.end());
+        header_misses.clear();
+        next = 1;
     }
     // A reserved range may shrink between replies, including when the
     // peer returned only part of a batch. Return false to request a replan.
@@ -336,7 +347,7 @@ struct Download {
         // A Snap pivot skips execution of older bodies. A dedicated
         // full-sync restart can also encounter the same interrupted cache.
         // Check staged files while the provider can still replace them.
-        const bool verify_cache = snap_bootstrap || (reserved && current);
+        const bool verify_cache = snap_bootstrap || (db_lock && reserved && current);
         size_t i = 0;
         while (i < path.size()) {
             if (fs::exists(file(path[i].hash)) && (!verify_cache || recover(path[i].hash))) {
@@ -370,12 +381,12 @@ struct Download {
         return true;
     }
 
-    // A dedicated Snap peer can prove the pivot while retaining bodies
-    // only from a later height. Visit the configured ETH providers once,
-    // including shorter chains that could not serve the target header.
-    bool dedicated_bodies(std::span<const Header> path, size_t connections) {
-        if (!db_lock || !current || peers.size() < 2 || path.empty())
-            return false; // Excludes an operator's one-shot sync cache.
+    // A dedicated peer can serve all headers but only retain recent bodies.
+    // Visit the configured providers once per window, including shorter
+    // chains that could not serve the target header.
+    bool dedicated_bodies(std::span<const Header> path, size_t connections, bool archive = false) {
+        if ((!db_lock && !archive) || !current || peers.size() < 2 || path.empty())
+            return false;
         if (sessions) {
             auto lock = guard();
             if (!sessions->empty())
@@ -385,27 +396,28 @@ struct Download {
             current->range.last >= uint64_t(path.back().number))
             return false;
         const auto primary = next - 1;
-        auto verified = [&](const Header &h) {
+        auto cached = [&](const Header &h) {
             if (stop.stop_requested())
                 throw Missing("sync stopped");
-            return fs::exists(file(h.hash)) && recover(h.hash).has_value();
+            // MainnetCache rechecks old entries on read and never unlinks
+            // a damaged file before its replacement commits.
+            return fs::exists(file(h.hash)) && (archive || recover(h.hash).has_value());
         };
-        // Only trim verified edges. A hole in an interrupted transfer,
-        // including a corrupt file, still needs to be filled by hash.
+        // Trim available edges, leaving interior gaps for later providers.
         auto trim = [&] {
-            while (!path.empty() && verified(path.front()))
+            while (!path.empty() && cached(path.front()))
                 path = path.subspan(1);
-            while (!path.empty() && verified(path.back()))
+            while (!path.empty() && cached(path.back()))
                 path = path.first(path.size() - 1);
         };
-        auto supply = [&](std::unique_ptr<Peer> &source) {
+        auto supply = [&](std::unique_ptr<Peer> &source, bool allow_lag) {
             for (unsigned plan = 0; plan < 2 && !path.empty(); ++plan) {
                 const auto available = source->range;
                 auto first = uint64_t(path.front().number), last = uint64_t(path.back().number);
                 auto begin = std::max(first, available.first), end = std::min(last, available.last);
                 // Only extend an initial estimate. A subsequent update
                 // that moved the boundary overrides a stale tip estimate.
-                if (!plan && last - end <= slack)
+                if (allow_lag && !plan && last - end <= slack)
                     end = last;
                 if (begin > end)
                     return;
@@ -430,7 +442,7 @@ struct Download {
             }
         };
         trim();
-        supply(current);
+        supply(current, true);
         // Preserve the tip connection for any late fork-choice extension
         // when possible. With a single slot, release it before redialing.
         if (connections == 1 && !path.empty())
@@ -441,9 +453,11 @@ struct Download {
             const auto &name = peers[(primary + n) % peers.size()];
             try {
                 auto other = connect_peer(name);
-                supply(other);
+                // A shorter archive is only expected to supply its advertised
+                // history. Keep tip lag tolerance on the primary connection.
+                supply(other, !archive);
             } catch (const Invalid &err) {
-                std::cerr << "unavailable body provider (" << err.what() << ")\n";
+                std::fprintf(stderr, "unavailable body provider (%s)\n", err.what());
             }
         }
         if (!current)
@@ -558,14 +572,8 @@ struct Download {
     // branch. Sessions write disjoint cache files. Only the importer writes DB
     // state, in chain order, after each body has passed the root checks.
     void bodies(std::span<const Header> path, size_t connections, bool keep_session = false) {
-        // A shorter chain or another tip can lack the requested head and
-        // still cover our shared prefix. Keep sessions that replied empty,
-        // excluding malformed responses and disconnected peers.
-        if (active && !header_misses.empty()) {
-            peers.erase(peers.begin(), peers.begin() + (next - 1));
-            peers.insert(peers.end(), header_misses.begin(), header_misses.end());
-            next = 1;
-        }
+        if (active && !header_misses.empty())
+            prioritize_header_peer();
         if (dedicated_bodies(path, connections) || ranged_bodies(path, connections))
             return;
         constexpr size_t chunk = 64;
@@ -634,6 +642,15 @@ class MainnetCache {
         if (online())
             for (const auto &h : path)
                 reused.push_back(fs::exists(dl.file(h.hash)));
+        if (online() && std::find(reused.begin(), reused.end(), false) == reused.end())
+            return;
+        if (dl.peers.size() > 1) {
+            // A restored window may no longer have its header connection.
+            if (!dl.current)
+                dl.attempt([](Peer &) {});
+            if (dl.dedicated_bodies(path, connections, true))
+                return;
+        }
         // Keep a live provider for late repairs or another body window.
         dl.bodies(path, connections,
                   more || std::find(reused.begin(), reused.end(), true) != reused.end());
@@ -648,10 +665,21 @@ class MainnetCache {
         } catch (const Invalid &err) {
             std::fprintf(stderr, "retrying cached block %" PRId64 " (%s)\n", h.number, err.what());
         }
+        // Providers skipped for an earlier hole may be the only source
+        // of this height. Keep the live session first, then try each once.
         if (!dl.current)
             dl.next = 0;
+        else if (dl.next > 1) {
+            std::rotate(dl.peers.begin(), dl.peers.begin() + (dl.next - 1), dl.peers.end());
+            dl.next = 1;
+        }
         bytes raw;
         dl.attempt([&](Peer &peer) {
+            auto height = uint64_t(h.number);
+            if (dl.peers.size() > 1)
+                require(height >= peer.range.first &&
+                            (height <= peer.range.last || height - peer.range.last <= Download::slack),
+                        "peer outside repair range");
             auto packet = peer.query(5, list(rlp::encode(h.hash)));
             View bodies{packet};
             require(!bodies.empty(), "empty body reply");

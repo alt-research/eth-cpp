@@ -26,6 +26,11 @@ var (
 	mode     = flag.String("mode", "normal", "test scenario")
 	head     = flag.Uint64("head", 0, "expected local archive height")
 	fromHead = flag.Bool("from-head", false, "input begins with the existing non-genesis head block")
+	earliest = flag.Uint64("earliest", 0, "first body height served")
+	latest   = flag.Uint64("latest", 0, "last height served (defaults to the end of input)")
+	limit    = flag.Uint("limit", 128, "maximum bodies per reply")
+	rewind   = flag.Uint64("rewind", 0, "announce a lower latest block after the first body request")
+	requests = flag.String("requests", "", "write requested and returned body heights to a new JSONL file")
 )
 
 func main() {
@@ -65,6 +70,27 @@ func main() {
 	if localIndex >= last {
 		log.Fatal("missing mainnet test range")
 	}
+	base := blocks[0].NumberU64()
+	lastAvailable := last
+	if *latest != 0 {
+		if *latest < base || *latest > blocks[last].NumberU64() {
+			log.Fatal("invalid last available block")
+		}
+		lastAvailable = *latest - base
+	}
+	first := max(base, *earliest)
+	if first > base+lastAvailable || *limit == 0 || *limit > 128 ||
+		(*rewind != 0 && (*rewind < first || *rewind >= base+lastAvailable)) {
+		log.Fatal("invalid mainnet body range")
+	}
+	var trace *os.File
+	if *requests != "" {
+		trace, err = os.OpenFile(*requests, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer trace.Close()
+	}
 	h := blocks[last].Header()
 	switch *mode {
 	case "seal":
@@ -95,7 +121,9 @@ func main() {
 		if err != nil || msg.Code != eth.StatusMsg || msg.Size > 1024 || msg.Decode(&remote) != nil || remote != status(localIndex, version) {
 			return errors.New("unexpected downloader status")
 		}
-		reply := status(last, version)
+		end := lastAvailable
+		reply := status(end, version)
+		reply.EarliestBlock = first
 		switch *mode {
 		case "network":
 			reply.NetworkID++
@@ -132,7 +160,8 @@ func main() {
 					return errors.New("unexpected header range")
 				}
 				res := eth.BlockHeadersRLPPacket{RequestId: q.RequestId}
-				for n := uint64(0); n < q.Amount; n++ {
+				// Headers are available below the body floor, but not above the tip.
+				for n := uint64(0); at <= end && n < q.Amount; n++ {
 					raw, err := rlp.EncodeToBytes(blocks[at-n].Header())
 					if err != nil {
 						return err
@@ -148,11 +177,19 @@ func main() {
 					return errors.New("bad body query")
 				}
 				res := eth.BlockBodiesRLPPacket{RequestId: q.RequestId}
+				var requested, delivered []uint64
 				for _, id := range q.GetBlockBodiesRequest {
 					at, ok := index[id]
 					if !ok || at <= localIndex {
 						return errors.New("unexpected body")
 					}
+					requested = append(requested, base+at)
+					// Like Geth, omit unavailable bodies. A short response may
+					// also end at the configured packet limit.
+					if base+at < first || at > end || len(delivered) >= int(*limit) {
+						continue
+					}
+					delivered = append(delivered, base+at)
 					body := blocks[at].Body()
 					if *mode == "body" {
 						body.Uncles = []*types.Header{genesis.Header()}
@@ -162,6 +199,18 @@ func main() {
 						return err
 					}
 					res.BlockBodiesRLPResponse = append(res.BlockBodiesRLPResponse, raw)
+				}
+				if trace != nil {
+					if err := json.NewEncoder(trace).Encode([2][]uint64{requested, delivered}); err != nil {
+						return err
+					}
+				}
+				if *rewind != 0 && end == lastAvailable {
+					end = *rewind - base
+					update := eth.BlockRangeUpdatePacket{EarliestBlock: first, LatestBlock: *rewind, LatestBlockHash: hashes[end]}
+					if err := p2p.Send(rw, eth.BlockRangeUpdateMsg, &update); err != nil {
+						return err
+					}
 				}
 				if err := p2p.Send(rw, eth.BlockBodiesMsg, &res); err != nil {
 					return err

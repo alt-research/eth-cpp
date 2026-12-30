@@ -55,6 +55,22 @@ hash, then rechecks each cached header against that path. The same
 Ethash seals, ommer ancestry, terminal total difficulty and execution roots
 as applicable. A new database may contain genesis after a failed attempt.
 
+Providers in `peers.txt` can retain different parts of the range. A valid
+empty header reply from a shorter chain leaves it eligible to supply
+older bodies. When the header provider advertises partial history, the
+importer requests the intersection of each provider's advertised range
+with the missing interval. Each body request uses the anchored header
+hashes. Short replies advance by the checked prefix. A range update
+can narrow the next request. Neither a peer's status nor an update can
+change the target.
+
+Use `--connections 1` for serial handoff between providers. With more
+slots the importer can keep the header connection open while fetching
+older bodies. If a gap remains, the affected window stops before import.
+Keep the cache and retry the same anchor with a provider that covers
+the gap. An untrusted or unavailable peer cannot authorize skipping a
+height.
+
 For a longer extension, the downloader still checks every parent link
 back to the local tip before it imports any child. It keeps up to 1,024
 headers in the active window and writes newer windows in RLP to a
@@ -133,6 +149,13 @@ checkpoint escapes a rolled-back group. The test also checks recovery from
 corrupt bodies, truncated RLP and mismatched headers in both restored
 windows, rejection of a bad provider, and restart after blocked cache
 publication.
+
+The ETH/71 regression records requested and returned heights from
+loopback providers. It covers disjoint ranges, a range rewind during a
+short reply, a malformed fallback and a single missing block. Three
+providers also serve the 2,323-block import across window boundaries
+and repair separate damaged cache entries. The test compares every
+database row and committed checkpoint with file import.
 
 Public network availability and execution through the Merge and current
 head remain unverified.
