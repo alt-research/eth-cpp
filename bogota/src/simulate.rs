@@ -381,7 +381,14 @@ impl Call {
             }
             self.send(15, &simulation_wire(&tx, caps)?);
             self.send(12, &report.output);
-            let mut result = json!({"maxUsedGas":format!("0x{:x}",report.gas_used)});
+            // Apply the calldata floor to total pre-refund consumption.
+            // gas_spent already includes the floor after refunds. The block
+            // uses a different floor on regular gas alone.
+            let peak = match (vm.db.rpc_pre_floor_gas.take(), &tx) {
+                (_, Transaction::FrameTransaction(_)) | (None, _) => report.gas_used,
+                (Some(gas), _) => gas.max(report.gas_spent),
+            };
+            let mut result = json!({"maxUsedGas":format!("0x{peak:x}")});
             if let TxResult::Revert(error) = report.result {
                 result["error"] = if error.is_revert_opcode() {
                     json!({"code":3})

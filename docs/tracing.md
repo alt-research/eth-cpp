@@ -211,6 +211,12 @@ configurations can be empty objects or `null` to use defaults.
   A required balance above `2^256 - 1` gives `-38014`, as in
   [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state_transition.go#L465-L495).
   EIP-8141 frame transactions keep their separate total fee budget.
+* For ordinary transactions `maxUsedGas` is the greater of total gas used
+  before refunds and the calldata floor. This follows
+  [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state_transition.go#L1082-L1107)
+  and [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/execute.rs#L656-L675).
+  From Amsterdam the block tracks regular and state gas separately,
+  applying the floor to regular gas alone.
 * The shared RPC gas allowance decreases by each call's `gasUsed` after
   refunds, as in
   [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/simulate.go#L472-L481).

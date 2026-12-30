@@ -45,18 +45,21 @@ function(prepare_levm root output)
                     [=[pub precompile_moves: Option<Arc<PrecompileMoves>>,
     pub rpc_blob_base_fee: Option<U256>,
     pub rpc_gas_caps: Option<(U256, U256)>,
+    pub rpc_pre_floor_gas: Option<u64>,
     pub rpc_authorities: Vec<Option<Address>>,
     pub rpc_frame_receipts: Option<Vec<Vec<(u8, u64, u64)>>>,]=])
                 levm_patch("            precompile_moves,"
                     [=[            precompile_moves,
             rpc_blob_base_fee: _,
             rpc_gas_caps: _,
+            rpc_pre_floor_gas: _,
             rpc_authorities: _,
             rpc_frame_receipts: _,]=])
                 levm_patch("precompile_moves: None,"
                     [=[precompile_moves: None,
             rpc_blob_base_fee: None,
             rpc_gas_caps: None,
+            rpc_pre_floor_gas: None,
             rpc_authorities: Vec::new(),
             rpc_frame_receipts: None,]=])
             elseif(name STREQUAL "backends/levm/tracing.rs")
@@ -280,6 +283,12 @@ impl VM<'_> {
             env.tx_max_priority_fee_per_gas = Some(tip);
             env.gas_price = env.base_fee_per_gas.checked_add(tip).map_or(cap, |price| price.min(cap));
         }]=])
+                # Preserve the ordinary transaction's pre-refund gas before
+                # LEVM floors the regular dimension for block accounting.
+                levm_patch("vm.execute().map_err(SimulationTxError::from)"
+                    [=[let report = vm.execute().map_err(SimulationTxError::from)?;
+        vm.db.rpc_pre_floor_gas = vm.pre_floor_gas_used;
+        Ok(report)]=])
                 # eth_simulateV1 preserves BASEFEE even in free calls. In
                 # relaxed mode only zero-priced calls skip the base fee check.
                 # Keep eth_call and frame budget pricing separate.

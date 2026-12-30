@@ -334,7 +334,7 @@ function(adapt_state unit before after)
         # Peak consumption differs from both billed gas and block gas when
         # the floor and the storage gas dimension interact.
         patch_evmone("const auto refund_limit ="
-            "if (eth::simulation_map == &block_hashes) eth::simulation_map->peak = std::max(gas_used_b4_refund, tx_props.min_gas_cost);\n    const auto refund_limit ="
+            "if (eth::simulation_map && (eth::simulation_map == &block_hashes || eth::simulation_map->fee_context == &block_hashes)) eth::simulation_map->peak = std::max(gas_used_b4_refund, tx_props.min_gas_cost);\n    const auto refund_limit ="
             adapted "${adapted}")
         string(PREPEND adapted "#include \"${PROJECT_SOURCE_DIR}/include/orbit_evm.hpp\"\n")
         # A pre-Prague EF0100 prefix is ordinary (invalid) code, including at

@@ -965,6 +965,26 @@ def test_simulation_refund(client):
                 rpc("eth_simulateV1", dict(blockStateCalls=[row], validation=strict), error=-38015)
 
 
+def test_simulated_calldata_floor(rpc):
+    # A zero-filled initcode stops immediately and earns no gas refund.
+    # The shorter case pays for execution plus state. In the longer one
+    # the calldata floor also exceeds that total. Both use a separate
+    # regular-gas floor for the block's two gas dimensions.
+    access = dict(address="0x" + "9b" * 20, storageKeys=["0x" + "34" * 32])
+    creation = {"from": SENDER, "gas": "0x70000", "accessList": [access],
+                "maxFeePerGas": "0x9", "maxPriorityFeePerGas": "0x1"}
+    for stamp in (11, 12):  # Amsterdam and Bogota
+        env = dict(time=hex(stamp), baseFeePerGas="0x7")
+        for size, spent, block_gas in [(1023, "0x35b50", "0x2cd30"), (4096, "0x46ac0", "0x46ac0")]:
+            row = dict(blockOverrides=env, calls=[dict(creation, input="0x" + "00" * size)])
+            for strict in (False, True):
+                plan = dict(blockStateCalls=[row], validation=strict)
+                block, = rpc("eth_simulateV1", plan, "earliest")
+                call, = block["calls"]
+                assert call["status"] == "0x1" and block["gasUsed"] == block_gas
+                assert call["gasUsed"] == call["maxUsedGas"] == spent
+
+
 def test_simulated_wide_fees(rpc):
     from blobs import data
     from frame import rlp
@@ -1943,6 +1963,7 @@ if __name__ == "__main__":
             print("Bogota access-list convergence, fee defaults, reverted reads, refunds and bounds passed")
             test_simulated_gas_split(rpc)
             test_simulated_prices(rpc)
+            test_simulated_calldata_floor(rpc)
             test_simulated_wide_fees(rpc)
             test_typed_gas_price(rpc)
             print("Bogota blob and delegation prices, tips and commitments passed")

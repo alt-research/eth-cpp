@@ -593,7 +593,7 @@ Json Node::simulate_blocks(const Json &args) {
             receipt.cumulative_gas_used = cumulative;
             const bool ok = receipt.status == EVMC_SUCCESS;
             Json entry = {{"gasUsed", qty(receipt.gas_used)},
-                          {"maxUsedGas", qty(rules.bogota ? receipt.block_gas_used : hashes.peak)},
+                          {"maxUsedGas", qty(frame.empty() ? hashes.peak : receipt.block_gas_used)},
                           {"status", ok ? "0x1" : "0x0"},
                           {"returnData", ok ? hex_data(receipt.output) : "0x"},
                           {"logs", log_entries(receipt, h, transaction_id(block.txs.back()),
