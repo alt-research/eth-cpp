@@ -173,6 +173,26 @@ class Comparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "separate"):
                 orbit_sync.separate_databases(primary, other)
 
+    def test_shorter_head_needs_positive_confirmation(self):
+        orbit = orbit_sync.orbit
+        def response(*values):
+            return json.dumps([dict(id=i, result=v) for i, v in enumerate(values)])
+        with patch.object(orbit, "download") as rpc:
+            rpc.side_effect = [response(None, self.one), response(self.one)]
+            self.assertFalse(orbit_sync.tip_matches(self.snapshot, latest=True))
+            rpc.side_effect = [response(None), response(self.two)]
+            with self.assertRaises(orbit.MissingHeight):
+                orbit_sync.tip_matches(self.snapshot)
+            rpc.side_effect = [response(None), response(self.origin)]
+            with self.assertRaises(orbit.MissingHeight):
+                orbit_sync.tip_matches(self.snapshot)
+            for bad in (dict(id=1), dict(id=1, error={}), dict(id=1, result=None),
+                        dict(id=True, result=self.one)):
+                rpc.side_effect = [json.dumps([dict(id=0, result=None), bad])]
+                with self.assertRaises(ValueError) as failure:
+                    orbit_sync.tip_matches(self.snapshot, latest=True)
+                self.assertNotIsInstance(failure.exception, orbit.MissingHeight)
+
     def test_verified_replay(self):
         report = dict(self.snapshot, chainId=708091751)
         rows = self.rows
@@ -217,6 +237,16 @@ class Comparison(unittest.TestCase):
                 self.assertEqual(snapshot["matchingImportRowsSha256"],
                                  hashlib.sha256(self.rows.encode()).hexdigest())
                 self.assertEqual(snapshot["rpcVerifiedThrough"], 2)
+                # A stale target can vanish during the per-height comparison.
+                # Missing finalized data or a hole below a stable head is fatal.
+                missing = orbit_sync.orbit.MissingHeight
+                batch.side_effect = [[self.two], missing(2), missing(2), [self.one]]
+                self.assertFalse(orbit_sync.verify_replay(args, snapshot, spec))
+                for replies in ([[self.two], missing(1)], [[self.two], missing(2), [self.two]]):
+                    batch.side_effect = replies
+                    with self.assertRaises(missing):
+                        orbit_sync.verify_replay(args, snapshot, spec)
+                    self.assertEqual(output.read_text(), self.rows)
                 # A valid previous report survives a backend disagreement.
                 rows = self.rows.replace("root1", "wrong")
                 batch.side_effect = [[self.two], [self.origin, self.one, self.two]]

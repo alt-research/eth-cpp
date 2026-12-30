@@ -105,6 +105,26 @@ def confirm_or_retry(checkpoint, attempt, rounds):
         return False
 
 
+def tip_matches(snap, *, latest=False):
+    tip = snap["latest"]
+    tags = [tip["number"]]
+    if latest:
+        tags.append("latest")
+    try:
+        current = orbit.batch([("eth_getBlockByNumber", [tag, False]) for tag in tags])
+    except orbit.MissingHeight as exc:
+        # A shorter chain can temporarily have no block at our old tip.
+        # Never treat a hole below the current head as a successful check.
+        finalized = int(snap["finalized"]["number"], 16)
+        if exc.height <= finalized:
+            raise
+        head, = orbit.batch([("eth_getBlockByNumber", ["latest", False])])
+        if finalized <= int(head["number"], 16) < exc.height:
+            return False
+        raise
+    return all(block["hash"] == tip["hash"] for block in current)
+
+
 def prepare(args):
     args.data.mkdir(parents=True, exist_ok=True)
     spec = args.data / "genesis.json"
@@ -201,21 +221,19 @@ def verify_replay(args, snap, spec):
                 raise ValueError("independent audit reports disagree")
         # A reorg can replace the tip between the Engine checkpoint and
         # the end of the second execution. Only that case is retryable.
-        def retained():
-            current = orbit.batch([("eth_getBlockByNumber", [tip["number"], False])])[0]
-            return current["hash"] == tip["hash"]
-
-        if not retained():
+        if not tip_matches(snap):
             return False
         with first.open() as a, second.open() as b, redirect_stdout(sys.stderr):
             try:
                 fingerprint = compare_orbit.compare_rpc(report, a, b, args.rpc_cache,
                                                         save=args.rpc_cache is not None)
-            except compare_orbit.RpcMismatch:
-                if not retained():
+            except (compare_orbit.RpcMismatch, orbit.MissingHeight) as exc:
+                if isinstance(exc, orbit.MissingHeight) and exc.height <= int(snap["finalized"]["number"], 16):
+                    raise
+                if not tip_matches(snap):
                     return False
                 raise
-        if not retained():
+        if not tip_matches(snap):
             return False
         first.replace(args.data / "verified.rows")
         snap.update(report)
@@ -273,8 +291,7 @@ def main():
                "--jobs", str(args.jobs), "--height", str(number), "--hash", tip["hash"],
                "--safe", snap["safe"]["hash"], "--finalized", snap["finalized"]["hash"]]
         subprocess.run(cmd, check=True)
-        current = orbit.batch([("eth_getBlockByNumber", [tag, False]) for tag in (tip["number"], "latest")])
-        if all(block["hash"] == tip["hash"] for block in current):
+        if tip_matches(snap, latest=True):
             snap["rechecked"] = datetime.now(timezone.utc).isoformat()
             if not confirm_or_retry(snap["finalized"], attempt, args.rounds):
                 continue

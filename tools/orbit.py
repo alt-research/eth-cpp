@@ -24,17 +24,34 @@ def download(url, data=None):
         return response.read()
 
 
+class MissingHeight(ValueError):
+    """An explicit null response to a numeric block lookup."""
+
+    def __init__(self, height):
+        self.height = height
+        super().__init__(f"RPC block unavailable at height {height}")
+
+
 def batch(calls):
     payload = [dict(jsonrpc="2.0", id=i, method=m, params=p) for i, (m, p) in enumerate(calls)]
     replies = json.loads(download(RPC, json.dumps(payload).encode()))
     if (not isinstance(replies, list) or len(replies) != len(calls) or
+            any(not isinstance(r, dict) or type(r.get("id")) is not int for r in replies) or
             {r["id"] for r in replies} != set(range(len(calls)))):
         raise ValueError("incomplete or duplicate RPC responses")
     result = []
+    missing = []
     for row in sorted(replies, key=lambda r: r["id"]):
-        if row.get("result") is None or "error" in row:
+        if "result" not in row or "error" in row:
             raise ValueError(f"RPC {calls[row['id']]} failed: {str(row.get('error'))[:200]}")
+        if row["result"] is None:
+            method, params = calls[row["id"]]
+            if method != "eth_getBlockByNumber" or not params or not params[0].startswith("0x"):
+                raise ValueError(f"RPC {calls[row['id']]} returned null")
+            missing.append(int(params[0], 16))
         result.append(row["result"])
+    if missing:
+        raise MissingHeight(min(missing))
     return result
 
 

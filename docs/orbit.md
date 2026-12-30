@@ -63,8 +63,11 @@ The second client reads the downloaded blocks offline and maintains its own
 database. Both clients audit their canonical chains. The helper compares
 each row with its counterpart and the public RPC, rechecking the target
 height to detect a reorganization during verification. A changed target
-starts a new catch-up round. A disagreement at an unchanged target fails
-the run. On success, `verified.rows` contains one canonical row per
+starts a new catch-up round. If the target disappears, the helper checks
+whether the latest height has fallen below it while still covering the
+finalized checkpoint. A missing finalized block, an RPC error or a
+disagreement at an unchanged target fails the run.
+On success, `verified.rows` contains one canonical row per
 descendant, even if the append-only import log includes replaced blocks.
 Check its SHA-256 against `matchingImportRowsSha256` in `synced.json`.
 The report records the head observation time and `rpcVerifiedThrough`.
