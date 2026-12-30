@@ -765,6 +765,7 @@ def test_simulated_prices(rpc):
 def test_relaxed_gas_limits(client):
     from blobs import data
     from frame import rlp
+    from wallet import DEV_FILE, DYNAMIC
 
     cap, budget, limit = 1 << 24, 20_000_000, 30_000_000
     spec = genesis()
@@ -773,7 +774,10 @@ def test_relaxed_gas_limits(client):
     spec["alloc"][LOG_CONTRACT]["code"] = "0x5a5f5260205ff3"
     tx = {"from": SENDER, "to": LOG_CONTRACT, "maxFeePerGas": "0x2", "maxPriorityFeePerGas": "0x1"}
     with patch.dict(os.environ, ETHCPP_RPC_GAS_CAP=str(budget)), tempfile.TemporaryDirectory() as d:
-        with start(Path(d), client, spec, keep_alive=True) as rpc:
+        key = Path(d) / "dev.wallet"
+        key.write_text(DEV_FILE)
+        key.chmod(0o400)
+        with start(Path(d), client, spec, extra=("--wallet-key", str(key)), keep_alive=True) as rpc:
             def simulate(stamp, calls, *, strict=False, state=None, error=None):
                 env = dict(time=hex(stamp), gasLimit=hex(limit), baseFeePerGas="0x1")
                 row = dict(blockOverrides=env, stateOverrides=state or {}, calls=calls)
@@ -801,6 +805,17 @@ def test_relaxed_gas_limits(client):
             simulate(10, [over], strict=True, error=-32000)
             raw = rlp([0, 2, cap + 1, data(TO), 0, b"", 27, 0, 0])
             rpc("trace_rawTransaction", "0x" + raw.hex(), [], "earliest", error=-32602)
+
+            # A real development signature at the Osaka limit is valid.
+            # One gas over still fails both signed replay and pool admission.
+            signed = dict(DYNAMIC, nonce="0x0", gas=hex(cap))
+            valid = rpc("eth_signTransaction", signed)["raw"]
+            assert rpc("trace_rawTransaction", valid, ["trace"], "earliest")["output"] == "0x"
+            invalid = rpc("eth_signTransaction", dict(signed, gas=hex(cap + 1)))["raw"]
+            rejection = rpc("trace_rawTransaction", invalid, [], "earliest", error=-32000)
+            assert "GAS_LIMIT_EXCEEDS_MAXIMUM" in rejection["message"]
+            assert rpc("eth_sendRawTransaction", invalid, error=-32000) == rejection
+            assert rpc("eth_getTransactionCount", SENDER, "pending") == "0x0"
 
             # EIP-7976 sets a 64 gas per byte floor. Relaxed execution can
             # pay the exact floor above 2^24, but never one gas less.
