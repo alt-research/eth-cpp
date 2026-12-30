@@ -371,8 +371,14 @@ Json Node::simulate_blocks(const Json &args) {
             h.blob_gas_used = 0;
             h.parent_beacon_block_root = Hash{};
         }
-        if (h.rev >= R::AMSTERDAM)
-            h.slot_number = parent.slot_number.value_or(0) + 1;
+        if (h.rev >= R::AMSTERDAM) {
+            // A simulation starting before Amsterdam has no slot to advance.
+            // Keep it absent in the VM, header RLP and JSON for every child.
+            if (parent.slot_number)
+                h.slot_number = *parent.slot_number + 1;
+            else
+                h.pre_slot_header = true;
+        }
         if (row.contains("blockOverrides")) {
             auto overrides = row.at("blockOverrides");
             overrides.erase("time");

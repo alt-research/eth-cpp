@@ -427,6 +427,51 @@ def test_step_limits(client):
         assert rpc("eth_getBlockByNumber", "latest", False) == block
 
 
+def test_simulated_slots(client):
+    from blobs import data
+    from frame import rlp
+
+    # Empty gap blocks let us check the exact header hash and encoded size.
+    fields = ("parentHash sha3Uncles miner stateRoot transactionsRoot receiptsRoot logsBloom "
+              "difficulty number gasLimit gasUsed timestamp extraData mixHash nonce baseFeePerGas "
+              "withdrawalsRoot blobGasUsed excessBlobGas parentBeaconBlockRoot requestsHash "
+              "blockAccessListHash").split()
+    numbers = {"difficulty", "number", "gasLimit", "gasUsed", "timestamp", "baseFeePerGas",
+               "blobGasUsed", "excessBlobGas"}
+    for amsterdam, bogota, slot in ((12, 12, None), (12, 25, None), (0, 25, 0), (0, 25, 127)):
+        spec = genesis()
+        spec["config"].update(amsterdamTime=amsterdam, bogotaTime=bogota)
+        if slot is not None:
+            spec["slotNumber"] = hex(slot)
+        # VOUCH, then return SLOTNUM, BLOCKHASH(2) and TIMESTAMP.
+        spec["alloc"][LOG_CONTRACT]["code"] = "0x60015fa54b5f526002406020524260405260605ff3"
+        call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x10000", "gasPrice": hex(2 * 10**9)}
+        row = dict(blockOverrides=dict(number="0x3", time="0x19"), calls=[call])
+        with tempfile.TemporaryDirectory() as d, start(Path(d), client, spec, keep_alive=True) as rpc:
+            head = rpc("eth_getBlockByNumber", "latest", False)
+            for strict in (False, True):
+                plan = dict(blockStateCalls=[row], validation=strict)
+                first, second, third = rpc("eth_simulateV1", plan, "latest")
+                parent = head
+                for i, block in enumerate((first, second, third), 1):
+                    assert block["parentHash"] == parent["hash"]
+                    parent = block
+                    header = [int(block[k], 16) if k in numbers else data(block[k]) for k in fields]
+                    if slot is None:
+                        assert "slotNumber" not in block
+                    else:
+                        assert block["slotNumber"] == hex(slot + i)
+                        header.append(slot + i)
+                    assert block["hash"] == rpc("web3_sha3", "0x" + rlp(header).hex())
+                    if i < 3:
+                        assert int(block["size"], 16) == len(rlp([header, [], [], []]))
+                value = 0 if slot is None else slot + 3
+                result, = third["calls"]
+                assert result["status"] == "0x1"
+                assert result["returnData"] == f"0x{value:064x}" + second["hash"][2:] + f"{25:064x}"
+            assert rpc("eth_getBlockByNumber", "latest", False) == head
+
+
 def test_simulation(rpc):
     # Re-execute the two signed log transactions as calls at the fork
     # boundary. Their unsigned envelopes have different transaction hashes.
@@ -1618,6 +1663,8 @@ if __name__ == "__main__":
         test_override_prefix(args.binary)
         test_override_bounds(args.binary)
         print("Amsterdam and Bogota time overrides, frame validation and signed prefix replay passed")
+        test_simulated_slots(args.binary)
+        print("Simulated Amsterdam and Bogota slot propagation, header hashes and sizes passed")
         test_simulation_refund(args.binary)
         print("Bogota simulation base fees, refunds and request gas cap passed")
         test_step_limits(args.binary)

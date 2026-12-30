@@ -170,6 +170,12 @@ configurations can be empty objects or `null` to use defaults.
   simulated block can read both the pending block hash and earlier
   canonical hashes with `BLOCKHASH`. Neither the child nor the simulation
   enters the block database.
+* Simulated Amsterdam and Bogota blocks advance a known parent slot by
+  one per block, including blocks inserted to fill a number gap. When
+  the parent has no slot, the
+  [simulation schema](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L143-L146)
+  omits `slotNumber`. Each descendant also omits the field from its
+  header and `SLOTNUM` reads zero.
 * With `validation: true`, ordinary calls still allow a contract sender.
   The EVM sees its code. Nonces, funds and gas remain subject to validation.
   A nonce below or above the current simulated nonce gives `-38010` or
