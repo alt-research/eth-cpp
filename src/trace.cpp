@@ -300,7 +300,7 @@ void bogota_calls(Json &tree, Revision rev, const Json &cfg) {
 
 // Trace a private VM. The host proxy forwards each operation to the original
 // evmone host, including calls to precompiles and addresses with empty code.
-class Trace final : public Tracer {
+class Trace final : public RefundTracer {
     struct Op {
         View code;
         int64_t gas = 0, returned = 0, refund = 0, revert_spill = 0;
@@ -670,9 +670,9 @@ class Trace final : public Tracer {
             // StructLog reports the transaction counter before the opcode.
             // evmone tracks only this frame's delta, merging it into the
             // suspended caller on success and discarding it on rollback.
-            op.refund = st.gas_refund;
-            if (ops.size() > 1)
-                op.refund += ops[ops.size() - 2].refund;
+            // The suspended caller already includes the EIP-7702 credit.
+            const auto prior = ops.size() == 1 ? authorization_refund : ops[ops.size() - 2].refund;
+            op.refund = prior + st.gas_refund;
             if (op.refund > 0)
                 row["refund"] = op.refund;
             if (storage && (byte == 0x54 || byte == 0x55) && height >= (byte == 0x54 ? 1 : 2)) {

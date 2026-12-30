@@ -1,10 +1,17 @@
 #pragma once
 
 #include "orbit_vouch.hpp"
+#include <evmone/vm.hpp>
 #include <test/state/precompiles.hpp>
 #include <test/state/state.hpp>
 
 namespace eth {
+// The private tracing VM owns this counter for exactly one transition.
+// Access-list observers and the shared interpreter do not participate.
+struct RefundTracer : evmone::Tracer {
+    int64_t authorization_refund = 0;
+};
+
 struct SimulationHashes;
 inline thread_local const SimulationHashes *simulation_map = nullptr;
 // Bound to one simulated block or direct call. Block simulation and ordinary

@@ -5,7 +5,8 @@ from unittest.mock import patch
 from pathlib import Path
 import tempfile
 
-from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, ZERO, extended_genesis, fc, start
+from engine import (HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, ZERO, amsterdam_genesis,
+                    extended_genesis, fc, start)
 from simulation_limits import check_simulation_limits
 
 
@@ -643,6 +644,65 @@ def check_delegation(rpc):
     assert rpc("eth_getCode", EMPTY, "latest") == "0x"
 
 
+def check_authorization_refund(rpc, *, amsterdam=False):
+    # The offline Geth tuple authorizes the funded second genesis account.
+    from wallet import AUTH
+
+    authority = LOG_CALLS[1][0]
+    base = {"from": SENDER, "to": CONTRACT, "gas": "0x50000"}
+    signed = dict(base, authorizationList=[AUTH])
+    stop = {CONTRACT: {"code": "0x00"}}
+
+    def trace(tx, state=stop, **options):
+        result = rpc("debug_traceCall", tx, "latest", dict(stateOverrides=state, **options))
+        assert not result["failed"]
+        return result
+
+    result = trace(signed)
+    first, = result["structLogs"]
+    assert first["op"] == "STOP"
+    if amsterdam:
+        # EIP-2780 replaces the refund with state-dependent charges.
+        assert "refund" not in first
+        return
+
+    # StructLog includes the whole counter before the first instruction.
+    # The final bill credits at most 1/5 of 21,000 + 25,000.
+    assert first["refund"] == 12500 and result["gas"] == 36800
+    assert trace(signed, tracer="opcodeTracer")["structLogs"][0]["refund"] == 12500
+    # An accepted tuple still earns its credit when it writes identical code.
+    same = {**stop, authority: {"code": "0xef0100" + AUTH["address"][2:]}}
+    assert trace(signed, same) == result
+    repeated = trace(dict(base, authorizationList=[AUTH, AUTH]))
+    assert repeated["structLogs"][0]["refund"] == 12500 and repeated["gas"] == 58500
+    skipped = trace(signed, {**stop, authority: {"nonce": "0x1"}})
+    assert "refund" not in skipped["structLogs"][0] and skipped["gas"] == 46000
+
+    # A child inherits the transaction credit once. Its own SSTORE refund
+    # stays with the caller only when the child commits.
+    parent = "0x5f5f5f5f5f73" + DEST[2:] + "5af15000"
+    for end, retained in (("00", 17300), ("5f5ffd", 12500)):
+        child = dict(code="0x5f5f55" + end, state={ZERO: "0x" + "01" * 32})
+        rows = trace(signed, {CONTRACT: dict(code=parent), DEST: child})["structLogs"]
+        nested = [row for row in rows if row["depth"] == 2]
+        assert rows[0]["refund"] == nested[0]["refund"] == nested[2]["refund"] == 12500
+        assert nested[2]["op"] == "SSTORE" and nested[-1]["refund"] == 17300
+        assert rows[-1]["depth"] == 1 and rows[-1]["refund"] == retained
+
+    # A root REVERT cannot undo the earlier authorization.
+    revert = dict(stateOverrides={CONTRACT: {"code": "0x5f5ffd"}})
+    failed = rpc("debug_traceCall", signed, "latest", revert)
+    assert failed["failed"] and failed["gas"] == 36804
+    assert [s["refund"] for s in failed["structLogs"]] == [12500] * 3
+
+    # Abort at the opcode tracer's 64-step memory cap after authorization.
+    opts = dict(tracer="opcodeTracer", enableMemory=True, stateOverrides={CONTRACT: {"code": "0x5b5f56"}})
+    err = rpc("debug_traceCall", signed, "latest", opts, error=-32000)
+    assert err["message"] == "trace exceeds step budget", err
+    assert "refund" not in trace(base)["structLogs"][0]
+    assert trace(signed) == result
+
+
 def check_prefix(folder):
     with start(folder, genesis=extended_genesis(), keep_alive=True) as rpc:
         genesis = rpc("eth_getBlockByNumber", "latest", False)["hash"]
@@ -721,6 +781,13 @@ if __name__ == "__main__":
         check_simulation_limits(rpc)
         check_simulation_validation(rpc)
         check_delegation(rpc)
+        check_authorization_refund(rpc)
+    for amsterdam in (False, True):
+        spec = amsterdam_genesis()
+        if not amsterdam:
+            del spec["config"]["amsterdamTime"]
+        with tempfile.TemporaryDirectory() as folder, start(Path(folder), genesis=spec, keep_alive=True) as rpc:
+            check_authorization_refund(rpc, amsterdam=amsterdam)
     with tempfile.TemporaryDirectory() as folder:
         check_parity_calls(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

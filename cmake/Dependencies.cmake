@@ -298,6 +298,23 @@ function(adapt_state unit before after)
         patch_evmone("authority.code_hash = keccak256(designation);"
             "authority.code_hash = keccak256(designation);
                 state.remember_delegation(designation);" adapted "${adapted}")
+        # EIP-7702 credits the transaction before the first opcode, including
+        # when the designation stays unchanged. Observe the accepted amount
+        # before host.call without changing authorization or settlement.
+        patch_evmone("Host& host, Revision rev, const Transaction& tx, evmc_message msg)"
+            "Host& host, Revision rev, const Transaction& tx, evmc_message msg, Tracer* tracer)"
+            adapted "${adapted}")
+        patch_evmone("process_top_level(state, host, rev, tx, message)"
+            "process_top_level(state, host, rev, tx, message, vm.get_tracer())"
+            adapted "${adapted}")
+        patch_evmone("msg.state_gas = state_gas.left;"
+            [=[if (tracer && rev >= Revision::PRAGUE && rev < Revision::AMSTERDAM)
+    {
+        if (auto* observer = dynamic_cast<eth::RefundTracer*>(tracer))
+            observer->authorization_refund = *delegation_refund;
+    }
+    msg.state_gas = state_gas.left;]=]
+            adapted "${adapted}")
         # Charge SSTORE against a fresh slot even when the address was
         # pre-funded and had storage. The create journal rolls back the flag.
         patch_evmone("slot.original = m_initial.get_storage(addr, key);"
