@@ -541,6 +541,16 @@ difficulty matched the separate archive. A full traversal of the
 reopened state at 2,301,951 verified 612,996 accounts, 1,698,285
 storage slots and 111,379 code references.
 
+The [independent checkpoint replay](mainnet-checkpoint-2388223.json)
+continued for another 86,272 blocks through **2,388,223**. The 337
+commits covered 640,462 transactions, 12,965 ommers and 99,237 seal
+checks. The driver paused at its 150 GiB free space reserve. The final
+4,352 blocks matched a fresh Era1 export byte for byte. A traversal of
+the reopened state counted 662,072 accounts, 1,787,112 storage slots
+and 132,785 code references. From the initial checkpoint at 1,442,559,
+this run now covers 945,664 blocks and agrees with the separate archive
+at 35 shared endpoints. These ranges overlap the primary replay.
+
 On macOS, both builds used `--audit-from 1442560` with separate copies
 of the original checkpoint. They first stopped at 1,443,071. On restart
 the driver rechecked the first 512 blocks, imported the next 6,912 and
