@@ -233,7 +233,8 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
     }
 }
 Database::~Database() {
-    for (auto *stmt : {parent_range, query, upsert, write, begin_write, commit_write, head_labels})
+    for (auto *stmt :
+         {peer_rows, parent_range, query, upsert, write, begin_write, commit_write, head_labels})
         sqlite3_finalize(stmt);
     sqlite3_close(db);
 }
@@ -789,12 +790,12 @@ std::optional<bytes> Database::bytecode(const Hash &hash) {
 const Header *Database::cached_header(const Hash &id) const {
     auto index = header_hints[std::hash<Hash>{}(id) % header_hints.size()];
     const auto &slot = headers[index];
-    return slot && slot->hash == id ? slot.get() : nullptr;
+    return slot && slot->decoded.hash == id ? &slot->decoded : nullptr;
 }
 bool Database::has(const Hash &id) {
     return cached_header(id) || read_value(key('h', id), [](View) {});
 }
-const Header *Database::lookup_header(const Hash &id) {
+const Header *Database::lookup_header(const Hash &id, bool peer) {
     if (auto h = cached_header(id))
         return h;
     const Header *found = nullptr;
@@ -803,14 +804,19 @@ const Header *Database::lookup_header(const Hash &id) {
         if (h.hash != id)
             throw Missing("damaged header");
         const auto index = uint16_t(h.number % header_slots);
-        headers[index] = std::make_unique<Header>(std::move(h));
+        auto entry = std::make_unique<HeaderEntry>(std::move(h), bytes{});
+        // Header::decode consumed the complete canonical RLP and authenticated
+        // these exact bytes. Copy before the SQLite statement is reset.
+        if (peer && encoded.size() <= header_wire_limit)
+            entry->wire = encoded;
+        headers[index] = std::move(entry);
         header_hints[std::hash<Hash>{}(id) % header_hints.size()] = index;
-        found = headers[index].get();
+        found = &headers[index]->decoded;
     });
     return found;
 }
-const Header &Database::require_header(const Hash &id) {
-    auto h = lookup_header(id);
+const Header &Database::require_header(const Hash &id, bool peer) {
+    auto h = lookup_header(id, peer);
     if (!h)
         throw Missing("object unavailable in database");
     return *h;
@@ -847,15 +853,26 @@ bytes Database::peer_headers(const Hash &start, uint64_t limit, uint64_t skip, b
     // ceiling once. Each height still resolves through the current index.
     const auto tip = require_header(tag("latest")).number;
     auto at = [&](int64_t n) { return n < 0 || n > tip ? Hash{} : tag(height(n)); };
-    auto header = &require_header(start);
+    auto header = &require_header(start, true);
     bool on_chain = at(header->number) == start;
     // Geth requests 512 contiguous headers for the sync skeleton. For sparse
     // queries, cap the total side-branch parent lookups as in GetAncestor.
     unsigned side_budget = 100;
     bytes out;
     for (auto left = std::min<uint64_t>(limit, 1024); left; --left) {
-        out += header->encode();
         const auto n = header->number;
+        // The borrowed header and its encoding share a slot, so they are
+        // replaced together on a competing branch, eviction or rollback.
+        auto &wire = headers[n % header_slots]->wire;
+        if (wire.empty()) {
+            // A non-peer read can populate the decoded header first.
+            auto encoded = header->encode();
+            out += encoded;
+            if (encoded.size() <= header_wire_limit)
+                wire = std::move(encoded);
+        } else {
+            out += wire;
+        }
         if (left == 1 || out.size() >= soft_limit || skip >= uint64_t(reverse ? n : INT64_MAX - n))
             break;
         const auto target = n + (reverse ? -int64_t(skip + 1) : int64_t(skip + 1));
@@ -871,7 +888,7 @@ bytes Database::peer_headers(const Hash &start, uint64_t limit, uint64_t skip, b
                 // The next cache lookup can evict the borrowed header.
                 const auto number = header->number;
                 const auto parent = header->parent_hash;
-                header = lookup_header(parent);
+                header = lookup_header(parent, true);
                 if (!header || header->number != number - 1)
                     return out;
                 if (skip) {
@@ -885,11 +902,11 @@ bytes Database::peer_headers(const Hash &start, uint64_t limit, uint64_t skip, b
         const auto hash = at(target);
         if (hash == Hash{})
             break;
-        header = &require_header(hash);
+        header = &require_header(hash, true);
     }
     return out;
 }
-bytes Database::peer_body(const Hash &id) {
+bytes Database::peer_body(const Hash &id, bool check_available) {
     // The block row must still exist and match every byte checked on the
     // original read. A hash alone would miss a replaced or damaged body.
     bytes response;
@@ -913,7 +930,14 @@ bytes Database::peer_body(const Hash &id) {
                 break;
             }
         }
-        response = stored_block(id, raw, chain).encode_body();
+        // Validate the entire stored block before borrowing any fields.
+        // The body is its canonical transaction, ommer and withdrawal lists
+        // with a new outer length after removing the embedded header.
+        stored_block(id, raw, chain);
+        auto body = single_list(raw);
+        take(body);
+        response = rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(body.size());
+        response.append(body);
         // Limit retained payloads to 8 MiB per serving database. Large
         // blocks still use the borrowed SQLite row without an input copy.
         if (raw.size() + response.size() <= 8192) {
@@ -922,8 +946,37 @@ bytes Database::peer_body(const Hash &id) {
             (*peer_bodies)[index] = std::make_unique<PeerBody>(id, bytes{raw}, response);
         }
     };
-    if (!read_value(key('b', id), convert))
-        throw Missing("object unavailable in database");
+    if (check_available && !block_floor && !cached_header(id)) {
+        // One indexed statement checks header existence without reading its
+        // payload. LEFT JOIN distinguishes an unknown hash from a missing
+        // block for a known header. Both keys outlive the static bindings.
+        if (!peer_rows)
+            check(sqlite3_prepare_v2(db,
+                                     "SELECT b.v FROM kv h LEFT JOIN kv b ON b.k=?2 "
+                                     "WHERE h.k=?1",
+                                     -1, &peer_rows, nullptr));
+        std::array<uint8_t, 33> h{'h'}, b{'b'};
+        std::copy_n(id.bytes, 32, h.begin() + 1);
+        std::copy_n(id.bytes, 32, b.begin() + 1);
+        ResetBindings reset{peer_rows};
+        check(sqlite3_bind_blob(peer_rows, 1, h.data(), h.size(), SQLITE_STATIC));
+        check(sqlite3_bind_blob(peer_rows, 2, b.data(), b.size(), SQLITE_STATIC));
+        const auto rc = sqlite3_step(peer_rows);
+        if (rc == SQLITE_DONE)
+            return {};
+        if (rc != SQLITE_ROW)
+            check(rc);
+        if (sqlite3_column_type(peer_rows, 0) == SQLITE_NULL)
+            throw Missing("object unavailable in database");
+        const auto n = sqlite3_column_bytes(peer_rows, 0);
+        auto data = static_cast<const uint8_t *>(sqlite3_column_blob(peer_rows, 0));
+        convert(n ? View{data, size_t(n)} : View{});
+    } else {
+        if (check_available && block_floor && !body_available(id))
+            return {};
+        if (!read_value(key('b', id), convert))
+            throw Missing("object unavailable in database");
+    }
     return response;
 }
 std::optional<bytes> Database::access_list(const Hash &id) {

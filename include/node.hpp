@@ -52,12 +52,18 @@ class Database {
     // Keep adjacent heights in separate slots. A colliding hash hint or a
     // competing header at the same height can only turn a hit into a miss.
     static constexpr size_t header_slots = 512;
-    std::array<std::unique_ptr<Header>, header_slots> headers{};
+    // Keep at most 512 KiB of wire bytes, populated only by peer queries.
+    static constexpr size_t header_wire_limit = 1024;
+    struct HeaderEntry {
+        Header decoded;
+        bytes wire;
+    };
+    std::array<std::unique_ptr<HeaderEntry>, header_slots> headers{};
     std::array<uint16_t, 4 * header_slots> header_hints{};
     // Borrowed until another header lookup or rollback on this connection.
     const Header *cached_header(const Hash &id) const;
-    const Header *lookup_header(const Hash &id);
-    const Header &require_header(const Hash &id);
+    const Header *lookup_header(const Hash &id, bool peer = false);
+    const Header &require_header(const Hash &id, bool peer = false);
     struct PeerBody {
         Hash id;
         bytes block, response;
@@ -85,7 +91,7 @@ class Database {
     Database *history_source = nullptr;
     std::vector<Hash> *prune_arrivals = nullptr;
     sqlite3_stmt *query = nullptr, *write = nullptr, *upsert = nullptr;
-    sqlite3_stmt *parent_range = nullptr;
+    sqlite3_stmt *parent_range = nullptr, *peer_rows = nullptr;
     sqlite3_stmt *begin_write = nullptr, *commit_write = nullptr, *head_labels = nullptr;
     void transact(sqlite3_stmt *);
     void mark_heads(const Hash &latest, const Hash &safe, const Hash &finalized);
@@ -158,7 +164,9 @@ class Database {
     Block block(const Hash &id);
     bytes peer_headers(const Hash &start, uint64_t limit, uint64_t skip, bool reverse,
                        size_t soft_limit);
-    bytes peer_body(const Hash &id);
+    // With availability checks an unknown or pruned hash ends the peer
+    // response. A missing body for an available block remains an error.
+    bytes peer_body(const Hash &id, bool check_available = false);
     bytes receipts(const Hash &id);
     // A rewrapped suffix for large split responses, or nullopt to use the row visitor.
     std::optional<bytes> receipt_suffix(const Hash &id, uint64_t first);

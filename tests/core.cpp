@@ -324,11 +324,15 @@ void recent_header_tests() {
         db.import_group([&] {
             candidate = store(2049, sibling, 1);
             require(db.header(candidate).parent_hash == sibling, "uncommitted header missing");
+            require(db.peer_headers(candidate, 2, 0, true, 1 << 20) ==
+                        db.header(candidate).encode() + db.header(sibling).encode(),
+                    "uncommitted wire header missing");
             throw Abort{};
         });
     } catch (const Abort &) {
     }
     require(!db.has(candidate) && !db.find_header(candidate) &&
+                db.peer_headers(candidate, 1, 0, false, 1 << 20).empty() &&
                 db.header(sibling).parent_hash == ids[2047],
             "stale header after rollback");
     Block damaged{};
@@ -342,6 +346,20 @@ void recent_header_tests() {
         rejected = true;
     }
     require(rejected, "accepted a header under the wrong hash");
+    rejected = false;
+    try {
+        db.peer_headers(candidate, 1, 0, false, 1 << 20);
+    } catch (const Missing &) {
+        rejected = true;
+    }
+    require(rejected, "served a header under the wrong hash");
+    // An oversized fixture header bypasses wire retention but is still served.
+    damaged.h.extra_data = bytes(1100, 42);
+    damaged.h.hash = digest(damaged.h.encode());
+    db.save(damaged, {}, {});
+    for (int i = 0; i < 2; ++i)
+        require(db.peer_headers(damaged.h.hash, 1, 0, false, 1 << 20) == damaged.h.encode(),
+                "oversized header encoding");
 }
 void forkchoice_path_tests() {
     // The database can attach a branch longer than the header cache in one
@@ -609,6 +627,49 @@ void prefetch_tests() {
     }
 }
 
+void peer_body_row_tests() {
+    auto path = (std::filesystem::temp_directory_path() / "eth-body-XXXXXX").string();
+    const int fd = mkstemp(path.data());
+    require(fd >= 0, "temporary peer store");
+    close(fd);
+    struct Remove {
+        const char *file;
+        ~Remove() { unlink(file); }
+    } cleanup{path.c_str()};
+    auto sql = [&](const char *statement) {
+        sqlite3 *conn = nullptr;
+        const int rc = sqlite3_open(path.c_str(), &conn);
+        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> file(conn, sqlite3_close);
+        require(rc == SQLITE_OK &&
+                    sqlite3_exec(conn, statement, nullptr, nullptr, nullptr) == SQLITE_OK,
+                "legacy body store");
+    };
+    sql("CREATE TABLE kv(k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID");
+    Block b{};
+    const auto id = b.h.hash = digest(b.h.encode());
+    {
+        Database db(path);
+        db.save(b, {}, {});
+        require(db.peer_body(id, true) == b.encode_body(), "legacy peer body");
+    }
+    sql("DELETE FROM kv WHERE substr(k,1,1)=x'62'");
+    {
+        Database db(path);
+        bool missing = false;
+        try {
+            db.peer_body(id, true);
+        } catch (const Missing &) {
+            missing = true;
+        }
+        require(missing, "missing body for a known header treated as an unknown hash");
+        db.save(b, {}, {});
+        require(db.peer_body(id, true) == b.encode_body(), "body query did not recover");
+    }
+    sql("DELETE FROM kv WHERE substr(k,1,1)=x'68'");
+    Database db(path);
+    require(db.peer_body(id, true).empty(), "orphan body without a header was served");
+}
+
 void peer_body_tests() {
     Database db(":memory:");
     Block block{};
@@ -617,6 +678,9 @@ void peer_body_tests() {
     db.save(block, {}, {});
     const auto empty = db.block(id).encode_body();
     require(db.peer_body(id) == empty && db.peer_body(id) == empty, "peer body encoding");
+
+    require(db.peer_body({}, true).empty() && db.peer_body(id, true) == empty,
+            "peer availability for unknown hash and genesis");
 
     // A byte change under the same key must still enter the full decoder.
     // Exercise both a different embedded header and invalid ommers.
@@ -630,6 +694,13 @@ void peer_body_tests() {
         rejected = true;
     }
     require(rejected, "cached body hid a damaged embedded header");
+    rejected = false;
+    try {
+        db.peer_body(id, true);
+    } catch (const Missing &) {
+        rejected = true;
+    }
+    require(rejected, "joined body hid a damaged embedded header");
     damaged = block;
     damaged.uncles.push_back(block.h);
     db.save(damaged, {}, {});
@@ -640,8 +711,16 @@ void peer_body_tests() {
         rejected = true;
     }
     require(rejected, "cached body hid invalid ommers");
+    rejected = false;
+    try {
+        db.peer_body(id, true);
+    } catch (const Invalid &) {
+        rejected = true;
+    }
+    require(rejected, "joined body hid invalid ommers");
     db.save(block, {}, {});
     require(db.peer_body(id) == empty, "repaired body missing");
+    require(db.peer_body(id, true) == empty, "available repaired body missing");
 
     // A rolled-back row must disappear even if it populated a cache slot.
     auto child = block;
@@ -663,7 +742,25 @@ void peer_body_tests() {
     } catch (const Missing &) {
         rejected = true;
     }
-    require(rejected && !db.body_available(other), "rolled-back body still visible");
+    require(rejected && !db.body_available(other) && db.peer_body(other, true).empty(),
+            "rolled-back body still visible");
+
+    // Rewrap a canonical body with legacy and typed transactions, including
+    // the single-byte and long RLP forms. Keep the availability floor exact.
+    child.h.rev = Revision::SHANGHAI;
+    child.h.timestamp = db.chain.shanghai;
+    child.h.withdrawals.push_back({0, 128, {}, 42});
+    child.txs = {list(rlp::encode(uint64_t(12))), bytes{1}, bytes(96, 2)};
+    const auto shanghai = child.h.hash = digest(child.h.encode());
+    db.save(child, {}, {});
+    for (int i = 0; i < 2; ++i)
+        require(db.peer_body(shanghai, true) == child.encode_body(), "Shanghai wire body");
+    db.block_floor = 2;
+    require(db.peer_body(shanghai, true).empty() && db.peer_body(id, true) == empty,
+            "cached peer body crossed retained floor");
+    db.block_floor = 1;
+    require(db.peer_body(shanghai, true) == child.encode_body(), "body at retained floor");
+    db.block_floor = 0;
 
     // Overflow a single probe window, then replace one of its rows.
     // The home slot alone must never select a different block's body.
@@ -1729,6 +1826,7 @@ int main() try {
     eth::rpc_read_tests();
     eth::prefetch_tests();
     eth::peer_body_tests();
+    eth::peer_body_row_tests();
     eth::block_reply_tests();
     eth::receipt_range_tests();
     eth::receipt_view_tests();

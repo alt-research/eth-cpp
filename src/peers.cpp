@@ -278,9 +278,9 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version, bytes &prefix
             } else {
                 // A body has no hash or position on the wire. Preserve the
                 // contiguous prefix for peers matching replies to headers.
-                if (!db.body_available(hash))
+                item = db.peer_body(hash, true);
+                if (item.empty())
                     break;
-                item = db.peer_body(hash);
             }
             if (item.size() > wire::max_message - 32 - out.size())
                 break;
