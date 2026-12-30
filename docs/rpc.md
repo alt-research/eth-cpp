@@ -20,6 +20,12 @@ a lower version.
 
 The authenticated listener checks forkchoice hashes, payload attributes and payload body requests against the Engine [DATA and QUANTITY formats](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md). For example, a 32-byte hash needs its `0x` prefix, and the quantity zero is `"0x0"`.
 
+[`engine_getClientVersionV1`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/identification.md#clientversionv1)
+accepts any two ASCII letters as the client code, including mixed-case
+and unregistered codes. As in the [Ethrex tests](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/test/tests/rpc/client_version_tests.rs#L111-L163),
+the name and version must be strings and the commit must be four bytes
+of `0x`-prefixed DATA. A malformed identity returns `-32602`.
+
 For older consensus clients the Engine listener advertises
 [`engine_exchangeTransitionConfigurationV1`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_exchangetransitionconfigurationv1).
 It validates the three fields and returns the local terminal total

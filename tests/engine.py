@@ -1447,6 +1447,25 @@ def check(directory):
         if "ETHCPP_TEST_COMMIT" in os.environ:
             assert version["commit"] == os.environ["ETHCPP_TEST_COMMIT"], version
         assert version["version"] in rpc("web3_clientVersion")
+        method = "engine_getClientVersionV1"
+        # The code registry is open. Match the Engine DATA width even for
+        # clients whose code is not yet reserved.
+        for code in ("LH", "lh", "qZ"):
+            other = dict(client, code=code, commit="0xABcd1234", extra=True)
+            assert rpc(method, other) == [version]
+        for key in client:
+            rpc(method, {k: v for k, v in client.items() if k != key}, error=-32602)
+            for value in (None, 1, [], {}):
+                rpc(method, dict(client, **{key: value}), error=-32602)
+        for code in ("", "L", "LHX", "L1", "L ", "\u00e9", "0x"):
+            rpc(method, dict(client, code=code), error=-32602)
+        for commit in ("abcd1234", "0x", "0xabcd12", "0xabcd123", "0xabcd12345",
+                       "0xabcd123456", "0Xabcd1234", "0x0xabcd12", "0xabcd12zz"):
+            rpc(method, dict(client, commit=commit), error=-32602)
+        body = json.dumps(dict(jsonrpc="2.0", method=method, params=[client], id=1))
+        bad = body.replace('"code":', r'"co\u0064e":null,"code":')
+        replies = rpc.post("[" + bad + "," + body + "]")
+        assert replies[0]["error"]["code"] == -32602 and replies[1]["result"] == [version]
         exchange = "engine_exchangeCapabilities"
         capabilities = rpc(exchange, [])
         assert "engine_getClientVersionV1" in capabilities and exchange not in capabilities

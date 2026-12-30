@@ -1186,6 +1186,14 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
     require(params.is_array(), "params must be an array");
     if (method == "engine_getClientVersionV1") {
         require(params.size() == 1 && params.at(0).is_object(), "expected client identity");
+        const auto &client = params.at(0);
+        const auto &code = str(client.at("code"));
+        // Identification permits unregistered two-letter codes of either case.
+        auto letter = [](char c) { return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z'); };
+        require(code.size() == 2 && letter(code[0]) && letter(code[1]), "invalid client code");
+        require(client.at("name").is_string() && client.at("version").is_string(),
+                "expected client name and version");
+        PayloadReader{true}.data(client.at("commit"), 4);
         return Json::array({Json{{"code", "EC"},
                                  {"name", "eth-c++"},
                                  {"version", ETHCPP_VERSION},
