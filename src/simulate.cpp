@@ -559,7 +559,7 @@ Json Node::simulate_blocks(const Json &args) {
             auto remaining = uint64_t(std::max<int64_t>(0, std::min(regular, state_left)));
             // Above the execution cap a strict Amsterdam transaction can
             // reserve the entire remaining state allowance.
-            if (rules.bogota && strict && regular >= MAX_TX_GAS_LIMIT)
+            if (h.rev >= R::AMSTERDAM && strict && regular >= MAX_TX_GAS_LIMIT)
                 remaining = uint64_t(std::max<int64_t>(0, state_left));
             const auto blob_left = max_blob_gas_per_block(rules.blob) - h.blob_gas_used.value_or(0);
             auto gas = call.contains("gas") ? u64(call.at("gas")) : remaining;

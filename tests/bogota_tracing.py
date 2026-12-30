@@ -714,6 +714,31 @@ def test_access_list_fees(rpc):
         assert rpc("eth_call", relaxed, tag, code) == ZERO
 
 
+def test_simulated_gas_split(rpc):
+    # A plain transfer uses 15,000 execution gas and no state gas on
+    # Amsterdam and Bogota. Exercise both sides of the EIP-8037 cap.
+    first = {"from": SENDER, "to": TO, "gas": "0x10000", "maxFeePerGas": "0x2",
+             "maxPriorityFeePerGas": "0x1"}
+    second = {k: v for k, v in first.items() if k != "gas"}
+    cap = 1 << 24
+    for stamp in (11, 12):
+        for execution in (cap - 1, cap, cap + 1):
+            limit = execution + 15000
+            env = dict(time=hex(stamp), gasLimit=hex(limit), baseFeePerGas="0x1")
+            for strict in (False, True):
+                def simulate(tx, error=None):
+                    block = dict(blockOverrides=env, calls=[first, tx])
+                    plan = dict(blockStateCalls=[block], validation=strict, returnFullTransactions=True)
+                    return rpc("eth_simulateV1", plan, "earliest", error=error)
+
+                allowed = limit if strict and execution >= cap else execution
+                result, = simulate(second)
+                assert result["transactions"][1]["gas"] == hex(allowed)
+                assert result["gasUsed"] == hex(30000)
+                assert simulate(dict(second, gas=hex(allowed))) == [result]
+                simulate(dict(second, gas=hex(allowed + 1)), error=-38015)
+
+
 def test_simulated_prices(rpc):
     # BASEFEE and GASPRICE are different even when the transaction is free.
     state = {LOG_CONTRACT: {"code": "0x485f523a60205260405ff3"}}
@@ -1652,6 +1677,7 @@ if __name__ == "__main__":
             test_access_list(rpc)
             test_access_list_fees(rpc)
             print("Bogota access-list convergence, fee defaults, reverted reads, refunds and bounds passed")
+            test_simulated_gas_split(rpc)
             test_simulated_prices(rpc)
             test_typed_gas_price(rpc)
             print("Bogota blob and delegation prices, tips and commitments passed")

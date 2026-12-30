@@ -196,6 +196,11 @@ configurations can be empty objects or `null` to use defaults.
   From Amsterdam, regular and state gas still count toward the simulated
   block limit before refunds. A block's `gasUsed` can exceed the sum of its
   calls' `gasUsed`.
+* From Amsterdam, a strict call can reserve the remaining state gas when
+  at least 2^24 execution gas remains. Otherwise the smaller remaining
+  pool limits the call. Relaxed calls always use the smaller pool. Both
+  modes also respect the shared RPC allowance. See the
+  [simulation gas rules](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/docs-api/docs/ethsimulatev1-notes.mdx#L71-L77).
 * For blob and set-code calls, `gasPrice` sets both `maxFeePerGas` and
   `maxPriorityFeePerGas`, as in
   [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L141-L157).
