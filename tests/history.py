@@ -1,6 +1,6 @@
 """Persistent mainnet import, interrupted batches, duplicate segments and malformed input."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 import hashlib
 import http.client
 import json
@@ -419,6 +419,19 @@ def test(client, work, legacy=False):
         assert exported['checkpointId'] == pin[1]
         assert history(portable, '--audit-state', 'latest', *pin) == audit_state('latest')
         assert history(alternate, '--status') == tip
+        # Keep the exact source tip for read-only overlay queries after
+        # the original archive advances. Use the exported ID independently.
+        frozen = work / 'frozen'
+        frozen.mkdir()
+        with closing(sqlite3.connect(alternate / 'chain.sqlite')) as src, \
+                closing(sqlite3.connect(frozen / 'chain.sqlite')) as dst:
+            src.backup(dst)
+            # The single-file backup has no WAL sidecars on a read-only open.
+            assert dst.execute('PRAGMA journal_mode=DELETE').fetchone() == ('delete',)
+        (work / 'anchor.json').write_text(json.dumps(emitted))
+        extension = work / 'portable120'
+        assert history(frozen, '--export-checkpoint', extension)['checkpointId'] == flags[1]
+        assert run(b''.join(rows[120:]), data=extension, extra=flags[:2]) == sub
         recovered = run(b''.join(rows), data=alternate, extra=wide)
         history(child, '--status', *flags, error='wrong history overlay source')
         assert history(portable, '--audit-state', 'latest', *pin) == audit_state('latest')
@@ -447,6 +460,20 @@ def archive(client, work):
 
     reject(base, '--rpc-port')
     reject([*command, '--data', work / 'compact'], 'requires --checkpoint-id')
+    pin = ['--checkpoint-id', json.loads((work / 'anchor.json').read_text())['checkpointId']]
+    source = ['--state-source', work / 'frozen']
+    partial = [*command, '--data', work / 'portable120', *pin]
+    layer = [*command, '--data', work / 'from120', *pin]
+    reject([*command, *pin], 'wrong mainnet checkpoint')
+    reject([*partial, *pin], 'duplicate --checkpoint-id')
+    reject([*partial, *source], 'requires a history overlay')
+    reject([*partial[:-1], '0x' + 'ab' * 32], 'wrong mainnet checkpoint')
+    reject([*layer, '--state-source', db], 'wrong history overlay source')
+    reject([*layer, *source, *source], 'one --state-source')
+    reject([*layer, '--state-source', work / 'from120'], 'own source')
+    reject(layer, 'requires --state-source')
+    reject([*layer[:-2], *source], 'requires --checkpoint-id')
+    reject([arg for arg in partial if arg != '--mainnet-archive'], 'requires --mainnet-archive')
     for conflict in (['--testing'], ['--graphql'], ['--rpc-trace'], ['--allow-loopback-admin'],
                      ['--sync', 'snap'], ['--retain-states', '4'], ['--p2p-port', '30303'],
                      ['--wallet-key', 'unavailable'], ['--jwt', 'unavailable']):
@@ -477,12 +504,22 @@ def archive(client, work):
         assert response['id'] == 1 and 'result' in response, response
         return response['result']
 
-    proc = subprocess.Popen(command, stderr=subprocess.PIPE, text=True)
-    try:
-        assert select.select([proc.stderr], [], [], 10)[0], 'archive startup timed out'
-        line = proc.stderr.readline().strip()
-        assert line == f'listening 127.0.0.1:{port}', line
+    @contextmanager
+    def listening(args):
+        proc = subprocess.Popen(args, stderr=subprocess.PIPE, text=True)
+        try:
+            assert select.select([proc.stderr], [], [], 10)[0], 'archive startup timed out'
+            line = proc.stderr.readline().strip()
+            assert line == f'listening 127.0.0.1:{port}', line
+            yield
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+            proc.stderr.close()
+
+    with listening(command):
         assert rpc('eth_chainId') == '0x1' and rpc('eth_blockNumber') == '0x82'
+        assert rpc('eth_capabilities')['state']['oldestBlock'] == '0x0'
         assert rpc('eth_protocolVersion') == '0x47'
         origin = rpc('eth_getBlockByNumber', 'earliest', False)
         assert origin['hash'] == '0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3'
@@ -516,6 +553,8 @@ def archive(client, work):
         proof = rpc('eth_getProof', miner, ['0x0'], tag)
         assert proof['accountProof'] and proof['balance'] == hex(5 * 10**18)
         assert proof['storageProof'][0]['value'] == '0x0'
+        opening = rpc('eth_getBlockByNumber', '0x78', True)
+        proofs = [rpc('eth_getProof', miner, ['0x0'], height) for height in ('0x78', 'latest')]
 
         # A mixed JSON-RPC batch cannot enter an Engine, wallet, or mutating path.
         blocked = ['engine_exchangeCapabilities', 'admin_prune', 'admin_addPeer', 'eth_newFilter',
@@ -527,9 +566,38 @@ def archive(client, work):
         assert replies[0]['result'] == '0x82'
         for i in range(1, len(batch)):
             assert replies[i]['error']['code'] == -32601, (batch[i], replies[i])
-    finally:
-        proc.terminate()
-        proc.wait(timeout=10)
+    def files():
+        return {name: hashlib.sha256((work / name / 'chain.sqlite').read_bytes()).digest()
+                for name in ('from120', 'frozen', 'portable120')}
+
+    before = files()
+    for args in (partial, [*layer, *source]):
+        with listening(args):
+            bounds = rpc('eth_capabilities')
+            assert bounds['head'] == dict(number='0x82', hash=head['hash'])
+            for name, floor in [('blocks', 114), ('state', 120), ('stateproofs', 120),
+                                ('tx', 121), ('logs', 121), ('receipts', 121)]:
+                assert bounds[name] == dict(disabled=False, oldestBlock=hex(floor))
+            assert rpc('eth_getBlockByNumber', 'latest', False) == head
+            assert rpc('eth_getBlockByHash', opening['hash'], True) == opening
+            assert rpc('eth_getHeaderByNumber', '0x71')['number'] == '0x71'
+            assert rpc('eth_getBlockByNumber', '0x71', False) is None
+            assert rpc('eth_getBlockByNumber', '0x72', False)['number'] == '0x72'
+            assert rpc('eth_getBlockReceipts', '0x78') is None
+            assert rpc('eth_getBlockReceipts', '0x79') == []
+            assert rpc('eth_getLogs', dict(fromBlock='0x79', toBlock='latest')) == []
+            assert [rpc('eth_getProof', miner, ['0x0'], h) for h in ('0x78', 'latest')] == proofs
+            for method, params, code in [
+                    ('eth_getBalance', [miner, '0x77'], -32000),
+                    ('eth_getProof', [miner, [], '0x77'], 4444),
+                    ('eth_getLogs', [dict(fromBlock='0x78')], 4444),
+                    ('eth_sendRawTransaction', [], -32601),
+                    ('engine_exchangeCapabilities', [], -32601)]:
+                reply = request(dict(jsonrpc='2.0', id=1, method=method, params=params))
+                assert reply['error']['code'] == code, reply
+        assert files() == before
+    for name in before:
+        assert not (work / name / 'jwt.hex').exists() and not (work / name / 'nodekey.hex').exists()
     assert not (db / 'jwt.hex').exists() and not (db / 'nodekey.hex').exists()
     assert hashlib.sha256(database.read_bytes()).digest() == original
 

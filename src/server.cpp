@@ -1,4 +1,5 @@
 #include "peer.hpp"
+#include "history.hpp"
 #include "rpc_input.hpp"
 #include "filters.hpp"
 #include "parity.hpp"
@@ -190,6 +191,7 @@ bool archive_method(std::string_view method) {
                                                  "net_peerCount",
                                                  "net_listening",
                                                  "eth_chainId",
+                                                 "eth_capabilities",
                                                  "eth_protocolVersion",
                                                  "eth_blockNumber",
                                                  "eth_syncing",
@@ -416,6 +418,8 @@ int serve(int argc, char **argv) {
     bool loopback_admin = false, graph = false, graph_legacy = false, rpc_trace = false;
     std::optional<unsigned> local_bump;
     bool local_discovery = false, hive_discovery = false, archive = false;
+    std::optional<Hash> checkpoint;
+    std::string source_dir;
     std::string advertise, wallet_file, fixture;
     std::vector<std::string> seeds, trees;
     unsigned jobs = 1, connections = 3;
@@ -482,7 +486,13 @@ int serve(int argc, char **argv) {
             data = value;
         else if (arg == "--genesis")
             genesis = value;
-        else if (arg == "--txpool-local-price-bump")
+        else if (arg == "--checkpoint-id") {
+            require(!checkpoint, "duplicate --checkpoint-id");
+            checkpoint = parse_checkpoint_id(value);
+        } else if (arg == "--state-source") {
+            require(source_dir.empty() && *value, "expected one --state-source directory");
+            source_dir = value;
+        } else if (arg == "--txpool-local-price-bump")
             read_local_bump(value, local_bump);
         else if (arg == "--builder-gas-limit")
             read_builder_limit(value, builder_limit);
@@ -573,6 +583,8 @@ int serve(int argc, char **argv) {
     require(!graph || public_port != -1, "--graphql requires --rpc-port");
     require(!prune_interval || retain, "--prune-interval requires --retain-states");
     require(!snap_version || snap, "--snap-version requires --sync snap");
+    require(!checkpoint || archive, "--checkpoint-id requires --mainnet-archive");
+    require(source_dir.empty() || checkpoint, "--state-source requires --checkpoint-id");
     if (archive) {
         require(public_port > 0 && !testing && !orbit && !snap && !graph && !rpc_trace &&
                     !loopback_admin && !legacy_engine && !retain && secret.empty() &&
@@ -589,7 +601,7 @@ int serve(int argc, char **argv) {
             "peer mode requires --sync, --orbit or --gossip with --peers FILE and --transport PATH");
     std::unique_ptr<Node> instance;
     if (archive) {
-        instance = std::make_unique<Node>(spec, data + "/chain.sqlite", jobs);
+        instance = std::make_unique<Node>(spec, data + "/chain.sqlite", jobs, checkpoint, source_dir);
     } else if (!fixture.empty()) {
         require(testing && !orbit && (peers.empty() || gossip) && trees.empty() && !local_discovery &&
                     !snap && !retain && wallet_file.empty(),

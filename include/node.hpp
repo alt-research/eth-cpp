@@ -172,6 +172,9 @@ struct PeerListener;
 struct ProposalReserve;
 class Node {
     Node(const Chain &rules, const Header &genesis, const Store &pre);
+    // A read-only history overlay borrows this state snapshot for the
+    // lifetime of db. Destroy the overlay first.
+    std::unique_ptr<Database> archive_source;
     Database db;
     std::unordered_map<Hash, uint256> fixture_difficulties;
     unsigned jobs;
@@ -360,7 +363,8 @@ class Node {
     };
     static SyncReport check_sync_targets(const Chain &, const Header &, const Store &, const Json &);
     Node(const Json &spec, View chain_rlp, unsigned jobs);
-    Node(const Json &spec, const std::string &archive_db, unsigned workers);
+    Node(const Json &spec, const std::string &archive_db, unsigned workers,
+         const std::optional<Hash> &base = {}, const std::string &source_dir = {});
     Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);
     Hash submit_immediate(bytes wire) { return admit(std::move(wire), Admission::Immediate); }
     Json receipt(const Hash &hash) { return transaction(hash, Lookup::Receipt); }

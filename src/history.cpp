@@ -187,10 +187,12 @@ void Database::use_history_source(Database &source, const Header &anchor) {
     history_source = &source;
 }
 
-Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
-    : db(archive_db, true), jobs(workers) {
+Node::Node(const Json &spec, const std::string &archive_db, unsigned workers,
+           const std::optional<Hash> &base, const std::string &source_dir)
+    : archive_source(open_history_source(source_dir, archive_db, spec)), db(archive_db, true),
+      jobs(workers) {
     validate_config(spec.at("config"));
-    checked_archive(db, spec);
+    checked_archive(db, spec, base, archive_source.get());
     db.historical_archive = true;
 }
 

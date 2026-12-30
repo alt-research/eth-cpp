@@ -1338,7 +1338,10 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             auto floor = db.block_floor;
             if (std::string_view(key).starts_with("state"))
                 floor = db.state_floor;
-            else if (key == std::string_view("receipts") || key == std::string_view("logs"))
+            // A history checkpoint keeps seven bodies for ommer validation.
+            // Its transaction hash index only covers newly imported blocks.
+            else if (key == std::string_view("receipts") || key == std::string_view("logs") ||
+                     (db.historical_archive && key == std::string_view("tx")))
                 floor = db.receipt_floor;
             out[key] = Json{{"disabled", false}, {"oldestBlock", qty(floor)}};
         }
