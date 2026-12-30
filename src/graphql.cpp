@@ -11,6 +11,17 @@ namespace eth {
 Json Node::graph_pool_tx(size_t index) const {
     return tx_json(pool.at(index).raw);
 }
+Json Node::graph_ommers(const Hash &parent) {
+    // A PoW block includes complete ommer headers. Bodies are stored separately.
+    auto headers = db.block(parent).uncles;
+    auto list = Json::array();
+    for (const auto &header : headers) {
+        auto item = header.json();
+        item["rawHeader"] = hex_data(header.encode());
+        list.push_back(std::move(item));
+    }
+    return list;
+}
 Json Node::graph_next_fee(const Json &block) const {
     if (!block.contains("baseFeePerGas")) {
         if (db.chain.revision(u64(block.at("timestamp")), u64(block.at("number")) + 1) <
@@ -680,6 +691,7 @@ class Executor {
     // A transaction can appear on multiple branches. Keep at most one block
     // of receipts per query, selected by the actual block in the result.
     Json receipt_block, receipts, raw_receipts;
+    Json ommer_parent, ommer_headers, ommer_hash, ommer_body;
     std::optional<PendingBlock> candidate;
     bool attempted = false;
 
@@ -783,6 +795,46 @@ class Executor {
         require(!result.is_null(),
                 arg.contains("hash") ? "header for hash not found" : "block not found");
         return result;
+    }
+    const Json &body(const Json &obj) {
+        if (obj.contains("transactions"))
+            return obj;
+        // Only an ommer can arrive as a bare header. Look up its own block
+        // by hash, never the canonical block at the same height. Cache misses
+        // too, since a selection often asks for both lists and their counts.
+        const auto &id = obj.at("hash");
+        if (id != ommer_hash) {
+            ommer_body = rpc("eth_getBlockByHash", {id, true});
+            ommer_hash = id;
+        }
+        return ommer_body;
+    }
+    Json body_member(const Json &obj, const Selection &s, bool transactions) {
+        const auto &block = body(obj);
+        if (block.is_null())
+            return nullptr;
+        const auto &items = block.at(transactions ? "transactions" : "uncles");
+        if (s.name == "transactionCount" || s.name == "ommerCount")
+            return qty(items.size());
+        const bool indexed = s.args.contains("index");
+        uint64_t index = 0;
+        if (indexed) {
+            const auto &arg = s.args.at("index");
+            if (arg.is_number_integer() && arg < 0)
+                return nullptr;
+            index = u64(arg);
+            if (index >= items.size())
+                return nullptr;
+        }
+        if (transactions || items.empty())
+            return indexed ? items.at(index) : items;
+        const auto &parent = block.at("hash");
+        if (parent != ommer_parent) {
+            charge_lookup();
+            ommer_headers = node.graph_ommers(field<Hash>(parent));
+            ommer_parent = parent;
+        }
+        return indexed ? ommer_headers.at(index) : ommer_headers;
     }
     Json logs(Json filter, const Json &where) {
         if (!where.is_null())
@@ -973,16 +1025,10 @@ class Executor {
                 return rpc("eth_pendingTransactions");
             if (type == "Pending" && k == "transactionCount")
                 return rpc("txpool_status").at("pending");
-            if (k == "transactionCount")
-                return qty(obj.at("transactions").size());
-            if ((k == "transactionAt" || k == "ommerAt") && args.at("index").is_number_integer() &&
-                args.at("index") < 0)
-                return nullptr;
-            if (k == "transactionAt") {
-                auto i = u64(args.at("index"));
-                auto &list = obj.at("transactions");
-                return i < list.size() ? list[i] : Json(nullptr);
-            }
+            if (k == "transactions" || k == "transactionCount" || k == "transactionAt")
+                return body_member(obj, s, true);
+            if (k == "ommers" || k == "ommerCount" || k == "ommerAt")
+                return body_member(obj, s, false);
             if (k == "call" || k == "estimateGas")
                 return call(s, at(obj), type == "Pending");
             if (k == "parent")
@@ -993,16 +1039,8 @@ class Executor {
                 return account(obj.at(k), args.value("block", "latest"));
             if (k == "ommerHash")
                 return obj.at("sha3Uncles");
-            if (k == "ommerCount")
-                return qty(obj.at("uncles").size());
-            if (k == "ommerAt")
-                return rpc("eth_getUncleByBlockHashAndIndex", {obj.at("hash"), args.at("index")});
-            if (k == "ommers") {
-                Json list = Json::array();
-                for (size_t i = 0; i < obj.at("uncles").size(); ++i)
-                    list.push_back(rpc("eth_getUncleByBlockHashAndIndex", {obj.at("hash"), qty(i)}));
-                return list;
-            }
+            if (k == "rawHeader" && obj.contains("rawHeader"))
+                return obj.at("rawHeader");
             if (k == "totalDifficulty")
                 return qty(node.graph_difficulty(field<Hash>(obj.at("hash"))));
             if (k == "nextBaseFeePerGas")

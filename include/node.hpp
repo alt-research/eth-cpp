@@ -362,6 +362,7 @@ class Node {
     PendingBlock pending_block();
     Json graph_call(const PendingBlock &, const Json &data, const Json &trace);
     Json graph_next_fee(const Json &block) const;
+    Json graph_ommers(const Hash &parent);
     std::optional<uint256> graph_historical_price();
     size_t graph_pool_size() const { return pool.size(); }
     Json graph_pool_tx(size_t index) const;

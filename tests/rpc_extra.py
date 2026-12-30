@@ -1009,16 +1009,44 @@ def historical(chain):
     ]
     data = "".join(json.dumps(dict(jsonrpc="2.0", id=i, method=m, params=p)) + "\n"
                    for i, (m, p) in enumerate(queries))
-    result = subprocess.run([sys.argv[1], "rpc-fixtures", chain / "genesis.json", chain / "chain.rlp"],
-                            input=data, capture_output=True, text=True, timeout=20, check=True)
-    block, count, by_hash, uncle, by_index, absent = [
-        json.loads(line)["result"] for line in result.stdout.splitlines()]
+    data += json.dumps({"query": """{
+        block(number:3) {
+            transactionCount ommerCount ommers { ...Header }
+            ommerAt(index:0) { ...Header } pastEnd:ommerAt(index:1) { hash }
+        }
+    }
+    fragment Header on Block {
+        hash number rawHeader parent { hash }
+        transactionCount transactions { hash } transactionAt(index:0) { hash }
+        ommerCount ommers { hash } ommerAt(index:0) { hash }
+    }"""}) + "\n"
+
+    def replay(requests):
+        result = subprocess.run([sys.argv[1], "rpc-fixtures", chain / "genesis.json", chain / "chain.rlp"],
+                                input=requests, capture_output=True, text=True, timeout=20, check=True)
+        return list(map(json.loads, result.stdout.splitlines()))
+
+    replies = replay(data)
+    graph = replies.pop()
+    block, count, by_hash, uncle, by_index, absent = [row["result"] for row in replies]
     assert block["hash"] == block_hash and block["uncles"] == [uncle_hash]
     assert count == by_hash == "0x1"
     assert uncle == by_index and uncle["hash"] == uncle_hash and uncle["number"] == "0x2"
     assert uncle["size"] == "0x20d" and uncle["uncles"] == [] and "transactions" not in uncle
     assert absent is None
-    print("Historical ommer count, hash and index lookups passed")
+    # Only the header of this ommer is available. Never use the canonical
+    # block at height 2 to fill in the ommer's body or fabricate empty lists.
+    assert graph["status"] == 200, graph
+    raw = graph["body"]["data"]["block"]["ommerAt"]["rawHeader"]
+    expected = dict(number="0x2", hash=uncle_hash, rawHeader=raw, parent=dict(hash=uncle["parentHash"]),
+                    transactionCount=None, transactionAt=None, transactions=None,
+                    ommerCount=None, ommerAt=None, ommers=None)
+    assert graph["body"] == {"data": {"block": dict(
+        transactionCount=hex(len(block["transactions"])), ommerCount=count,
+        ommers=[expected], ommerAt=expected, pastEnd=None)}}
+    digest, = replay(json.dumps(dict(jsonrpc="2.0", id=0, method="web3_sha3", params=[raw])) + "\n")
+    assert digest["result"] == uncle_hash
+    print("Historical ommer count, header RLP, nullable body and index lookups passed")
 
 
 if __name__ == "__main__":

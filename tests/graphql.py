@@ -479,6 +479,11 @@ def test(root):
         assert int(gas["gasPrice"], 16) == int(gas["maxPriorityFeePerGas"], 16) + int(header["baseFeePerGas"], 16)
         assert post("query($i:Long!){block{transactionAt(index:-1){hash} ommerAt(index:$i){hash}}}",
                     variables={"i": -1}) == {"block": dict(transactionAt=None, ommerAt=None)}
+        assert post("""{ block {
+            transactionCount transactions { hash } transactionAt(index:0) { hash }
+            ommerCount ommers { hash } ommerAt(index:0) { hash }
+        }}""") == {"block": dict(transactionCount="0x0", transactions=[], transactionAt=None,
+                                 ommerCount="0x0", ommers=[], ommerAt=None)}
         assert post('query($n:Long!){ a:block(number:-1){hash} b:block(number:"-33"){hash} '
                     'c:block(number:$n){hash} }', variables={"n": -500}) == dict(a=None, b=None, c=None)
         assert post("{blocks(from:1,to:3){number}}") == {"blocks": []}

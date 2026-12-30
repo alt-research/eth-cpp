@@ -138,6 +138,13 @@ When selecting a block by hash, its transaction receipts and the transactions
 referenced by its logs follow that block even before fork choice selects it.
 The resolver reuses the most recent block's receipts within a query.
 
+Historical proof-of-work blocks include the headers of their ommers.
+Both `ommers` and `ommerAt` expose each header's fields and RLP through
+`rawHeader`. The resolver looks up the ommer's own body by hash when
+requested. If the body is unavailable, the [six nullable body fields](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/schema.graphqls#L125-L162)
+return `null`. An available body with no transactions or ommers returns
+empty lists and zero counts.
+
 By default, `pending.transactions`, `pending.transactionCount` and the nonce from
 `pending.account(address: …).transactionCount` use the executable pool.
 A pending transaction has no block, index or receipt. Its `status` is
@@ -195,6 +202,7 @@ option changes admission for local replacements across RPC interfaces.
 
 ```sh
 python3 tests/graphql.py build/eth-cpp
+python3 tests/rpc_extra.py build/eth-cpp .cache/refs/execution-apis/tests
 python3 tools/graphql_schema.py | diff - src/graphql_schema.inc
 python3 tools/geth_graphql.py build/eth-cpp
 python3 tools/hive_graphql.py build/eth-cpp
