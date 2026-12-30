@@ -31,6 +31,15 @@ def inputs(path, advance):
     return snap, rows
 
 
+def ensure_unpublished(call, height):
+    # An old state root may have expired at the provider. A fresh pivot
+    # download can then publish without ever extending the staged range.
+    # Once published there is no staging directory left to interrupt.
+    head = int(call("eth_blockNumber"), 16)
+    if head:
+        raise AssertionError(f"published block {head} before staged interruption at {height}")
+
+
 def check(args, directory):
     snap, rows = inputs(args.verified, args.advance)
     spec = args.genesis.read_bytes()
@@ -61,14 +70,18 @@ def check(args, directory):
         with start(directory, args.client, genesis, opts) as call:
             assert call("eth_blockNumber") == "0x0"
             choose(call, height)
+            next_check = time.monotonic() + 1
             while True:
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"no staged Orbit progress for target {height}")
                 new = set(staged.glob("8-0x*")) - existing
                 if any(p.suffix != ".part" for p in new) and any((directory / "blocks").glob("*.rlp")):
                     assert any(staged.glob("0-0x*"))
-                    assert call("eth_blockNumber") == "0x0"
+                    ensure_unpublished(call, height)
                     break
+                if time.monotonic() >= next_check:
+                    ensure_unpublished(call, height)
+                    next_check = time.monotonic() + 1
                 time.sleep(0.05)
         print(f"Interrupted staged Snap/2 target {height}", file=sys.stderr)
 

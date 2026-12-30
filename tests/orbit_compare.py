@@ -34,6 +34,20 @@ class Comparison(unittest.TestCase):
     def test_matches(self):
         self.check(self.origin, self.one, self.two)
 
+    def test_interrupted_snap_requires_unpublished_head(self):
+        from orbit_live_snap import ensure_unpublished
+
+        def at(height):
+            def call(method):
+                self.assertEqual(method, "eth_blockNumber")
+                return hex(height)
+            return call
+
+        ensure_unpublished(at(0), 9942)
+        for n in (9878, 9942):
+            with self.assertRaisesRegex(AssertionError, f"published block {n} before"):
+                ensure_unpublished(at(n), 9942)
+
     def test_ordered_transaction_hashes(self):
         a, b = "0x" + "17" * 32, "0x" + "28" * 32
         expected = hashlib.sha256(bytes.fromhex(a[2:] + b[2:])).hexdigest()

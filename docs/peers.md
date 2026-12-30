@@ -191,6 +191,15 @@ lists through pivot 9,678 and executed the next 64 blocks through
 and 64 receipt lists matched the full node byte for byte. The offline
 restart reproduced the recorded head and both checkpoints.
 
+A later interruption test at head 9,946 failed to reuse its staged
+range. The first requested state was block 9,842. The provider already
+advertised 9,976, a gap of 134 blocks. On the second start the replica
+installed pivot 9,878 with zero pre-pivot access lists. It could no
+longer interrupt the original range, so the test was stopped and
+excluded from the successful counts. The [live check](../tests/orbit_live_snap.py)
+now reports early publication instead of polling for the removed files
+until timeout. Use a fresh head when exercising this path.
+
 ## Reorgs below the Snap pivot
 
 The running peer sync service can recover a fork whose branch joins the canonical chain below the installed pivot. It requires complete post-Merge body history from genesis and no prior pruning. The branch must respect the previous finalized checkpoint.
