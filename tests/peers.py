@@ -15,8 +15,8 @@ from wallet import DEV_FILE, DYNAMIC, LEGACY
 
 @contextmanager
 def node(root, client, version, wallet=False, genesis=None, count=1, *, keep_alive=False,
-         fixture_chain=None, options=()):
-    root.mkdir()
+         fixture_chain=None, options=(), snap=0):
+    root.mkdir(exist_ok=True)
     genesis = genesis or extended_genesis()
     flags = ["--mux"]
     # The pinned Geth packet fixture ends after Osaka even though genesis
@@ -29,7 +29,7 @@ import os, select, socket, sys
 assert sys.argv[2:] == {flags!r}, sys.argv
 sock = socket.socket(socket.AF_UNIX)
 sock.connect(sys.argv[1].split("://")[1])
-os.write(1, bytes([254, 0, 0, 0, 2, {version}, 0]))
+os.write(1, bytes([254, 0, 0, 0, 2, {version}, {snap}]))
 while True:
     for fd in select.select([0, sock.fileno()], [], [])[0]:
         chunk = os.read(fd, 65536)
@@ -812,6 +812,46 @@ def large_body_transport(root, client):
         assert rpc.process.wait(timeout=5) == 0
 
 
+def damaged_access_lists(root, client):
+    import sqlite3
+    from contextlib import closing
+    from inclusion import attrs, genesis
+
+    spec = genesis()
+    del spec["config"]["bogotaTime"]
+    with start(root, client, spec) as rpc:
+        hashes = [rpc("eth_getBlockByNumber", "earliest", False)["hash"]]
+        for slot in (1, 2, 3):
+            a = attrs(slot, [])
+            del a["inclusionListTransactions"]
+            a["withdrawals"] = [dict(index=hex(slot), validatorIndex="0x1", address=TO, amount=hex(slot))]
+            proposal = rpc("engine_forkchoiceUpdatedV4", fc(hashes[-1]), a)
+            built = rpc("engine_getPayloadV6", proposal["payloadId"])
+            block = built["executionPayload"]
+            good = data(block["blockAccessList"])
+            assert good and good != group()
+            reply = rpc("engine_newPayloadV5", block, [], ZERO, built["executionRequests"])
+            assert reply["status"] == "VALID", reply
+            hashes.append(block["blockHash"])
+            assert rpc("engine_forkchoiceUpdatedV4", fc(hashes[-1]), None)["payloadStatus"]["status"] == "VALID"
+
+    damaged = [(b"a" + data(h), value) for h, value in zip(hashes[1:3], (b"", group()))]
+    with closing(sqlite3.connect(root / "chain.sqlite")) as db, db:
+        for key, value in damaged:
+            assert db.execute("UPDATE kv SET v=? WHERE k=?", (value, key)).rowcount == 1
+    with node(root, client, 72, genesis=spec, snap=2) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        keys = group(*(encode(data(h)) for h in hashes))
+        expected = group(integer(9), group(group(), encode(b""), encode(b""), good))
+        for code, budget in ((18, b""), (0x28, integer(1 << 20))):
+            send(peer, code, group(integer(9), keys, budget))
+            assert receive(peer, code + 1) == expected, code
+    with closing(sqlite3.connect(root / "chain.sqlite")) as db:
+        for key, value in damaged:
+            assert db.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone() == (value,)
+
+
 def stop_during_handshake(root, client):
     # Keep the other end open after reading Status. A blocked handshake
     # would otherwise keep the process waiting for the 20-second deadline.
@@ -823,6 +863,8 @@ def stop_during_handshake(root, client):
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        damaged_access_lists(Path(d), sys.argv[1])
     for version in (69, 70, 71, 72):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             check(Path(d), sys.argv[1], version)

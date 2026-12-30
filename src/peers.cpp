@@ -189,7 +189,7 @@ bytes Node::serve_access_lists(View hashes, uint64_t limit) {
     for (size_t i = 0; i < 1024 && !hashes.empty(); ++i) {
         Hash hash;
         require(rlp::decode(hashes, hash), "bad BAL hash");
-        auto bal = db.access_list(hash);
+        auto bal = db.peer_access_list(hash);
         if (!bal)
             out += uint8_t{0x80};
         else {

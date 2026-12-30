@@ -1038,6 +1038,17 @@ std::optional<bytes> Database::access_list(const Hash &id) {
         return bytes{0xc0};
     return encoded;
 }
+std::optional<bytes> Database::peer_access_list(const Hash &id) {
+    auto encoded = access_list(id);
+    // A zero-length BLOB would omit a position. A stale list could make
+    // the remote peer reject the whole reply. Never replay for a peer.
+    if (!encoded || encoded->empty())
+        return std::nullopt;
+    const auto *h = lookup_header(id);
+    if (!h || h->rev < Revision::AMSTERDAM || digest(*encoded) != h->bal)
+        return std::nullopt;
+    return encoded;
+}
 static void check_senders(const Block &b, const std::optional<bytes> &data) {
     if (!b.txs.empty() && data && data->size() != 20 * b.txs.size())
         throw Missing("damaged sender index");

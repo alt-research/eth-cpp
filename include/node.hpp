@@ -199,6 +199,7 @@ class Database {
     bool visit_receipts(const Hash &id, const std::function<bool(View)> &consume);
     bytes senders(const Block &b);
     std::optional<bytes> access_list(const Hash &id);
+    std::optional<bytes> peer_access_list(const Hash &id);
     void record_bad(const Block &, const char *reason) noexcept;
     Json bad_blocks();
     Json block_json(const Block &, size_t encoded_size, bool full, const bytes *from = nullptr);
