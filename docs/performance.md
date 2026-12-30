@@ -37,6 +37,23 @@ for ref in ethrex eth-rattle geth; do
 done
 ```
 
+### Same-input retest
+
+On December 29–30, 2026 UTC, the [da53893 Linux build](https://github.com/jiayaoqijia/eth-cpp/commit/da5389311c71ef4f54a4f447a55b64d4538a70c0) replayed the same 115 witnesses on another shared x86-64 Linux VM. The [eight paired results](replay-da53893.json) record the three measured rounds, after one warmup, and the same input and reference binary digests as above. The CPU affinity and worker counts were unchanged. Each round matched height, block hash and gas for all 115 inputs.
+
+| Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
+| --- | --- | ---: | ---: | ---: |
+| Ordered | eth-c++ 1c6b3ba | 328.38 | 329.16 | 0.998× |
+| Ordered | Ethrex | 324.24 | 132.50 | 2.447× |
+| Ordered | eth-rattle | 323.12 | 189.46 | 1.706× |
+| Ordered | Geth | 327.98 | 74.76 | 4.387× |
+| Batch | eth-c++ 1c6b3ba | 1,288.51 | 1,147.27 | 1.123× |
+| Batch | Ethrex | 1,344.92 | 841.28 | 1.599× |
+| Batch | eth-rattle | 1,203.97 | 876.72 | 1.373× |
+| Batch | Geth | 1,266.91 | 305.13 | 4.152× |
+
+In the direct comparison with 1c6b3ba, ordered throughput was essentially unchanged (−0.24%). Batch throughput rose 12.3% at the median. The two sets of batch times overlap and the VM was shared. Compare the builds within the paired run, since throughput also varies between hosts. For this comparison, use `--reference-name previous` with the older C++ binary and omit `--shard-reference` in both modes. Both versions use the same eight-worker scheduling options.
+
 ## Engine X fixtures
 
 The [Engine RPC fixture runner](conformance.md#checking-engine-responses)
