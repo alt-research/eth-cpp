@@ -845,6 +845,54 @@ void peer_body_row_tests() {
     require(db.peer_body(id, true).empty(), "orphan body without a header was served");
 }
 
+void peer_body_append_tests() {
+    Database db(":memory:");
+    Block block{};
+    block.h.ommers_hash = EmptyListHash;
+    block.h.hash = digest(block.h.encode());
+    db.save(block, {}, {});
+    bytes expected = block.encode_body(), out = expected;
+    // The first two body payloads span the short/long RLP boundary.
+    // The last row exceeds cache admission even without its response.
+    for (size_t n : {52, 53, 96, 9000}) {
+        block.h.parent_hash = block.h.hash;
+        ++block.h.number;
+        block.txs = {bytes(n, 2)};
+        const auto id = block.h.hash = digest(block.h.encode());
+        db.save(block, {}, {});
+        const auto body = block.encode_body();
+        for (int pass = 0; pass < 2; ++pass) {
+            // Exercise both the joined lookup and the cached-header path.
+            if (pass)
+                require(db.header(id).hash == id, "missing body test header");
+            require(!db.append_peer_body(id, out, body.size() - 1) && out == expected,
+                    "short budget left a partial body");
+            expected += body;
+            require(db.append_peer_body(id, out, body.size()) && out == expected,
+                    "body did not fit exact remaining budget");
+            require(db.peer_body(id, true) == body, "cache retained the response prefix");
+        }
+        if (n == 96) {
+            // An exhausted budget must not conceal a corrupt replacement.
+            auto bad = block;
+            bad.h.extra_data = {1};
+            db.save(bad, {}, {});
+            bool rejected = false;
+            try {
+                db.append_peer_body(id, out, 0);
+            } catch (const Missing &) {
+                rejected = true;
+            }
+            require(rejected && out == expected, "damaged row altered the preceding bodies");
+            db.save(block, {}, {});
+        }
+    }
+    require(!db.append_peer_body({}, out, 1 << 20) && out == expected, "gap altered body reply");
+    db.block_floor = block.h.number + 1;
+    require(!db.append_peer_body(block.h.hash, out, 1 << 20) && out == expected,
+            "pruned body extended the reply");
+}
+
 void peer_body_tests() {
     Database db(":memory:");
     Block block{};
@@ -2045,6 +2093,7 @@ int main() try {
     eth::prefetch_tests();
     eth::peer_dispatch_tests();
     eth::peer_body_tests();
+    eth::peer_body_append_tests();
     eth::peer_body_row_tests();
     eth::block_reply_tests();
     eth::receipt_range_tests();

@@ -98,7 +98,7 @@ class Database {
     void sql(const char *);
     void check(int code);
     bytes object(const std::string &k);
-    template <class F> bool read_value(const std::string &k, F consume);
+    template <class F> bool read_value(std::string_view k, F consume);
     std::optional<bytes> get(const std::string &k);
     void put(const std::string &k, View data, sqlite3_stmt *statement = nullptr);
     void mark(const std::string &k, const Hash &h);
@@ -167,6 +167,9 @@ class Database {
     // With availability checks an unknown or pruned hash ends the peer
     // response. A missing body for an available block remains an error.
     bytes peer_body(const Hash &id, bool check_available = false);
+    // Append one complete body within the remaining packet budget. A gap
+    // or a body too large to fit leaves the preceding response unchanged.
+    bool append_peer_body(const Hash &id, bytes &out, size_t room, bool check_available = true);
     bytes receipts(const Hash &id);
     // A rewrapped suffix for large split responses, or nullopt to use the row visitor.
     std::optional<bytes> receipt_suffix(const Hash &id, uint64_t first);

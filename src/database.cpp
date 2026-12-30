@@ -240,7 +240,7 @@ Database::~Database() {
 }
 // Keep both the static key binding and the SQLite row alive through consume.
 // Reset the statement even when the consumer rejects a malformed object.
-template <class F> bool Database::read_value(const std::string &k, F consume) {
+template <class F> bool Database::read_value(std::string_view k, F consume) {
     ResetBindings reset{query};
     check(sqlite3_bind_blob(query, 1, k.data(), int(k.size()), SQLITE_STATIC));
     int rc = sqlite3_step(query);
@@ -910,9 +910,14 @@ bytes Database::peer_headers(const Hash &start, uint64_t limit, uint64_t skip, b
     return out;
 }
 bytes Database::peer_body(const Hash &id, bool check_available) {
+    bytes out;
+    append_peer_body(id, out, out.max_size(), check_available);
+    return out;
+}
+bool Database::append_peer_body(const Hash &id, bytes &out, size_t room, bool check_available) {
     // The block row must still exist and match every byte checked on the
     // original read. A hash alone would miss a replaced or damaged body.
-    bytes response;
+    const auto start = out.size();
     auto convert = [&](View raw) {
         // Probe a bounded run of neighboring slots before evicting the
         // home slot. Entries are only overwritten or cleared together,
@@ -926,7 +931,8 @@ bytes Database::peer_body(const Hash &id, bool check_available) {
                 if (hit && hit->id != id)
                     continue;
                 if (hit && hit->block == raw) {
-                    response = hit->response;
+                    if (hit->response.size() <= room)
+                        out += hit->response;
                     return;
                 }
                 index = probe;
@@ -939,16 +945,23 @@ bytes Database::peer_body(const Hash &id, bool check_available) {
         stored_block(id, raw, chain);
         auto body = single_list(raw);
         take(body);
-        response = rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(body.size());
-        response.append(body);
+        auto prefix = rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(body.size());
+        const auto size = prefix.size() + body.size();
+        if (size > room)
+            return;
+        out += prefix;
+        out.append(body);
         // Limit retained payloads to 8 MiB per serving database. Large
         // blocks still use the borrowed SQLite row without an input copy.
-        if (raw.size() + response.size() <= 8192) {
+        if (raw.size() + size <= 8192) {
             if (!peer_bodies)
                 peer_bodies = std::make_unique<PeerBodies>();
-            (*peer_bodies)[index] = std::make_unique<PeerBody>(id, bytes{raw}, response);
+            (*peer_bodies)[index] = std::make_unique<PeerBody>(id, bytes{raw}, out.substr(start));
         }
     };
+    // Keep the binary lookup key on the stack until the statement resets.
+    std::array<char, 33> b{'b'};
+    std::memcpy(b.data() + 1, id.bytes, 32);
     if (check_available && !block_floor && !cached_header(id)) {
         // One indexed statement checks header existence without reading its
         // payload. LEFT JOIN distinguishes an unknown hash from a missing
@@ -958,15 +971,14 @@ bytes Database::peer_body(const Hash &id, bool check_available) {
                                      "SELECT b.v FROM kv h LEFT JOIN kv b ON b.k=?2 "
                                      "WHERE h.k=?1",
                                      -1, &peer_rows, nullptr));
-        std::array<uint8_t, 33> h{'h'}, b{'b'};
+        std::array<uint8_t, 33> h{'h'};
         std::copy_n(id.bytes, 32, h.begin() + 1);
-        std::copy_n(id.bytes, 32, b.begin() + 1);
         ResetBindings reset{peer_rows};
         check(sqlite3_bind_blob(peer_rows, 1, h.data(), h.size(), SQLITE_STATIC));
         check(sqlite3_bind_blob(peer_rows, 2, b.data(), b.size(), SQLITE_STATIC));
         const auto rc = sqlite3_step(peer_rows);
         if (rc == SQLITE_DONE)
-            return {};
+            return false;
         if (rc != SQLITE_ROW)
             check(rc);
         if (sqlite3_column_type(peer_rows, 0) == SQLITE_NULL)
@@ -976,11 +988,11 @@ bytes Database::peer_body(const Hash &id, bool check_available) {
         convert(n ? View{data, size_t(n)} : View{});
     } else {
         if (check_available && block_floor && !body_available(id))
-            return {};
-        if (!read_value(key('b', id), convert))
+            return false;
+        if (!read_value({b.data(), b.size()}, convert))
             throw Missing("object unavailable in database");
     }
-    return response;
+    return out.size() != start;
 }
 std::optional<bytes> Database::access_list(const Hash &id) {
     auto encoded = get(key('a', id));

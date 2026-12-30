@@ -265,7 +265,7 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version, bytes &prefix
         for (size_t i = 0; i < cap && !args.empty() && out.size() < soft_limit; ++i) {
             Hash hash;
             require(rlp::decode(args, hash), "bad request hash");
-            bytes item;
+            const auto room = wire::max_message - 32 - out.size();
             if (code == 9) {
                 auto it = pending.find(hash);
                 if (it == pending.end())
@@ -274,17 +274,16 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version, bytes &prefix
                 auto data = wire::pooled_envelope(*it->second, version, scratch);
                 if (data.empty())
                     continue;
-                item = data.front() >= 0xc0 ? bytes{data} : rlp::encode(bytes{data});
+                auto item = data.front() >= 0xc0 ? bytes{data} : rlp::encode(bytes{data});
+                if (item.size() > room)
+                    break;
+                out += item;
             } else {
                 // A body has no hash or position on the wire. Preserve the
                 // contiguous prefix for peers matching replies to headers.
-                item = db.peer_body(hash, true);
-                if (item.empty())
+                if (!db.append_peer_body(hash, out, room))
                     break;
             }
-            if (item.size() > wire::max_message - 32 - out.size())
-                break;
-            out += item;
         }
     }
     prefix = rlp::encode(id);
