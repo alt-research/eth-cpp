@@ -1,0 +1,206 @@
+[
+  {
+    "first": "26687151",
+    "last": "26687265",
+    "count": 115,
+    "gas": 3345712583,
+    "jobs": 8,
+    "batch": false,
+    "cpus": "4,5,6,7,8,9,10,11",
+    "rounds": 3,
+    "seconds": {
+      "eth-cpp": [
+        10.908254633999604,
+        12.229571394000232,
+        11.40890777200184
+      ],
+      "ethrex": [
+        27.253540936999343,
+        28.24575679500049,
+        27.858136402999662
+      ]
+    },
+    "sharded_reference": false,
+    "reference_assignment": "ordered",
+    "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+    "binary_sha256": {
+      "eth-cpp": "c31402249265e1a21960d65dad9e170451dabdaa171401739fdb0303e8c5b780",
+      "ethrex": "14552ae3120ef5b73fd451363d5761855d8b82e56e4dab5f39daac5520117b1d"
+    },
+    "median_mgas_s": {
+      "eth-cpp": 293.2544157478934,
+      "ethrex": 120.09821958656738
+    },
+    "throughput_ratio": 2.441788202667852
+  },
+  {
+    "first": "26687151",
+    "last": "26687265",
+    "count": 115,
+    "gas": 3345712583,
+    "jobs": 8,
+    "batch": false,
+    "cpus": "4,5,6,7,8,9,10,11",
+    "rounds": 3,
+    "seconds": {
+      "eth-cpp": [
+        8.677575495999918,
+        8.302109256001131,
+        8.563134338000964
+      ],
+      "eth-rattle": [
+        14.182271630998002,
+        13.843600748998142,
+        14.152363322999008
+      ]
+    },
+    "sharded_reference": false,
+    "reference_assignment": "ordered",
+    "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+    "binary_sha256": {
+      "eth-cpp": "c31402249265e1a21960d65dad9e170451dabdaa171401739fdb0303e8c5b780",
+      "eth-rattle": "e51bb9ba9d26caef69ff286eeb3c63f7a2ed3a78b5b406a0675be15f1c3c7de5"
+    },
+    "median_mgas_s": {
+      "eth-cpp": 390.711210514659,
+      "eth-rattle": 236.4066344709284
+    },
+    "throughput_ratio": 1.65270831501434
+  },
+  {
+    "first": "26687151",
+    "last": "26687265",
+    "count": 115,
+    "gas": 3345712583,
+    "jobs": 8,
+    "batch": false,
+    "cpus": "4,5,6,7,8,9,10,11",
+    "rounds": 3,
+    "seconds": {
+      "eth-cpp": [
+        8.781125506997341,
+        8.47836695099977,
+        8.288326801997755
+      ],
+      "geth": [
+        37.328279372002726,
+        37.84467191699878,
+        36.399807339999825
+      ]
+    },
+    "sharded_reference": false,
+    "reference_assignment": "ordered",
+    "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+    "binary_sha256": {
+      "eth-cpp": "c31402249265e1a21960d65dad9e170451dabdaa171401739fdb0303e8c5b780",
+      "geth": "c9063ed7be9dd0f484fec016aa346274028938af77edc933e3d0177ecb710393"
+    },
+    "median_mgas_s": {
+      "eth-cpp": 394.6175722679086,
+      "geth": 89.62943482225917
+    },
+    "throughput_ratio": 4.402767606986033
+  },
+  {
+    "first": "26687151",
+    "last": "26687265",
+    "count": 115,
+    "gas": 3345712583,
+    "jobs": 8,
+    "batch": true,
+    "cpus": "4,5,6,7,8,9,10,11",
+    "rounds": 3,
+    "seconds": {
+      "eth-cpp": [
+        2.432915895999031,
+        2.7540124360020855,
+        2.527372821001336
+      ],
+      "ethrex": [
+        3.744618663997244,
+        3.379934880998917,
+        3.5441729899976053
+      ]
+    },
+    "sharded_reference": true,
+    "reference_assignment": "size",
+    "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+    "binary_sha256": {
+      "eth-cpp": "c31402249265e1a21960d65dad9e170451dabdaa171401739fdb0303e8c5b780",
+      "ethrex": "14552ae3120ef5b73fd451363d5761855d8b82e56e4dab5f39daac5520117b1d"
+    },
+    "median_mgas_s": {
+      "eth-cpp": 1323.7906790793297,
+      "ethrex": 944.0037471202162
+    },
+    "throughput_ratio": 1.4023150682586738
+  },
+  {
+    "first": "26687151",
+    "last": "26687265",
+    "count": 115,
+    "gas": 3345712583,
+    "jobs": 8,
+    "batch": true,
+    "cpus": "4,5,6,7,8,9,10,11",
+    "rounds": 3,
+    "seconds": {
+      "eth-cpp": [
+        2.240373960001307,
+        2.294069830000808,
+        2.0590001970012963
+      ],
+      "eth-rattle": [
+        2.483124399001099,
+        2.7481168000012985,
+        2.9385262280011375
+      ]
+    },
+    "sharded_reference": true,
+    "reference_assignment": "size",
+    "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+    "binary_sha256": {
+      "eth-cpp": "c31402249265e1a21960d65dad9e170451dabdaa171401739fdb0303e8c5b780",
+      "eth-rattle": "e51bb9ba9d26caef69ff286eeb3c63f7a2ed3a78b5b406a0675be15f1c3c7de5"
+    },
+    "median_mgas_s": {
+      "eth-cpp": 1493.3723756537718,
+      "eth-rattle": 1217.4564716457535
+    },
+    "throughput_ratio": 1.2266330751316603
+  },
+  {
+    "first": "26687151",
+    "last": "26687265",
+    "count": 115,
+    "gas": 3345712583,
+    "jobs": 8,
+    "batch": true,
+    "cpus": "4,5,6,7,8,9,10,11",
+    "rounds": 3,
+    "seconds": {
+      "eth-cpp": [
+        2.0043515780016605,
+        2.1614912200020626,
+        2.0443333229995915
+      ],
+      "geth": [
+        8.57029516699913,
+        8.384411445000296,
+        8.348924598998565
+      ]
+    },
+    "sharded_reference": true,
+    "reference_assignment": "size",
+    "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+    "binary_sha256": {
+      "eth-cpp": "c31402249265e1a21960d65dad9e170451dabdaa171401739fdb0303e8c5b780",
+      "geth": "c9063ed7be9dd0f484fec016aa346274028938af77edc933e3d0177ecb710393"
+    },
+    "median_mgas_s": {
+      "eth-cpp": 1636.5788031527716,
+      "geth": 399.0396469623494
+    },
+    "throughput_ratio": 4.101293732617972
+  }
+]

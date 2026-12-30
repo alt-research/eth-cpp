@@ -107,6 +107,33 @@ Batch replay shards independent witnesses across the eight CPUs.
 The ratios measure offline replay throughput. The VM load varied across
 pairs, and these measurements cannot establish live sync performance.
 
+### Replay at 5897bc4
+
+The [paired results](replay-5897bc4.json) for
+[5897bc4](https://github.com/jiayaoqijia/eth-cpp/commit/5897bc4e8f6cc4cbee07b5c2f00cad489239a1b5)
+cover mainnet blocks 26,687,151–26,687,265. All clients agreed on each
+height, block hash and gas total across 115 witnesses and 3,345,712,583 gas.
+The reference executables and witness files were unchanged.
+
+| Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
+| --- | --- | ---: | ---: | ---: |
+| Ordered | Ethrex | 293.25 | 120.10 | 2.442× |
+| Ordered | eth-rattle | 390.71 | 236.41 | 1.653× |
+| Ordered | Geth | 394.62 | 89.63 | 4.403× |
+| Batch | Ethrex | 1,323.79 | 944.00 | 1.402× |
+| Batch | eth-rattle | 1,493.37 | 1,217.46 | 1.227× |
+| Batch | Geth | 1,636.58 | 399.04 | 4.101× |
+
+Each pair used CPUs 4–11 on a shared x86-64 Linux VM. After one warmup
+per program, the timed runs alternated order over three rounds. The
+table compares median throughput. Within every pair, even the slowest
+C++ run took less time than the fastest reference run.
+
+Ordered replay includes each client's execution pipeline. Batch replay
+distributes independent witnesses across eight CPUs. Host load varied
+between pairs. These data measure offline replay and cannot establish
+live sync speed or an improvement over the previous build.
+
 ## Bogota frame tracing
 
 The LEVM [trace adapter](../cmake/LevmOverrides.cmake) now reads frame
