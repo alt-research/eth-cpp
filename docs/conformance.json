@@ -2050,12 +2050,12 @@
     }
   },
   "linuxMainnetHistory": {
-    "number": 2072575,
-    "hash": "0x54f167a57fdb526c8ffb1b5ba1743a6fed9efc33a1ea1c41ca493c37893b44ea",
-    "stateRoot": "0x00d447292f726bff4980664d774c774c0ff20358b23e631c4306b12ce5a2d552",
-    "totalDifficulty": "0x29ae12ae099d87c6f",
-    "transactions": 8592741,
-    "ommers": 161138
+    "number": 2105343,
+    "hash": "0xf58850415ad7881793d2437bf2ff66cbf18e63c41bb2357be7b60f90c41c6a62",
+    "stateRoot": "0xf84b8468353efa620a24bd89bed7b69c4418ac24333a82ac7b69da73f5304f57",
+    "totalDifficulty": "0x2b6bb4c9d1fc09922",
+    "transactions": 8832584,
+    "ommers": 163713
   },
   "dockerHiveRangesRetest": {
     "dateUTC": "2026-12-30",
