@@ -489,6 +489,12 @@ retained the same state root and total difficulty. The second traversal
 matched all state counts. It provides a new base for forward replay while
 the earlier database retains the historical range.
 
+The [epoch 306 audit](mainnet-overlay-2514943.json) reached **2,514,943**
+using that new base. A separate export matched the 8,192 imported blocks.
+All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
+bringing the totals to 11,885,089 and 209,167. The reopened state traversal
+counted 19,799,206 accounts and 1,838,552 storage slots.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
