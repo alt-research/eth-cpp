@@ -137,7 +137,9 @@ more room to reuse dirty index pages within a group. Both
 16,384 MiB. The setting is a target for that connection's page cache.
 Allow additional memory for execution, seal checks and the filesystem.
 The setting lasts for the current run and leaves the commit interval,
-durability and free-space checks unchanged.
+durability and free-space checks unchanged. See [the mainnet writer
+trials](benchmark-history.md#writer-page-cache) for elapsed time, peak
+memory and I/O at 64 MiB and 1,024 MiB.
 
 Read-only history connections ask SQLite to map up to 512 MiB of the
 file and use a 64 MiB page cache for unmapped reads. A build that disables

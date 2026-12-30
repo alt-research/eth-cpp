@@ -234,6 +234,61 @@ passed SQLite's integrity check and all 3,339,394 key/value pairs matched
 byte for byte. The [regression tests](../tests/history.py) also exercise
 failed publication, seal errors and an interval change after restart.
 
+## Writer page cache
+
+On mainnet blocks **2,422,528–2,422,655**, increasing the SQLite writer
+cache target from 64 MiB to 1,024 MiB reduced repeated reads and writes
+within each 64-block commit. We used the same Linux native executable
+at [05e36bd](https://github.com/jiayaoqijia/eth-cpp/commit/05e36bd7af784ecdaa27505eadbee782117432fd)
+for both settings. The [raw trials](history-pager-05e36bd.json) include
+the warmup pair numbered zero. Medians below exclude that pair.
+
+| Six timed pairs on tmpfs | Default | 1,024 MiB |
+| --- | ---: | ---: |
+| Elapsed time | 21.84 s | 19.15 s |
+| Peak RSS | 157 MiB | 863 MiB |
+| Bytes passed to write calls | 3,003,155,783 | 1,053,255,039 |
+| Write calls | 1,038,257 | 409,679 |
+
+The larger cache won six of six timed pairs, reducing elapsed time by
+8.75% at the median of paired changes. Linux process I/O counters include
+the child's standard streams. The 64.93% reduction in `wchar` measures
+bytes submitted to system calls. On tmpfs both `write_bytes` counters
+were zero. Peak memory grew by about 706 MiB, so the default remains
+64 MiB.
+
+We repeated the experiment on the VM's persistent volume. In four
+timed pairs the larger cache won three times, cutting elapsed time by
+9.82% at the median of paired changes. The separate time medians were
+45.48 s and 42.28 s. Median Linux `write_bytes` was 1,641,910,272
+for both settings. These trials establish no decrease in bytes written
+to storage. Both processes ran at idle I/O priority on the shared disk.
+
+Each process started from a fresh copy of the [verified checkpoint at
+2,422,527](mainnet-portable-2422527.json). Copying the seed and verifying
+it were outside the timer. The timed interval covered process startup
+through database close. After each run we reopened the tip, audited the
+128 blocks against the input RLP and hashed the closed database file.
+Both commit records matched the forward mainnet import. Every run
+reproduced the same 1,016,459,264-byte database, including all 897
+transactions and 11 ommers. Both targets kept full WAL synchronization.
+The VM was shared with other work.
+
+To reproduce, use the checkpoint ID and the RLP stream identified by
+the digests in the raw trials. Alternate the order of the two settings
+between pairs, starting with the larger cache. Use a separate fresh
+copy of the checkpoint as `$WORK` for every process.
+
+```sh
+# Set the positional arguments to --cache-mib 1024 or leave them empty.
+taskset -c 24-31 "$CLIENT" history --genesis "$GENESIS" --data "$WORK" \
+    --checkpoint-id "$ID" --chain "$RLP" --jobs 8 --commit-interval 64 \
+    --progress "$@"
+"$CLIENT" history --genesis "$GENESIS" --data "$WORK" --checkpoint-id "$ID" --status
+"$CLIENT" history --genesis "$GENESIS" --data "$WORK" --checkpoint-id "$ID" --audit --jobs 8
+sha256sum "$WORK/chain.sqlite"
+```
+
 ## What is comparable
 
 * The [Go adapter](../tools/geth/bench/main.go) uses Geth's built-in mainnet
