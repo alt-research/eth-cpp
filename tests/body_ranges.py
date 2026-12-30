@@ -64,7 +64,9 @@ def check(folder, client, genesis, blocks, version, mode):
         ranges[1] = (0, SPLIT - 1)
     elif mode == "limit":
         ranges[0] = (SPLIT + 1, (1 << 64) - 1)
-    with node(folder, client, version, count=2, genesis=genesis, keep_alive=True) as (call, peers):
+    # Serving bodies can leave the HTTP connection idle beyond the
+    # server's one-second keep-alive interval. Poll on fresh connections.
+    with node(folder, client, version, count=2, genesis=genesis) as (call, peers):
         if mode == "older":
             # The first seed has the prefix but not the target's header.
             peers.reverse()
