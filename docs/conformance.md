@@ -18,7 +18,7 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-Both Linux builds at [0443ced](https://github.com/jiayaoqijia/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 24 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
+Both Linux builds at [8f61ab0](https://github.com/jiayaoqijia/eth-cpp/commit/8f61ab075b1c4054b0ff9a2232ead2ddcbebc0d6) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 24 CTest targets. The first LEVM run reached the 45-second timeout in `body-range-sync` with five tests in parallel. All 24 passed on the same binary with two tests in parallel. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
 
 [The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are checked in a [separate pass](#recovering-engine-x-sync-targets). See the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
 
@@ -107,7 +107,7 @@ The standard seven-suite run continues to exercise the direct execution
 path. Counts from the extra pass overlap those tests. See the
 [Engine X timing comparison](performance.md#engine-x-fixtures).
 
-Both Linux backends at [0443ced](https://github.com/jiayaoqijia/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
+Both Linux backends at [8f61ab0](https://github.com/jiayaoqijia/eth-cpp/commit/8f61ab075b1c4054b0ff9a2232ead2ddcbebc0d6)
 passed **432,746 Engine RPC cases each** with no failures or skips.
 Each backend ran 83,694 Engine and 83,694 Engine X cases from v21,
 then 132,679 of each from Hegotá. The ordinary Engine inputs included
