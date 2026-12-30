@@ -508,6 +508,41 @@ def test_simulated_slots(client):
             assert rpc("eth_getBlockByNumber", "latest", False) == head
 
 
+def test_rattle_queue_activation(client, rattle):
+    # The two upstream schedules deploy different registration queues.
+    # Compare one simulation crossing activation with four Engine imports.
+    for name in ("genesis.json", "genesis-1.json"):
+        path = rattle / "bin/client/tests" / name
+        spec = json.loads(path.read_bytes())
+        timestamp = int(spec["timestamp"], 16)
+        activation = spec["config"]["bogotaTime"]
+        assert timestamp + 24 < activation <= timestamp + 36
+        with tempfile.TemporaryDirectory() as root, start(Path(root), client, path, keep_alive=True) as rpc:
+            rows = [dict(blockOverrides=dict(feeRecipient=TO)) for _ in range(4)]
+            plan = dict(blockStateCalls=rows, validation=True)
+            simulated = rpc("eth_simulateV1", plan, "earliest")
+            assert len(simulated) == 4 and rpc("eth_blockNumber") == "0x0"
+            parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            for slot, expected in enumerate(simulated, 1):
+                when = timestamp + 12 * slot
+                attributes = attrs(slot, [])
+                attributes.update(timestamp=hex(when), targetGasLimit=spec["gasLimit"])
+                if when < activation:
+                    del attributes["inclusionListTransactions"]
+                    choice = rpc("engine_forkchoiceUpdatedV4", fc(parent), attributes)
+                    assert choice["payloadStatus"]["status"] == "VALID", choice
+                    proposal = rpc("engine_getPayloadV6", choice["payloadId"])
+                    block = proposal["executionPayload"]
+                    status = rpc("engine_newPayloadV5", block, [], ZERO, proposal["executionRequests"])
+                    assert status["status"] == "VALID", status
+                    actual = rpc("eth_getBlockByHash", block["blockHash"], False)
+                else:
+                    actual = install(rpc, parent, attributes)
+                for key in ("stateRoot", "blockAccessListHash", "requestsHash", "hash"):
+                    assert expected[key] == actual[key], (name, slot, key, expected[key], actual[key])
+                parent = actual["hash"]
+
+
 def test_simulated_request_queues(client):
     # EIP-8483 moved both contracts between the two Hegota devnets.
     # Explicit version 0 must win even with both deployments present.
@@ -2226,5 +2261,7 @@ if __name__ == "__main__":
     test_parity(args.binary, args.backend)
     print("Bogota Parity system calls, gas, storage, sibling reorg and limits passed")
     if args.rattle:
+        test_rattle_queue_activation(args.binary, args.rattle)
+        print("Both eth-rattle Hegota schedules matched Engine imports across activation")
         with tempfile.TemporaryDirectory() as root:
             test_frame(Path(root), args.binary, args.rattle, args.backend)

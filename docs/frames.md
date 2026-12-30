@@ -24,6 +24,16 @@ Both backends keep storage keys from reverted calls, rolled-back frame batches a
 
 ## Tracing and simulation
 
+For ordinary calls on Hegotá devnet 0, both builds use the original
+EIP-8483 registration queues during block simulation. An explicit
+`hegotaDevnet` setting takes precedence over genesis detection.
+The [eth-rattle schedule test](../tests/bogota_tracing.py) checks both
+genesis files against Engine imports two blocks before and two blocks
+after Bogotá activation. It compares the execution requests, state root,
+block access list and block hash. The earlier devnet 0 frame format
+remains unsupported. Both backends reject devnet 1 frame calls against
+a devnet 0 chain.
+
 Both builds support `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlockByHash`, `debug_traceBlockByNumber` and `eth_simulateV1` for ordinary and frame transactions. See [tracing and simulation](tracing.md#bogota-execution) for options and limits.
 
 The native tracer uses a private interpreter. It runs the same proof checks as block execution, including the opcode restrictions on contract proofs. Protocol verifiers and default account operations run directly in C++ and produce no EVM steps. A failed atomic batch rolls back the logs from its frames. Independent successful frames can still contribute logs to the transaction.
