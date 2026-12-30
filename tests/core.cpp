@@ -280,7 +280,9 @@ void prefetch_tests() {
     size_t points = 0;
     child.load = [&](const Hash &) {
         ++points;
-        return other;
+        auto value = other;
+        value.reserve(256);
+        return value;
     };
     db.prefetch_parent(child, block.h.hash, parent.writes.size());
     require(child.known.empty(), "prefetch must not install unverified nodes");
@@ -295,6 +297,15 @@ void prefetch_tests() {
     }
     require(rejected && points == 0 && !child.known.contains(damaged), "unchecked range read");
     require(child.get(digest(other)) == other && points == 1, "missing point lookup");
+    auto check_capacity = [](Store &store) {
+        size_t retained = 0;
+        for (const auto &[id, value] : store.known) {
+            require(store.get(id) == value, "changed verified object");
+            retained += value.capacity();
+        }
+        require(retained == store.loaded_capacity, "verified buffer capacity");
+    };
+    check_capacity(child);
 
     // Fill the next receipt range with unrelated rows. Reusing state at a
     // later height must still repair a damaged value and find old objects
@@ -313,6 +324,28 @@ void prefetch_tests() {
     db.prefetch_parent(fresh, block.h.hash, parent.writes.size());
     for (const auto &[id, value] : parent.writes)
         require(fresh.get(id) == value, "state overwrite or fallback failed");
+
+    // The first scan stops at the byte budget with an unread row. Reuse
+    // the statement for another short range with a different anchor.
+    for (size_t size : {132u * 1024, 96u}) {
+        Store small, reader;
+        for (uint8_t i = 0; i < 8; ++i)
+            small.save(bytes(size, i));
+        ++block.h.number;
+        block.h.hash = digest(block.h.encode());
+        db.save(block, {}, small);
+        size_t missed = 0;
+        reader.load = [&](const Hash &id) {
+            ++missed;
+            return small.writes.at(id);
+        };
+        db.prefetch_parent(reader, block.h.hash, small.writes.size());
+        require(reader.loaded_capacity == 0, "counted an unverified object");
+        for (const auto &[id, value] : small.writes)
+            require(reader.get(id) == value, "small range read");
+        check_capacity(reader);
+        require(missed == (size > 128u * 1024 ? 1u : 0u), "range budget or reset");
+    }
 }
 
 void receipt_checkpoint_tests() {

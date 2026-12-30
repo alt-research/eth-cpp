@@ -486,6 +486,8 @@ from the database and checked against their content hashes. The next
 block must directly extend the last imported block. The cache keeps at
 most 8,192 objects and 4 MiB of buffer capacity, excluding map overhead.
 A successful save removes every new write before passing on the reads.
+The next import carries the capacity total forward, adding newly verified
+buffers and subtracting any removed by writes.
 Witness requests, pruning, Snap and branch changes bypass this path.
 An unchanged object already verified in memory can mask a later disk
 failure until the next cold read. [Engine tests](../tests/engine.py)
@@ -513,7 +515,9 @@ The comparison measures two C++ revisions on the same inputs.
 ### Reading new parent state on consecutive Engine imports
 
 The [database reader](../src/database.cpp) can fetch nearby state rows in
-one SQLite scan when the previous block wrote 64–4,096 rows. It reads
+one SQLite scan when the previous block wrote 8–4,096 rows. The reader
+reuses the prepared statement. If the verified read cache exceeds its
+budget, the parent hash and row count still guide the scan. It reads
 at most 1 MiB of values before execution. Each requested value still has
 to match its content hash. A moved receipt, a missing candidate or an
 older table without row IDs leaves the original lookup path available.
@@ -538,8 +542,9 @@ shows independent medians after one warmup pair.
 
 With three workers the scan reduced elapsed time on Orbit in all seven
 pairs. All 236,890 database rows matched. The single-worker run had a
-slightly higher elapsed median under heavier load. None of the 600 Geth
-blocks triggered a scan. That control had 16,961 matching rows.
+slightly higher elapsed median under heavier load. At the original 64-row
+threshold, none of the 600 Geth blocks triggered a scan. That control had
+16,961 matching rows.
 
 ### Comparing persistent block imports with Geth
 

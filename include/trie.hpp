@@ -16,6 +16,9 @@ struct Store {
     // State nodes and bytecode share the content-addressed store. Only code
     // that can also be an RLP list needs a marker for SNAP GetByteCodes.
     std::unordered_set<Hash> code_writes;
+    // Capacity added to known by verified database loads in this Store.
+    // Witness entries and inherited reads are accounted for separately.
+    size_t loaded_capacity = 0;
     Hash save_code(bytes code) {
         bool ambiguous = !code.empty() && code.front() >= 0xc0;
         auto hash = save(std::move(code));

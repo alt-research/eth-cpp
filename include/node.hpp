@@ -54,6 +54,7 @@ class Database {
     const Store *fixture_base = nullptr;
     std::vector<Hash> *prune_arrivals = nullptr;
     sqlite3_stmt *query = nullptr, *write = nullptr, *upsert = nullptr;
+    sqlite3_stmt *parent_range = nullptr;
     void sql(const char *);
     void check(int code);
     bytes object(const std::string &k);
@@ -209,6 +210,7 @@ class Node {
         Hash block;
         Data objects;
         size_t rows;
+        size_t capacity = 0;
     };
     std::optional<ParentReads> parent_reads;
     std::deque<Waiting> waiting;

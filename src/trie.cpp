@@ -16,7 +16,10 @@ const bytes &Store::get(const Hash &key) {
     auto raw = load(key);
     if (digest(raw) != key)
         throw Missing("corrupt object " + hex_data(key));
-    return known.emplace(key, std::move(raw)).first->second;
+    auto [entry, added] = known.emplace(key, std::move(raw));
+    if (added)
+        loaded_capacity += entry->second.capacity();
+    return entry->second;
 }
 Hash Store::save(bytes value) {
     auto h = digest(value);

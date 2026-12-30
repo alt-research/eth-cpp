@@ -393,10 +393,12 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
     // Only consecutive Engine imports can reuse hash-verified database reads.
     // Never seed the read set for witness generation or a prunable chain.
     const bool handoff = !raw_witness && !retain_states && !pruning && !db.state_floor && !use_snap;
+    size_t capacity = 0;
     if (parent_reads) {
         if (handoff && parent_reads->block == p.hash) {
-            store.known.swap(parent_reads->objects);
             db.prefetch_parent(store, p.hash, parent_reads->rows);
+            store.known.swap(parent_reads->objects);
+            capacity = parent_reads->capacity;
         }
         parent_reads.reset();
     }
@@ -427,15 +429,23 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
     db.save(b, result, store, {}, satisfied);
     // Never propagate new writes. They must be verified on their first
     // read from disk. Publish the read set only after a successful commit.
-    if (handoff && !store.known.empty() && store.known.size() <= 8192) {
-        for (const auto &[id, value] : store.writes)
-            store.known.erase(id);
-        size_t total = 0;
-        for (const auto &[id, value] : store.known)
-            total += value.capacity();
-        if (total <= (4u << 20))
-            parent_reads.emplace(b.h.hash, std::move(store.known),
-                                 store.writes.size() + store.code_writes.size());
+    if (handoff) {
+        // A row count can still guide a verified range read when no
+        // objects fit. Keep the hint bound to the same direct child.
+        auto &next =
+            parent_reads.emplace(b.h.hash, Data{}, store.writes.size() + store.code_writes.size());
+        if (!store.known.empty() && store.known.size() <= 8192) {
+            // Unchanged buffers keep their storage. Count only new loads
+            // and subtract objects invalidated by a write.
+            capacity += store.loaded_capacity;
+            for (const auto &[id, value] : store.writes)
+                if (auto old = store.known.extract(id))
+                    capacity -= old.mapped().capacity();
+            if (capacity <= (4u << 20)) {
+                next.objects.swap(store.known);
+                next.capacity = capacity;
+            }
+        }
     }
     recent = ValidatedPayload{b.h.hash, list, satisfied};
     auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

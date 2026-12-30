@@ -207,6 +207,7 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
     }
 }
 Database::~Database() {
+    sqlite3_finalize(parent_range);
     sqlite3_finalize(query);
     sqlite3_finalize(upsert);
     sqlite3_finalize(write);
@@ -574,19 +575,21 @@ void Database::prefetch_parent(Store &store, const Hash &id, size_t rows) {
     // On indexed tables new entries cluster near it. Reused rows may be
     // elsewhere. Row order is only a hint, never evidence of validity.
     constexpr size_t budget = 1u << 20;
-    if (rows < 64 || rows > 4096 || store.base || store.witness_only || !store.load ||
-        sqlite3_table_column_metadata(db, "main", "kv", "rowid", nullptr, nullptr, nullptr,
-                                      nullptr, nullptr) != SQLITE_OK)
+    if (rows < 8 || rows > 4096 || store.base || store.witness_only || !store.load)
         return;
-    constexpr auto select =
-        "SELECT s.k,s.v FROM kv r CROSS JOIN kv s WHERE r.k=?1 "
-        "AND s.rowid>=r.rowid-?2 AND s.rowid<r.rowid "
-        "AND length(s.k)=33 AND length(s.v) BETWEEN 1 AND ?3";
-    sqlite3_stmt *raw = nullptr;
-    check(sqlite3_prepare_v2(db, select, -1, &raw, nullptr));
-    std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> statement(raw, sqlite3_finalize);
+    if (!parent_range) {
+        if (sqlite3_table_column_metadata(db, "main", "kv", "rowid", nullptr, nullptr, nullptr, nullptr,
+                                          nullptr) != SQLITE_OK)
+            return;
+        constexpr auto select = "SELECT s.k,s.v FROM kv r CROSS JOIN kv s WHERE r.k=?1 "
+                                "AND s.rowid>=r.rowid-?2 AND s.rowid<r.rowid "
+                                "AND length(s.k)=33 AND length(s.v) BETWEEN 1 AND ?3";
+        check(sqlite3_prepare_v2(db, select, -1, &parent_range, nullptr));
+    }
+    auto *raw = parent_range;
     const auto anchor = key('r', id);
-    check(sqlite3_bind_blob(raw, 1, anchor.data(), int(anchor.size()), SQLITE_TRANSIENT));
+    ResetBindings reset{raw};
+    check(sqlite3_bind_blob(raw, 1, anchor.data(), int(anchor.size()), SQLITE_STATIC));
     check(sqlite3_bind_int(raw, 2, int(rows)));
     check(sqlite3_bind_int(raw, 3, int(budget)));
     Data batch;
