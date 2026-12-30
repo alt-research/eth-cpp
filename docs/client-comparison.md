@@ -153,6 +153,43 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Linux at b0a747a
+
+On the shared GCP Intel Xeon VM, both C++ binaries beat Geth in every
+mixed trial and lost every header and body trial. Receipts made up
+92.8% of the mixed reply bytes. A peer downloading headers or bodies
+will see a different result from a peer fetching mostly receipts.
+
+The [raw timings](peer-linux-b0a747a.json) cover two sessions per build
+on the same 600-block chain. Each session used 14 pairs, alternating
+the first provider and rotating the first workload. The
+[driver](../tools/peer_serve_bench.py) interleaved providers on every
+query and reversed the order on the second pass. It checked 2,184
+timed replies per provider per build. The 39 response digests matched
+the older Geth comparison. Each process used the same CPU affinity
+mask (8–15), with two C++ workers and `GOMAXPROCS=2`.
+
+The first two columns of rates show the portable binary used in the
+replay comparison and its Geth counterpart, in items per second or
+MiB/s for the mixed row. The CPU-tuned C++ build ran in separate
+sessions against the same Geth binary. Both ratios are medians of
+paired rates. The timer covers warm, single-peer RLPx exchanges over
+loopback with one outstanding request, including IPC and decoding the
+frame. Reply validation follows the timer.
+
+| Service | Portable C++ | Geth | Portable ratio | C++ wins | CPU-tuned ratio | C++ wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ETH headers | 86,296 | 119,338 | 0.725× | 0/28 | 0.725× | 0/28 |
+| ETH bodies | 113,722 | 157,368 | 0.704× | 0/28 | 0.714× | 0/28 |
+| Snap block access lists | 73,081 | 72,321 | 0.998× | 14/28 | 1.017× | 19/28 |
+| Snap bytecodes | 56,749 | 69,988 | 0.797× | 0/28 | 0.793× | 1/28 |
+| Snap storage slots | 587,439 | 272,942 | 2.145× | 28/28 | 2.135× | 28/28 |
+| Snap accounts | 44,803 | 19,201 | 2.219× | 28/28 | 2.210× | 28/28 |
+| ETH receipts | 11,834 | 6,893 | 1.754× | 28/28 | 1.841× | 28/28 |
+| Mixed MiB/s | 143.30 | 95.52 | 1.534× | 28/28 | 1.588× | 28/28 |
+
+### Earlier frame comparison
+
 The [paired frame tests](peer-frames.md) isolated the transport
 changes from `242e2ec` on top of `50acb7d`. They increased C++ header
 throughput by 1.14% and body throughput by 0.81% over 48 pairs, at a
