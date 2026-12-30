@@ -184,6 +184,53 @@ def fee_forks(directory):
     print("London and Prague fee projections passed")
 
 
+def fee_queries(directory):
+    directory.mkdir()
+    key = directory / "dev.key"
+    key.write_text(DEV_FILE)
+    key.chmod(0o400)
+    method = "eth_feeHistory"
+    with start(directory, genesis=extended_genesis(), extra=("--wallet-key", str(key))) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        empty = dict(oldestBlock="0x0", baseFeePerGas=[], gasUsedRatio=[])
+        assert rpc(method, "0x0", "latest", []) == empty
+        assert rpc(method, 0, "pending", [50]) == empty
+        genesis = rpc(method, "0x1", "earliest", [])
+        for count in (1, "1", "0xffffffffffffffff"):
+            assert rpc(method, count, "0x0") == genesis
+            assert rpc(method, count, "latest", None) == genesis
+        for bad in (origin, ZERO, {"blockHash": origin}, {"blockNumber": "0x0"},
+                    "0x00", "0xA", "0x8000000000000000", 0, False, None):
+            rpc(method, "0x1", bad, [], error=-32602)
+        for bad in ("0x", "0x01", "0xA", "0X1", "0x10000000000000000", -1, True):
+            rpc(method, bad, "latest", [], error=-32602)
+        for tag in ("0x1", "finalized", "safe"):
+            rpc(method, "0x1", tag, [], error=-32001)
+
+        # Changing the pool at the same canonical height must replace the
+        # pending sample. Two equal gas weights distinguish changed percentiles.
+        pending = rpc(method, "0x2", "pending", [50])
+        assert pending["reward"] == [["0x0"], ["0x0"]]
+        prices = (2_000_000_000, 4_000_000_000)
+        for nonce, price in enumerate(prices):
+            rpc("eth_sendTransaction", dict(LEGACY, nonce=hex(nonce), gasPrice=hex(price)))
+        points = [0, 50, 50.001, 50.01, 100]
+        warm = rpc(method, "0x2", "pending", points)
+        low, high = [hex(price - int(warm["baseFeePerGas"][1], 16)) for price in prices]
+        # 42000 * 50.001 / 100 truncates to 21000, still the first transfer.
+        assert warm["reward"] == [["0x0"] * 5, [low, low, low, high, high]]
+        assert rpc(method, "0x1", "latest", []) == genesis
+        tip = submit(rpc, proposal(rpc, origin, 1, amount=0))
+        set_head(rpc, tip, tip)
+        for tag in ("latest", "safe", "finalized", "0x1"):
+            assert rpc(method, "0x2", tag, points) == warm
+            assert rpc(method, "0x1", tag, [0, 100])["reward"] == [[low, high]]
+            assert rpc(method, "0x1", tag, [100])["reward"] == [[high]]
+            assert "reward" not in rpc(method, "0x1", tag, [])
+            assert rpc("eth_maxPriorityFeePerGas") == low
+    print("Fee history parameters, pending samples and exact weighted percentiles passed")
+
+
 def fee_retention(directory):
     directory.mkdir()
     with start(directory) as rpc:
@@ -649,9 +696,14 @@ def log_reorg(directory):
         assert len(a) == 4 and len(b) == 2
         query = dict(fromBlock="earliest", address=LOG_CONTRACT)
         sub = rpc("eth_newFilter", query)
+        history = ("eth_feeHistory", "0x3", "latest", [0, 50, 100])
+        branches = {first: rpc(*history), second: other(*history)}
+        assert branches[first]["reward"] != branches[second]["reward"]
         # Warm both heights, replace them at the same numbers, then rewind.
         for tip, expected in ((first, a), (second, b), (first, a)):
             set_head(rpc, tip)
+            assert rpc(*history) == branches[tip]
+            assert rpc("eth_maxPriorityFeePerGas") == branches[tip]["reward"][-1][1]
             # The same signed transaction moves from height 1 to 2. Its
             # detached sibling must disappear from canonical receipt lookups.
             shared, detached = a[0]["transactionHash"], a[2]["transactionHash"]
@@ -1438,6 +1490,7 @@ if __name__ == "__main__":
         check(Path(folder))
         blob_fill_limits(Path(folder) / "blob-fill")
         fee_forks(Path(folder) / "fees")
+        fee_queries(Path(folder) / "fee-queries")
         fee_retention(Path(folder) / "fee-retention")
         storage_values(Path(folder) / "storage-values")
         pending_sample(Path(folder) / "pending-sample")

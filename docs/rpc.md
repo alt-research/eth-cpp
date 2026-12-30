@@ -323,6 +323,33 @@ Each entry adds the pooled `raw` bytes, including any blob sidecar, to the pendi
 
 `eth_feeHistory` returns up to 1,024 blocks of header data, or up to 128 blocks with reward percentiles. Both fee arrays include one extra value for the next block.
 
+The newest block accepts a [height or tag](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/fee_market.yaml#L65-L95).
+A block hash or EIP-1898 object returns `-32602`. Use a minimal lowercase
+hex quantity for the block count. The client also accepts decimal counts,
+as do [Erigon](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/types.go#L430-L449)
+and [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/common/math/integer.go#L26-L47).
+A [zero count](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/eth_system_test.go#L853-L866)
+returns `{"oldestBlock":"0x0","baseFeePerGas":[],"gasUsedRatio":[]}`.
+Omit the percentile array, pass `null` or use `[]` to request headers alone.
+
+For repeated queries the node retains up to 1,024 header summaries and
+128 blocks of sorted, gas-weighted tips. The canonical end hash and each
+parent hash select the entries, including after a same-height reorg.
+The node computes all rewards in a block with more than 512 transactions
+and discards its weights after the request. Pending results are computed
+from the current sample each time. See [Ethrex's sorted fees](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/fee_market.rs#L225-L256)
+and [Erigon's history cache](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/gasprice/feehistory.go#L50-L98).
+
+The [fee history benchmark](../tools/fee_history_bench.py) creates 1,025
+local blocks including 260 signed transfers. It alternates requests to the
+two binaries against copies of the same database and checks every response
+against the block headers and known transfer weights. The first scan starts
+a new process. Later scans shift the range or change the percentiles.
+
+```sh
+python3 tools/fee_history_bench.py build/eth-cpp /path/to/baseline --rounds 9 --repeat 8
+```
+
 * `eth_baseFee` matches the last entry of `baseFeePerGas` for `latest`. The first London block has a base fee of 1 gwei per gas regardless of parent utilization, following [Geth's height check](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasprice/feehistory.go#L92).
 * `eth_blobBaseFee` matches the last entry of `baseFeePerBlobGas` for `latest`. The [execution API](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/fee_market.yaml#L29-L38) projects using the newest requested block's timestamp. When the blob schedule changes at the child, its actual fee can differ. A historical query ending at the parent still returns the original projection.
 * With `pending` on a post-Merge node the newest entry covers the [temporary child](#reading-the-pending-block), as in [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasprice/feehistory.go#L184-L195). Reward percentiles use the child's receipts. The historical archive and pre-Merge heads keep the latest canonical header as their upper bound.

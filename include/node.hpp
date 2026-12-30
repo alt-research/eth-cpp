@@ -289,6 +289,7 @@ class Node {
     std::shared_ptr<FilterSet> polling;
     std::shared_ptr<struct TransactionWindow> transaction_window;
     std::shared_ptr<struct LogWindow> log_window;
+    std::shared_ptr<struct FeeWindow> fee_window;
     Json changes(RpcFilter &, const EventLog &);
     Json simulate(const Json &, bool, bool access_list = false, const Json *trace = nullptr,
                   const PendingBlock *candidate = nullptr);
