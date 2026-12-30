@@ -1,0 +1,171 @@
+{
+  "dateUTC": "2026-12-30",
+  "source": "27fb73fac13a8eebc8e0f060475cb3e4739356ca",
+  "platform": "Linux x86-64",
+  "pins": {
+    "ethereum/execution-apis": "074c220c6a19b89f5c75642c23a44e036c35a60c",
+    "ethereum/go-ethereum": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+    "besu-eth/besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+    "NethermindEth/nethermind": "c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878",
+    "status-im/nimbus-eth1": "3aff763823ae669b5f832daabe73abe4c985f773"
+  },
+  "fixtureHead": "0x52bccfc9c4d4874b1898c0fbd0ae3b598a0edc7b94d9b796857dbbe1093c32e0",
+  "sortedCaseNamesSHA256": "55c95c2bcd1b8a7d4b3830579114125d7c1c22d04491cbe14ca82efa1782f33a",
+  "testFilesSHA256": {
+    "api.tar": "73b202d3043febc2ed0b3eafde86d21b2d8719767c272b1288ada5bc294d2498",
+    "check": "24abc31d599f254f7b73f6461383df96e6b54083973968025578c2bc8c2b1e25",
+    "refs-openrpc.json": "eea1c4ace5dfdaaa7112a7ee6af825b80be0db17c7813d96db8f721df2cb577f",
+    "rlpx": "97e69d1d0f98e1c9e40e4d8cf1fdb9cb2bc387b89c3f186c30684dfc42451b03",
+    "bogota_tracing.py": "eecd403301551e2679f718546181374a291296a14bbdb2ede2fe62361bb6237a"
+  },
+  "releaseCache": {
+    "hits": 211,
+    "misses": 158
+  },
+  "builds": {
+    "native": {
+      "NATIVE": true,
+      "BOGOTA": false,
+      "clientSHA256": "716780fa6e19af4575bc8219be48750694be5f2b7152b6abb73c67919c822356",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "cd5af7f6974253d0703bf50863746f073d6736c08cd869bf82b3d11a9d411614",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "56ffd071f525f49dc978d52f77b286af416496cf3230e3aca947d6adacf78583",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "7cebcfffe778cbc92f951bc255d0ae75f44c14c4461a9f6d7f41aa08e09d91df",
+        "witness": "e1fcedfb25806a2aac6e52a1e1ee2a43060d9a4ea3734991afa8586cfa6809d0",
+        "literal": "46e6938a2031092405e10a8e6846a86426980b83944d4db3e0a8f1a35e862e84",
+        "bound": "68b8517d9d9ba350b2f95b8831d486856dd50e4caf6c090c0d7a6e88866cd187",
+        "target": "4bf28149b6106aa0e0c3d5387d011b392e1f2dab431b598d5a3695133f8ec5af",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 45,
+          "failed": 36,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 58,
+          "failed": 23,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 69,
+          "failed": 12,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      }
+    },
+    "levm": {
+      "NATIVE": true,
+      "BOGOTA": true,
+      "clientSHA256": "0ae3a023ec6cb011f1d216611f1bb4ba51e6f90b7a26a2f916f5d0d8aa773f8f",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "817ed01fa78f9faa84331c31b08ff220fd766acfb89538f72163589f37fc8bff",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "56ffd071f525f49dc978d52f77b286af416496cf3230e3aca947d6adacf78583",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "691a29101a4db23077516a6ed6e8e64aa5a3987317762e7ac9077a3a5c73cbaf",
+        "witness": "0c07c5334fe481f7e90b040dc661cfd9bbadb241468c022583c4ce1c56339fdf",
+        "literal": "46e6938a2031092405e10a8e6846a86426980b83944d4db3e0a8f1a35e862e84",
+        "bound": "68b8517d9d9ba350b2f95b8831d486856dd50e4caf6c090c0d7a6e88866cd187",
+        "target": "4bf28149b6106aa0e0c3d5387d011b392e1f2dab431b598d5a3695133f8ec5af",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 45,
+          "failed": 36,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 58,
+          "failed": 23,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 69,
+          "failed": 12,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      }
+    }
+  },
+  "besuTargetMismatches": [
+    "06_update_forkchoice_invalid_payload_attributes.json .error.data missing",
+    "05_shanghai_prepare_payload_invalid_null_withdrawals.json .error.data missing",
+    "11_cancun_tx_count.json .result.maxSize got 4096 expected -1",
+    "00_get_genesis_block_info.json .error extra leading zero in quantity",
+    "08_prague_invalid_null_deposit_request_execute_payload.json .error.data missing",
+    "01_get_genesis_block_info.json .error extra leading zero in quantity",
+    "03_prague_send_raw_blob-v1.json .error.code got -32602 expected -32603 expected list",
+    "08_prague_getPayloadV5.json .error.data missing",
+    "10_osaka_getPayloadV4.json .error.data missing",
+    "15_osaka_getBlobsV1.json .error.data missing",
+    "25_osaka_forkchoiceUpdatedV4_with_attributes.json .error.data missing",
+    "26_osaka_getPayloadV6.json .error.data missing"
+  ]
+}

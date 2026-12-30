@@ -1,0 +1,354 @@
+{
+  "dateUTC": "2026-12-30",
+  "client": "27fb73fac13a8eebc8e0f060475cb3e4739356ca",
+  "adapter": "e85f0898741997d20cfa201e02a3273d21434425",
+  "builds": {
+    "native": {
+      "execution": "cc68d5043965e17673702595b75ae4adb143289203dfc6b64e828e11d689d8bf",
+      "client": "716780fa6e19af4575bc8219be48750694be5f2b7152b6abb73c67919c822356",
+      "runner": "8c1407451469c130bee35986478cd4bb6543593f0f918a178a2ac89000a9a6f7"
+    },
+    "levm": {
+      "execution": "5746f42cf6050d04be5714a5bbaf02bc73074ede563d815e929faff68cf87703",
+      "client": "0ae3a023ec6cb011f1d216611f1bb4ba51e6f90b7a26a2f916f5d0d8aa773f8f",
+      "runner": "d4488291dbf8ad3c4b5a152984001e0cb73ea78a9dcdc3915268be088e059855"
+    }
+  },
+  "platform": "Linux x86-64",
+  "elVectors": "Both runners use the C++ EVMC host. The Bogota frame tests use the named backend.",
+  "inputs": {
+    "go-ethereum": {
+      "source": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "tarSHA256": "b9965891e59c677ff9dfe342b3230c4dcc7b6ae0e68bb5b2e6873d2bb812e01b",
+      "files": 50,
+      "symlinks": 0
+    },
+    "erigon": {
+      "source": "017fe428379f516820e72f8b92bd13dee4929737",
+      "tarSHA256": "6dd1e74e2cd04df95ea17e7bed6ddd8ddec59ac8151847f3af8cfd62a72f43f1",
+      "files": 67,
+      "symlinks": 0
+    },
+    "nethermind": {
+      "source": "c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878",
+      "tarSHA256": "08e631f2b17d51041850c580725cdf415e314bf8f621ddd8ff0a54b302f0bbdc",
+      "files": 18,
+      "symlinks": 0
+    },
+    "ethereumjs-monorepo": {
+      "source": "5312629d9ef8903f7d60d68aa62f84c2191156d1",
+      "tarSHA256": "b96d6637d869b17d2fe0d9e5fc314b684552a281a84d94838e3ef5b407497ab2",
+      "files": 18,
+      "symlinks": 0
+    },
+    "nimbus-eth1": {
+      "source": "3aff763823ae669b5f832daabe73abe4c985f773",
+      "tarSHA256": "eb75c3ad92a3c0f7ec382d8708a5e2a145a05828d9bb64497d730096d4627a29",
+      "files": 41,
+      "symlinks": 0
+    },
+    "eth2030": {
+      "source": "e865052509862f4e1c886326898eb38e98e33dc3",
+      "tarSHA256": "354f936a99dd82ceb4c68aba5df3eccdf7c42541fff34e03e13f7e73786e64a4",
+      "files": 1,
+      "symlinks": 49
+    },
+    "aleth": {
+      "source": "5d1078ac43e0e2eaffb6e58300686d20a0bfb512",
+      "tarSHA256": "4d4215e355072e682defa86f089935eddde666c7611bf75127d72d34f6ab7640",
+      "files": 1,
+      "symlinks": 0
+    },
+    "silkworm": {
+      "source": "aeb2302151d9212637f42d85de1cfade8fa5d879",
+      "tarSHA256": "88e075c1f220609d4c79a32074a439335f00aceb3613e1d77ba4a08c18ceb6bf",
+      "files": 1,
+      "symlinks": 0
+    },
+    "py-evm": {
+      "source": "ffce74fa3c5d95682cdd5d84de82c80d60a56172",
+      "tarSHA256": "dedc79c8ec670591937af0bdfc7af182cc16124c4c7b9ca787a8db887a0ab6b1",
+      "files": 2,
+      "symlinks": 0
+    },
+    "openethereum": {
+      "source": "6c2d392d867b058ff867c4373e40850ca3f96969",
+      "tarSHA256": "61baf606c068ce06f6fadd55923d45bdcaeb83a90df08b00ed8927d9ea4c1597",
+      "files": 11,
+      "symlinks": 0
+    },
+    "trinity": {
+      "source": "6383280c5044feb06695ac2f7bc1100b7bcf4fe0",
+      "tarSHA256": "92a89f281f0b23e8a1dcdec8a3f0ef87b39ad40b33bf56315baed87a55de9717",
+      "files": 3,
+      "symlinks": 0
+    },
+    "ethereumj": {
+      "source": "200882753ee7c1a516d72b22cc5073055aa0c978",
+      "tarSHA256": "91ec0a50527e7aa4a1019d0fe8759283478d4a90a669f5f9e1a666393bf2fb54",
+      "files": 1,
+      "symlinks": 0
+    },
+    "ethrex": {
+      "source": "bf2962772cfb218d11bd0379dc0b3415a99244d0",
+      "tarSHA256": "2417b43812c7638f10080e1ede56e03c5d4b91dbe2861d29f031aaae56c95d5c",
+      "files": 2,
+      "symlinks": 0
+    },
+    "tests": {
+      "source": "c67e485ff8b5be9abc8ad15345ec21aa22e290d9",
+      "tarSHA256": "7e572131b42424d4774e9caa792c47978279f9b642b33d286a7b0d1d7239a888",
+      "files": 9,
+      "symlinks": 0
+    }
+  },
+  "inputsNote": "Of the ETH2030 files, 49 link to the Geth data. Adapter row totals include overlap.",
+  "priorSHA256": "5ddb2cfda0dbf1ca8e479ab340d12c5aa54f77832a3cf8753b2082f16f35338f",
+  "adapters": {
+    "client_vectors": "cd8a2ffe88ecee989c13df1a54e0ff3d8a8aa2e9d0a2da435f19e06016314d8c",
+    "upstream_vectors": "41ace6a51ab4638ccccc3dbf632b3e2c2166b73e28479988320f9574407ee56c"
+  },
+  "logs": {
+    "client_vectors.json": "621cc0c54e401054a0232148ad87fa8c04e2dab1cf838d8a396e083fbb7e6002",
+    "upstream_vectors.json": "080fdc683c9918f11aa310827341beedc057a63e0bff9bc6a24e35dad591da19",
+    "client_vectors.err": "a79d353781acf971e057d20f82890996dc22cb21563325b2da4b0c3786638d5f",
+    "upstream_vectors.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "clientVectorsPerRunner": {
+    "go-ethereum": {
+      "files": 50,
+      "passed": 3584,
+      "failed": 0
+    },
+    "erigon": {
+      "files": 67,
+      "passed": 2812,
+      "failed": 68
+    },
+    "nethermind": {
+      "files": 18,
+      "passed": 151,
+      "failed": 0
+    },
+    "ethereumjs-monorepo": {
+      "files": 18,
+      "passed": 160,
+      "failed": 0
+    },
+    "nimbus-eth1": {
+      "files": 41,
+      "passed": 2190,
+      "failed": 0
+    },
+    "eth2030": {
+      "files": 50,
+      "passed": 3584,
+      "failed": 0
+    },
+    "aleth": {
+      "files": 1,
+      "passed": 8,
+      "failed": 0
+    },
+    "silkworm": {
+      "files": 1,
+      "passed": 4,
+      "failed": 0
+    },
+    "py-evm": {
+      "files": 2,
+      "passed": 76,
+      "failed": 0
+    },
+    "openethereum": {
+      "files": 11,
+      "passed": 11,
+      "failed": 0
+    },
+    "trinity": {
+      "files": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "ethereumj": {
+      "files": 1,
+      "passed": 1,
+      "failed": 0
+    },
+    "ethrex": {
+      "files": 1,
+      "passed": 1,
+      "failed": 0
+    },
+    "tests": {
+      "files": 6,
+      "passed": 68,
+      "failed": 0
+    }
+  },
+  "clientVectorsExit": 1,
+  "gasDifferences": [
+    "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:0 gas 375 expected 500",
+    "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:1 gas 375 expected 500",
+    "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:2 gas 375 expected 500",
+    "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:3 gas 375 expected 500",
+    "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:4 gas 375 expected 500",
+    "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:5 gas 375 expected 500",
+    "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:6 gas 375 expected 500",
+    "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:7 gas 375 expected 500",
+    "erigon/execution/vm/testdata/precompiles/blsG1Add-eip.json:8 gas 375 expected 500",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:0 gas 12000 expected 14400",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:1 gas 12000 expected 14400",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:2 gas 12000 expected 14400",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:3 gas 12000 expected 14400",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:4 gas 12000 expected 14400",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:5 gas 12000 expected 14400",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:6 gas 12000 expected 14400",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:7 gas 22776 expected 21312",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:8 gas 22776 expected 21312",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:9 gas 22776 expected 21312",
+    "erigon/execution/vm/testdata/precompiles/blsG1MultiExp-eip.json:10 gas 61992 expected 42000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:0 gas 600 expected 800",
+    "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:1 gas 600 expected 800",
+    "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:2 gas 600 expected 800",
+    "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:3 gas 600 expected 800",
+    "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:4 gas 600 expected 800",
+    "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:5 gas 600 expected 800",
+    "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:6 gas 600 expected 800",
+    "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:7 gas 600 expected 800",
+    "erigon/execution/vm/testdata/precompiles/blsG2Add-eip.json:8 gas 600 expected 800",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:0 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:1 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:2 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:3 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:4 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:5 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:6 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:7 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:8 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:9 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2Mul-eip.json:10 gas 22500 expected 45000",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:0 gas 22500 expected 54000",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:1 gas 22500 expected 54000",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:2 gas 22500 expected 54000",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:3 gas 22500 expected 54000",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:4 gas 22500 expected 54000",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:5 gas 22500 expected 54000",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:6 gas 22500 expected 54000",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:7 gas 45000 expected 79920",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:8 gas 45000 expected 79920",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:9 gas 45000 expected 79920",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:10 gas 45000 expected 79920",
+    "erigon/execution/vm/testdata/precompiles/blsG2MultiExp-eip.json:11 gas 112320 expected 147690",
+    "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:0 gas 23800 expected 75000",
+    "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:1 gas 23800 expected 75000",
+    "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:2 gas 23800 expected 75000",
+    "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:3 gas 23800 expected 75000",
+    "erigon/execution/vm/testdata/precompiles/blsMapG2-eip.json:4 gas 23800 expected 75000",
+    "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:0 gas 102900 expected 151000",
+    "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:1 gas 70300 expected 108000",
+    "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:2 gas 135500 expected 194000",
+    "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:3 gas 102900 expected 151000",
+    "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:4 gas 102900 expected 151000",
+    "erigon/execution/vm/testdata/precompiles/blsPairing-eip.json:5 gas 102900 expected 151000",
+    "erigon/execution/vm/testdata/precompiles/p256Verify.json:0 gas 6900 expected 3450",
+    "erigon/execution/vm/testdata/precompiles/p256Verify.json:1 gas 6900 expected 3450",
+    "erigon/execution/vm/testdata/precompiles/p256Verify.json:2 gas 6900 expected 3450",
+    "erigon/execution/vm/testdata/precompiles/p256Verify.json:3 gas 6900 expected 3450",
+    "erigon/execution/vm/testdata/precompiles/p256Verify.json:4 gas 6900 expected 3450"
+  ],
+  "gasDifferencesByFile": {
+    "blsG1Add-eip": 9,
+    "blsG1MultiExp-eip": 11,
+    "blsG2Add-eip": 9,
+    "blsG2Mul-eip": 11,
+    "blsG2MultiExp-eip": 12,
+    "blsMapG2-eip": 5,
+    "blsPairing-eip": 6,
+    "p256Verify": 5
+  },
+  "upstreamVectorsPerRunner": {
+    "pins": {
+      "besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+      "nethermind": "c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878"
+    },
+    "passed": 1959,
+    "failed": 0,
+    "distinct_inputs": 1410,
+    "files": {
+      "besu/fp2_to_g2.csv": {
+        "passed": 102,
+        "failed": 0
+      },
+      "besu/fp_to_g1.csv": {
+        "passed": 102,
+        "failed": 0
+      },
+      "besu/g1_add.csv": {
+        "passed": 104,
+        "failed": 0
+      },
+      "besu/g1_mul.csv": {
+        "passed": 104,
+        "failed": 0
+      },
+      "besu/g1_multiexp.csv": {
+        "passed": 107,
+        "failed": 0
+      },
+      "besu/g2_add.csv": {
+        "passed": 104,
+        "failed": 0
+      },
+      "besu/g2_mul.csv": {
+        "passed": 104,
+        "failed": 0
+      },
+      "besu/g2_multiexp.csv": {
+        "passed": 107,
+        "failed": 0
+      },
+      "besu/invalid_subgroup_for_pairing.csv": {
+        "passed": 121,
+        "failed": 0
+      },
+      "besu/pairing.csv": {
+        "passed": 113,
+        "failed": 0
+      },
+      "besu/p256verify_test_vectors.json": {
+        "passed": 778,
+        "failed": 0
+      },
+      "besu/pointEvaluationPrecompile.json": {
+        "passed": 4,
+        "failed": 0
+      },
+      "nethermind/modexp.json": {
+        "passed": 17,
+        "failed": 0
+      },
+      "nethermind/modexp_eip2565.json": {
+        "passed": 47,
+        "failed": 0
+      },
+      "nethermind/modexp_eip7883.json": {
+        "passed": 45,
+        "failed": 0
+      }
+    },
+    "inputs_absent_from_client_vectors": 338
+  },
+  "upstreamVectorsExit": 0,
+  "sanitizers": {
+    "native": true,
+    "BOGOTA": false,
+    "ASan": true,
+    "UBSan": true,
+    "ctestsPassed": 24,
+    "sourceSHA256": "98838984e96c92fe14a425fbfab97aee82d4c00a39734eefd6dd774486b793e7",
+    "clientSHA256": "e645667ec2e56d43391d805963d0df3f540988b0f77880857e4037691f967345",
+    "logSHA256": "2459f948fe374c7377e3abe1e8ba9d3cbd82bca31a422b7ddc6cf009e170522b",
+    "runtimeSHA256": "2149d1cfc37e1a0f6ce4ce78cf85eb9c78e2b9b72c2357055f810ad2f6f501c5"
+  }
+}

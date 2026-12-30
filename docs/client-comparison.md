@@ -153,6 +153,33 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Linux body serving at 27fb73f
+
+The newer build appended verified bodies directly to the output buffer.
+In [the first run](peer-body-27fb73f.json) it served bodies at 0.985×
+the speed of `de0d6b2`. The [repeat](peer-body-27fb73f-repeat.json)
+gave 0.983×. C++ won only 3 of 28 pairs in each run against the older
+C++ binary. The middle halves of the paired ratios were 0.973–0.995×
+and 0.976–0.990×. These comparisons cover all changes between the two
+revisions. They do not isolate the cost of the append itself.
+
+The same 600-block fixture and CPU allocation also produced the
+following comparisons against Geth. Each run checked all 39 reply
+digests. The two runs kept the same 28-pair order and used the same
+binaries. The mixed row measures bytes, with receipts making up most
+of the traffic.
+
+| Service | First paired speed | C++ wins | Repeat paired speed | C++ wins |
+| --- | ---: | ---: | ---: | ---: |
+| ETH headers | 0.993× | 13/28 | 1.005× | 16/28 |
+| ETH bodies | 0.739× | 0/28 | 0.740× | 0/28 |
+| Snap block access lists | 1.015× | 17/28 | 1.015× | 17/28 |
+| Snap bytecodes | 0.781× | 1/28 | 0.794× | 2/28 |
+| Snap storage slots | 2.060× | 28/28 | 2.168× | 28/28 |
+| Snap accounts | 2.160× | 28/28 | 2.251× | 28/28 |
+| ETH receipts | 1.720× | 28/28 | 1.928× | 28/28 |
+| Mixed throughput | 1.546× | 28/28 | 1.694× | 28/28 |
+
 ### Linux header cache at b329710
 
 On the same 600-block fixture, C++ served **37.1% more headers per

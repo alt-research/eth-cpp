@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [b0a747a](https://github.com/jiayaoqijia/eth-cpp/commit/b0a747a2ffe9e6116f638364dd0760484ee786cc). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [27fb73f](linux-27fb73f.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -17,6 +17,15 @@ On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed
 | Sync | 18 | 27 |
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
+
+Both [release builds at 27fb73f](linux-27fb73f.json) passed all 24 CTest
+targets and 432,746 overlapping strict Engine RPC reruns after the body
+serving, live peer range and nested refund changes. They passed the same
+470 execution-apis requests, 26 Nimbus traces, Geth witness checks and
+24 peer archive orderings as the earlier builds. The Besu comparisons
+still matched 45/81, 58/81 and 69/81 respectively. The native
+[ASan and UBSan build](linux-client-vectors-e85f089.json) also passed all
+24 targets.
 
 After changes to header serving, payload field checks and opcode
 tracing, both [Linux builds at de0d6b2](linux-de0d6b2.json) passed
@@ -252,6 +261,17 @@ four failures. See `ethRattleEngine.macosDualRetest` in the
 Both macOS builds of [eb58ba7](https://github.com/jiayaoqijia/eth-cpp/commit/eb58ba7c0d0b7c75237795e1bf92dd3e821cfb2e) reproduced all 42 outcomes with the updated outbound Snap negotiation. The independent interruption test passed on each build. The four upstream failures remain in the totals. See `ethRattleEngine.outboundSnapRetest` in the [results file](conformance.json).
 
 ## Client and legacy vectors
+
+On Linux, [both vector runners](linux-client-vectors-e85f089.json) at
+`e85f089` linked the execution libraries from `27fb73f`. Both use the
+same C++ EVMC host for these vectors. Each matched **12,653 of 12,721**
+rows. The adapter returned failure on both runs. The 68 differences
+were identical across builds and confined to Erigon gas expectations,
+63 in the BLS `-eip` files and five in `p256Verify.json`. The report
+preserves every difference. The totals include 49 ETH2030 files that
+link to the same Geth inputs. Both runners also passed all 1,959
+Besu and Nethermind rows, including 338 distinct inputs outside this
+14-source comparison.
 
 Both macOS builds of the source later committed as `0443ced`
 reproduced the client vector table below. They matched
