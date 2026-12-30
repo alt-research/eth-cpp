@@ -442,11 +442,13 @@ def pool_origins(directory):
     print("Pool admission, duplicates, rollback and older journal recovery passed")
 
 
-def exact_estimates(directory):
+def exact_estimates(directory, *, amsterdam=False):
     directory.mkdir()
     genesis = extended_genesis()
     genesis["config"].update(pragueTime=0)
-    with start(directory, genesis=genesis) as rpc:
+    if amsterdam:
+        genesis["config"].update(osakaTime=0, bpo1Time=0, bpo2Time=0, amsterdamTime=0)
+    with start(directory, genesis=genesis, keep_alive=True) as rpc:
         def verify(tx, expected, output="0x", **account):
             args = ["latest", {TO: account}] if account else []
             gas = rpc("eth_estimateGas", tx, *args)
@@ -459,16 +461,40 @@ def exact_estimates(directory):
             for method in ("eth_call", "eth_estimateGas"):
                 rpc(method, dict(tx, gas=hex(expected - 1)), *args, error=-32000)
 
-        verify({}, 53000)
-        verify(dict(data="0x00"), 53006)
-        verify(dict(data="0x6001600c60003960016000f300"), 53398, "0x00")
-        # EIP-7623 raises the minimum even when execution immediately stops.
-        verify(dict(to=TO, data="0x" + "aa" * 128), 21000 + 128 * 40, code="0x00")
-        # Clearing a nonzero slot earns a refund only after executing SSTORE.
-        verify(dict(to=TO), 26006, code="0x600060005500", state={ZERO: "0x" + "00" * 31 + "01"})
-        # With ample gas this contract writes storage. At a smaller limit
-        # it stops after the conditional jump. Both paths can succeed.
-        verify(dict(to=TO, gas=hex(50000)), 21021, code="0x6140005a11600957005b600160005500")
+        # Amsterdam charges 1,530 state gas per new byte, including 120
+        # bytes for a new account and 64 bytes for a new storage slot.
+        base = 15000 if amsterdam else 21000
+        create = 24000 + 120 * 1530 if amsterdam else 53000
+        verify({}, create)
+        verify(dict(data="0x00"), create + 6)
+        verify(dict(data="0x6001600c60003960016000f300"), 209334 if amsterdam else 53398, "0x00")
+        # The EIP-7623 calldata floor applies even when execution stops immediately.
+        verify(dict(to=TO, data="0x" + "aa" * 128), base + 128 * (64 if amsterdam else 40), code="0x00")
+
+        # The post-refund bill cannot fund the SSTORE that earns the refund.
+        one = "0x" + "00" * 31 + "01"
+        clear = dict(code="0x600060005500", state={ZERO: one})
+        peak = base + 6 + (12100 if amsterdam else 5000)
+        verify(dict(to=TO), peak, **clear)
+        trace = rpc("debug_traceCall", dict(to=TO), "latest", dict(stateOverrides={TO: clear}))
+        assert not trace["failed"] and trace["gas"] == peak - min(peak // 5, 11616 if amsterdam else 4800)
+
+        # EIP-2200 requires more than 2,300 gas before the second
+        # SSTORE can restore the slot and unlock any refund.
+        store = 12100 + 64 * 1530 if amsterdam else 22100
+        verify(dict(to=TO), base + 12 + store + 2301, code="0x6001600055600060005500")
+
+        # With ample gas the contract writes slot zero and returns one.
+        # At high - 1 the write path runs out of gas. A much lower
+        # limit reaches STOP before the write and succeeds again.
+        threshold = "f000" if amsterdam else "4000"
+        code = "0x61" + threshold + "5a11600957005b6001600055600160005260206000f3"
+        high = base + store + 46
+        args = ["latest", {TO: dict(code=code)}]
+        assert rpc("eth_call", dict(to=TO, gas=hex(high)), *args) == one
+        error = rpc("eth_call", dict(to=TO, gas=hex(high - 1)), *args, error=-32000)
+        assert error["message"] == "out of gas"
+        verify(dict(to=TO, gas=hex(130000 if amsterdam else 50000)), base + 21, code=code)
         assert rpc("eth_getCode", TO) == "0x"
         assert rpc("eth_getStorageAt", TO, ZERO, "latest") == ZERO
 
@@ -1060,6 +1086,7 @@ if __name__ == "__main__":
         pool_origins(Path(folder) / "origins")
         besu_pending(Path(folder) / "besu-pending")
         exact_estimates(Path(folder) / "estimates")
+        exact_estimates(Path(folder) / "estimates-amsterdam", amsterdam=True)
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
         listener_ports(Path(folder) / "listener-ports")
