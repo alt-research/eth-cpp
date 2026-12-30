@@ -153,6 +153,17 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Testing the inbound transport at 9f0407b
+
+An [isolated Linux experiment](peer-poller-9f0407b.json) gave the Go
+network poller the duplex Unix socket between the server and its relay.
+Both sides used the same C++ executable, requester, CPU set and wire
+inputs. The candidate passed the framing and duplex I/O tests.
+It achieved only 0.985× the baseline body rate in each of two 28-pair
+runs, winning 5 and 8 pairs. For Snap bytecodes the paired ratios were
+0.983× and 0.997×, with 11 and 14 wins. The client keeps the original
+relay.
+
 ### Linux body serving at 0dac111
 
 The [paired Linux runs](peer-bodies-0dac111.json) used the same 600-block
