@@ -750,6 +750,16 @@ def check(root, client, version):
         assert {row["hash"]: row["isReceivedFromLocalSource"] for row in restored(entries)} == origins
 
 
+def stop_during_handshake(root, client):
+    # Keep the other end open after reading Status. A blocked handshake
+    # would otherwise keep the process waiting for the 20-second deadline.
+    with node(root / "stalled", client, 71) as (rpc, peer):
+        assert receive(peer, 0)
+        assert rpc("net_peerCount") == "0x0"
+        rpc.process.terminate()
+        assert rpc.process.wait(timeout=5) == 0
+
+
 if __name__ == "__main__":
     for version in (69, 70, 71, 72):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
@@ -758,6 +768,7 @@ if __name__ == "__main__":
             short_replies(Path(d), sys.argv[1], version)
             branch_headers(Path(d), sys.argv[1], version)
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        stop_during_handshake(Path(d), sys.argv[1])
         fork_handshake(Path(d), sys.argv[1])
         fork_gas(Path(d), sys.argv[1])
         frame_peer_rejections(Path(d), sys.argv[1])

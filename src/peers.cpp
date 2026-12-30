@@ -326,8 +326,8 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         slot.reserved = true;
         return true;
     };
-    wire::Peer peer(binary, url, genesis, db.chain.id, &tip, accepted, key, forks, max_snapshot, allow,
-                    earliest, local);
+    wire::Peer peer(binary, url, genesis, db.chain.id, &tip, accepted, key, forks, max_snapshot, stop,
+                    allow, earliest, local);
     SessionCount active(connected, lock, tx_fetching, active_sessions,
                         accepted < 0 ? url : "inbound:" + std::to_string(accepted), peer, accepted >= 0);
     auto &stream = peer.transport;
@@ -680,7 +680,8 @@ void Node::run_peers(const std::string &binary, const std::vector<std::string> &
                 try {
                     peer_session(binary, urls[i], lock, stop, -1, key);
                 } catch (const std::exception &e) {
-                    std::cerr << "ETH session: " << e.what() << "\n";
+                    if (!stop.stop_requested())
+                        std::cerr << "ETH session: " << e.what() << "\n";
                 }
                 i = i + count < urls.size() ? i + count : t;
                 for (int wait = 0; wait < 20 && !stop.stop_requested(); ++wait)

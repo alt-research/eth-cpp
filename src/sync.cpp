@@ -126,7 +126,7 @@ struct Download {
     }
     std::unique_ptr<Peer> connect_peer(const std::string &url) const {
         return std::make_unique<Peer>(binary, url, genesis, db.chain.id, advertised, -1, View{}, forks,
-                                      max_snapshot);
+                                      max_snapshot, stop);
     }
     // BAL, code and storage gaps can be provider-specific. Keep the primary and
     // normal failover order. Allow one extra connection, trying at most

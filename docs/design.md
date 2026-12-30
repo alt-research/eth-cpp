@@ -38,9 +38,11 @@ The [peer service](../src/peers.cpp) negotiates ETH/69–72 and Snap/1–2. The 
 
 To stop `serve`, send SIGINT or SIGTERM. The Engine and public listeners
 stop accepting connections. The same signals stop the read-only archive
-listener. The server drains its worker queues, joins background workers
-and closes the database before returning success. An active operation
-or a network timeout can delay shutdown.
+listener. Stopping a peer worker interrupts its local transport socket,
+including a handshake waiting for Status. The worker still closes the
+descriptor and reaps the helper. The server drains its HTTP queues, joins
+background workers and closes the database before returning success. An
+active operation or a network timeout can delay shutdown.
 
 An interrupted `eth_sendRawTransactionSync` wait returns RPC error `-32000`
 with the submitted hash in `data`. Check that hash after restart. The

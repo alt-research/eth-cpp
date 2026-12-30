@@ -138,6 +138,9 @@ class Transport {
         fd = sockets[0];
     }
     Transport(const Transport &) = delete;
+    // Wake poll and nonblocking transfers. The peer thread retains ownership
+    // of the descriptor and still reaps its own helper.
+    void interrupt() noexcept { shutdown(fd, SHUT_RDWR); }
     ~Transport() {
         close(fd);
         if (pid < 0)
@@ -325,6 +328,13 @@ struct Queries {
 
 struct Peer {
     Transport transport;
+    struct Interrupt {
+        Transport &stream;
+        void operator()() const noexcept { stream.interrupt(); }
+    };
+    // Register before negotiation can block. Destruction waits for an
+    // in-flight callback before the transport can close or reuse its fd.
+    std::stop_callback<Interrupt> cancel;
     Header advertised;
     std::optional<Hash> remote;
     std::string client_name;
@@ -333,10 +343,11 @@ struct Peer {
     BlockRange range;
     Peer(const std::string &binary, const std::string &url, const Header &genesis, uint64_t network,
          const Header *tip = nullptr, int accepted = -1, View key = {}, const PeerForks &forks = {},
-         unsigned max_snapshot = 2, const std::function<bool(View)> &accept_peer = {},
+         unsigned max_snapshot = 2, std::stop_token stop = {},
+         const std::function<bool(View)> &accept_peer = {},
          uint64_t earliest = 0, bool local_node = false)
         : transport(binary, url, accepted, max_snapshot, local_node, forks.max_eth),
-          advertised(tip ? *tip : genesis) {
+          cancel(stop, Interrupt{transport}), advertised(tip ? *tip : genesis) {
         if (accepted >= 0 || local_node)
             transport.send(255, bytes{key});
         auto caps = transport.receive(negotiated);
