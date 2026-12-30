@@ -247,3 +247,11 @@ activates at block 33. An empty creation needs 21,000 gas at block 32 and
 and 21,000 gas fails the intrinsic gas check.
 [Besu's corresponding test](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/test/resources/org/hyperledger/besu/ethereum/api/graphql/graphql_pending.json)
 also expects 53,000 gas for that call.
+
+A [pinned Geth](https://github.com/ethereum/go-ethereum/tree/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql)
+GraphQL test imported the Hive chain through block 34, using Geth's
+default Cancun blob schedule for the omitted setting. The genesis and
+block 34 hashes matched. Geth's pending estimate for empty creation was
+53,793 at the default 1.5% tolerance and 53,000 at zero tolerance.
+Both C++ builds rejected the same call at 52,999 and accepted it at
+53,000. A transfer with an explicit recipient still needed 21,000 gas.

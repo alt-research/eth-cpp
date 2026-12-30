@@ -100,18 +100,22 @@ The head was `0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c
 ## Besu Engine acceptance
 
 The [adapter](../tools/besu_engine.py) replays the [pinned Besu Engine requests](https://github.com/besu-eth/besu/tree/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/tests/src/acceptanceTest/resources/jsonrpc/engine)
-in filename order against one in-memory node per fork. Each
+in filename order against one isolated node per fork. Each
 [signed division case](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/tests/src/acceptanceTest/java/org/hyperledger/besu/tests/acceptance/jsonrpc/ExecutionEngineSignedDivisionAcceptanceTest.java)
 uses a fresh node with Besu's `dev_prague.json`. The adapter passes through
-all supplied signed bytes. It runs `rpc-fixtures --builder` and honors
+all supplied signed bytes. By default it runs `rpc-fixtures --builder` and honors
 the four delays from [Besu's test harness](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/tests/src/acceptanceTest/java/org/hyperledger/besu/tests/acceptance/jsonrpc/AbstractJsonRpcTest.java).
-The comparison covers JSON response bodies. HTTP status, transport and
-Java client settings are outside its scope.
+The optional `--jwt` mode instead launches a fresh `serve` process and
+temporary database for each group. It sends the complete JSON envelopes
+over authenticated loopback HTTP, checks for status 200 and applies the
+same response comparison and altered-hash controls. Both modes use the
+same fixture delays.
 
 ```sh
 python3 tools/besu_engine.py build/eth-cpp
 python3 tools/besu_engine.py build/eth-cpp --bind-payload-ids
 python3 tools/besu_engine.py build/eth-cpp --suite signed-division
+python3 tools/besu_engine.py build/eth-cpp --jwt --bind-payload-ids --builder-gas-limit 60000000
 ```
 
 The default compares complete responses using Besu's original request IDs
@@ -133,6 +137,11 @@ more responses in each mode. Both invalid Paris checkpoints, the null
 Shanghai withdrawals list and the out-of-order Prague requests now
 produce the expected errors. The [Engine tests](../tests/engine.py) also
 check that a rejected checkpoint cannot cancel a deferred forkchoice.
+
+At `2171f97` both the native and LEVM builds matched the table below
+across all six suites on both transports. The two signed division
+cases also passed as an isolated suite. HTTP authentication and separate
+SQLite databases did not change any of the three comparison totals.
 
 | Suite | Requests | Exact bodies | With payload IDs bound | IDs bound and 60M target |
 | --- | ---: | ---: | ---: | ---: |

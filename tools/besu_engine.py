@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Replay Besu's pinned Engine acceptance JSON in isolated, in-memory C++ nodes."""
+"""Replay Besu's pinned Engine acceptance JSON in isolated C++ nodes via stdio or authenticated HTTP."""
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from copy import deepcopy
 import json
 import os
@@ -69,22 +70,22 @@ def genesis_hash(rows):
     raise ValueError("no genesis anchor")
 
 
-def block(proc, key):
-    return rpc(proc, dict(jsonrpc="2.0", id=1, method="eth_getBlockByHash", params=[key, False]))["result"]
+def block(call, key):
+    return call(dict(jsonrpc="2.0", id=1, method="eth_getBlockByHash", params=[key, False]))["result"]
 
 
-def controls(proc, request):
+def controls(call, request):
     # Run only after the unmodified sequence. Each control changes one bit
     # of a known valid payload hash and leaves all signed bytes untouched.
     altered = deepcopy(request)
     payload = altered["params"][0]
     good = payload["blockHash"]
     bad = payload["blockHash"] = f"0x{int(good, 16) ^ 1:064x}"
-    response = rpc(proc, altered)["result"]
+    response = call(altered)["result"]
     if (response["status"] != "INVALID" or response["latestValidHash"] is not None
-            or block(proc, bad) is not None):
+            or block(call, bad) is not None):
         raise ValueError(f"altered payload hash accepted or stored at {bad}")
-    stored = block(proc, good)
+    stored = block(call, good)
     # Prague request 09 spells gasUsed with uppercase digits. Compare the
     # numeric input to the canonical quantity in the extra block lookup.
     if (not stored or stored["hash"] != good or stored["gasUsed"] != hex(int(payload["gasUsed"], 16))
@@ -132,9 +133,9 @@ def count_payload(method, result, counts):
             counts[field] += len(result["blobsBundle"][field])
 
 
-def compare(proc, rows, bind, counts):
+def compare(call, rows, bind, counts):
     anchor = genesis_hash(rows)
-    if not (genesis := block(proc, anchor)) or genesis["hash"] != anchor or genesis["number"] != "0x0":
+    if not (genesis := block(call, anchor)) or genesis["hash"] != anchor or genesis["number"] != "0x0":
         raise ValueError(f"expected genesis {anchor}")
     counts["genesis"] += 1
     tokens, accepted = {}, []
@@ -145,7 +146,7 @@ def compare(proc, rows, bind, counts):
             request = dict(request, params=[tokens[params[0]], *params[1:]])
         if row.get("waitTime"):
             time.sleep(row["waitTime"] / 1000)
-        actual = rpc(proc, request)
+        actual = call(request)
         if bind and method.startswith("engine_forkchoiceUpdated"):
             old = expected.get("result", {}).get("payloadId")
             new = (actual.get("result") or {}).get("payloadId")
@@ -177,14 +178,40 @@ def compare(proc, rows, bind, counts):
             if method.startswith("engine_newPayload") and expected.get("result", {}).get("status") == "VALID":
                 accepted.append(request)
     for request in accepted:
-        controls(proc, request)
+        controls(call, request)
         counts["payload_controls"] += 1
+
+
+@contextmanager
+def driver(client, spec, options, jwt):
+    # Keep a node alive through one ordered group, including repeated Osaka
+    # payload handles. Never share pending transactions between groups.
+    with tempfile.TemporaryDirectory() as folder:
+        directory = Path(folder)
+        if jwt:
+            # Reuse the same isolated loopback server as the integration
+            # suite. Post whole envelopes to preserve the fixture IDs.
+            from engine import start
+            with start(directory, client, spec, options, keep_alive=True) as server:
+                yield lambda request: server.post(json.dumps(request))
+            return
+        config, chain = directory / "genesis.json", directory / "empty.rlp"
+        config.write_text(json.dumps(spec))
+        chain.touch()
+        command = [client, "rpc-fixtures", config, chain, "--builder", *options]
+        with subprocess.Popen(command, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            yield lambda request: rpc(proc, request)
+            proc.stdin.close()
+            if proc.wait():
+                raise RuntimeError("fixture driver failed")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", type=Path)
     parser.add_argument("--besu", type=Path, default=Path(".cache/refs/besu"))
+    parser.add_argument("--jwt", action="store_true",
+                        help="run each group through a fresh JWT-authenticated loopback server")
     parser.add_argument("--suite", choices=COUNTS, help="default: all six suites")
     parser.add_argument("--bind-payload-ids", action="store_true",
                         help="use returned payload handles for subsequent getPayload requests")
@@ -195,30 +222,26 @@ def main():
         parser.error("--builder-gas-limit must be between 5000 and 9223372036854775807")
     revision = reference_pins()["besu-eth/besu"]
     results = {}
-    with tempfile.TemporaryDirectory() as directory:
-        config = Path(directory) / "genesis.json"
-        chain = Path(directory) / "empty.rlp"
-        chain.touch()
-        # Osaka 14 and 19 reuse a payload ID. The proposal must remain live
-        # while the intervening blob transaction enters the pool.
-        command = [args.client.resolve(strict=True), "rpc-fixtures", config, chain, "--builder"]
-        if args.builder_gas_limit is not None:
-            command.extend(["--builder-gas-limit", str(args.builder_gas_limit)])
-        for suite in [args.suite] if args.suite else COUNTS:
-            spec, groups = fixtures(args.besu, revision, suite)
-            config.write_text(json.dumps(spec))
-            counts = results[suite] = Counter()
-            for rows in groups:
-                with subprocess.Popen(command, text=True, stdin=subprocess.PIPE,
-                                      stdout=subprocess.PIPE) as proc:
-                    compare(proc, rows, args.bind_payload_ids, counts)
-                    proc.stdin.close()
-                    if proc.wait():
-                        raise RuntimeError(f"{suite} fixture driver failed")
+    client = args.client.resolve(strict=True)
+    if args.jwt:
+        if not __debug__:
+            parser.error("--jwt requires assertions for HTTP checks")
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+    options = []
+    if args.builder_gas_limit is not None:
+        options.extend(["--builder-gas-limit", str(args.builder_gas_limit)])
+    for suite in [args.suite] if args.suite else COUNTS:
+        spec, groups = fixtures(args.besu, revision, suite)
+        counts = results[suite] = Counter()
+        for rows in groups:
+            with driver(client, spec, options, args.jwt) as call:
+                compare(call, rows, args.bind_payload_ids, counts)
     totals = sum(results.values(), Counter())
     summary = dict(besu=revision, bind_payload_ids=args.bind_payload_ids, suites=results, totals=totals)
     if args.builder_gas_limit is not None:
         summary["builder_gas_limit"] = args.builder_gas_limit
+    if args.jwt:
+        summary["transport"] = "jwt-http"
     print(json.dumps(summary, indent=2))
     return int(any(row["failed"] for row in results.values()))
 
