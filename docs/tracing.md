@@ -170,6 +170,11 @@ configurations can be empty objects or `null` to use defaults.
   simulated block can read both the pending block hash and earlier
   canonical hashes with `BLOCKHASH`. Neither the child nor the simulation
   enters the block database.
+* A simulated block without an explicit `time` advances 12 seconds.
+  This includes empty blocks inserted for skipped numbers. If the next
+  [computed timestamp](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/docs-api/docs/ethsimulatev1-notes.mdx#L101-L103)
+  exceeds the unsigned 64-bit range, the request fails with `-38021`.
+  Explicit timestamps may advance by less than 12 seconds.
 * Simulated Amsterdam and Bogota blocks advance a known parent slot by
   one per block, including blocks inserted to fill a number gap. When
   the parent has no slot, the

@@ -336,9 +336,10 @@ Json Node::simulate_blocks(const Json &args) {
                                        " (header: " + std::to_string(start) +
                                        " + MAX_BLOCK_CALL_SIZE: " + std::to_string(max_blocks) + ")");
         while (number < target) {
-            require(timestamp <= UINT64_MAX - 12, "timestamp overflow");
-            auto t = number + 1 == target && overrides.contains("time") ? u64(overrides.at("time"))
-                                                                        : timestamp + 12;
+            const bool specified = number + 1 == target && overrides.contains("time");
+            if (!specified && timestamp > UINT64_MAX - 12)
+                throw RpcError(-38021, "timestamp overflow");
+            auto t = specified ? u64(overrides.at("time")) : timestamp + 12;
             if (t <= timestamp)
                 throw RpcError(-38021, "block timestamps must increase");
             ++number;

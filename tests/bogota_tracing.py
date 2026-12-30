@@ -427,6 +427,41 @@ def test_step_limits(client):
         assert rpc("eth_getBlockByNumber", "latest", False) == block
 
 
+def test_simulated_timestamp_bounds(rpc):
+    maximum = (1 << 64) - 1
+    reader = {LOG_CONTRACT: dict(code="0x425f5260205ff3")}
+
+    def block(stamp=None, number=None):
+        env = {}
+        if stamp is not None:
+            env["time"] = hex(stamp)
+        if number is not None:
+            env["number"] = hex(number)
+        return dict(blockOverrides=env, calls=[dict(to=LOG_CONTRACT)])
+
+    def simulate(start, last, error=None):
+        first = dict(block(start), stateOverrides=reader)
+        plan = dict(blockStateCalls=[first, last], returnFullTransactions=True)
+        return rpc("eth_simulateV1", plan, "earliest", error=error)
+
+    # A caller can specify a smaller final step than the automatic 12s.
+    for gap, last in ((12, block()), (1, block(maximum)), (13, block(maximum, 3))):
+        blocks = simulate(maximum - gap, last)
+        times = [maximum - 13, maximum - 1, maximum] if gap == 13 else [maximum - gap, maximum]
+        assert [int(b["timestamp"], 16) for b in blocks] == times
+        assert blocks[-1]["parentHash"] == blocks[-2]["hash"]
+        assert blocks[-1]["transactions"][0]["blockTimestamp"] == hex(maximum)
+        assert blocks[-1]["calls"][0]["returnData"] == f"0x{maximum:064x}"
+
+    # Check both automatic and inserted timestamps before arithmetic.
+    simulate(maximum - 11, block(), error=-38021)
+    simulate(maximum - 11, block(maximum, 3), error=-38021)
+    simulate(maximum - 23, block(maximum, 4), error=-38021)
+    simulate(maximum, block(maximum), error=-38021)
+    simulate(maximum - 1, block(1), error=-38021)
+    simulate(maximum - 1, block(maximum + 1), error=-32602)
+
+
 def test_simulated_slots(client):
     from blobs import data
     from frame import rlp
@@ -1771,6 +1806,7 @@ if __name__ == "__main__":
             check_simulation_validation(rpc, bogota=True)
             print("Bogota simulation defaults, strict contract senders and validation errors passed")
             test_simulation(rpc)
+            test_simulated_timestamp_bounds(rpc)
             print("Bogota fork boundary, access lists and multi-block simulations passed")
             test_estimates(rpc)
             print("Amsterdam and Bogota transfer, branch and blob estimates passed")
