@@ -4,6 +4,7 @@
 #include "pow.hpp"
 #include "state_walk.hpp"
 #include <charconv>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -546,7 +547,12 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
             // for the next group. Report only the committed database head.
             auto row = report(db.historical_difficulty(head));
             row["committed"] = true;
-            std::cerr << row.dump() << '\n';
+            // One locked write per line, including the newline. A peer
+            // download on the lookahead thread can log to the same stream.
+            const auto line = row.dump() + '\n';
+            require(std::fwrite(line.data(), 1, line.size(), stderr) == line.size() &&
+                        std::fflush(stderr) == 0,
+                    "cannot write committed history progress");
         }
         if (next.valid())
             group = next.get();

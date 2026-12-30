@@ -5,7 +5,9 @@
 #include <cerrno>
 #include <charconv>
 #include <chrono>
+#include <cinttypes>
 #include <csignal>
+#include <cstdio>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -336,8 +338,8 @@ struct Peer {
         auto remote = take(body).raw;
         require(remote == View(fork) || forks.accepts(remote), "incompatible peer fork ID");
         range = BlockRange::decode(body);
-        std::cerr << "eth/" << version << " snap/" << snapshot << " peer " << url.substr(0, 20)
-                  << "... range " << range.first << "-" << range.last << "\n";
+        std::fprintf(stderr, "eth/%u snap/%u peer %.20s... range %" PRIu64 "-%" PRIu64 "\n",
+                     version, snapshot, url.c_str(), range.first, range.last);
     }
     bytes exchange(uint8_t code, bytes request_body) {
         transport.send(code, list(rlp::encode(++request) + request_body));

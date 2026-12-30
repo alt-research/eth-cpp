@@ -53,11 +53,17 @@ def check(client, refs, work):
                     raise
                 assert proc.returncode == 0
 
-    def run(*argv, error=None):
-        result = subprocess.run([client, *argv, "--genesis", genesis], capture_output=True,
+    def run(*argv, error=None, progress=None):
+        flags = ["--progress"] if progress is not None else []
+        result = subprocess.run([client, *argv, "--genesis", genesis, *flags], capture_output=True,
                                 text=True, timeout=40)
+        for line in result.stderr.splitlines():
+            if line.startswith("{"):
+                update = json.loads(line)
+                assert progress is not None and update.pop("committed") is True, line
+                progress.append(update)
         if error:
-            assert result.returncode and error in result.stderr, (error, result)
+            assert result.returncode and error in result.stderr and not result.stdout, (error, result)
             return
         assert result.returncode == 0, result
         return json.loads(result.stdout)
@@ -75,12 +81,16 @@ def check(client, refs, work):
     def status():
         return run("history", "--data", data, "--status")
 
-    def sync(n, target, *extra, error=None, online=False, interval=128):
+    def sync(n, target, *extra, error=None, online=False, interval=128, progress=None):
         network = ["--transport", work / "rlpx", "--peers", work / "peers"] if online else []
         return run("sync", "--mainnet", "--db", data / "chain.sqlite", "--cache", cache,
                    "--height", str(n), "--hash", target, "--commit-interval", str(interval),
-                   "--jobs", "2", *network, *extra, error=error)
+                   "--jobs", "2", *network, *extra, error=error, progress=progress)
 
+    run("sync", "--db", data / "chain.sqlite", "--cache", cache, "--height", "0", "--hash", GENESIS,
+        "--progress", error="--progress requires --mainnet")
+    sync(0, GENESIS, "--progress", "--progress", error="duplicate mainnet")
+    assert not cache.exists() and not list(data.iterdir())
     assert sync(0, GENESIS)["alreadyPresent"] == 1
     origin = rows(data)
     sync(1025, GENESIS, error="within 1024")
@@ -119,7 +129,23 @@ def check(client, refs, work):
 
     # The invalid seal left a complete cache. Only verified groups before
     # the failing one may be published, even with asynchronous lookahead.
-    sync(LAST, invalid[-1], interval=32, error="Ethash seal")
+    # Abort partway through publishing the first group, then retry from
+    # exactly the same database. No checkpoint may escape the rollback.
+    database = data / "chain.sqlite"
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("""CREATE TRIGGER abort_publish BEFORE INSERT ON kv
+                      WHEN NEW.k=CAST('n224' AS BLOB)
+                      BEGIN SELECT RAISE(ABORT,'test publication failure'); END""")
+        db.commit()
+    commits = []
+    sync(LAST, invalid[-1], interval=32, error="test publication failure", progress=commits)
+    assert not commits and rows(data) == stored
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("DROP TRIGGER abort_publish")
+        db.commit()
+    sync(LAST, invalid[-1], interval=32, error="Ethash seal", progress=commits)
+    assert [(r["number"], r["hash"], r["imported"]) for r in commits] == [
+        (225, hashes[225], 32), (257, hashes[257], 64)]
     assert status()["hash"] == hashes[257]
     # This provider has only the committed head and its successors. Its
     # status still needs the absolute height and the mainnet fork ID.
@@ -166,7 +192,11 @@ def check(client, refs, work):
     count = LAST + 2 * 1024
     args.end = count
     era1.export(args, converter, timeout=60)
-    reference = run("history", "--data", work / "long-file", "--chain", chain, "--jobs", "2")
+    expected = []
+    reference = run("history", "--data", work / "long-file", "--chain", chain, "--jobs", "2",
+                    "--commit-interval", "128", progress=expected)
+    assert [row["number"] for row in expected] == [*range(128, count, 128), count]
+    assert expected[-1] == reference
     data, cache = work / "long-sync", work / "long-cache"
     data.mkdir()
     limit = ("--max-blocks", str(count))
@@ -174,18 +204,29 @@ def check(client, refs, work):
     sync(count, reference["hash"], *limit, *limit, error="duplicate mainnet")
     sync(count, reference["hash"], "--max-blocks", str(count - 1), error=f"within {count - 1}")
     assert rows(data) == origin and not list(cache.iterdir())
+    # Neither body-window boundaries nor an uncommitted lookahead may
+    # duplicate or advance the file importer's cumulative checkpoints.
+    commits = []
     with peer("seal", 0) as altered:
-        sync(count, altered[-1], *limit, online=True, error="Ethash seal")
+        sync(count, altered[-1], *limit, online=True, error="Ethash seal", progress=commits)
+    assert commits == expected[:-1]
     durable = count - count % 128
     assert status()["number"] == durable and status()["hash"] == altered[durable]
+    tail = []
     with peer("normal", durable) as canonical:
         assert canonical[-1] == reference["hash"]
-        resumed = sync(count, canonical[-1], online=True)
-    assert resumed["imported"] == count - durable and resumed["hash"] == reference["hash"]
+        resumed = sync(count, canonical[-1], online=True, progress=tail)
+    assert resumed == dict(reference, imported=count - durable,
+                           transactions=reference["transactions"] - commits[-1]["transactions"],
+                           ommers=reference["ommers"] - commits[-1]["ommers"])
+    assert sync(count, canonical[-1], progress=tail)["alreadyPresent"] == 1
+    assert tail == [resumed]
     assert rows(data) == rows(work / "long-file")
     data = work / "long-replay"
     data.mkdir()
-    assert sync(count, canonical[-1], *limit) == reference
+    replay = []
+    assert sync(count, canonical[-1], *limit, progress=replay) == reference
+    assert replay == expected
     assert rows(data) == rows(work / "long-file")
     print(f"Mainnet multi-window seal failure, resume and {count}-block cache replay matched file import")
 

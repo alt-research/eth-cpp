@@ -22,7 +22,7 @@ mkdir -p .cache/mainnet/db
 python3 tools/era1.py --genesis .cache/mainnet/genesis.json
 build/eth-cpp sync --mainnet --genesis .cache/mainnet/genesis.json \
     --db .cache/mainnet/db/chain.sqlite --cache .cache/mainnet/blocks \
-    --transport build/eth-rlpx --peers peers.txt --jobs 3 \
+    --transport build/eth-rlpx --peers peers.txt --jobs 3 --progress \
     --height 275 --hash 0x3b30a4cb7d9174cfa9bff840201c7c4f486edeff3774f0a5fcc0d124d934a4f5
 build/eth-cpp history --status --genesis .cache/mainnet/genesis.json --data .cache/mainnet/db
 ```
@@ -60,7 +60,17 @@ Allow temporary space for the encoded headers of the extension plus
 space for the block cache and growing database. An interrupted command
 must walk the remaining headers again. It can reuse cached blocks.
 
-The output is one JSON history summary. Progress goes to standard error.
+On success, standard output contains one JSON history summary. Add
+`--progress` to get a JSON line on standard error after each durable
+commit, as with [file imports](era1.md#resume-from-a-checked-mainnet-head).
+Select lines beginning with `{` to separate these reports from peer and
+download diagnostics. Each line has `committed: true` and the same fields
+as the summary. Counts accumulate across body windows and reset when you
+restart the command. Rechecking an existing tip or rolling back a failed
+group emits no checkpoint. If writing a checkpoint fails, the command
+exits with an error. Check the durable tip with `history --status` before
+resuming because the commit precedes the report.
+
 `--commit-interval` selects 1–256 blocks per durable group, default 32.
 Large groups also stop after reaching 32 MiB of encoded input. A failed
 group rolls back. Earlier verified groups remain committed. Rerun with
@@ -87,6 +97,9 @@ cache-only replay. This early Frontier sample has 68 ommers and no user
 transactions. A second test requests 2,323 blocks from one anchor, rejects
 an invalid final seal after restoring two windows, resumes from block 2,304
 and compares the complete database with a direct import and cache replay.
+It checks all 19 reports against file import and verifies a repeated tip
+emits none. A separate SQLite failure during publication checks that no
+checkpoint escapes a rolled-back group.
 Public network availability and execution through the Merge and current
 head remain unverified.
 

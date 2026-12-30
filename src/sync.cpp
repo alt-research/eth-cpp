@@ -5,6 +5,7 @@
 #include "snap_sync.hpp"
 #include <atomic>
 #include <charconv>
+#include <cinttypes>
 #include <cstdio>
 #include <filesystem>
 #include <openssl/evp.h>
@@ -162,7 +163,7 @@ struct Download {
                 action(*current);
                 return;
             } catch (const Invalid &err) {
-                std::cerr << "switching peer (" << err.what() << ")\n";
+                std::fprintf(stderr, "switching peer (%s)\n", err.what());
                 current.reset();
                 active.reset();
             }
@@ -352,7 +353,7 @@ struct Download {
                     save(h.hash, raw);
                     ++i;
                 }
-                std::cerr << "downloaded through " << path[i - 1].number << "\n";
+                std::fprintf(stderr, "downloaded through %" PRId64 "\n", path[i - 1].number);
             });
         }
         return true;
@@ -1195,7 +1196,7 @@ int sync_chain(int argc, char **argv) {
     for (int i = 2; i < argc; ++i) {
         std::string key = argv[i];
         duplicate |= !options.insert(key).second;
-        if (key == "--mainnet")
+        if (key == "--mainnet" || key == "--progress")
             continue;
         require(i + 1 < argc, "missing sync option value");
         std::string value = argv[++i];
@@ -1238,8 +1239,10 @@ int sync_chain(int argc, char **argv) {
                 binary.empty() == peers.empty(),
             "usage: eth-cpp sync [--mainnet] --genesis FILE --db DB --cache DIR --height N --hash HASH "
             "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N] "
-            "[--connections N] [--commit-interval N] [--max-blocks N]");
+            "[--connections N] [--commit-interval N] [--max-blocks N] [--progress]");
     const bool mainnet = options.contains("--mainnet");
+    const bool progress = options.contains("--progress");
+    require(!progress || mainnet, "--progress requires --mainnet");
     require(!options.contains("--max-blocks") || (mainnet && max_blocks > 0),
             "--max-blocks requires --mainnet and a positive limit");
     if (mainnet) {
@@ -1292,7 +1295,7 @@ int sync_chain(int argc, char **argv) {
             require(digest(take(fields).raw) == id, "cached block hash");
             return true;
         };
-        return import_mainnet_blocks(db, head, read, jobs, interval, jobs > 1);
+        return import_mainnet_blocks(db, head, read, jobs, interval, jobs > 1, progress);
     }
     auto genesis = db.start(config, true);
     require(genesis.hash == orbit_genesis, "orb-devnet-1 genesis allocation mismatch");
