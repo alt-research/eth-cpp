@@ -2,14 +2,33 @@
 #include "trace.hpp"
 #include <evmone/execution_state.hpp>
 #include <evmone/instructions_traits.hpp>
+#include <memory>
 
 namespace eth {
 // evmone reports the state *before* each instruction. Finish the previous
 // operation from the next callback in the same frame. Never retain a VM
 // pointer across callbacks and never expand guest memory to satisfy a trace.
 class ParityVM {
+    // Keep the charged instructions compact until execution succeeds. A
+    // rejected trace never needs a JSON object graph for its entire prefix.
+    struct Tree;
+    struct Operation {
+        size_t pc = 0;
+        const char *name = nullptr; // Static opcode name, absent for frame siblings.
+        std::optional<int64_t> cost;
+        int64_t used = 0, state_cost = 0, state_used = 0;
+        size_t first_push = 0, pushes = 0;
+        Json mem, store;
+        std::unique_ptr<Tree> sub;
+        bool failed = false;
+    };
+    struct Tree {
+        std::string code = "0x";
+        std::vector<Operation> ops;
+    };
     struct Frame {
-        Json tree, pending;
+        Tree tree;
+        std::optional<Operation> pending;
         int64_t gas = 0, returned = 0;
         evmc_state_gas state{};
         int64_t child_state = 0;
@@ -25,7 +44,9 @@ class ParityVM {
     size_t steps = 0;
     std::optional<size_t> tx_frame;
     size_t next_sibling = 0;
-    Json root = {{"code", "0x"}, {"ops", Json::array()}};
+    Tree root;
+    // Own the words, including DUP/SWAP windows, across VM callbacks.
+    std::vector<uint256> pushed;
 
     void charge(size_t bytes) {
         if (bytes > remaining)
@@ -33,12 +54,48 @@ class ParityVM {
         remaining -= bytes;
     }
 
-    void sibling(Json sub) {
+    Json render(Tree &tree) {
+        TraceBudget::check();
+        auto rows = Json::array();
+        auto &ops = rows.get_ref<Json::array_t &>();
+        ops.reserve(tree.ops.size());
+        for (auto &op : tree.ops) {
+            if ((ops.size() & 255) == 255)
+                TraceBudget::check();
+            auto &row = ops.emplace_back(Json::object());
+            row.emplace("pc", op.pc);
+            if (op.name)
+                row.emplace("op", op.name);
+            if (op.cost)
+                row.emplace("cost", *op.cost);
+            if (op.state_cost)
+                row.emplace("stateGasCost", op.state_cost);
+            row.emplace("sub", op.sub ? render(*op.sub) : Json(nullptr));
+            auto &ex = row["ex"];
+            if (op.failed)
+                continue;
+            if (op.cost)
+                ex.emplace("used", op.used);
+            if (op.state_used)
+                ex.emplace("stateUsed", op.state_used);
+            ex.emplace("mem", std::move(op.mem));
+            ex.emplace("store", std::move(op.store));
+            auto values = Json::array();
+            for (size_t i = 0; i < op.pushes; ++i)
+                values.push_back(qty(pushed[op.first_push + i]));
+            ex.emplace("push", std::move(values));
+        }
+        Json result = Json::object();
+        result.emplace("code", std::move(tree.code));
+        result.emplace("ops", std::move(rows));
+        return result;
+    }
+
+    void sibling(Tree sub) {
         charge(192);
-        root.at("ops").push_back(
-            {{"pc", *tx_frame},
-             {"sub", std::move(sub)},
-             {"ex", {{"push", Json::array()}, {"mem", nullptr}, {"store", nullptr}}}});
+        auto &op = root.ops.emplace_back();
+        op.pc = *tx_frame;
+        op.sub = std::make_unique<Tree>(std::move(sub));
     }
 
     static void fault(Frame &frame, evmc_status_code status) {
@@ -51,23 +108,22 @@ class ParityVM {
         if (!immediate && (status == EVMC_UNDEFINED_INSTRUCTION || status == EVMC_INVALID_INSTRUCTION ||
                            status == EVMC_STACK_UNDERFLOW || status == EVMC_STACK_OVERFLOW))
             return;
-        auto &op = frame.pending;
-        op["ex"] = nullptr;
-        op["sub"] = nullptr;
-        op["cost"] = std::max<int64_t>(0, frame.fixed_cost);
+        auto &op = *frame.pending;
+        op.failed = true;
+        op.sub.reset();
+        op.cost = std::max<int64_t>(0, frame.fixed_cost);
         // The allocation can fail after set_storage and before the debit.
         if (frame.added)
-            op["stateGasCost"] = STORAGE_SET_STATE_GAS;
-        frame.tree.at("ops").push_back(std::move(op));
+            op.state_cost = STORAGE_SET_STATE_GAS;
+        frame.tree.ops.push_back(std::move(op));
     }
 
     void complete(Frame &frame, int64_t gas, evmc_state_gas state, const uint256 *stack = nullptr,
                   int height = 0, View memory = {}) {
-        if (frame.pending.is_null())
+        if (!frame.pending)
             return;
-        auto &op = frame.pending;
-        auto &ex = op.at("ex");
-        ex["used"] = gas;
+        auto &op = *frame.pending;
+        op.used = gas;
         auto cost = frame.gas - gas + frame.returned;
         if (bogota) {
             // EIP-8037 charges the reservoir first, then execution gas.
@@ -76,21 +132,24 @@ class ParityVM {
             cost -= spill;
             auto state_cost = frame.state.left - state.left + spill - frame.child_state;
             if (state_cost)
-                op["stateGasCost"] = state_cost;
-            if (state.left)
-                ex["stateUsed"] = state.left;
+                op.state_cost = state_cost;
+            op.state_used = state.left;
         }
-        op["cost"] = cost;
-        if (height >= frame.pushes)
+        op.cost = cost;
+        if (frame.pushes > 0 && height >= frame.pushes) {
+            op.first_push = pushed.size();
+            op.pushes = size_t(frame.pushes);
             for (int i = frame.pushes; i > 0; --i)
-                ex.at("push").push_back(qty(stack[1 - i]));
+                pushed.push_back(stack[1 - i]);
+        }
         if (frame.length && frame.offset < memory.size() &&
             frame.length <= memory.size() - frame.offset) {
             charge(2 * frame.length);
-            ex["mem"] = {{"off", frame.offset},
-                         {"data", hex_data(memory.substr(frame.offset, frame.length))}};
+            op.mem = {{"off", frame.offset},
+                      {"data", hex_data(memory.substr(frame.offset, frame.length))}};
         }
-        frame.tree.at("ops").push_back(std::move(op));
+        frame.tree.ops.push_back(std::move(op));
+        frame.pending.reset();
         frame.returned = 0;
         frame.child_state = 0;
         frame.added = false;
@@ -104,22 +163,21 @@ class ParityVM {
     void enter_frame(size_t index, bool precompile) {
         tx_frame = index;
         if (precompile)
-            sibling({{"code", "0x"}, {"ops", Json::array()}});
+            sibling({});
     }
     void settle_frame(size_t index, int64_t grant, int64_t used) {
         // Only final receipts include cross-frame refills and atomic rollback.
-        auto &ops = root.at("ops");
-        if (next_sibling < ops.size() && ops.at(next_sibling).at("pc") == index) {
-            auto &op = ops.at(next_sibling++);
-            op["cost"] = grant;
-            op.at("ex")["used"] = grant - used;
+        if (next_sibling < root.ops.size() && root.ops[next_sibling].pc == index) {
+            auto &op = root.ops[next_sibling++];
+            op.cost = grant;
+            op.used = grant - used;
         }
     }
     void begin(View code) {
         if (frames.size() >= 128)
             throw RpcError(-32000, "vmTrace exceeds depth budget");
         charge(32 + 2 * code.size());
-        frames.emplace_back().tree = {{"code", hex_data(code)}, {"ops", Json::array()}};
+        frames.emplace_back().tree.code = hex_data(code);
     }
     void storage_access(evmc_access_status status) {
         frames.back().fixed_cost =
@@ -131,7 +189,7 @@ class ParityVM {
         // owner. This opcode still has a negative cost, but the current
         // frame's reservoir does not reflect it.
         if (tx_frame && status == EVMC_STORAGE_ADDED_DELETED)
-            frame.pending["stateGasCost"] = -int64_t(STORAGE_SET_STATE_GAS);
+            frame.pending.value().state_cost = -int64_t(STORAGE_SET_STATE_GAS);
         frame.added = status == EVMC_STORAGE_ADDED;
         if (frame.added || status == EVMC_STORAGE_MODIFIED || status == EVMC_STORAGE_DELETED)
             frame.fixed_cost += instr::STORAGE_WRITE;
@@ -141,11 +199,12 @@ class ParityVM {
         const bool create = msg.kind == EVMC_CREATE || msg.kind == EVMC_CREATE2;
         // Only an actual host call gets a subtrace. Empty code, a precompile
         // or a creation collision can return without an interpreter callback.
-        if (frame.pending.at("sub").is_null()) {
+        auto &sub = frame.pending.value().sub;
+        if (!sub) {
             charge(32 + (create ? 2 * msg.input_size : 0));
-            frame.pending["sub"] = {
-                {"code", create ? hex_data({msg.input_data, msg.input_size}) : "0x"},
-                {"ops", Json::array()}};
+            sub = std::make_unique<Tree>();
+            if (create)
+                sub->code = hex_data({msg.input_data, msg.input_size});
         }
         frame.returned = result.gas_left - (create ? msg.gas : 0);
         if (bogota) {
@@ -162,20 +221,20 @@ class ParityVM {
             // The rollback is not a negative charge on the REVERT opcode.
             complete(frame, r.gas_left - frame.state.spilled, frame.state);
         } else if (r.status_code != EVMC_SUCCESS && r.status_code != EVMC_REVERT &&
-                   !frame.pending.is_null()) {
+                   frame.pending) {
             fault(frame, r.status_code);
         } else
             complete(frame, r.gas_left, r.state_gas);
         auto result = std::move(frame.tree);
         frames.pop_back();
         if (!frames.empty())
-            frames.back().pending["sub"] = std::move(result);
+            frames.back().pending.value().sub = std::make_unique<Tree>(std::move(result));
         else if (!tx_frame)
             root = std::move(result);
-        else if (result.at("code") != "0x")
+        else if (result.code != "0x")
             sibling(std::move(result));
     }
-    Json take() { return std::move(root); }
+    Json take() { return render(root); }
 
     void instruction(uint32_t pc, const uint256 *stack, int height, int64_t gas,
                      const ExecutionState &st) {
@@ -208,10 +267,9 @@ class ParityVM {
             frame.pushes = opcode == 0xb2 ? 0 : 1;
         }
         charge((bogota ? 176 : 128) + frame.pushes * 72);
-        frame.pending = {{"pc", pc},
-                         {"op", name},
-                         {"sub", nullptr},
-                         {"ex", {{"push", Json::array()}, {"mem", nullptr}, {"store", nullptr}}}};
+        auto &op = frame.pending.emplace();
+        op.pc = pc;
+        op.name = name;
         auto window = [&](uint256 offset, uint256 length) {
             if (offset <= UINT32_MAX && length <= UINT32_MAX) {
                 frame.offset = size_t(offset);
@@ -250,7 +308,7 @@ class ParityVM {
         }
         case OP_SSTORE:
             charge(160);
-            frame.pending.at("ex")["store"] = {{"key", qty(stack[0])}, {"val", qty(stack[-1])}};
+            op.store = {{"key", qty(stack[0])}, {"val", qty(stack[-1])}};
             break;
         }
     }

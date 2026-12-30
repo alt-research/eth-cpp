@@ -1998,8 +1998,24 @@ def test_frame_vm(binary):
             loop = dict(action, executionGas=hex(220000), target=spin)
             tx = {"type": "0x6", "from": sender, "frames": [verify, loop, loop]}
             err = rpc("trace_call", tx, ["vmTrace"], error=-32000)
-            assert "step budget" in err["message"]
+            assert "step budget" in err["message"], err
             assert trace(action) == [first, second]
+
+            # Grow the saved stack across sibling frames and cross a render
+            # deadline poll in each. SWAP reports its window bottom first.
+            code = "0x" + "60116022905050" * 65 + "00"
+            tx = {"type": "0x6", "from": sender, "frames": [verify, action, action]}
+            result = rpc("trace_call", tx, ["vmTrace"], "latest", {target: {"code": code}})
+            _, left, right = result["vmTrace"]["ops"]
+            assert left["sub"] == right["sub"] and left["sub"]["code"] == code
+            steps = left["sub"]["ops"]
+            assert len(steps) == 326 and steps[-1]["op"] == "STOP" and steps[-1]["cost"] == 0
+            for i in range(65):
+                group = steps[5 * i:5 * i + 5]
+                assert [step["pc"] for step in group] == [7 * i + pc for pc in (0, 2, 4, 5, 6)]
+                assert [step["ex"]["push"] for step in group] == [
+                    ["0x11"], ["0x22"], ["0x22", "0x11"], [], []]
+
             check_frame_failures(rpc, sender, verify, action, invalid, revert_data, identity,
                                  nested, proxy)
             check_signed_rollback(rpc)
