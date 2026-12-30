@@ -12,9 +12,8 @@ from peers import (await_value, data, encode, group, integer, peer_genesis, rece
                    send, sibling_chains, take)
 
 
-def bytecodes(parent, query, root):
+def bytecodes(parent, query, alloc):
     # Use two deployed contracts whose RLP length prefixes exceed one byte.
-    alloc = json.loads((root / "genesis.json").read_text())["alloc"]
     contracts = {data(v["code"]) for v in alloc.values() if "code" in v}
     a, b = sorted((c for c in contracts if len(c) >= 56), key=len)[:2]
     ka, kb, empty = (data(query("web3_sha3", "0x" + v.hex())) for v in (a, b, b""))
@@ -36,6 +35,27 @@ def bytecodes(parent, query, root):
     check([ka] * 4, len(a), [a, a])
     check([ka, kb] * 513, 1 << 20, [a, b] * 512)
     print("Sparse, repeated and byte-limited Snap code replies passed")
+
+
+def trie_nodes(parent, query, alloc, state, root_node):
+    def check(reqid, paths, nodes, budget=1 << 20):
+        send(parent, 0x26, group(integer(reqid), encode(state), group(*paths), integer(budget)))
+        assert receive(parent, 0x27) == group(integer(reqid), group(*(encode(n) for n in nodes)))
+
+    known = group(b"\x00")
+    check(14, [known], [root_node], 256)
+    # A missing storage owner invalidates the whole reply in either order.
+    missing = group(encode(bytes(32)), b"\x00")
+    check(19, [known, missing], [])
+    check(20, [missing, known], [])
+    # A known account with no slots retains its position in a mixed reply.
+    address = next(a for a, entry in alloc.items() if set(entry) == {"balance"})
+    address = "0x" + address.removeprefix("0x")
+    proof = query("eth_getProof", address, [], "latest")
+    assert proof["storageHash"] == query("web3_sha3", "0x80")
+    empty = group(encode(data(query("web3_sha3", address))), b"\x00")
+    check(21, [empty, known], [b"", root_node])
+    check(22, [known], [root_node], 256)
 
 
 def branch_sync(client, helper):
@@ -71,6 +91,7 @@ def branch_sync(client, helper):
 
 
 def main(client, helper, root):
+    alloc = json.loads((root / "genesis.json").read_text())["alloc"]
     with subprocess.Popen([client, "rpc-fixtures", root / "genesis.json", root / "chain.rlp", helper],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True) as node:
@@ -113,7 +134,7 @@ def main(client, helper, root):
                         send(parent, 3, group(integer(12), group(integer(60), integer(1), integer(0), integer(0))))
                         assert receive(parent, 4) == group(integer(12), group(raw))
                         if snap:
-                            bytecodes(parent, query, root)
+                            bytecodes(parent, query, alloc)
                             state = data(query("eth_getBlockByNumber", "latest", False)["stateRoot"])
                             zero, limit = encode(bytes(32)), encode(b"\xff" * 32)
                             # Zero soft limit still returns the first account and
@@ -129,9 +150,7 @@ def main(client, helper, root):
                             assert proof and not rest
                             _, root_node, _ = take(proof)
                             if snap == 1:
-                                paths = group(group(b"\x00"))
-                                send(parent, 0x26, group(integer(14), encode(state), paths, integer(256)))
-                                assert receive(parent, 0x27) == group(integer(14), group(encode(root_node)))
+                                trie_nodes(parent, query, alloc, state, root_node)
                             else:
                                 # BAL replies use the same positional RLP as ETH/71.
                                 send(parent, 18, group(integer(15), group(zero)))

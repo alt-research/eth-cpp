@@ -179,8 +179,10 @@ bytes nodes(Store &s, const Hash &root, View groups, uint64_t budget) {
             if (first.payload.size() != 32)
                 continue;
             auto storage = storage_root(s, root, fixed<Hash>(first.payload));
+            // Snap/1 requires an empty reply for an unavailable account
+            // path. An existing account with an empty trie still has a root.
             if (!storage)
-                continue;
+                return {};
             tree = *storage;
         } else
             group = first.raw;
