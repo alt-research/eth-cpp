@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare two eth-c++ builds and pinned Geth on state or transaction reads."""
+"""Compare two eth-c++ builds and pinned Geth on state, transaction or block reads."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -98,17 +98,24 @@ def measure(apis, plans, sweep):
                 request_count=len(expected), digest=result_digest(expected), round_mean_us=samples)
 
 
-def transaction_workloads(state, txs):
-    methods = ("eth_getTransactionByHash", "eth_getTransactionReceipt")
+def transaction_workloads(state, txs, *, blocks=False):
     rows = sorted((tx for group in txs.values() if isinstance(group, list) for tx in group),
                   key=lambda tx: int(tx["block"], 16))
-    check("fixture transaction hashes", len({tx["txhash"] for tx in rows}), 407)
-    hashes = [tx["txhash"] for tx in rows[:ROUNDS * DISTINCT]]
-    check("distinct transaction requests", len(set(hashes)), ROUNDS * DISTINCT)
-    sweep = {method: [request(method, tx) for tx in hashes] for method in methods}
-    # Use the same 32 evenly spaced hashes as the general RPC benchmark.
+    field = "block" if blocks else "txhash"
+    check(f"fixture {field} count", len({tx[field] for tx in rows}), 407)
+    keys = [tx[field] for tx in rows[:ROUNDS * DISTINCT]]
+    check(f"distinct {field} requests", len(set(keys)), ROUNDS * DISTINCT)
+    if blocks:
+        sweep = {
+            "eth_getBlockByNumber.full": [request("eth_getBlockByNumber", k, True) for k in keys],
+            "eth_getBlockReceipts": [request("eth_getBlockReceipts", k) for k in keys],
+        }
+    else:
+        sweep = {method: [request(method, k) for k in keys]
+                 for method in ("eth_getTransactionByHash", "eth_getTransactionReceipt")}
+    # Use the same 32 evenly spaced requests as the general RPC benchmark.
     plans = queries(state, txs)
-    return {method: plans[method] for method in methods}, sweep
+    return {method: plans[method] for method in sweep}, sweep
 
 
 def measure_transactions(apis, plans, sweep):
@@ -154,7 +161,7 @@ def measure_transactions(apis, plans, sweep):
                 digest=result_digest(expected), round_mean_us=samples)
 
 
-def run(root, programs, order, source, pin, transactions=False):
+def run(root, programs, order, source, pin, transactions=False, blocks=False):
     def load(file):
         return read_blob(source, pin, f"{SOURCE}/{file}", text=False)
 
@@ -163,8 +170,12 @@ def run(root, programs, order, source, pin, transactions=False):
                                                    "headstate", "txinfo")]
     check("fixture height", len(payloads), 601)
     check("state root", head["stateRoot"], "0x" + state["root"])
-    plans, sweep = (transaction_workloads if transactions else workloads)(state, txs)
-    benchmark = measure_transactions if transactions else measure
+    if transactions or blocks:
+        plans, sweep = transaction_workloads(state, txs, blocks=blocks)
+        benchmark = measure_transactions
+    else:
+        plans, sweep = workloads(state, txs)
+        benchmark = measure
     genesis = root / "genesis.json"
     genesis.write_bytes(load("genesis.json"))
     clients, apis = {}, {}
@@ -222,8 +233,11 @@ def main():
     parser.add_argument("fix", type=Path, help="candidate C++ executable")
     parser.add_argument("geth", type=Path, help="Geth built from the pinned checkout")
     parser.add_argument("--source", type=Path, default=Path(".cache/refs/go-ethereum"))
-    parser.add_argument("--transactions", action="store_true",
-                        help="compare first and repeated transaction and receipt lookups by hash")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--transactions", action="store_true",
+                      help="compare first and repeated transaction and receipt lookups by hash")
+    mode.add_argument("--blocks", action="store_true",
+                      help="compare full blocks and block receipts by number at the same heights")
     args = parser.parse_args()
     programs = {n: getattr(args, n).resolve() for n in NAMES}
     pin = reference_pins()["ethereum/go-ethereum"]
@@ -233,7 +247,7 @@ def main():
     rows = []
     for order in itertools.permutations(NAMES):
         with tempfile.TemporaryDirectory() as tmp:
-            rows.append(run(Path(tmp), programs, order, args.source, pin, args.transactions))
+            rows.append(run(Path(tmp), programs, order, args.source, pin, args.transactions, args.blocks))
     print(json.dumps(summarize(rows, pin), indent=2))
 
 
