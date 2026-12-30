@@ -1,0 +1,105 @@
+{
+  "dateUTC": "2026-12-30",
+  "client": "81065d50e25e05b8ea8de2eae7fc5e5d7944056e",
+  "clientSHA256": "5934792a2113b993a8aeb264efbd049839aac163955d834b9ee394d9a4910905",
+  "driverSHA256": "69a8979f6c26b4336eff29900e5a31acbf66b6945189ff7817db36f945ce6150",
+  "helperSHA256": "4e5aebc8fb80b8c8baacb31c29ba3e147e61e2908b5a55303450051924460315",
+  "referenceSHA256": "ff4fbddb6ed02680f8e5d5cdb95da18d13af33ac5e271d093a7af6ea7695d47f",
+  "baseSHA256": "02ecb3199cce2f3f18a8ab7e23fccf9b1bd404f50e4bc64b5513a1643ced258c",
+  "jobs": 8,
+  "cacheMiB": 1024,
+  "commitInterval": 128,
+  "audit": {
+    "blocks": 2048,
+    "first": 2506752,
+    "hash": "0xf79109b2fc3c0336f1431ca9c69fa8d8b697f0179880acd71f3af6bf01072f5c",
+    "number": 2508799,
+    "ommers": 149,
+    "parentHash": "0x9489eab2e4119bea766afe9bf18e2874deb9562952e981ab1aa454e119d5db7e",
+    "seals": 2197,
+    "sha256OfBlocks": "0xb8a1cb20959a51d32a0434806591929e468e04e804809122e6ee464c32dba8c2",
+    "stateRoot": "0xfb00542b25458458b6437a0a2bcf5bfc5b2d3c340f3b01de559f91d441cfc075",
+    "totalDifficulty": "0x469ddc133cfb74bd0",
+    "transactions": 13715
+  },
+  "warmupPair": 0,
+  "runs": [
+    {
+      "pair": 0,
+      "window": 256,
+      "seconds": 29.819698,
+      "commits": 16,
+      "through": 2508799
+    },
+    {
+      "pair": 0,
+      "window": 1024,
+      "seconds": 13.075095,
+      "commits": 16,
+      "through": 2508799
+    },
+    {
+      "pair": 1,
+      "window": 1024,
+      "seconds": 13.041274,
+      "commits": 16,
+      "through": 2508799
+    },
+    {
+      "pair": 1,
+      "window": 256,
+      "seconds": 29.708046,
+      "commits": 16,
+      "through": 2508799
+    },
+    {
+      "pair": 2,
+      "window": 256,
+      "seconds": 29.716113,
+      "commits": 16,
+      "through": 2508799
+    },
+    {
+      "pair": 2,
+      "window": 1024,
+      "seconds": 12.993077,
+      "commits": 16,
+      "through": 2508799
+    },
+    {
+      "pair": 3,
+      "window": 1024,
+      "seconds": 12.966559,
+      "commits": 16,
+      "through": 2508799
+    },
+    {
+      "pair": 3,
+      "window": 256,
+      "seconds": 29.619119,
+      "commits": 16,
+      "through": 2508799
+    },
+    {
+      "pair": 4,
+      "window": 256,
+      "seconds": 29.579532,
+      "commits": 16,
+      "through": 2508799
+    },
+    {
+      "pair": 4,
+      "window": 1024,
+      "seconds": 12.961029,
+      "commits": 16,
+      "through": 2508799
+    }
+  ],
+  "ratios": [
+    2.2780018271221047,
+    2.287072800384389,
+    2.284269789695169,
+    2.2821900946290605
+  ],
+  "medianRatio": 2.283229942162115
+}

@@ -96,6 +96,17 @@ audit bounds after an interruption to check the retained prefix before
 adding blocks. Omitting `--audit-from` resumes at the durable head and
 skips range comparisons.
 
+On Linux, reopening every **1,024 blocks** instead of every 256 improved
+median throughput by **2.28×** across [four alternating pairs](history-windows-2508799.json).
+The same client replayed blocks 2,506,752–2,508,799 on fresh overlays,
+using eight jobs and 16 durable commits of 128 blocks each. Each timed
+run included archive conversion, execution, window audits and tip
+rechecks. The larger windows took 12.96–13.04 seconds per run compared
+with 29.58–29.72 seconds. Both variants reproduced the same full range
+audit. Creating the overlay, the separate closing audit and an initial
+warm-up pair were outside the comparison. This test used a local Era1
+archive and did not measure peer downloads or a full state walk.
+
 The driver keeps one era in memory, capped at
 128 MiB of RLP plus offsets. It only uses the output after the converter
 has completed all checks and exited successfully. Larger conversions use
