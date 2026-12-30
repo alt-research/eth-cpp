@@ -90,6 +90,16 @@ class Transport {
         std::lock_guard lock(spawn_lock);
         int sockets[2];
         require(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0, "socketpair");
+        // Some systems default to 8 KiB per local socket, forcing over a
+        // thousand poll/write turns for a single 10 MiB ETH reply. Give each
+        // sender room for larger bursts. The OS may cap or reject this hint.
+        constexpr int target = 256 << 10;
+        for (int endpoint : sockets) {
+            int current = 0;
+            socklen_t len = sizeof(current);
+            if (getsockopt(endpoint, SOL_SOCKET, SO_SNDBUF, &current, &len) == 0 && current < target)
+                setsockopt(endpoint, SOL_SOCKET, SO_SNDBUF, &target, sizeof(target));
+        }
         // A large write can block after POLLOUT if the remote stops reading.
         // Only the C++ end is nonblocking so transfers honor the deadline.
         if (fcntl(sockets[0], F_SETFL, O_NONBLOCK) == -1 ||

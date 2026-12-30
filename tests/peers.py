@@ -695,6 +695,14 @@ def check(root, client, version):
         for order, expected in [([unknown, key], []), ([key, unknown, key], [group(body)])]:
             send(second, 5, group(integer(16), group(*order)))
             assert receive(second, 6) == group(integer(16), group(*expected))
+        # Pipeline a reply larger than a small local socket buffer and an
+        # empty reply. The transport must preserve both boundaries and IDs.
+        many = group(integer(17), group(group(body) * 128))
+        assert len(many) > 8192
+        send(second, 5, group(integer(17), group(key * 129)))
+        send(second, 5, group(integer(18), group(unknown)))
+        assert receive(second, 6) == many
+        assert receive(second, 6) == group(integer(18), group())
         rows = []
         for receipt in b("debug_getRawReceipts", head):
             _, fields, _ = take(data(receipt))
