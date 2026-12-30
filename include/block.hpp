@@ -48,6 +48,13 @@ struct Header : BlockInfo {
 struct PayloadFormatError : Invalid {
     using Invalid::Invalid;
 };
+// A peer cannot reconstruct these payloads as fetchable RLP blocks.
+struct PayloadHashMismatch : Invalid {
+    PayloadHashMismatch() : Invalid("payload hash mismatch") {}
+};
+struct PayloadTooLarge : Invalid {
+    PayloadTooLarge() : Invalid("block too large") {}
+};
 uint64_t payload_quantity(const Json &, bool fee = false);
 struct Block {
     Header h;
@@ -126,5 +133,6 @@ struct ReplayInput {
 };
 ReplayInput read_witness(const std::string &, const Chain &, unsigned jobs);
 int orbit_replay(const std::string &genesis, const std::vector<std::string> &blocks, unsigned jobs);
-int fixtures(const std::string &, unsigned jobs, bool engine_rpc);
+enum class FixtureMode { Direct, EngineRpc, EngineSync };
+int fixtures(const std::string &, unsigned jobs, FixtureMode);
 } // namespace eth

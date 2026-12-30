@@ -39,6 +39,8 @@ def main(argv=None):
                        help="run only this suite, repeat for more (see --list-suites)")
     group.add_argument("--engine-rpc", action="store_true",
                        help="run Engine and Engine X through JSON-RPC, including exact error codes")
+    group.add_argument("--engine-sync", action="store_true",
+                       help="check Engine X via RPC and recover announced tips from peer blocks")
     group.add_argument("--list-suites", action="store_true",
                        help="list suite names and expected case counts without running the client")
     args = parser.parse_intermixed_args(argv)
@@ -52,6 +54,8 @@ def main(argv=None):
 
     if args.engine_rpc:
         args.suite = ("blockchain_tests_engine", "blockchain_tests_engine_x")
+    if args.engine_sync:
+        args.suite = ("blockchain_tests_engine_x",)
     selected = {name: cases[name] for name in args.suite} if args.suite else cases
     partial = len(selected) < len(cases)
     if partial:
@@ -63,10 +67,18 @@ def main(argv=None):
         command = [str(args.client.resolve()), "fixtures", "--jobs", str(args.jobs)]
         if args.engine_rpc:
             command.append("--engine-rpc")
+        if args.engine_sync:
+            command.append("--engine-sync")
         run = subprocess.run([*command, str(args.fixtures / suite)], stdout=subprocess.PIPE, text=True)
         print(run.stdout.strip(), flush=True)
-        if run.returncode != 0 or not re.fullmatch(
-                rf"{count} passed, 0 failed, 0 skipped in [1-9]\d* files", run.stdout.strip()):
+        expected = rf"{count} passed, 0 failed, 0 skipped in [1-9]\d* files"
+        if args.engine_sync:
+            targets = (114691, 11505, 91, 6434) if args.hegota else (72550, 7584, 60, 3532)
+            valid, invalid, unavailable, rpc_only = targets
+            expected = (f"Sync targets: {valid} valid, {invalid} invalid, "
+                        f"{unavailable} unavailable, {rpc_only} RPC-only graphs\n"
+                        + expected)
+        if run.returncode != 0 or not re.fullmatch(expected, run.stdout.strip()):
             failed.append(suite)
     if failed:
         sys.exit("Coverage or execution failure in " + ", ".join(failed))

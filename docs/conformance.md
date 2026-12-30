@@ -20,9 +20,53 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 
 Both Linux builds at [37ac3d7](https://github.com/jiayaoqijia/eth-cpp/commit/37ac3d7fc2b3442201acb38beaae7b58630a8851) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 23 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
 
-[The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are outside this replay path, as described in the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
+[The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are checked in a [separate pass](#recovering-engine-x-sync-targets). See the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
 
 Reorg tests use RPC dispatch and check permitted results. The dedicated sync fixtures provide ancestry locally. Peer retrieval was tested separately. The first build uses embedded Ethrex LEVM for Bogota. The second uses the [opt-in C++ frame and verifier implementation](frames.md) with ETHCPP_NATIVE_BOGOTA=1. Both ran the same seven suites from each release.
+
+### Recovering Engine X sync targets
+
+Use a separate pass for the optional announcements. Each graph first
+passes the same Engine RPC checks described below. This pass overlaps
+the ordinary fixture counts.
+
+```sh
+python3 tools/eest.py build/eth-cpp "$V21_FIXTURES" --engine-sync
+python3 tools/eest.py build/eth-cpp "$HEGOTA_FIXTURES" --engine-sync --hegota
+```
+
+The [fixture driver](../src/fixtures.cpp) starts from the allocation
+group's verified genesis for each target. It selects ancestors by
+parent hash using the [WireX path rules](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/cli/pytest_commands/plugins/consume/simulators/wirex/sync_targets.py).
+A valid sibling can follow an invalid payload in the same graph.
+Only the tip reaches the Engine initially. Both `newPayload` and
+`forkchoiceUpdated` must report `SYNCING` with a null latest valid hash.
+A finite in-process peer then supplies the missing ancestors as RLP.
+The checks cover branch execution, the canonical head, both final
+verdicts and the exact `latestValidHash`.
+
+| Per build | v21.0.3 | Hegotá devnet 1 |
+| --- | ---: | ---: |
+| Graphs checked via Engine RPC | 83,694 | 132,679 |
+| Graphs without announcements | 3,532 | 6,434 |
+| Targets accepted | 72,550 | 114,691 |
+| Targets rejected | 7,584 | 11,505 |
+| Targets still waiting for a peer block | 60 | 91 |
+
+The last three rows count announcements. Some graphs have more than
+one. Of the 206,481 announcements, **206,330 reached a final verdict**.
+On the remaining 151, the strict RPC pass had already rejected an
+ancestor. In 144 cases the payload cannot reproduce its committed
+block hash. Seven exceed the protocol's RLP size limit. The driver
+requires the corresponding declared exception, an unchanged canonical
+head and another pair of `SYNCING` responses. These cases supply no
+evidence of a final sync verdict. The runner checks each count.
+
+The [separate ETH loopback check](wirex.md) exercises real RLPx
+connections on 160 selected paths per build. It includes every
+multi-target graph in both releases. The two Engine verdicts and
+latest valid hashes matched on all 160 paths. The upstream body
+coverage requirement failed on six paths across the two releases.
 
 ### Checking Engine responses
 

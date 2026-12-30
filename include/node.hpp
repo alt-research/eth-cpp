@@ -179,6 +179,8 @@ class Node {
     int64_t sync_start = 0, sync_current = 0;
     std::optional<int64_t> sync_height;
     void import_peer_block(Block &);
+    Hash sync_anchor(const Hash &) const;
+    void reject_branch(std::span<const Header>);
     void finish_sync(const Hash &);
     struct RefusedChoice {
         Hash head, safe, finalized, previous;
@@ -326,6 +328,10 @@ class Node {
     void enable_testing() { fixture_mode = true; }
     explicit Node(const Json &fixture);
     static void check_engine_fixture(const Chain &, const Header &, const Store &, const Json &);
+    struct SyncReport {
+        size_t valid = 0, invalid = 0, unavailable = 0;
+    };
+    static SyncReport check_sync_targets(const Chain &, const Header &, const Store &, const Json &);
     Node(const Json &spec, View chain_rlp, unsigned jobs);
     Node(const Json &spec, const std::string &archive_db, unsigned workers);
     Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);

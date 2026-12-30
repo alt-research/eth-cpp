@@ -275,8 +275,11 @@ void check_diff(Store &db, Hash root, const Json &diff) {
             }
     }
 }
+struct SyncCounts {
+    std::atomic<size_t> valid = 0, invalid = 0, unavailable = 0, rpc_only = 0;
+};
 void check_case(const Json &test, const Chain &c, bool engine, const Allocation *group,
-                bool engine_rpc) {
+                FixtureMode mode, SyncCounts &counts) {
     Store db;
     auto genesis = Header::from_json(group ? group->header : test.at("genesisBlockHeader"), c);
     if (group) {
@@ -290,8 +293,25 @@ void check_case(const Json &test, const Chain &c, bool engine, const Allocation 
         auto body = single_list(buf);
         require(take(body).raw == genesis.encode(), "genesis RLP");
     }
-    if (engine_rpc) {
+    if (mode != FixtureMode::Direct) {
         Node::check_engine_fixture(c, genesis, group ? group->store : db, test);
+        if (mode != FixtureMode::EngineSync)
+            return;
+        auto targets = test.find("syncPayloads");
+        if (targets == test.end() || targets->is_null()) {
+            ++counts.rpc_only;
+            return;
+        }
+        require(targets->is_array(), "expected sync target array");
+        if (targets->empty()) {
+            ++counts.rpc_only;
+            return;
+        }
+        require(group != nullptr, "missing Engine X allocation");
+        const auto report = Node::check_sync_targets(c, genesis, group->store, test);
+        counts.valid += report.valid;
+        counts.invalid += report.invalid;
+        counts.unavailable += report.unavailable;
         return;
     }
     auto last = genesis.hash;
@@ -440,7 +460,112 @@ void Node::check_engine_fixture(const Chain &rules, const Header &genesis, const
     }
 }
 
-int fixtures(const std::string &dir, unsigned jobs, bool engine_rpc) {
+// A sync target is a framework-generated child of an authored leaf. Select
+// ancestors by hash, independently for each target, including invalid siblings.
+// The Engine receives the target only. Its parents arrive as RLP blocks without
+// the Engine's blob-hash list, request list or supplied access list bytes.
+Node::SyncReport Node::check_sync_targets(const Chain &rules, const Header &genesis, const Store &pre,
+                                          const Json &test) {
+    auto link = [](const Json &entry, const char *name) {
+        return field<Hash>(entry.at("params").at(0).at(name));
+    };
+    std::unordered_map<Hash, const Json *> graph;
+    for (const auto &entry : test.at("engineNewPayloads"))
+        require(graph.emplace(link(entry, "blockHash"), &entry).second, "duplicate peer block");
+    SyncReport report;
+    for (const auto &tip : test.at("syncPayloads")) {
+        const auto head = link(tip, "blockHash");
+        auto id = link(tip, "parentHash");
+        require(id != genesis.hash && !graph.contains(head), "invalid sync target");
+        size_t depth = 0;
+        std::optional<Hash> bad_parent;
+        for (; id != genesis.hash; ++depth) {
+            require(depth < graph.size(), "cyclic peer path");
+            const auto it = graph.find(id);
+            require(it != graph.end(), "missing peer ancestor");
+            const auto &entry = *it->second;
+            id = link(entry, "parentHash");
+            // The walk is backwards. The earliest failure determines latestValidHash.
+            if (entry.contains("validationError") || entry.contains("expectException"))
+                bad_parent = id;
+        }
+        Node node(rules, genesis, pre);
+        const auto payload = "engine_newPayloadV" + str(tip.at("newPayloadVersion"));
+        const auto choice = "engine_forkchoiceUpdatedV" + str(tip.at("forkchoiceUpdatedVersion"));
+        const auto zero = hex_data(Hash{});
+        const Json labels = {
+            {"headBlockHash", hex_data(head)}, {"safeBlockHash", zero}, {"finalizedBlockHash", zero}};
+        auto submit = [&]() { return node.request(payload, tip.at("params")); };
+        auto select = [&]() {
+            return node.request(choice, Json::array({labels, nullptr})).at("payloadStatus");
+        };
+        auto syncing = [](const Json &status) {
+            require(status.at("status") == "SYNCING" && status.at("latestValidHash").is_null(),
+                    "sync target must wait for parent");
+        };
+        syncing(submit());
+        syncing(select());
+
+        struct Unavailable {};
+        size_t served = 0;
+        auto source = [&](const Hash &hash, const Chain &chain) {
+            auto it = graph.find(hash);
+            require(it != graph.end(), "unexpected peer request");
+            const auto &entry = *it->second;
+            // Only classify failures the fixture explicitly allows. A decode
+            // or execution failure on the peer path must still surface.
+            auto allows = [&](std::string_view error) {
+                auto expected = entry.value("validationError", std::string{});
+                return ("|" + expected + "|").find("|BlockException." + std::string(error) + "|") !=
+                       std::string::npos;
+            };
+            Block block;
+            try {
+                block = Block::payload(entry.at("params"), chain,
+                                       unsigned(u64(entry.at("newPayloadVersion"))));
+            } catch (const PayloadHashMismatch &) {
+                if (!allows("INVALID_BLOCK_HASH"))
+                    throw;
+                throw Unavailable{};
+            } catch (const PayloadTooLarge &) {
+                if (!allows("RLP_BLOCK_LIMIT_EXCEEDED"))
+                    throw;
+                throw Unavailable{};
+            }
+            ++served;
+            return Block::decode(block.encode(), chain);
+        };
+        try {
+            node.sync_from(source);
+        } catch (const Unavailable &) {
+            require(node.db.tag("latest") == genesis.hash && node.sync_target() == head,
+                    "unavailable ancestor changed forkchoice");
+            syncing(submit());
+            syncing(select());
+            ++report.unavailable;
+            continue;
+        }
+        require(served == depth && node.sync_target() == Hash{}, "incomplete peer recovery");
+        require(node.db.tag("latest") == (bad_parent ? genesis.hash : head), "wrong head after sync");
+        if (bad_parent)
+            ++report.invalid;
+        else
+            ++report.valid;
+        const auto expected = bad_parent ? "INVALID" : "VALID";
+        auto latest = bad_parent.value_or(head);
+        if (bad_parent && node.db.header(latest).difficulty != 0)
+            latest = {};
+        auto verdict = [&](const Json &final) {
+            require(final.at("status") == expected && final.at("latestValidHash") == hex_data(latest),
+                    "unexpected sync verdict or latestValidHash");
+        };
+        verdict(submit());
+        verdict(select());
+    }
+    return report;
+}
+int fixtures(const std::string &dir, unsigned jobs, FixtureMode mode) {
+    SyncCounts counts;
     namespace fs = std::filesystem;
     std::vector<fs::path> paths;
     if (fs::is_regular_file(dir))
@@ -480,9 +605,13 @@ int fixtures(const std::string &dir, unsigned jobs, bool engine_rpc) {
         try {
             auto file = Json::parse(read_file(paths[i].string()));
             for (auto &[name, test] : file.items()) {
-                if (engine_rpc &&
+                if (mode != FixtureMode::Direct &&
                     (!test.contains("engineNewPayloads") || test.contains("syncPayload"))) {
-                    fail(name, Invalid("--engine-rpc requires Engine or Engine X fixtures"));
+                    fail(name, Invalid("expected Engine or Engine X fixture"));
+                    continue;
+                }
+                if (mode == FixtureMode::EngineSync && !test.contains("preHash")) {
+                    fail(name, Invalid("--engine-sync requires Engine X fixtures"));
                     continue;
                 }
                 if (test.contains("txbytes") && test.contains("result")) {
@@ -581,7 +710,7 @@ int fixtures(const std::string &dir, unsigned jobs, bool engine_rpc) {
                                 "run Engine X with its pre_alloc directory");
                         group = found->second;
                     }
-                    check_case(test, c, engine, group, engine_rpc);
+                    check_case(test, c, engine, group, mode, counts);
                     if (test.contains("syncPayload"))
                         sync_case(test);
                     ++passed;
@@ -593,6 +722,9 @@ int fixtures(const std::string &dir, unsigned jobs, bool engine_rpc) {
             fail(paths[i].string(), e);
         }
     });
+    if (mode == FixtureMode::EngineSync)
+        std::cout << "Sync targets: " << counts.valid << " valid, " << counts.invalid << " invalid, "
+                  << counts.unavailable << " unavailable, " << counts.rpc_only << " RPC-only graphs\n";
     std::cout << passed << " passed, " << failed << " failed, " << skipped << " skipped in "
               << paths.size() << " files\n";
     return failed || !passed;

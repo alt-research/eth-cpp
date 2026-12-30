@@ -1024,6 +1024,21 @@ def check_engine_x(directory):
         rpc("eth_sendRawTransaction", RAW)
         choice = rpc("engine_forkchoiceUpdatedV3", fc(header["hash"]), attrs)
         block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+        assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), dict(attrs, timestamp="0x18"))
+        child = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+        assert rpc("engine_newPayloadV3", child, [], ZERO)["status"] == "VALID"
+
+        from ancestor import change
+        from blobs import data
+        # A sibling with a genuine header hash but a wrong state root.
+        # Its child is a sync announcement only, never a valid continuation.
+        def alter(payload, index, key, value):
+            raw = data(rpc("debug_getRawHeader", payload["blockHash"]))
+            return change(rpc, (payload, raw), index, key, value)[0]
+
+        bad = alter(block, 3, "stateRoot", ZERO)
+        bad_child = alter(child, 0, "parentHash", bad["blockHash"])
     root = directory / "fixtures"
     (root / "pre_alloc").mkdir(parents=True)
     group = "0x0000000000000001"
@@ -1070,9 +1085,33 @@ def check_engine_x(directory):
     check_rpc(dict(sample, postStateHash=ZERO), 1, "post-state root")
     check_rpc(dict(sample, lastblockhash=ZERO), 1, "last accepted payload hash")
 
+    def announcement(payload):
+        return dict(newPayloadVersion="3", forkchoiceUpdatedVersion="3", params=[payload, [], ZERO])
+
+    def sync(targets, code, message, ancestor=bad, error="INVALID_STATE_ROOT"):
+        branch = dict(announcement(ancestor), validationError=f"BlockException.{error}")
+        graph = dict(case, engineNewPayloads=[branch, *case["engineNewPayloads"]], syncPayloads=targets)
+        (root / "first.json").write_text(json.dumps({"siblings": graph}))
+        proc = subprocess.run([sys.argv[1], "fixtures", "--engine-sync", "--jobs", "2", root],
+                              capture_output=True, text=True, timeout=10)
+        assert proc.returncode == code and message in proc.stdout + proc.stderr, proc
+
+    for order in ((bad_child, child), (child, bad_child)):
+        sync([announcement(x) for x in order], 0, "1 valid, 1 invalid, 0 unavailable, 1 RPC-only graphs")
+    # The strict Engine pass rejects the mismatched hash. A peer cannot
+    # reconstruct the committed ancestor, so the tip must remain SYNCING.
+    sync([announcement(bad_child)], 0, "0 valid, 0 invalid, 1 unavailable, 1 RPC-only graphs",
+         dict(block, blockHash=bad["blockHash"]), "INVALID_BLOCK_HASH")
+    sync([announcement(bad_child)], 1, "payload hash mismatch",
+         dict(block, blockHash=bad["blockHash"]))
+    sync([announcement(dict(child, parentHash=ZERO))], 1, "missing peer ancestor")
+    sync([announcement(dict(child, blockHash=ZERO))], 1, "sync target must wait for parent")
+    sync([announcement(block)], 1, "invalid sync target")
+    sync({}, 1, "expected sync target array")
+
     def run(code, message):
         (root / "first.json").write_text(json.dumps({"transfer": case}))
-        for args in ([], ["--engine-rpc"]):
+        for args in ([], ["--engine-rpc"], ["--engine-sync"]):
             proc = subprocess.run([sys.argv[1], "fixtures", "--jobs", "2", *args, root],
                                   capture_output=True, text=True, timeout=10)
             assert proc.returncode == code and message in proc.stdout + proc.stderr, proc

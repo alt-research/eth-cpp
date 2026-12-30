@@ -83,6 +83,22 @@ class Runner(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "blockchain_tests_engine_x"):
                     self.invoke(["client", "fixtures", "--engine-rpc", *flags])
 
+    def test_engine_sync_coverage(self):
+        for flags, counts, _ in RELEASES:
+            with self.subTest(flags=flags):
+                self.run_client.reset_mock()
+                summary = ("114691 valid, 11505 invalid, 91 unavailable, 6434" if flags
+                           else "72550 valid, 7584 invalid, 60 unavailable, 3532")
+                ok = result(counts[5])
+                prefix = "Sync targets: " + summary + " RPC-only graphs\n"
+                self.run_client.return_value = CompletedProcess([], 0, prefix + ok.stdout)
+                self.invoke(["client", "fixtures", "--engine-sync", *flags])
+                self.check_commands([SUITES[5]], options=["--engine-sync"])
+                for wrong in ("", prefix.replace("valid", "missing"), prefix.replace("4", "3")):
+                    self.run_client.return_value = CompletedProcess([], 0, wrong + ok.stdout)
+                    with self.assertRaisesRegex(SystemExit, "blockchain_tests_engine_x"):
+                        self.invoke(["client", "fixtures", "--engine-sync", *flags])
+
     def test_partial_run_still_requires_exact_coverage(self):
         for bad in (result(18), result(26), result(28), result(27, skipped=1),
                     result(27, files=0), result(27, code=1)):
@@ -94,6 +110,7 @@ class Runner(unittest.TestCase):
     def test_bad_cli_never_starts_a_run(self):
         for args in ([], ["client"], ["client", "fixtures", "--suite", "unknown"],
                      ["client", "fixtures", "--engine-rpc", "--suite", "state_tests"],
+                     ["client", "fixtures", "--engine-sync", "--engine-rpc"],
                      ["--suite", "state_tests", "--list-suites"]):
             with self.subTest(args=args), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as e:
                 self.invoke(args)

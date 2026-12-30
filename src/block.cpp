@@ -512,9 +512,10 @@ static Block decode_payload(const Json &params, const Chain &c, unsigned version
     const auto header = h.encode();
     h.hash = digest(header);
     if constexpr (!Stateless)
-        require(h.hash == expected_hash, "payload hash mismatch");
-    if (h.rev >= R::OSAKA)
-        require(block_size(b, header.size()) <= 8388608, "block too large");
+        if (h.hash != expected_hash)
+            throw PayloadHashMismatch{};
+    if (h.rev >= R::OSAKA && block_size(b, header.size()) > 8388608)
+        throw PayloadTooLarge{};
     return b;
 }
 Block Block::payload(const Json &params, const Chain &c, unsigned version, bool rpc) {

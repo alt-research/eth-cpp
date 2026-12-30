@@ -554,11 +554,37 @@ void Node::finish_sync(const Hash &target) {
     auto result = choose(Json::array({wanted, nullptr}), wanted_version);
     require(result.at("payloadStatus").at("status") == "VALID", "failed peer forkchoice");
 }
+Hash Node::sync_anchor(const Hash &target) const {
+    // A newPayload received before its parent is already buffered. Its
+    // own block and inclusion list must go through normal payload validation.
+    for (const auto &item : waiting)
+        if (item.header().hash == target)
+            return item.header().parent_hash;
+    return target;
+}
+static bool committed_body(const Block &b) {
+    return ordered_root(b.txs) == b.h.tx_root &&
+           (b.h.rev < Revision::SHANGHAI || withdrawal_root(b.h.withdrawals) == b.h.withdrawal_root);
+}
+// Called under the node lock after all prior blocks were accepted.
+void Node::reject_branch(std::span<const Header> path) {
+    auto parent = path.front().parent_hash;
+    if (db.header(parent).difficulty != 0)
+        parent = {};
+    for (const auto &h : path) {
+        if (rejected.size() == 1024)
+            rejected.pop_front();
+        rejected.emplace_back(h.hash, parent);
+    }
+    // A buffered newPayload can extend the rejected branch. Resolve
+    // those descendants and clear the corresponding pending forkchoice.
+    resume_payloads();
+}
 void Node::sync_from(const std::function<Block(const Hash &, const Chain &)> &source) {
     auto target = sync_target();
     require(target != Hash{}, "no pending forkchoice");
     std::vector<Block> path;
-    auto id = target;
+    auto id = sync_anchor(target);
     while (!db.has(id)) {
         auto b = source(id, db.chain);
         require(b.h.hash == id && b.h.number > 0 &&
@@ -567,9 +593,23 @@ void Node::sync_from(const std::function<Block(const Hash &, const Chain &)> &so
         id = b.h.parent_hash;
         path.push_back(std::move(b));
     }
-    for (auto it = path.rbegin(); it != path.rend(); ++it)
-        import_peer_block(*it);
-    finish_sync(target);
+    for (auto it = path.rbegin(); it != path.rend(); ++it) {
+        try {
+            import_peer_block(*it);
+        } catch (const Invalid &err) {
+            if (!committed_body(*it))
+                throw;
+            db.record_bad(*it, err.what());
+            std::vector<Header> bad;
+            for (; it != path.rend(); ++it)
+                bad.push_back(std::move(it->h));
+            reject_branch(bad);
+            return;
+        }
+    }
+    resume_payloads();
+    if (sync_target() == target && db.has(target))
+        finish_sync(target);
 }
 void Node::recover_snapshot_prefix(const std::string &cache) {
     if (use_snap || initialized() || db.state_floor)
@@ -701,14 +741,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             connections = 1;
         }
     }
-    // A newPayload received before its parent is already buffered. Its
-    // own block and inclusion list must go through normal payload validation.
-    auto anchor = target;
-    for (auto &item : waiting)
-        if (item.header().hash == target) {
-            anchor = item.header().parent_hash;
-            break;
-        }
+    const auto anchor = sync_anchor(target);
     guard.unlock();
     fs::create_directories(cache);
     if (!peers.empty())
@@ -875,19 +908,6 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             fs::remove_all(dir, ignored);
     } else
         dl.bodies(prefix, connections);
-    // Called under the node lock after all prior blocks were accepted.
-    auto reject_path = [&](size_t first, Hash parent) {
-        if (db.header(parent).difficulty != 0)
-            parent = {};
-        for (const auto &h : std::span(path).subspan(first)) {
-            if (rejected.size() == 1024)
-                rejected.pop_front();
-            rejected.emplace_back(h.hash, parent);
-        }
-        // A buffered newPayload can extend the rejected branch. Resolve
-        // those descendants and clear the corresponding pending forkchoice.
-        resume_payloads();
-    };
     for (size_t pos = pivot; pos < valid_headers; ++pos) {
         const auto &h = path[pos];
         if (stop.stop_requested())
@@ -908,14 +928,12 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         } catch (const Invalid &err) {
             // A corrupted cache entry must never poison a legitimate hash.
             // Verify the body independently of the execution failure.
-            if (ordered_root(b.txs) != h.tx_root ||
-                (h.rev >= Revision::SHANGHAI &&
-                 withdrawal_root(b.h.withdrawals) != h.withdrawal_root)) {
+            if (!committed_body(b)) {
                 dl.discard(h.hash, err);
                 throw;
             }
             db.record_bad(b, err.what());
-            reject_path(pos, h.parent_hash);
+            reject_branch(std::span(path).subspan(pos));
             return;
         }
         if (sync_target() == target)
@@ -923,7 +941,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     }
     guard.lock();
     if (valid_headers < path.size()) {
-        reject_path(valid_headers, path[valid_headers].parent_hash);
+        reject_branch(std::span(path).subspan(valid_headers));
         return;
     }
     resume_payloads();
