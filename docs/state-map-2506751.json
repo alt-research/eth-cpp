@@ -1,0 +1,110 @@
+{
+  "dateUTC": "2026-12-30",
+  "source": "81065d50e25e05b8ea8de2eae7fc5e5d7944056e",
+  "platform": "Linux x86-64 Intel Xeon 2.20 GHz",
+  "jobs": 8,
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "warmupPair": 0,
+  "checkpointSHA256": "02ecb3199cce2f3f18a8ab7e23fccf9b1bd404f50e4bc64b5513a1643ced258c",
+  "baselineSHA256": "5934792a2113b993a8aeb264efbd049839aac163955d834b9ee394d9a4910905",
+  "candidateSHA256": "79c9897d1778f1af0ba620874f9d92fb51c552a52a499810932375624d12b3a6",
+  "verifiedState": {
+    "accountNodes": 27202927,
+    "accounts": 19796045,
+    "codeReferences": 121780,
+    "hash": "0x9489eab2e4119bea766afe9bf18e2874deb9562952e981ab1aa454e119d5db7e",
+    "number": 2506751,
+    "objectBytes": 3399771955,
+    "stateRoot": "0x410f196a541fec0f4e97ceaf0dc43d212409c28ca74d8c10acd5e0357f1971eb",
+    "storageNodes": 2516058,
+    "storageSlots": 1835127
+  },
+  "runs": [
+    {
+      "pair": 0,
+      "variant": "baseline",
+      "seconds": 34.42105,
+      "maxMappingBytes": 536870912,
+      "mappingCount": 8
+    },
+    {
+      "pair": 0,
+      "variant": "candidate",
+      "seconds": 29.72198,
+      "maxMappingBytes": 2147418112,
+      "mappingCount": 8
+    },
+    {
+      "pair": 1,
+      "variant": "candidate",
+      "seconds": 29.51597,
+      "maxMappingBytes": 2147418112,
+      "mappingCount": 8
+    },
+    {
+      "pair": 1,
+      "variant": "baseline",
+      "seconds": 34.975,
+      "maxMappingBytes": 536870912,
+      "mappingCount": 8
+    },
+    {
+      "pair": 2,
+      "variant": "baseline",
+      "seconds": 34.29939,
+      "maxMappingBytes": 536870912,
+      "mappingCount": 8
+    },
+    {
+      "pair": 2,
+      "variant": "candidate",
+      "seconds": 29.41401,
+      "maxMappingBytes": 2147418112,
+      "mappingCount": 8
+    },
+    {
+      "pair": 3,
+      "variant": "candidate",
+      "seconds": 29.43222,
+      "maxMappingBytes": 2147418112,
+      "mappingCount": 8
+    },
+    {
+      "pair": 3,
+      "variant": "baseline",
+      "seconds": 34.24676,
+      "maxMappingBytes": 536870912,
+      "mappingCount": 8
+    },
+    {
+      "pair": 4,
+      "variant": "baseline",
+      "seconds": 34.03894,
+      "maxMappingBytes": 536870912,
+      "mappingCount": 8
+    },
+    {
+      "pair": 4,
+      "variant": "candidate",
+      "seconds": 29.44927,
+      "maxMappingBytes": 2147418112,
+      "mappingCount": 8
+    }
+  ],
+  "ratios": [
+    1.1849517396853297,
+    1.1660902406710272,
+    1.1635805929692018,
+    1.1558500431419862
+  ],
+  "medianRatio": 1.1648354168201145
+}

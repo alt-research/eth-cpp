@@ -202,10 +202,21 @@ durability and free-space checks unchanged. See [the mainnet writer
 trials](benchmark-history.md#writer-page-cache) for elapsed time, peak
 memory and I/O at 64 MiB and 1,024 MiB.
 
-Read-only history connections ask SQLite to map up to 512 MiB of the
-file and use a 64 MiB page cache for unmapped reads. A build that disables
-mapping can still use the page cache. Each attached state source opens
-its own connection.
+Read-only history connections request mappings of up to 8 GiB on 64-bit
+systems and 512 MiB on 32-bit systems. SQLite can impose a lower limit.
+Each connection keeps a 64 MiB page cache for unmapped reads, including
+WAL pages. Each attached state source opens its own connection.
+
+On the [checkpoint at 2,506,751](mainnet-portable-2506751.json), the
+[Linux comparison](state-map-2506751.json) measured **1.165× median
+throughput** for an eight-reader state audit. SQLite mapped 2,147,418,112
+bytes per reader, up from 536,870,912. The readers share the underlying
+file pages. The candidate finished in 29.41–29.52 seconds across four
+alternating pairs, compared with 34.04–34.98 seconds for the baseline.
+The run excluded one warm-up pair from the timing summary. All ten walks
+matched the original state counts and root. The database digest stayed
+unchanged. The two portable builds used `81065d5` with only the read-only
+mapping change in the candidate. This measures state verification alone.
 
 For a faster bulk import, try `--commit-interval 512` on either
 `eth-cpp history --chain` or `tools/history_sync.py`. The interval limits

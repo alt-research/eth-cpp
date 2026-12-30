@@ -395,9 +395,11 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
         sql("PRAGMA cache_size=-262144; PRAGMA mmap_size=536870912; PRAGMA wal_autocheckpoint=8192;");
     else if (historical && !write)
         // State walks follow hash keys across the index and rowid pages.
-        // Map up to 512 MiB of the read-only snapshot. Keep a page cache
-        // for the rest, including WAL pages and builds without mapping.
-        sql("PRAGMA cache_size=-65536; PRAGMA mmap_size=536870912;");
+        // Share mapped pages between audit readers. SQLite caps the request
+        // at its build limit. Keep the existing page cache for WAL pages,
+        // the unmapped tail and builds without mapping.
+        sql(sizeof(void *) >= 8 ? "PRAGMA cache_size=-65536; PRAGMA mmap_size=8589934592;"
+                                : "PRAGMA cache_size=-65536; PRAGMA mmap_size=536870912;");
     else if (historical)
         // A history batch dirties many unrelated trie pages. Coalesce their
         // updates across batches before checkpointing (512 MiB at 4 KiB per
