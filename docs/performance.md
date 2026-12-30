@@ -54,6 +54,34 @@ On December 29–30, 2026 UTC, the [da53893 Linux build](https://github.com/jiay
 
 In the direct comparison with 1c6b3ba, ordered throughput was essentially unchanged (−0.24%). Batch throughput rose 12.3% at the median. The two sets of batch times overlap and the VM was shared. Compare the builds within the paired run, since throughput also varies between hosts. For this comparison, use `--reference-name previous` with the older C++ binary and omit `--shard-reference` in both modes. Both versions use the same eight-worker scheduling options.
 
+## Bogota frame tracing
+
+The LEVM [trace adapter](../cmake/LevmOverrides.cmake) now reads frame
+gas and status directly from the execution report. It previously replayed
+the block prefix a second time to collect that information.
+
+On macOS arm64, the [paired run](frame-trace.json) compared the LEVM
+build at `e11c794` with the changes through `5f53685`. Each request traced
+a block with two signed frame transactions and one ordinary transaction.
+All response fields matched for both tested configurations.
+
+| Trace | Earlier median | New median | Faster pairs |
+| --- | ---: | ---: | ---: |
+| `callTracer` with default options | 900.4 ms | 711.1 ms | 8 of 11 |
+| Default opcode trace | 850.6 ms | 772.8 ms | 9 of 11 |
+
+Each time covers 1,024 requests over one local authenticated HTTP
+connection, including Python request generation, response parsing and
+equality checks. The harness alternates binary order, discards one warmup
+pair and runs a single warmup request before each sample. It excludes
+chain setup. Other jobs ran on the machine and elapsed times varied.
+These measurements apply to this small block. They exclude log capture
+and individual frame rows, whose results changed.
+
+```sh
+python3 tools/frame_trace_bench.py path/to/e11c794/eth-cpp build/eth-cpp --requests 1024 --pairs 11
+```
+
 ## Engine X fixtures
 
 The [Engine RPC fixture runner](conformance.md#checking-engine-responses)
