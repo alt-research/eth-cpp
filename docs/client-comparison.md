@@ -27,28 +27,43 @@ are outside these times.
 | eth-rattle | 175.03 / 136.77 | 1.305× | 690.31 / 528.16 | 1.327× | 8/8 |
 | Geth | 171.39 / 57.83 | 3.008× | 704.60 / 198.05 | 3.558× | 8/8 |
 
+## Transaction trie construction
+
+[Three client implementations](tx-roots.md) computed and checked roots
+from the same signed transaction bytes on one Apple M3 Pro. The C++
+implementation initially lost 33 of 36 rounds to Erigon on four mainnet
+blocks. Reusing encoding storage and writing hashed children directly
+put C++ ahead in all 36 follow-up rounds. A further run using the CMake
+target at `5533284` gave the following ratios. This times the trie only.
+The four mainnet blocks contain 993 transactions and the Geth fixture
+has 612 transactions in 600 blocks.
+
+| Corpus | C++ vs Erigon | C++ vs Geth | C++ wins per reference |
+| --- | ---: | ---: | ---: |
+| Mainnet 26,687,119–26,687,122 | 1.032× | 2.192× | 18/18 |
+| Geth fixture | 2.055× | 2.592× | 18/18 |
+
 ## Engine API and block building
 
 The [authenticated HTTP run](geth-engine.md) used the pinned Geth
 600-block fixture on an Apple M3 Pro, two workers, fresh databases
-and C++ at `a824b7a`. All imported blocks were VALID. Both clients
+and C++ at `5533284`. All imported blocks were VALID. Both clients
 accepted each other's 64 proposals per round, each with eight withdrawals
 and an empty pool. The timers exclude startup, close and the cross-checks.
 
 | Time per operation | C++ µs | Geth µs | Paired speed | C++ wins |
 | --- | ---: | ---: | ---: | ---: |
-| Submit payload | 565.28 | 2,508.09 | 4.343× | 12/12 |
-| Select head | 204.59 | 534.03 | 2.582× | 12/12 |
-| Import, both calls | 768.90 | 3,056.50 | 3.895× | 12/12 |
-| Start build | 289.20 | 345.32 | 1.197× | 12/12 |
-| Fetch payload | 102.35 | 157.48 | 1.534× | 12/12 |
-| Proposal, both calls | 391.78 | 502.80 | 1.285× | 12/12 |
+| Submit payload | 608.88 | 2,176.44 | 3.624× | 12/12 |
+| Select head | 262.96 | 621.90 | 2.355× | 12/12 |
+| Import, both calls | 873.94 | 2,766.50 | 3.219× | 12/12 |
+| Start build | 343.84 | 354.36 | 1.025× | 7/12 |
+| Fetch payload | 145.58 | 185.66 | 1.266× | 12/12 |
+| Proposal, both calls | 490.44 | 542.40 | 1.099× | 12/12 |
 
-A [separate 12-pair sample](geth-engine-usage-a824b7a.json) recorded
-median server peak RSS of 76.00 MiB for C++ and 235.23 MiB for Geth
-with a 64 MiB Geth cache. This was a short run. Geth cleaned up on
-SIGTERM, C++ terminated directly and Geth's separate initialization
-process was excluded. That prevents a fair lifetime CPU comparison.
+Both servers exited cleanly in all [12 pairs](geth-engine-usage-5533284.json).
+Median peak RSS was 76.05 MiB for C++ and 229.62 MiB for Geth with a
+64 MiB Geth cache. Geth's separate initialization process was excluded.
+This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
 
@@ -80,28 +95,34 @@ versus Geth's 686,942,053 bytes, a 2.085× footprint. This sums top-level
 file lengths after exit, including the prefix. It cannot predict the
 space required for a full mainnet archive.
 
+In a separate [C++ archive test](benchmark-history.md#batching-archive-writes)
+over 128 mainnet blocks, batching reduced elapsed time by 27.13% at the
+median of six pairs on tmpfs and increased median peak RSS by 87 MiB.
+The persistence and sync comparisons above used different inputs.
+
 ## Peer serving
 
-The [interleaved test](peer-accounts-950e30d.json) used C++ at
-`950e30d` and Geth, the same 600-block fixture and one outstanding
-loopback request. We alternated providers, rotated the first workload
-and checked 2,184 replies per client. Rates below are items per second,
-except for the mixed row which uses decoded MiB/s. This measures warm
-serving on a fixed head. [Test details and earlier runs](peer-storage.md)
-include the previous build, each pair and the limits on cache reuse.
-C++ won 13 mixed pairs. The mixed middle half spans 0.960–1.142×.
-The independent rates favor C++, while the paired median is 0.996×.
+The [interleaved test](peer-rows-geth.json) used the changes from
+`f98c2bb` applied to `8f4b644`, the same 600-block fixture and one
+outstanding loopback request. We alternated providers, rotated the first
+workload and checked 2,184 replies per client. Rates below are items per
+second, except for the mixed row which uses decoded MiB/s. In [direct
+tests](peer-rows.md) against the previous C++ build, header throughput
+rose by 9.8% and body throughput by 2.5%. Geth led in both services.
+The middle half of the mixed ratios spans 0.897–1.189×. Receipts made
+up 92.8% of decoded bytes. [Earlier runs](peer-storage.md) used the same
+warm fixed-head setup.
 
 | Service | C++ | Geth | Paired speed | C++ wins |
 | --- | ---: | ---: | ---: | ---: |
-| ETH headers | 194,979 | 261,815 | 0.741× | 0/28 |
-| ETH bodies | 266,134 | 446,368 | 0.609× | 0/28 |
-| Snap block access lists | 158,842 | 172,423 | 0.906× | 1/28 |
-| Snap bytecodes | 103,713 | 144,487 | 0.717× | 0/28 |
-| Snap storage slots | 972,195 | 636,071 | 1.545× | 28/28 |
-| Snap accounts | 97,177 | 60,562 | 1.631× | 28/28 |
-| ETH receipts | 25,216 | 23,503 | 1.073× | 18/28 |
-| Mixed MiB/s | 293.20 | 274.15 | 0.996× | 13/28 |
+| ETH headers | 207,975 | 274,687 | 0.754× | 0/28 |
+| ETH bodies | 290,573 | 432,709 | 0.674× | 0/28 |
+| Snap block access lists | 149,308 | 164,495 | 0.898× | 1/28 |
+| Snap bytecodes | 101,345 | 148,196 | 0.728× | 0/28 |
+| Snap storage slots | 1,023,954 | 715,359 | 1.461× | 28/28 |
+| Snap accounts | 84,467 | 55,245 | 1.524× | 28/28 |
+| ETH receipts | 28,943 | 26,750 | 1.124× | 17/28 |
+| Mixed MiB/s | 306.81 | 304.21 | 1.029× | 16/28 |
 
 ## HTTP JSON-RPC
 
@@ -147,7 +168,7 @@ transfer estimate appears above.
 | State and storage | [Larger writer cache](benchmark-history.md#writer-page-cache) saved time in C++ and raised RSS. | Peak RSS, disk writes, IOPS, growth, pruning, compaction and cold restart on comparable archives |
 | RPC and tracing | [Local traces](performance.md#bogota-frame-tracing), [upstream vectors](upstream-vectors.md) and [RPC checks](conformance.md) validate selected paths. | Concurrent load, cold historical queries, batch, WebSockets and trace throughput with matched outputs |
 | Transactions, blobs and proposals | [Pool limits](txpool.md), [frame transactions](frames.md) and [Engine results](geth-engine.md) have different test scopes. | Loaded builders, pool churn, gossip, blob throughput, proposal value and missed deadlines |
-| Wider client set | [Hive interoperability](hive.md) includes Besu, Nethermind and Reth. Reth was full sync only. | No matched speed measurements here for those clients, Erigon or other unlisted clients. Ethrex and eth-rattle only have matched replay timings here. |
+| Wider client set | [Hive interoperability](hive.md) includes Besu, Nethermind and Reth. Reth was full sync only. | No matched speed measurements here for those three clients. Erigon has only the transaction trie comparison. Ethrex and eth-rattle only have matched replay timings here. |
 
 [Compiler cache measurements](development.md#cache-unchanged-compilations)
 describe developer builds. They carry no weight in client performance results.

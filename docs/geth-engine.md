@@ -89,3 +89,29 @@ client's 64 proposals on both servers outside the request timers. The
 Python driver and the separate `geth init` process are excluded. C++
 initializes its database inside the measured server. The runner keeps
 the 15-second shutdown deadline and discards a run on timeout.
+
+## Repeating the run with graceful shutdown
+
+The [repeat at `5533284`](geth-engine-usage-5533284.json) used the same
+options, including `--process-usage`, the same Geth executable and a
+fresh C++ build. The two clients reproduced their respective earlier
+proposal digests. **All 24 measured server processes exited with status
+zero after SIGTERM.** C++ now drains the HTTP listeners, joins background
+workers and closes the database. Both clients performed cleanup inside
+the accounting window.
+
+| Median per server process | C++ | Geth |
+| --- | ---: | ---: |
+| User CPU seconds | 0.183 | 3.509 |
+| System CPU seconds | 0.233 | 0.117 |
+| Total CPU seconds | 0.416 | 3.621 |
+| Peak RSS in MiB | 76.05 | 229.62 |
+
+The [operation timings](client-comparison.md#engine-api-and-block-building)
+show a 3.219× paired advantage for the two import calls together and
+1.099× for the two proposal calls together. Starting the build alone
+favored C++ in seven of 12 rounds. These numbers include local HTTP
+and JWT handling. They cover one short, low-occupancy fixture. Startup,
+background work and cleanup affect the process results. Geth still runs
+its separate initialization outside the measurement, which precludes a
+like-for-like CPU comparison.
