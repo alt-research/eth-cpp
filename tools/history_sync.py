@@ -123,7 +123,90 @@ def check_audit(audit, chain, first, last, parent, tip, imported):
             raise ValueError(f"archive audit disagrees on {key} at {first}-{last}")
 
 
-def sync(args):
+class EraSlices:
+    """One verified PoW era for sequential offline calls in the same process."""
+    limit = 128 << 20
+
+    def __init__(self):
+        self.key = self.raw = self.offsets = None
+
+    @staticmethod
+    def index(raw, count):
+        # Match the client's bounded canonical outer RLP list framing.
+        # The converter and client still decode and verify the blocks.
+        offsets = [0]
+        for _ in range(count):
+            pos = offsets[-1]
+            if pos >= len(raw) or not 0xf8 <= raw[pos] <= 0xfb:
+                raise ValueError("missing block in verified Era1 stream")
+            start = pos + 1
+            body = start + raw[pos] - 0xf7
+            if body > len(raw) or not raw[start]:
+                raise ValueError("invalid block length in verified Era1 stream")
+            size = int.from_bytes(raw[start:body], "big")
+            if not 56 <= size <= 32 << 20 or body + size > len(raw):
+                raise ValueError("invalid block size in verified Era1 stream")
+            offsets.append(body + size)
+        if offsets[-1] != len(raw):
+            raise ValueError("trailing bytes in verified Era1 stream")
+        return offsets
+
+    def convert(self, helper, path, first, last, remaining, stderr):
+        # Do not stage a whole era on the history volume. Retain no output
+        # until the helper has verified the final accumulator and exited.
+        command = [helper, "-start", str(first), "-end", str(last), path]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr) as proc, \
+                ThreadPoolExecutor(1) as pool:
+            try:
+                raw = pool.submit(proc.stdout.read, self.limit + 1).result(timeout=remaining())
+                if len(raw) > self.limit:
+                    proc.kill()
+                    return None  # Use the ordinary verified range exporter.
+                if proc.wait(timeout=remaining()):
+                    raise subprocess.CalledProcessError(proc.returncode, command)
+                return raw
+            except BaseException:
+                if proc.poll() is None:
+                    proc.kill()
+                raise
+
+    def write(self, dest, begin, end, helper, helper_sha, path, entry, remaining, stderr):
+        epoch = begin // SPAN
+        first, last = max(1, epoch * SPAN), min(TERMINAL, (epoch + 1) * SPAN - 1)
+        if not first <= begin <= end <= last:
+            return False
+        # The caller checked the pinned manifest, private executable copy
+        # and current source bytes again before every use, including hits.
+        key = (entry, helper_sha, first, last)
+        reused = self.key == key
+        if not reused:
+            self.key = self.raw = self.offsets = None
+            raw = self.convert(helper, path, first, last, remaining, stderr)
+            if raw is not None:
+                if file_sha256(path) != entry[0]:
+                    raise ValueError("Era1 archive changed during conversion")
+                self.offsets = self.index(raw, last - first + 1)
+                self.raw = raw
+                self.fingerprint = hashlib.sha256(raw).hexdigest()
+            self.key = key
+        if self.raw is None:
+            return False
+        lo, hi = self.offsets[begin - first], self.offsets[end - first + 1]
+        window = memoryview(self.raw)[lo:hi]
+        with dest.open("xb") as out:
+            out.write(window)
+        digest = hashlib.sha256(window).hexdigest()
+        if file_sha256(dest) != digest:
+            raise ValueError("Era1 window differs from verified conversion")
+        if stderr is not None:
+            stderr.write((f"Era1 {entry[1]} sha256={entry[0]} helper={helper_sha} "
+                          f"RLP={self.fingerprint} range={begin}-{end} sha256={digest} "
+                          f"reused={reused}\n").encode())
+            stderr.flush()
+        return True
+
+
+def sync(args, *, slices=None, stderr=None):
     # Path("./client") loses its leading ./, which would make subprocess
     # search PATH instead of executing the supplied local binary.
     client = args.client.resolve(strict=True)
@@ -156,7 +239,7 @@ def sync(args):
             base.extend(["--state-source", args.state_source])
         return json.loads(subprocess.check_output(
             [client, "history", "--genesis", genesis, "--data", args.data, *base, *options],
-            timeout=remaining()))
+            timeout=remaining(), stderr=stderr))
 
     if args.checkpoint_id and not (args.data / "chain.sqlite").is_file():
         raise ValueError("mainnet checkpoint database missing")
@@ -231,9 +314,14 @@ def sync(args):
 
                 def export_range(begin, last):
                     chain = batch / "chain.rlp"
+                    if (slices is not None and args.offline and args.helper_dir and not anchor
+                            and len(paths) == 1 and slices.write(
+                                chain, begin, last, helper, args.helper_sha256, paths[0], files[0],
+                                remaining, stderr)):
+                        return chain
                     export = era1.parse_args(["--chain", str(chain), "--start", str(begin), "--end",
                                               str(last), *anchor, *map(str, paths)])
-                    era1.export(export, helper, timeout=remaining())
+                    era1.export(export, helper, timeout=remaining(), stderr=stderr)
                     return chain
 
                 def audit_range(begin, last, chain, imported=None):
@@ -271,7 +359,7 @@ def sync(args):
                 cursor = head = end
 
 
-def parse_args():
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path)
     p.add_argument("--data", type=Path, required=True)
@@ -296,7 +384,7 @@ def parse_args():
     p.add_argument("--min-free-gib", type=int, default=20,
                    help="check space before each stage and each durable block group")
     p.add_argument("--max-seconds", type=int, default=0, help="limit child processes, 0 for unlimited")
-    args = p.parse_args()
+    args = p.parse_args(argv)
     if (args.helper_dir is None) != (args.helper_sha256 is None):
         p.error("provide --helper-dir and --helper-sha256 together")
     if args.helper_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", args.helper_sha256):

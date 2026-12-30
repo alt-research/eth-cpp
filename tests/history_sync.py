@@ -43,6 +43,62 @@ def check_comparison(tmp):
     chain.unlink()
 
 
+def check_slices(client, tmp, options, first, extra):
+    # The same process serves successive windows, but both SQLite and
+    # the pinned archive are independently reopened on every call.
+    db = tmp / "sliced"
+    cache = history_sync.EraSlices()
+
+    def run(begin, end, source=SAMPLES, helper=options, slices=cache):
+        args = history_sync.parse_args(list(map(str, [client, "--data", db, "--through", end,
+            "--offline", source, "--audit-from", begin, "--min-free-gib", 0, *helper])))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            history_sync.sync(args, slices=slices)
+        return [json.loads(line) for line in out.getvalue().splitlines()]
+
+    with patch.object(cache, "convert", wraps=cache.convert) as convert:
+        initial, = run(1, 127)
+        assert initial["audit"] == first["audit"]
+        for flags in ({"source": tmp}, {"helper": [*options[:-1], "0" * 64]}):
+            try:
+                run(128, 130, **flags)
+            except ValueError as exc:
+                assert "SHA-256 mismatch" in str(exc)
+            else:
+                raise AssertionError("slice cache bypassed input checks")
+        resumed, prior, added = run(1, 130)
+        assert resumed["number"] == 127 and prior["audit"] == first["audit"]
+        assert added["audit"] == extra["audit"] and convert.call_count == 1
+        full = cache.raw
+        count = history_sync.SPAN - 1
+        for bad in (full[:-1], full + b"\x00", b"\xf9\x00\x38" + full, b"\xf8\x37" + full):
+            try:
+                cache.index(bad, count)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("accepted invalid Era1 frame boundaries")
+    # A bounded conversion that cannot fit must use the original helper
+    # again, with the requested range and all archive checks intact.
+    small = history_sync.EraSlices()
+    small.limit = 1
+    _, old = run(128, 130, slices=small)
+    assert old["audit"] == extra["audit"] and small.raw is None
+    # A failed accumulator check can come after stdout already contains
+    # complete-looking RLP. Do not publish any of it on a nonzero exit.
+    late = tmp / "late-failure"
+    late.write_text(f"#!{sys.executable}\nimport sys\n"
+                    "sys.stdout.buffer.write(b'\\xf8\\x38' + b'x' * 56)\nsys.exit(7)\n")
+    late.chmod(0o700)
+    try:
+        cache.convert(late, SAMPLES, 1, 1, lambda: 10, None)
+    except subprocess.CalledProcessError as exc:
+        assert exc.returncode == 7
+    else:
+        raise AssertionError("failed converter published a slice")
+
+
 def check_download(client, tmp, listing, tip):
     # Intercept only curl. The manifest, converter, importer and audits
     # all run against the original Nimbus archive.
@@ -176,6 +232,7 @@ def check(client, tmp):
     again, audited, extra = sync(130, *options, "--audit-from", "1")
     assert again["hash"] == first["hash"] and audited["audit"] == first["audit"]
     assert extra["hash"] == tip["hash"] and extra["audit"]["parentHash"] == first["hash"]
+    check_slices(client, tmp, options, first, extra)
     db = archive
     again, = sync(130, source=tmp)
     for key in ("number", "hash", "totalDifficulty", "stateRoot"):
