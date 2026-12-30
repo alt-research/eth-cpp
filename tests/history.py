@@ -276,12 +276,15 @@ def test(client, work, legacy=False):
         return json.loads(res.stdout)
 
     allocation = audit_state('0')
+    assert audit_state('0', '--jobs', '4') == allocation
     assert allocation['number'] == 0 and allocation['hash'] == '0x' + table[b'n0'].hex()
     assert allocation['accounts'] == len(spec['alloc']) == 8893
     assert allocation['storageSlots'] == allocation['storageNodes'] == allocation['codeReferences'] == 0
     assert allocation['accountNodes'] == 12356 and allocation['objectBytes'] == 1483023
     assert audit_state('23')['hash'] == '0x' + table[b'n23'].hex()
     tip = audit_state('latest')
+    assert audit_state('latest', '--jobs', '64') == tip
+    assert audit_state('23', '--jobs', '3') == audit_state('23')
     assert tip == audit_state('130')
     assert all(tip[k] == summary[k] for k in ('number', 'hash', 'stateRoot'))
     assert tip['accounts'] > allocation['accounts']
@@ -367,6 +370,7 @@ def test(client, work, legacy=False):
     # of the full archive. Reusing the same block number is insufficient.
     packed_source = (*pin, '--state-source', compact)
     assert history(layer, '--audit-state', 'latest', *packed_source) == tip
+    assert history(layer, '--audit-state', 'latest', '--jobs', '4', *packed_source) == tip
     with closing(sqlite3.connect(layer / 'chain.sqlite')) as db:
         # A damaged descendant in the overlay must shadow the intact base
         # in both state walks, including the one that writes a new export.
@@ -376,6 +380,7 @@ def test(client, work, legacy=False):
         db.commit()
         error = 'corrupt state object 0x' + inherited[1:].hex()
         history(layer, '--audit-state', 'latest', *packed_source, error=error)
+        history(layer, '--audit-state', 'latest', '--jobs', '4', *packed_source, error=error)
         bad_export = work / 'bad-overlay-export'
         history(layer, '--export-checkpoint', bad_export, *packed_source, error=error)
         assert not bad_export.exists()
@@ -411,6 +416,7 @@ def test(client, work, legacy=False):
         db.execute('DELETE FROM kv WHERE k=?', (child,))
         db.commit()
         audit_state('130', error='cannot read state object 0x' + child[1:].hex())
+        audit_state('130', '--jobs', '4', error='cannot read state object 0x' + child[1:].hex())
         db.execute('INSERT INTO kv(k,v) VALUES(?,?)', (child, table[child]))
         db.commit()
         assert audit_state('latest') == tip

@@ -279,12 +279,27 @@ struct CheckpointWriter {
     }
 };
 
+struct StateCounts {
+    uint64_t accounts = 0, slots = 0, account_nodes = 0, storage_nodes = 0, codes = 0, bytes_read = 0;
+
+    void add(const StateCounts &other) {
+        accounts += other.accounts;
+        slots += other.slots;
+        account_nodes += other.account_nodes;
+        storage_nodes += other.storage_nodes;
+        codes += other.codes;
+        bytes_read += other.bytes_read;
+    }
+};
+
 // Keep only the current traversal path alive. Store::get normally retains
 // every verified object, which is too costly for a full mainnet state walk.
-struct StateAudit {
+struct StateAudit : StateCounts {
     Store state;
-    CheckpointWriter *writer = nullptr;
-    uint64_t accounts = 0, slots = 0, account_nodes = 0, storage_nodes = 0, codes = 0, bytes_read = 0;
+    CheckpointWriter *writer;
+
+    explicit StateAudit(Database &db, CheckpointWriter *out = nullptr)
+        : state(db.state()), writer(out) {}
 
     void leaf(mpt::Role role) { ++(role == mpt::Role::State ? accounts : slots); }
 
@@ -307,7 +322,50 @@ struct StateAudit {
     }
 };
 
-Json audit_state(Database &db, const Header &tip, int64_t number, CheckpointWriter *writer = nullptr) {
+struct AuditReaders {
+    unsigned jobs;
+    const std::string &dir, &source_dir;
+    const Json &spec;
+    const std::optional<Hash> &base;
+
+    void walk(StateAudit &visit, const Header &tip, const Header &h) const {
+        // Authenticate the root once. Keep its bytes alive until all of the
+        // borrowed child references have been consumed and the workers joined.
+        bytes root;
+        visit(h.state_root, mpt::Role::State, root);
+        const mpt::TrieNode node(root);
+        if (!node.branch)
+            return mpt::walk_node(root, mpt::Role::State, 0, visit);
+
+        const auto count = std::min(jobs, 16u);
+        std::vector<StateCounts> totals(count);
+        parallel_for(count, count, [&](size_t i) {
+            auto children = [&](StateAudit &reader) {
+                for (size_t n = i; n < node.children.size(); n += count)
+                    mpt::walk_child(node.children[n], mpt::Role::State, 1, reader);
+            };
+            if (i == 0)
+                return children(visit);
+            // Each reader pins its own read transaction and validates both
+            // sides of an overlay. Never share SQLite statements across threads.
+            const auto path = dir + "/chain.sqlite";
+            auto source = open_history_source(source_dir, path, spec, base);
+            Database db(path, true);
+            const auto head = checked_archive(db, spec, base, source.get());
+            require(head.hash == tip.hash && h.number >= db.state_floor &&
+                        db.canonical(h.number) == h.hash,
+                    "state audit archive changed");
+            StateAudit reader(db);
+            children(reader);
+            totals[i] = reader;
+        });
+        for (const auto &part : totals)
+            visit.add(part);
+    }
+};
+
+Json audit_state(Database &db, const Header &tip, int64_t number, CheckpointWriter *writer = nullptr,
+                 const AuditReaders *readers = nullptr) {
     require(number >= db.state_floor, "state predates mainnet checkpoint");
     require(number >= 0 && number <= tip.number, "state audit height beyond archive");
     const auto h = db.header(db.canonical(number));
@@ -318,8 +376,12 @@ Json audit_state(Database &db, const Header &tip, int64_t number, CheckpointWrit
         const auto next = db.header(db.canonical(number + 1));
         require(next.number == number + 1 && next.parent_hash == h.hash, "wrong state audit successor");
     }
-    StateAudit visit{db.state(), writer};
-    mpt::walk_state(h.state_root, visit);
+    StateAudit visit(db, writer);
+    if (readers && readers->jobs > 1 && !writer && h.state_root != EMPTY_MPT_HASH &&
+        sqlite3_threadsafe())
+        readers->walk(visit, tip, h);
+    else
+        mpt::walk_state(h.state_root, visit);
     return Json{{"number", number},
                 {"hash", hex_data(h.hash)},
                 {"stateRoot", hex_data(h.state_root)},
@@ -609,7 +671,8 @@ int import_history(int argc, char **argv) {
             int(status) + int(audit) + int(state_audit) + int(!path.empty()) + int(bool(checkpoint)) ==
                 1,
         "usage: eth-cpp history --genesis FILE --data DIR [--checkpoint-id HASH [--state-source DIR]] "
-        "(--status | --audit-state N|latest | --audit [--from N] [--through N] [--jobs N] | "
+        "(--status | --audit-state N|latest [--jobs N] | "
+        "--audit [--from N] [--through N] [--jobs N] | "
         "--export-checkpoint DIR [--min-free-gib N] | --export-overlay DIR [--min-free-gib N] | "
         "--chain FILE [--jobs N] [--commit-interval N] [--cache-mib N] [--min-free-gib N] "
         "[--progress])");
@@ -626,7 +689,9 @@ int import_history(int argc, char **argv) {
             return 0;
         }
         if (state_audit) {
-            const auto result = audit_state(db, head, state_height.value_or(head.number));
+            const AuditReaders readers{jobs, dir, source_dir, spec, base};
+            const auto result =
+                audit_state(db, head, state_height.value_or(head.number), nullptr, &readers);
             std::cout << result.dump() << '\n';
             return 0;
         }

@@ -519,8 +519,17 @@ Stop the writer and use a decimal block number, `0` for genesis or
 
 ```sh
 build/eth-cpp history --genesis .cache/history/genesis.json --data .cache/history/db \
-    --audit-state latest
+    --audit-state latest --jobs 8
 ```
+
+The default is one reader. With multiple jobs the client splits the
+16 children of the root branch across at most 16 readers. Each reader
+opens its own read-only transaction, checks the archive head and selected
+hash, and verifies the checkpoint source for an overlay. Keep both
+databases offline throughout the scan. Each SQLite connection can use up
+to roughly 64 MiB of page cache in addition to mapped pages. An overlay
+uses two connections per reader. Single-threaded SQLite builds, roots
+without branches and checkpoint exports use the serial walk.
 
 The command opens a read-only snapshot and checks the selected header
 and its links to adjacent canonical blocks. Starting at the header's
