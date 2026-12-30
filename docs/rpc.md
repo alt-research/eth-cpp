@@ -740,7 +740,7 @@ place. Rebuild `eth-rlpx` with the client to use this update.
 For the Hegota integration tests, use a build with `-DBOGOTA=ON` and install Go and Rust.
 
 ```sh
-python3 tools/references.py --only jiayaoqijia/eth-rattle
+python3 tools/references.py --only alt-research/eth-rattle
 ETHCPP_RLPX="$PWD/build/eth-rlpx" bash tools/rattle_tests.sh build/eth-cpp --all \
   shows_lists_and_bad_blocks tells_users_the_news speaks_the_newer_discovery
 ```
