@@ -315,6 +315,19 @@ class Transport {
                         if (count && match)
                             items = advertised->encode();
                     }
+                } else if (code == snap_base + 4) {
+                    auto hashes = sublist(v);
+                    uint64_t budget;
+                    require((snap == 1 || snap == 2) && rlp::decode(v, budget) && v.empty(),
+                            "invalid bytecode request during sync");
+                    // Like Geth, omit unavailable code but return every empty
+                    // code match. RLP framing consumes no raw code budget.
+                    for (size_t i = 0; i < 1024 && !hashes.empty(); ++i) {
+                        Hash hash;
+                        require(rlp::decode(hashes, hash), "bad code hash during sync");
+                        if (hash == evmone::state::Account::EMPTY_CODE_HASH)
+                            items += uint8_t{0x80};
+                    }
                 } else if (code == 18 || code == snap_base + 8) {
                     auto hashes = sublist(v);
                     uint64_t limit = max_message;

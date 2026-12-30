@@ -269,6 +269,12 @@ def dedicated(root, head, header, body):
                                                (0x28, integer(1), group(b"\x80"))):
                     send(peer, code, group(integer(18), ids, budget))
                     assert receive(peer, code + 1) == group(integer(18), expected)
+                empty = encode(data("0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"))
+                for ids, expected in ((group(missing, empty, missing, empty), group(b"\x80", b"\x80")),
+                                      (group(missing), group()),
+                                      (group(missing * 1024, empty), group())):
+                    send(peer, 0x24, group(integer(19), ids, integer(0)))
+                    assert receive(peer, 0x25) == group(integer(19), expected)
             send(peer, 4, group(token, group(header)))
             kind, request = packet(peer)
         except (EOFError, BrokenPipeError, ConnectionResetError):
