@@ -32,7 +32,7 @@ struct LogRange {
     std::optional<int64_t> first, last;
     std::optional<Hash> block;
 };
-LogRange log_range(const Json &criteria);
+LogRange log_range(const Json &criteria, int64_t earliest = 0);
 
 struct RpcFilter {
     enum Kind { Blocks, Heads, Pending, Logs, Receipts, Syncing };

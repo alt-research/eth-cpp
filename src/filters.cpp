@@ -14,7 +14,7 @@ void EventLog::add(ChainEvent event) {
     }
 }
 
-LogRange log_range(const Json &query) {
+LogRange log_range(const Json &query, int64_t earliest) {
     require(query.is_object(), "expected log criteria");
     LogRange range;
     if (auto it = query.find("blockHash"); it != query.end()) {
@@ -32,7 +32,7 @@ LogRange log_range(const Json &query) {
         if (it == query.end() || *it == "latest" || *it == "safe" || *it == "finalized")
             return {};
         if (*it == "earliest")
-            return 0;
+            return earliest;
         const auto n = rpc_index(*it);
         require(n <= INT64_MAX, "filter block number exceeds int64");
         return static_cast<int64_t>(n);

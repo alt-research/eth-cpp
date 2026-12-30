@@ -80,6 +80,7 @@ struct LogFilter {
     Group<Address> addresses;
     std::vector<Group<Bytes32>> topics;
     bool ignore_order;
+    bool erigon = false;
     explicit LogFilter(const Json &j, bool unordered = false) : ignore_order(unordered) {
         if (j.contains("address") && !j.at("address").is_null())
             addresses.parse(j.at("address"));
@@ -423,10 +424,11 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
                 auto value = std::getenv("ETHCPP_LEGACY_LOGS");
                 return value && std::string_view(value) == "1";
             }();
+            const bool erigon = filter && filter->erigon;
             if (filter && out.size() >= max_logs)
-                throw RpcError(-32005, "too many logs");
+                throw RpcError(erigon ? -32602 : -32005, "too many logs");
             (filter ? out : logs)
-                .push_back(event_json(row, entry, position, b.h.timestamp, !legacy_logs));
+                .push_back(event_json(row, entry, position, b.h.timestamp, erigon || !legacy_logs));
         }
         if (filter)
             continue;
@@ -646,6 +648,27 @@ struct LogWindow {
         }
         return entry;
     }
+
+    Json ascending(Database &db, Hash hash, int64_t from, int64_t to, const LogFilter &query) {
+        // Walk a single canonical branch from its current end. A reorg
+        // changes the expected hash at every replaced height. Decode hits
+        // in ascending order to preserve log order and the result limit.
+        std::vector<Hash> hits;
+        for (auto n = to;; --n) {
+            const auto &entry = read(db, hash, n);
+            if (query.possible(entry.bloom))
+                hits.push_back(hash);
+            if (n == from)
+                break;
+            hash = entry.parent;
+        }
+        if (hash != db.canonical(from))
+            throw Missing("disconnected log range");
+        Json out = Json::array();
+        for (auto it = hits.rbegin(); it != hits.rend(); ++it)
+            decode_receipts(out, db.block(*it), db.receipts(*it), {}, {}, &query);
+        return out;
+    }
 };
 
 Json Node::logs(const Json &filter) {
@@ -689,24 +712,9 @@ Json Node::logs(const Json &filter) {
                 collect(hash);
             return out;
         }
-        // Walk a single canonical branch from its current end. A reorg
-        // changes the expected hash at every replaced height. Decode hits
-        // in ascending order to preserve log order and the result limit.
         if (!log_window)
             log_window = std::make_shared<LogWindow>();
-        std::vector<Hash> hits;
-        for (auto n = to;; --n) {
-            const auto &entry = log_window->read(db, hash, n);
-            if (query.possible(entry.bloom))
-                hits.push_back(hash);
-            if (n == from)
-                break;
-            hash = entry.parent;
-        }
-        if (hash != db.canonical(from))
-            throw Missing("disconnected log range");
-        for (auto it = hits.rbegin(); it != hits.rend(); ++it)
-            collect(*it);
+        return log_window->ascending(db, hash, from, to, query);
     }
     return out;
 }
@@ -732,10 +740,14 @@ Json Node::logs_by_hash(const Hash &hash) {
     return out;
 }
 
-Json Node::latest_logs(const Json &filter, const Json &options) {
+// erigon_getLogs and erigon_getLatestLogs share range defaults and tag
+// semantics. Only the latter takes options and can stop after a partial range.
+Json Node::erigon_logs(const Json &filter, const Json *options) {
     auto count = [&](const char *key) -> uint64_t {
-        auto it = options.find(key);
-        if (it == options.end())
+        if (!options)
+            return 0;
+        auto it = options->find(key);
+        if (it == options->end())
             return 0;
         require(it->is_number_unsigned(), "expected unsigned count");
         return it->get<uint64_t>();
@@ -746,10 +758,12 @@ Json Node::latest_logs(const Json &filter, const Json &options) {
         throw RpcError(-32000, "logCount and blockCount are mutually exclusive");
     require(log_count <= max_logs && block_count <= LogWindow::capacity, "log page too large");
     const bool limited = log_count || block_count;
-    if (!limited)
+    if (options && !limited)
         block_count = 1;
-    const bool unordered = options.value("ignoreTopicsOrder", false);
-    const auto range = log_range(filter);
+    const bool unordered = options && options->value("ignoreTopicsOrder", false);
+    // Erigon resolves an explicit earliest to the retained block
+    // boundary. An omitted lower bound continues to mean block zero.
+    const auto range = log_range(filter, db.block_floor);
     constexpr size_t max_terms = 1024;
     if (auto it = filter.find("address"); it != filter.end())
         require(it->size() <= max_terms, "too many addresses");
@@ -760,7 +774,8 @@ Json Node::latest_logs(const Json &filter, const Json &options) {
             require(terms <= max_terms, "too many topic alternatives");
         }
     }
-    const LogFilter query(filter, unordered);
+    LogFilter query(filter, unordered);
+    query.erigon = true;
 
     int64_t first, last;
     Hash hash;
@@ -769,6 +784,7 @@ Json Node::latest_logs(const Json &filter, const Json &options) {
         if (!db.has(hash))
             throw RpcError(-32000, "block not found");
         first = last = db.header(hash).number;
+        require(options || last <= UINT32_MAX, "end exceeds uint32");
         if (db.canonical(last) != hash)
             throw RpcError(-32000, "block not found");
     } else {
@@ -785,6 +801,8 @@ Json Node::latest_logs(const Json &filter, const Json &options) {
         first = height("fromBlock", range.first, 0);
         last = height("toBlock", range.last, tip);
         require(first <= last, "invalid log range");
+        // The ascending Erigon API indexes blocks with 32-bit heights.
+        require(options || last <= UINT32_MAX, "end exceeds uint32");
         if (last - first >= LogWindow::capacity) {
             require(limited, "log range too large");
             first = last - LogWindow::capacity + 1;
@@ -800,6 +818,10 @@ Json Node::latest_logs(const Json &filter, const Json &options) {
     }
     if (!log_window)
         log_window = std::make_shared<LogWindow>();
+    if (!options) {
+        require_log_history(db, first);
+        return log_window->ascending(db, hash, first, last, query);
+    }
     Json out = Json::array();
     LogPage page{.log_count = log_count};
     for (auto n = last;; --n) {

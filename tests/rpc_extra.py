@@ -216,6 +216,14 @@ def fee_retention(directory):
         # Missing receipt history takes precedence over a negative bloom,
         # even when a later block in the requested range is available.
         rpc("erigon_getLogsByHash", pivot, error=4444)
+        rpc("erigon_getLogs", {}, error=4444)
+        # Erigon resolves earliest to the oldest retained block. The
+        # resulting single-block range still lacks its receipt history.
+        bound = dict(fromBlock="0x1", toBlock="earliest")
+        assert rpc("eth_capabilities")["blocks"]["oldestBlock"] == "0x1"
+        rpc("erigon_getLogs", bound, error=4444)
+        rpc("erigon_getLatestLogs", bound, {}, error=4444)
+        assert rpc("erigon_getLogs", dict(fromBlock="0x2")) == []
         rpc("erigon_getLatestLogs", {}, {"blockCount": 1}, error=4444)
         assert rpc("erigon_getLatestLogs", {"fromBlock": "0x2"}, {}) == []
         rpc("eth_getLogs", dict(blockHash=pivot, topics=[ZERO]), error=4444)
@@ -503,6 +511,7 @@ def erigon_logs(directory):
     genesis["alloc"][LOG_CONTRACT]["code"] = (
         "0x60006000a03360006000a160023360006000a2600360006000a1")
     latest, grouped = "erigon_getLatestLogs", "erigon_getLogsByHash"
+    ascending = "erigon_getLogs"
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         address = reservation.getsockname()
@@ -512,6 +521,10 @@ def erigon_logs(directory):
         assert rpc(grouped, origin) == []
         assert rpc(grouped, ZERO) is None
         assert rpc(latest, {}, {}) == []
+        assert rpc(ascending, {}) == []
+        for args in ((), (None,), ([],), ({}, {})):
+            rpc(ascending, *args, error=-32602)
+        rpc(ascending, dict(blockHash=ZERO), error=-32000)
         for args in ((), (origin[2:],), (origin, 0)):
             rpc(grouped, *args, error=-32602)
         for args in ((), ({},), ({}, None), ([], {}), ({}, {}, {})):
@@ -526,6 +539,7 @@ def erigon_logs(directory):
                     dict(fromBlock="0x1", toBlock="0x0"), dict(address=[TO] * 1025),
                     dict(topics=[[ZERO] * 1025])):
             rpc(latest, bad, {}, error=-32602)
+            rpc(ascending, bad, error=-32602)
 
         ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
         block = submit(rpc, proposal(rpc, origin, 1))
@@ -533,6 +547,7 @@ def erigon_logs(directory):
         rows = [rpc("eth_getTransactionReceipt", tx)["logs"] for tx in ids]
         assert [len(group) for group in rows] == [4, 4]
         assert rpc(grouped, block) == rows
+        assert rpc(ascending, dict(blockHash=block)) == rows[0] + rows[1]
         # Newest transaction first, ascending emission order within
         # each transaction. A partial last transaction keeps its tail.
         desc = rows[1] + rows[0]
@@ -546,16 +561,28 @@ def erigon_logs(directory):
         unordered = dict(ignoreTopicsOrder=True)
         assert rpc(latest, dict(topics=[two]), unordered) == desc[2::4]
         assert rpc(latest, dict(topics=[None]), unordered) == desc
+        assert rpc(latest, dict(topics=[[None, two]]), unordered) == desc
+        assert rpc(latest, dict(topics=[[None, two], three]), unordered) == desc[3::4]
+        assert rpc(ascending, dict(topics=[[None, two]])) == rows[0][1:] + rows[1][1:]
+        assert rpc(ascending, dict(topics=[None, two])) == [rows[0][2], rows[1][2]]
         assert rpc(latest, dict(address=TO, topics=[two]), unordered) == []
         wide = dict(topics=[[ZERO], [three], None, None, two])
         assert rpc(latest, wide, unordered) == rows[1][2:] + rows[0][2:]
         rpc(latest, wide, {}, error=-32602)
+        rpc(ascending, wide, error=-32602)
         # An empty tip does not count toward a page of matching blocks.
         tip = submit(rpc, proposal(rpc, block, 2))
         set_head(rpc, tip)
         assert rpc(grouped, tip) == []
         assert rpc(latest, {}, {}) == desc
         assert rpc(latest, dict(fromBlock="latest"), {}) == []
+        assert rpc(ascending, {}) == rows[0] + rows[1]
+        assert rpc(ascending, dict(fromBlock="latest")) == []
+        assert rpc(ascending, dict(toBlock="0x5")) == rows[0] + rows[1]
+        assert rpc(ascending, dict(fromBlock="0xffffffff", toBlock="0xffffffff")) == []
+        above = dict(fromBlock="0x100000000", toBlock="0x100000000")
+        rpc(ascending, above, error=-32602)
+        assert rpc(latest, above, {}) == []
         assert rpc(latest, dict(fromBlock="earliest", toBlock="0x1"), {}) == desc
         # A future upper bound scans the available overlap. Omitting
         # that bound defaults to the tip, so fromBlock alone can reverse it.
@@ -564,6 +591,7 @@ def erigon_logs(directory):
         rpc(latest, dict(fromBlock="0x3"), {}, error=-32602)
         with websocket(address) as ws:
             assert ws(grouped, block)["result"] == rows
+            assert ws(ascending, {})["result"] == rows[0] + rows[1]
             assert ws(latest, {}, {"logCount": 1})["result"] == rows[1][-1:]
             assert ws("erigon_unknown")["error"]["code"] == -32601
     print("Erigon grouped logs, newest pages, transaction tails and unordered topics passed")
@@ -588,6 +616,7 @@ def log_page_limit(directory):
         assert [int(row["logIndex"], 16) for row in tail] == [9998, 9999, 10000]
         assert rpc(latest, {}, dict(logCount=1)) == tail[-1:]
         rpc(latest, {}, dict(blockCount=1), error=-32602)
+        rpc("erigon_getLogs", {}, error=-32602)
         rpc("erigon_getLogsByHash", block, error=-32005)
         rpc("eth_getLogs", dict(blockHash=block), error=-32005)
     print("Log pages keep the last matching events past the full response cap")
@@ -644,6 +673,8 @@ def log_reorg(directory):
             assert rpc("erigon_getLogsByHash", tip) == [expected[-2:]]
             rpc("erigon_getLogsByHash", old, error=-32603)
             rpc("erigon_getLatestLogs", dict(blockHash=old), {}, error=-32000)
+            rpc("erigon_getLogs", dict(blockHash=old), error=-32000)
+            assert rpc("erigon_getLogs", query) == expected
             latest = "erigon_getLatestLogs"
             assert rpc(latest, query, {}) == expected[-2:]
             assert rpc(latest, query, dict(blockCount=2)) == expected[-2:] + expected[:-2]

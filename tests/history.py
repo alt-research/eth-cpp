@@ -272,6 +272,7 @@ def archive(client, work):
         assert rpc('eth_getTransactionReceipt', '0x' + '00' * 32) is None
         assert rpc('erigon_getLogsByHash', first['hash']) == []
         assert rpc('erigon_getLatestLogs', {}, dict(logCount=1)) == []
+        assert rpc('erigon_getLogs', {}) == []
         assert rpc('eth_getLogs', dict(fromBlock='earliest', toBlock='latest')) == []
         three = rpc('eth_getBlockByNumber', '0x3', False)
         assert rpc('eth_getUncleCountByBlockHash', three['hash']) == '0x1'

@@ -195,7 +195,19 @@ The sparse chain exercises header filtering. A dense filter still pays for recei
 ## Erigon log queries
 
 The HTTP and WebSocket listeners and the read-only archive listener support
-two Erigon methods. Both include `blockTimestamp` even in legacy log mode.
+three Erigon methods. All include `blockTimestamp` even in legacy log mode.
+For either range method, an explicit [`earliest`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/eth_api.go#L348-L361)
+means the oldest block advertised by `eth_capabilities`. Receipt history
+can start later. Omitting the lower bound requests history from genesis.
+
+[`erigon_getLogs`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/erigon_receipts.go#L132-L175)
+takes one filter. Results are ordered by ascending block, transaction
+and log index. The range defaults to genesis through the current head.
+Use `earliest`, `latest` or numeric heights up to `0xffffffff`, or supply
+a single canonical `blockHash`. A future end includes only the available
+portion of the range. The client accepts up to 1,024 addresses and 1,024
+topic alternatives. A range over 2,048 heights or a result over 10,000
+logs returns `-32602`.
 
 [`erigon_getLogsByHash`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/erigon_receipts.go#L43-L95)
 takes one canonical block hash. Each transaction has an array in block
