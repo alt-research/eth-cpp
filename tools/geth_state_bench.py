@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare two eth-c++ builds and pinned Geth on the same state reads."""
+"""Compare two eth-c++ builds and pinned Geth on state or transaction reads."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -16,6 +16,7 @@ from geth_rpc_bench import encode, launch, load_chain, queries, request
 from upstream_vectors import read_blob, reference_pins
 
 ROUNDS, REPEAT = 12, 96
+DISTINCT = 32
 SWEEP = "eth_getStorageAt.sweep"
 NAMES = ("base", "fix", "geth")
 
@@ -35,6 +36,13 @@ def workloads(state, txs):
              for k in slots[:ROUNDS * REPEAT]]
     check("distinct sweep requests", len({body for body, _ in sweep}), ROUNDS * REPEAT)
     return plans, sweep
+
+
+def result_digest(expected):
+    digest = hashlib.sha256()
+    for body in sorted(expected):
+        digest.update(body + b"\n" + encode(expected[body]) + b"\n")
+    return digest.hexdigest()
 
 
 def measure(apis, plans, sweep):
@@ -86,14 +94,67 @@ def measure(apis, plans, sweep):
     for rnd in range(ROUNDS):
         for i in range(len(plans)):
             group(labels[1 + (rnd + i) % len(plans)], rnd)
-    digest = hashlib.sha256()
-    for body in sorted(expected):
-        digest.update(body + b"\n" + encode(expected[body]) + b"\n")
     return dict(rounds=ROUNDS, repeat=REPEAT, per_client=len(labels) * ROUNDS * REPEAT,
-                request_count=len(expected), digest=digest.hexdigest(), round_mean_us=samples)
+                request_count=len(expected), digest=result_digest(expected), round_mean_us=samples)
 
 
-def run(root, programs, order, source, pin):
+def transaction_workloads(state, txs):
+    methods = ("eth_getTransactionByHash", "eth_getTransactionReceipt")
+    rows = sorted((tx for group in txs.values() if isinstance(group, list) for tx in group),
+                  key=lambda tx: int(tx["block"], 16))
+    check("fixture transaction hashes", len({tx["txhash"] for tx in rows}), 407)
+    hashes = [tx["txhash"] for tx in rows[:ROUNDS * DISTINCT]]
+    check("distinct transaction requests", len(set(hashes)), ROUNDS * DISTINCT)
+    sweep = {method: [request(method, tx) for tx in hashes] for method in methods}
+    # Use the same 32 evenly spaced hashes as the general RPC benchmark.
+    plans = queries(state, txs)
+    return {method: plans[method] for method in methods}, sweep
+
+
+def measure_transactions(apis, plans, sweep):
+    orders = list(itertools.permutations(apis))
+    expected, samples = {}, {}
+
+    def lookup(body, offset, elapsed=None):
+        for name in orders[offset % len(orders)]:
+            api = apis[name]
+            sock = api.conn.sock
+            result, ns = api.rpc(body)
+            if elapsed is not None:
+                if api.conn.sock is not sock:
+                    raise ValueError("unexpected reconnect")
+                elapsed[name] += ns
+            if result is None:
+                raise ValueError(f"unexpected null for {body!r}")
+            check(body, result, expected.setdefault(body, result))
+
+    for mode, group, count in (("distinct", sweep, DISTINCT), ("warm", plans, REPEAT)):
+        # Do the entire first pass before priming all the repeated reads.
+        if mode == "warm":
+            for bodies in group.values():
+                for i, body in enumerate(bodies):
+                    lookup(body, i)
+        methods = list(group)
+        for rnd in range(ROUNDS):
+            for i in range(len(methods)):
+                method = methods[(rnd + i) % len(methods)]
+                bodies = group[method]
+                for api in apis.values():
+                    api.conn.close()
+                    api.call("eth_blockNumber")
+                elapsed = dict.fromkeys(apis, 0)
+                for j in range(count):
+                    lookup(bodies[(rnd * count + j) % len(bodies)], rnd + j, elapsed)
+                label = f"{method}.{mode}"
+                series = samples.setdefault(label, {name: [] for name in apis})
+                for name in apis:
+                    series[name].append(elapsed[name] / count / 1000)
+    return dict(rounds=ROUNDS, repeat=dict(warm=REPEAT, distinct=DISTINCT),
+                per_client=len(plans) * ROUNDS * (DISTINCT + REPEAT), request_count=len(expected),
+                digest=result_digest(expected), round_mean_us=samples)
+
+
+def run(root, programs, order, source, pin, transactions=False):
     def load(file):
         return read_blob(source, pin, f"{SOURCE}/{file}", text=False)
 
@@ -102,7 +163,8 @@ def run(root, programs, order, source, pin):
                                                    "headstate", "txinfo")]
     check("fixture height", len(payloads), 601)
     check("state root", head["stateRoot"], "0x" + state["root"])
-    plans, sweep = workloads(state, txs)
+    plans, sweep = (transaction_workloads if transactions else workloads)(state, txs)
+    benchmark = measure_transactions if transactions else measure
     genesis = root / "genesis.json"
     genesis.write_bytes(load("genesis.json"))
     clients, apis = {}, {}
@@ -116,7 +178,7 @@ def run(root, programs, order, source, pin):
         for api in apis.values():
             api.conn.close()
         return dict(clients=clients, order=list(order), head=head["hash"], stateRoot=head["stateRoot"],
-                    **measure(apis, plans, sweep))
+                    **benchmark(apis, plans, sweep))
 
 
 def summarize(runs, pin):
@@ -160,6 +222,8 @@ def main():
     parser.add_argument("fix", type=Path, help="candidate C++ executable")
     parser.add_argument("geth", type=Path, help="Geth built from the pinned checkout")
     parser.add_argument("--source", type=Path, default=Path(".cache/refs/go-ethereum"))
+    parser.add_argument("--transactions", action="store_true",
+                        help="compare first and repeated transaction and receipt lookups by hash")
     args = parser.parse_args()
     programs = {n: getattr(args, n).resolve() for n in NAMES}
     pin = reference_pins()["ethereum/go-ethereum"]
@@ -169,7 +233,7 @@ def main():
     rows = []
     for order in itertools.permutations(NAMES):
         with tempfile.TemporaryDirectory() as tmp:
-            rows.append(run(Path(tmp), programs, order, args.source, pin))
+            rows.append(run(Path(tmp), programs, order, args.source, pin, args.transactions))
     print(json.dumps(summarize(rows, pin), indent=2))
 
 
