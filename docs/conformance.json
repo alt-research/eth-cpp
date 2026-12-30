@@ -2672,5 +2672,33 @@
       "releaseLogSHA256": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
       "strictLogSHA256": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
     }
+  },
+  "linuxBackendChecksab8113f": {
+    "source": "ab8113f0c1dcb878c2756706c769ff27f1d722d0",
+    "platform": "Linux x86-64",
+    "options": "Release NATIVE=ON sccache",
+    "completedUTC": "Wed Dec 30 14:27:40 UTC 2026",
+    "native": {
+      "bogota": "OFF",
+      "linuxBinarySHA256": "dac8c4a8552de1024e38397412f1ea0aa2d35f0f637794d2d09bb2b8aeb2061b",
+      "ctestsPassed": 24,
+      "executionSpecRuns": 925991,
+      "strictEngineRpcReruns": 432746,
+      "failed": 0,
+      "skipped": 0,
+      "releaseLogSHA256": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+      "strictLogSHA256": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+    },
+    "levm": {
+      "bogota": "ON",
+      "linuxBinarySHA256": "adadd331ae9870e4d14dc8d239a289a12414f47c36a5459c00665bb1ec993ded",
+      "ctestsPassed": 24,
+      "executionSpecRuns": 925991,
+      "strictEngineRpcReruns": 432746,
+      "failed": 0,
+      "skipped": 0,
+      "releaseLogSHA256": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+      "strictLogSHA256": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+    }
   }
 }
