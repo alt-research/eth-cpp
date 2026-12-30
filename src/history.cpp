@@ -7,6 +7,7 @@
 #include <fstream>
 #include <future>
 #include <iostream>
+#include <openssl/evp.h>
 
 namespace eth {
 namespace {
@@ -154,13 +155,124 @@ Header open_mainnet_sync(Database &db, const Json &spec) {
     return open_history(db, spec);
 }
 
+void verify_stored_roots(const Block &b, View encoded_receipts) {
+    require(
+        ordered_root(b.txs) == b.h.tx_root &&
+            (b.h.rev < Revision::SHANGHAI || withdrawal_root(b.h.withdrawals) == b.h.withdrawal_root),
+        "body root");
+    auto items = single_list(encoded_receipts);
+    std::vector<bytes> receipts;
+    receipts.reserve(b.txs.size());
+    while (!items.empty()) {
+        auto r = take(items);
+        receipts.emplace_back(r.is_list ? r.raw : r.payload);
+    }
+    require(receipts.size() == b.txs.size() && ordered_root(receipts) == b.h.receipt_root,
+            "stored receipts");
+}
+
+namespace {
+// One SQLite reader, with parallel seal and commitment checks on owned blocks.
+// The endpoints bind a requested subrange to the preceding and following headers.
+Json audit_history(Database &db, const Header &tip, int64_t first, int64_t last, unsigned jobs) {
+    require(first >= 1 && first <= last && last <= tip.number, "invalid history audit range");
+    auto parent = db.header(db.canonical(first - 1));
+    require(parent.number == first - 1, "wrong audit parent");
+    auto total = db.historical_difficulty(parent);
+    const auto anchor = parent.hash;
+    uint64_t transactions = 0, ommers = 0, seals = 0;
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> sha{EVP_MD_CTX_new(), EVP_MD_CTX_free};
+    if (!sha || !EVP_DigestInit_ex(sha.get(), EVP_sha256(), nullptr))
+        throw Missing("audit SHA-256 unavailable");
+    struct Record {
+        Block block;
+        bytes receipts;
+    };
+    std::vector<Record> batch;
+    const auto limit = std::min(4u * jobs, 64u);
+    batch.reserve(limit);
+    size_t buffered = 0;
+    for (auto n = first;; ++n) {
+        const auto id = db.canonical(n);
+        auto &row = batch.emplace_back(Record{db.block(id), db.receipts(id)});
+        const auto &block = row.block;
+        const auto &h = block.h;
+        require(h.number == n && h.hash == id && db.header(id).hash == id,
+                "inconsistent canonical block");
+        validate_header(h, parent, db.chain);
+        validate_uncles(db, block);
+        require((total >= terminal) == (h.rev >= Revision::PARIS), "mainnet merge threshold");
+        total += uint64_t(h.difficulty);
+        require(total == db.historical_difficulty(h) && (total >= terminal) == (n >= paris - 1),
+                "inconsistent historical difficulty");
+        if (h.state_root != EMPTY_MPT_HASH)
+            db.state().get(h.state_root);
+        if (h.rev >= Revision::AMSTERDAM) {
+            auto bal = db.access_list(id);
+            require(bal && digest(*bal) == h.bal, "stored block access list");
+        }
+        for (size_t i = 0; i < block.txs.size(); ++i) {
+            std::optional<size_t> index;
+            require(db.transaction_block(transaction_id(block.txs[i]), &index) == id &&
+                        (!index || *index == i),
+                    "wrong transaction index");
+        }
+        auto encoded = block.encode();
+        if (!EVP_DigestUpdate(sha.get(), encoded.data(), encoded.size()))
+            throw Missing("cannot hash audit block");
+        transactions += block.txs.size();
+        ommers += block.uncles.size();
+        if (h.rev < Revision::PARIS)
+            seals += 1 + block.uncles.size();
+        buffered += encoded.size() + row.receipts.size();
+        parent = h;
+        if (n != last && batch.size() < limit && buffered < (16u << 20))
+            continue;
+        parallel_for(batch.size(), jobs, [&](size_t i) {
+            const auto &r = batch[i];
+            verify_stored_roots(r.block, r.receipts);
+            if (r.block.h.rev < Revision::PARIS)
+                validate_pow_seals(r.block);
+        });
+        batch.clear();
+        buffered = 0;
+        if (n == last)
+            break;
+    }
+    if (last < tip.number) {
+        const auto next = db.header(db.canonical(last + 1));
+        require(next.number == last + 1 && next.parent_hash == parent.hash, "wrong audit successor");
+    }
+    Hash fingerprint;
+    if (!EVP_DigestFinal_ex(sha.get(), fingerprint.bytes, nullptr))
+        throw Missing("cannot finalize audit block digest");
+    return Json{{"first", first},
+                {"parentHash", hex_data(anchor)},
+                {"number", last},
+                {"hash", hex_data(parent.hash)},
+                {"stateRoot", hex_data(parent.state_root)},
+                {"totalDifficulty", qty(total)},
+                {"blocks", last - first + 1},
+                {"transactions", transactions},
+                {"ommers", ommers},
+                {"seals", seals},
+                {"sha256OfBlocks", hex_data(fingerprint)}};
+}
+} // namespace
+
 int import_history(int argc, char **argv) {
     std::string genesis, dir, path;
     unsigned jobs = 1;
     std::optional<unsigned> commit_interval;
-    bool status = false;
+    bool status = false, audit = false;
+    std::optional<int64_t> first, last;
     for (int i = 2; i < argc; ++i) {
         std::string_view opt = argv[i];
+        if (opt == "--audit") {
+            require(!audit, "duplicate --audit");
+            audit = true;
+            continue;
+        }
         if (opt == "--status") {
             require(!status, "duplicate --status");
             status = true;
@@ -173,7 +285,15 @@ int import_history(int argc, char **argv) {
             dir = argv[i];
         else if (opt == "--chain")
             path = argv[i];
-        else if (opt == "--jobs" || opt == "--commit-interval") {
+        else if (opt == "--from" || opt == "--through") {
+            auto &bound = opt == "--from" ? first : last;
+            std::string_view v = argv[i];
+            const auto end = v.data() + v.size();
+            int64_t n{};
+            auto [ptr, ec] = std::from_chars(v.data(), end, n);
+            require(!bound && ec == std::errc{} && ptr == end && n > 0, "invalid history audit bound");
+            bound = n;
+        } else if (opt == "--jobs" || opt == "--commit-interval") {
             std::string_view v = argv[i];
             const auto end = v.data() + v.size();
             unsigned n{};
@@ -190,15 +310,23 @@ int import_history(int argc, char **argv) {
         } else
             throw Invalid("unknown history option");
     }
-    require(!status || !commit_interval, "--commit-interval requires --chain");
-    require(!genesis.empty() && !dir.empty() && (status == path.empty()),
+    require(!path.empty() || !commit_interval, "--commit-interval requires --chain");
+    require(audit || (!first && !last), "audit bounds require --audit");
+    require(!genesis.empty() && !dir.empty() && int(status) + int(audit) + int(!path.empty()) == 1,
             "usage: eth-cpp history --genesis FILE --data DIR "
-            "(--status | --chain FILE [--jobs N] [--commit-interval N])");
+            "(--status | --audit [--from N] [--through N] [--jobs N] | "
+            "--chain FILE [--jobs N] [--commit-interval N])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
-    if (status) {
+    if (status || audit) {
         Database db(dir + "/chain.sqlite", true);
         const auto head = checked_archive(db, spec);
+        if (audit) {
+            const auto result =
+                audit_history(db, head, first.value_or(1), last.value_or(head.number), jobs);
+            std::cout << result.dump() << '\n';
+            return 0;
+        }
         std::cout << Json{{"number", head.number},
                           {"hash", hex_data(head.hash)},
                           {"stateRoot", hex_data(head.state_root)},

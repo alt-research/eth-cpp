@@ -1018,24 +1018,13 @@ int audit_orbit(int argc, char **argv) {
         auto &record = batch[i];
         const auto &b = record.block;
         const auto &h = b.h;
-        require(ordered_root(b.txs) == h.tx_root &&
-                    withdrawal_root(h.withdrawals) == h.withdrawal_root,
-                "body root");
+        verify_stored_roots(b, record.receipts);
         if (h.number) {
             require(digest(record.access_list) == h.bal, "stored block access list");
             record.hashes.reserve(b.txs.size());
             for (const auto &tx : b.txs)
                 record.hashes.push_back(transaction_id(tx));
         }
-        auto items = single_list(record.receipts);
-        std::vector<bytes> receipts;
-        receipts.reserve(b.txs.size());
-        while (!items.empty()) {
-            auto r = take(items);
-            receipts.emplace_back(r.is_list ? r.raw : r.payload);
-        }
-        require(receipts.size() == b.txs.size() && ordered_root(receipts) == h.receipt_root,
-                "stored receipts");
     };
     for (int64_t n = 0;; ++n) {
         const auto id = db.canonical(n);

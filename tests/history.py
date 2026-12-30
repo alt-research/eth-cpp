@@ -185,6 +185,54 @@ def test(client, work, legacy=False):
         assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
         expected = db.execute('SELECT k,v FROM kv ORDER BY k').fetchall()
 
+    def audit(*args, error=None):
+        cmd = [client, 'history', '--genesis', genesis, '--data', work / 'db', '--audit', *args]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+        if error:
+            assert res.returncode and not res.stdout and error in res.stderr, res
+            return
+        assert res.returncode == 0, res.stderr
+        return json.loads(res.stdout)
+
+    report = audit('--jobs', '4')
+    assert all(report[k] == v for k, v in summary.items())
+    assert report['first'] == 1 and report['blocks'] == 130 and report['transactions'] == 0
+    assert report['seals'] == 130 + report['ommers'] and report['ommers'] > 0
+    assert report['sha256OfBlocks'] == '0x' + hashlib.sha256(b''.join(rows)).hexdigest()
+    part = audit('--from', '23', '--through', '40', '--jobs', '1')
+    assert part['first'] == 23 and part['number'] == 40 and part['blocks'] == 18
+    assert part['sha256OfBlocks'] == '0x' + hashlib.sha256(b''.join(rows[22:40])).hexdigest()
+    table = dict(expected)
+    assert part['parentHash'] == '0x' + table[b'n22'].hex()
+    assert part['hash'] == '0x' + table[b'n40'].hex()
+    for args in (('--from', '0'), ('--through', '-1'), ('--from', '1', '--from', '2'),
+                 ('--from', '9223372036854775808')):
+        audit(*args, error='invalid history audit bound')
+    audit('--through', '131', error='invalid history audit range')
+    audit('--from', '2', '--through', '1', error='invalid history audit range')
+    audit('--status', error='usage')
+    audit('--chain', segment, error='usage')
+    audit('--commit-interval', '1', error='requires --chain')
+    run(rows[0], 'audit bounds require --audit', extra=('--through', '1'))
+    # Detect internal damage away from both ends of a database whose
+    # genesis and durable head still pass --status. Restore every test row.
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == expected
+        mid = table[b'n23']
+        for key, value, error in [
+            (b'n23', table[b'n22'], 'inconsistent canonical block'),
+            (b'n24', table[b'n25'], 'wrong audit successor'),
+            (b'r' + mid, b'\xc1\x80', 'stored receipts'),
+            (b'td0x' + mid.hex().encode(), bytes(32), 'inconsistent historical difficulty'),
+        ]:
+            assert db.execute('UPDATE kv SET v=? WHERE k=?', (value, key)).rowcount == 1
+            db.commit()
+            assert json.loads(subprocess.check_output(status)) == summary
+            audit('--from', '23', '--through', '23', error=error)
+            db.execute('UPDATE kv SET v=? WHERE k=?', (table[key], key))
+            db.commit()
+        assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == expected
+
     if not legacy:
         # Existing blocks consume no slots. Seven complete groups of 17
         # survive a bad seal in the eighth, even with asynchronous lookahead.

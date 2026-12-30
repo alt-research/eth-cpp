@@ -155,6 +155,39 @@ order. The final 17,280 Linux blocks have only been checked on Linux.
 The [results file](conformance.json) records the reopened heads and
 range digests in `mainnetReopenedArchives`.
 
+## Audit a stored mainnet range
+
+Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
+bounds to check all descendants of genesis, or give inclusive heights.
+The command below checks the macOS extension in the table above.
+
+```sh
+build/eth-cpp history --genesis .cache/history/genesis.json --data .cache/history/db \
+    --audit --from 1417216 --through 1442559 --jobs 5
+```
+
+For each height the [auditor](../src/history.cpp) checks the canonical
+index against the stored block and header, the parent link, fork rules,
+total difficulty and Merge threshold. It verifies PoW seals and ommers,
+transaction locations, receipt and transaction roots, the state root node
+and applicable withdrawal and block access list commitments. It also checks
+the links just outside a partial range. The state root check reads the
+root object only. Re-execute into a separate directory to check the full
+state transition again.
+
+On success the command prints one JSON object. `parentHash` identifies the
+block preceding the range. `hash`, `stateRoot` and `totalDifficulty` refer
+to the last checked block. `sha256OfBlocks` covers the concatenated canonical
+RLP blocks in height order and can be compared with the converter's output.
+The counters cover only the requested range. A failed check exits nonzero
+without printing a success record.
+
+Both macOS builds checked 25,344 blocks from 1,417,216 to 1,442,559,
+including 169,920 transactions and 1,813 ommers. The 27,157 Ethash seals
+passed. The range digest matched the [earlier independent archive
+scans](conformance.json) on Linux and macOS,
+`0xdbccee21c94d4493855ffdea07c08feb751e37bf4e35bc729c837961752256c6`.
+
 ## Continue through the Merge
 
 Use `--ere-manifest FILE` to switch to locally stored ERE files starting
