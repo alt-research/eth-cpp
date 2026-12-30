@@ -220,6 +220,12 @@ configurations can be empty objects or `null` to use defaults.
   returns `-32602` before the block gas check or the RPC allowance can
   change the outcome. An omitted limit is capped automatically.
   See the [Geth call limits](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/simulate.go#L549-L581).
+* From London, both modes return `-32602` when `maxPriorityFeePerGas`
+  exceeds `maxFeePerGas` on an ordinary call. The omitted cap defaults to
+  [zero](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/docs-api/docs/ethsimulatev1-notes.mdx#L59-L63).
+  This check precedes the block base fee check, following
+  [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state_transition.go#L609-L623).
+  Bogota frame transactions use their own total fee budget.
 * For blob and set-code calls, `gasPrice` sets both `maxFeePerGas` and
   `maxPriorityFeePerGas`, as in
   [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L141-L157).
@@ -252,6 +258,11 @@ and [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba43
 require the signed tuple with `chainId`, `address`, `nonce`, `yParity`, `r` and
 `s`. Calls and simulations also accept `v` as an alias for `yParity`. If
 both appear they must agree. The local wallet requires `yParity`.
+
+From Prague, a set-code call in `eth_simulateV1` needs a recipient and a
+[nonempty authorization list](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-7702.md#L62-L82).
+Both validation modes return `-32602` for a missing or null recipient or
+an empty list.
 
 For `eth_simulateV1` only, both backends accept
 [Besu's extension](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/transaction/CodeDelegationParameterDeserializer.java#L34-L67).

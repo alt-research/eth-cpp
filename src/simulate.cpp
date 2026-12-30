@@ -85,15 +85,30 @@ void validate_simulation_calls(const Json &calls, const Rules &rules) {
     for (const auto &call : calls) {
         require(call.is_object(), "expected call");
         validate_transaction_fields(call, TransactionSchema::Simulation);
-        const auto blobs = call.find("blobVersionedHashes");
-        if (rules.rev < R::CANCUN || blobs == call.end() || blobs->empty() ||
-            (rules.bogota && frame_fields(call)))
+        // EIP-8141 uses a total fee budget and per-frame targets.
+        if (rules.bogota && frame_fields(call))
             continue;
-        // Even a relaxed simulation needs an encodable unsigned transaction.
-        // EIP-4844 requires a destination and has no authorization list.
-        // EIP-8141 instead carries blob hashes alongside per-frame targets.
-        require(!call.contains("authorizationList"), "authorization list with blobs");
-        require(call.contains("to") && !call.at("to").is_null(), "blob transaction without recipient");
+        // Match Geth's CallDefaults and preCheck. An omitted cap is zero,
+        // and the tip is checked before the block base fee.
+        if (const auto tip = call.find("maxPriorityFeePerGas");
+            rules.rev >= R::LONDON && tip != call.end() && !call.contains("gasPrice")) {
+            const auto cap = call.find("maxFeePerGas");
+            require(quantity(*tip) <= (cap == call.end() ? uint256{} : quantity(*cap)),
+                    "priority fee exceeds max fee");
+        }
+        // Relaxing execution checks does not change the unsigned envelope.
+        const auto blobs = call.find("blobVersionedHashes");
+        if (rules.rev >= R::CANCUN && blobs != call.end() && !blobs->empty()) {
+            require(!call.contains("authorizationList"), "authorization list with blobs");
+            require(call.contains("to") && !call.at("to").is_null(),
+                    "blob transaction without recipient");
+        }
+        if (const auto auth = call.find("authorizationList");
+            rules.rev >= R::PRAGUE && auth != call.end()) {
+            require(call.contains("to") && !call.at("to").is_null(),
+                    "set-code transaction without recipient");
+            require(auth->is_array() && !auth->empty(), "expected a nonempty authorization list");
+        }
     }
 }
 

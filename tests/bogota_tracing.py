@@ -833,7 +833,20 @@ def test_relaxed_gas_limits(client):
                 simulate(stamp, [tx], state={SENDER: dict(balance=hex(2 * budget - 1))}, error=-38014)
                 simulate(stamp, [dict(tx, chainId="0x1")], error=-32000)
                 simulate(stamp, [dict(tx, input="0x01", data="0x02")], error=-32602)
-                simulate(stamp, [dict(tx, maxPriorityFeePerGas="0x3")], error=-32000)
+                # Geth, Ethrex and eth-rattle classify a tip above its
+                # fee cap as invalid parameters, including in relaxed calls.
+                for validate in (False, True):
+                    for tip, maximum in (("0x3", "0x2"), ("0x1", None),
+                                         ("0x10000000000000000", "0xffffffffffffffff")):
+                        invalid = dict(tx, maxPriorityFeePerGas=tip)
+                        if maximum is None:
+                            del invalid["maxFeePerGas"]
+                        else:
+                            invalid["maxFeePerGas"] = maximum
+                        simulate(stamp, [invalid], strict=validate, error=-32602)
+                    equal = dict(tx, maxPriorityFeePerGas=tx["maxFeePerGas"])
+                    [block] = simulate(stamp, [equal], strict=validate)
+                    assert block["calls"][0]["status"] == "0x1"
             over = dict(tx, gas=hex(cap + 1))
             block, = simulate(10, [over])
             assert block["transactions"][0]["gas"] == over["gas"]
@@ -1554,6 +1567,11 @@ def test_frame_vm(binary):
                 assert block["calls"][0]["status"] == "0x1" and block["blobGasUsed"] == "0x20000"
                 [included] = block["transactions"]
                 assert included["type"] == "0x6" and included["blobVersionedHashes"] == [blob]
+                # The total frame fee budget covers a nonzero tip even
+                # though a frame envelope has no maxFeePerGas field.
+                priced = dict(tx, maxPriorityFeePerGas="0x1")
+                [paid] = rpc("eth_simulateV1", dict(plan, blockStateCalls=[dict(row, calls=[priced])]))
+                assert paid["calls"][0]["status"] == "0x1"
 
             def trace(*actions):
                 tx = {"type": "0x6", "from": sender, "frames": [verify, *actions]}

@@ -574,6 +574,15 @@ def check_simulation_validation(rpc, *, bogota=False):
                          dict(valid, authorizationList=[auth])):
             bad = dict(first, calls=[conflict])
             rpc(method, dict(params, blockStateCalls=[bad]), error=-32602)
+        # A set-code call must have a recipient and at least one
+        # authorization. A zero address remains a valid destination.
+        delegation = {"from": SENDER, "gas": "0x50000", "authorizationList": [auth]}
+        zero = dict(delegation, to=valid["to"])
+        for invalid in (delegation, dict(delegation, to=None), dict(zero, authorizationList=[])):
+            bad = dict(first, calls=[invalid])
+            rpc(method, dict(params, blockStateCalls=[bad]), error=-32602)
+        [block] = rpc(method, dict(params, blockStateCalls=[dict(first, calls=[zero])]))
+        assert block["calls"][0]["status"] == "0x1" and block["transactions"][0]["type"] == "0x4"
         # Reject malformed fields in a later block before the earlier
         # block can fail its intrinsic gas check.
         early = dict(first, calls=[dict(call, gas="0x1")])
