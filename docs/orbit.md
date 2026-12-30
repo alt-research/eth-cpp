@@ -9,6 +9,14 @@ The [recorded run](orbit-run.json) reached the live execution head at **block 13
 | Safe | 13,829 | `0xd0016ab29ed01dc807c3aa30abddee13dc2031b15beedf83ed8faf6697cfc9b9` |
 | Head | 13,870 | `0xb7b8e3d46e235802952c09dc99e3c00f0698d2f314759434e644e84cc2e6707e` |
 
+A [later finality check](orbit-finality-13870.json) at 17:33 UTC confirmed
+that the executed head at 13,870 had finalized. The execution RPC gave
+the same block by hash and height. The beacon envelope at slot 14,440
+matched its block number, hash and state root, with optimistic execution
+disabled. The public head had advanced to 14,824 and finalized height to
+14,758. This check extends the finality evidence for the earlier run.
+The 954 subsequent blocks were outside that run.
+
 ## Run the client
 
 Use the C++ build dependencies in the [README](../README.md), a current Rust toolchain with Cargo and Go. The macOS run used Rust 1.100.1 and Go 1.27.4. The first build downloads the pinned source trees and Cargo dependencies. Allow space for the build, raw blocks and several GiB per unpruned node database.

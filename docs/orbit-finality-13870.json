@@ -1,0 +1,35 @@
+{
+  "observation": {
+    "observed": "2026-12-30T17:33:06.632486+00:00",
+    "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+    "finalized": {
+      "number": "0x39a6",
+      "hash": "0x534371c6003cbcb4b49f0a4d36f7073e0868eabf5e855708e2e9c0431bac3472",
+      "stateRoot": "0xac4e1d74da54facd8bad8b1b496f791313cab95be295f6492e430c5b0d901b23",
+      "slotNumber": "0x3c1e"
+    },
+    "safe": {
+      "number": "0x39c6",
+      "hash": "0x084a05a4fb3ae770f3f2eb3771ea0627e50fe616eccbe3f2d052a987159813d1",
+      "stateRoot": "0xdd3af3b67ded068c4ec2e433eb204a2dd9f1a24b07d4a7964ef42e2c22e19fdb",
+      "slotNumber": "0x3c3f"
+    },
+    "latest": {
+      "number": "0x39e8",
+      "hash": "0x881cf9e8a30ffdc96757dd2ad0f0b666c63d3639dc7eae78898d47e5e7e66911",
+      "stateRoot": "0xecf1d76565f8b6caeef5e8c923925a097816268ebc3c625a3ac3074eaa9e3313",
+      "slotNumber": "0x3c64"
+    }
+  },
+  "previousExecution": {
+    "hash": "0xb7b8e3d46e235802952c09dc99e3c00f0698d2f314759434e644e84cc2e6707e",
+    "number": "0x362e",
+    "slotNumber": "0x3868",
+    "stateRoot": "0x75e7cddcd2bb0a8af6404bb50b26edb6a9b4c235b029e5f8ee4d387aeb74d7fc"
+  },
+  "previousReportSHA256": "bd93d560e9c5e734a90b35d5907455e08359cc3b7ec85ad2683f0622638b5dec",
+  "matchingImportRowsSha256": "3a3f85463a1b2090b631d91015c0da160fe7d5dc2cb3d45718c8a7fb106c1af2",
+  "recheckedAt": "2026-12-30T17:33:09.126530+00:00",
+  "previousExecutionFinalized": true,
+  "latestExecutionVerified": 13870
+}
