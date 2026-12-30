@@ -12,7 +12,9 @@ Each sample starts from a new genesis and times payload submission, one
 forkchoice per payload and shutdown. Every block is checked after reopening.
 Geth uses core APIs with typed inputs and hash archive Pebble. C++ uses
 Node::request with JSON objects and SQLite WAL. Language runtimes, indexes,
-fsync behavior and cache policy differ. No extra sync calls are inserted.
+fsync behavior and cache policy differ. By default there are no extra sync
+calls. The separate --sync-geth experiment adds two timed Pebble WAL barriers
+per block. This does not change Geth's handling of safe and finalized labels.
 This synthetic corpus includes a very large receipt and cannot rank clients
 for general workloads. HTTP, startup and post-run checks are outside timing.
 """
@@ -47,7 +49,10 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("helper", type=Path)
     parser.add_argument("--geth", type=Path, default=Path(".cache/refs/go-ethereum"))
-    parser.add_argument("--baseline", type=Path, help="compare with a second C++ helper")
+    reference = parser.add_mutually_exclusive_group()
+    reference.add_argument("--baseline", type=Path, help="compare with a second C++ helper")
+    reference.add_argument("--sync-geth", action="store_true",
+                           help="time a Geth SyncKeyValue after each payload and fork choice")
     parser.add_argument("--work-dir", type=Path, default=Path.cwd())
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--pairs", type=int, default=5)
@@ -77,7 +82,12 @@ def main():
             for name in list(commands)[::1 if i % 2 == 0 else -1]:
                 with tempfile.TemporaryDirectory(dir=root) as trial:
                     cmd = [commands[name], genesis, payloads, Path(trial) / "db", str(args.jobs)]
+                    if name == "geth" and args.sync_geth:
+                        cmd.append("--sync-writes")
                     result = json.loads(subprocess.check_output(cmd))
+                if name == "geth":
+                    check("Geth WAL barriers", result.pop("walBarriers"),
+                          2 * expected["blocks"] if args.sync_geth else 0)
                 for key, value in expected.items():
                     check(f"{name} {key}", result.pop(key), value)
                 pair[name] = result
@@ -87,7 +97,8 @@ def main():
         name: {phase: {k: median(sample[name][phase][k] for sample in samples)
                        for k in ("cpu", "wall")}
                for phase in ("submit", "choose", "close", "total")} for name in commands}
-    print(json.dumps(dict(geth=pin, jobs=args.jobs, pairs=args.pairs, **expected,
+    mode = {"gethWalBarriersPerBlock": 2 if args.sync_geth else 0} if not args.baseline else {}
+    print(json.dumps(dict(geth=pin, jobs=args.jobs, pairs=args.pairs, **expected, **mode,
                           medianSeconds=medians, samplesSeconds=samples), indent=2))
 
 

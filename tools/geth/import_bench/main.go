@@ -59,8 +59,9 @@ func load(path string, dest any) {
 }
 
 func main() {
-	if len(os.Args) != 5 {
-		panic("expected genesis, payloads, fresh directory and workers")
+	syncWrites := len(os.Args) == 6 && os.Args[5] == "--sync-writes"
+	if len(os.Args) != 5 && !syncWrites {
+		panic("expected genesis, payloads, fresh directory, workers and optional --sync-writes")
 	}
 	workers, err := strconv.Atoi(os.Args[4])
 	must(err)
@@ -94,9 +95,11 @@ func main() {
 	cfg := core.DefaultConfig().WithArchive(true).WithStateScheme(rawdb.HashScheme)
 	cfg.SnapshotLimit, cfg.TrieCleanLimit, cfg.TrieDirtyLimit, cfg.TxLookupLimit = 0, 64, 0, 0
 	var chain *core.BlockChain
+	var store *pebble.Database
 	open := func() func() {
 		kv, err := pebble.New(dir, 64, 64, "", false)
 		must(err)
+		store = kv
 		db := rawdb.NewDatabase(kv)
 		// Post-Merge test chain. Validate payloads using Geth's standard Beacon engine.
 		chain, err = core.NewBlockChain(db, &spec, beacon.New(ethash.NewFaker()), cfg)
@@ -104,6 +107,15 @@ func main() {
 		return func() { chain.Stop(); must(db.Close()) }
 	}
 	finish := open()
+	// A separate durability experiment. Leave Geth's normal write policy
+	// untouched unless the caller explicitly requests both WAL barriers.
+	barriers := 0
+	barrier := func() {
+		if syncWrites {
+			must(store.SyncKeyValue())
+			barriers++
+		}
+	}
 	var total, submit, choose, close timer
 	total.run(func() {
 		for i, p := range inputs {
@@ -117,12 +129,14 @@ func main() {
 				}
 				_, err = chain.InsertBlockWithoutSetHead(context.Background(), block, false)
 				must(err)
+				barrier()
 			})
 			choose.run(func() {
 				_, err := chain.SetCanonical(block)
 				must(err)
 				chain.SetSafe(block.Header())
 				chain.SetFinalized(block.Header())
+				barrier()
 				if chain.CurrentBlock().Hash() != p.data.BlockHash {
 					panic("forkchoice failed")
 				}
@@ -148,6 +162,7 @@ func main() {
 	}
 	must(json.NewEncoder(os.Stdout).Encode(map[string]any{
 		"blocks": len(inputs), "transactions": txs, "head": chain.CurrentBlock().Hash(),
-		"submit": submit, "choose": choose, "close": close, "total": total,
+		"walBarriers": barriers,
+		"submit":      submit, "choose": choose, "close": close, "total": total,
 	}))
 }
