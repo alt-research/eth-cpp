@@ -343,7 +343,7 @@ struct Download {
     // A reserved range may shrink between replies, including when the
     // peer returned only part of a batch. Return false to request a replan.
     bool fetch(std::span<const Header> path, size_t limit = 64,
-               const wire::BlockRange *reserved = nullptr) {
+               const wire::BlockRange *reserved = nullptr, bool *deferred = nullptr) {
         // A Snap pivot skips execution of older bodies. A dedicated
         // full-sync restart can also encounter the same interrupted cache.
         // Check staged files while the provider can still replace them.
@@ -367,6 +367,15 @@ struct Download {
                 while (end < path.size() && end - i < limit && !fs::exists(file(path[end].hash)))
                     hashes += rlp::encode(path[end++].hash);
                 auto data = peer.query(5, list(hashes));
+                // Geth stops at the first unavailable hash. An empty
+                // response says nothing about the rest of this range.
+                // Allow one fresh suffix request per archive provider.
+                // Keep the hole uncached for the next provider.
+                if (data.empty() && deferred && !*deferred && i + 1 < path.size()) {
+                    *deferred = true;
+                    ++i;
+                    return;
+                }
                 require(!data.empty(), "empty body reply");
                 View bodies{data};
                 while (!bodies.empty()) {
@@ -392,7 +401,9 @@ struct Download {
             if (!sessions->empty())
                 return false; // No competing dials during persistent sync.
         }
-        if (current->range.first <= uint64_t(path.front().number) &&
+        // With one slot even a full-range archive provider may need a
+        // handoff for a hash unavailable inside its advertised interval.
+        if ((!archive || connections > 1) && current->range.first <= uint64_t(path.front().number) &&
             current->range.last >= uint64_t(path.back().number))
             return false;
         const auto primary = next - 1;
@@ -411,6 +422,7 @@ struct Download {
                 path = path.first(path.size() - 1);
         };
         auto supply = [&](std::unique_ptr<Peer> &source, bool allow_lag) {
+            bool deferred = false;
             for (unsigned plan = 0; plan < 2 && !path.empty(); ++plan) {
                 const auto available = source->range;
                 auto first = uint64_t(path.front().number), last = uint64_t(path.back().number);
@@ -426,14 +438,14 @@ struct Download {
                                 0,  std::move(source), db_lock, stop,   forks};
                 bool complete = false;
                 try {
-                    complete = worker.fetch(span, 128, &available);
+                    complete = worker.fetch(span, 128, &available, archive ? &deferred : nullptr);
                 } catch (const NoPeers &) {
-                    // Only the already checked prefix can survive this failure.
+                    // Only already checked bodies can survive this failure.
                 }
                 source = std::move(worker.current);
-                if (complete && first == begin)
+                if (complete && !deferred && first == begin)
                     path = path.subspan(span.size());
-                else if (complete && last == end)
+                else if (complete && !deferred && last == end)
                     path = path.first(path.size() - span.size());
                 trim();
                 if (complete || !source)
@@ -571,15 +583,26 @@ struct Download {
     // Headers already bind each body to a unique position on the requested
     // branch. Sessions write disjoint cache files. Only the importer writes DB
     // state, in chain order, after each body has passed the root checks.
-    void bodies(std::span<const Header> path, size_t connections, bool keep_session = false) {
+    void bodies(std::span<const Header> path, size_t connections, bool keep_session = false,
+                bool archive = false) {
         if (active && !header_misses.empty())
             prioritize_header_peer();
-        if (dedicated_bodies(path, connections) || ranged_bodies(path, connections))
+        auto plan = [&](size_t slots) {
+            // A restored window or a retry after parallel workers have
+            // joined may no longer have its header connection.
+            if (archive && peers.size() > 1 && !current)
+                attempt([](Peer &) {});
+            return dedicated_bodies(path, slots, archive);
+        };
+        if (plan(connections) || ranged_bodies(path, connections))
             return;
         constexpr size_t chunk = 64;
         auto first = current || active ? next - 1 : next;
         auto workers = std::min({connections, peers.size() - first, (path.size() + chunk - 1) / chunk});
         if (workers < 2) {
+            // A small full-range window can fit in a single chunk.
+            if (archive && connections > 1 && plan(1))
+                return;
             fetch(path);
             if (!keep_session) {
                 current.reset();
@@ -616,6 +639,8 @@ struct Download {
             throw Missing("sync stopped");
         if (incomplete) {
             next = first;
+            if (archive && plan(1))
+                return;
             fetch(path);
             current.reset();
         }
@@ -644,16 +669,9 @@ class MainnetCache {
                 reused.push_back(fs::exists(dl.file(h.hash)));
         if (online() && std::find(reused.begin(), reused.end(), false) == reused.end())
             return;
-        if (dl.peers.size() > 1) {
-            // A restored window may no longer have its header connection.
-            if (!dl.current)
-                dl.attempt([](Peer &) {});
-            if (dl.dedicated_bodies(path, connections, true))
-                return;
-        }
         // Keep a live provider for late repairs or another body window.
         dl.bodies(path, connections,
-                  more || std::find(reused.begin(), reused.end(), true) != reused.end());
+                  more || std::find(reused.begin(), reused.end(), true) != reused.end(), true);
     }
     bytes read(const Header &h, size_t index) {
         if (!online() || !reused[index])

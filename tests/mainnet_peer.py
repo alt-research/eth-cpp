@@ -316,6 +316,51 @@ def check(client, refs, work):
     supplied(logs[1], 137, LAST)
     assert rows(data) == rows(baseline)
 
+    # Geth truncates a reply at the first missing body. Its next reply
+    # starting at that hash is empty, even though it has the entire suffix.
+    # A second peer has only that block. Never request the suffix from it.
+    sparse = (0, LAST, "normal", "-missing", "136")
+    data, cache = work / "sparse", work / "sparse-cache"
+    data.mkdir()
+    with providers("sparse", sparse, (136, 136, "normal")) as logs:
+        assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
+    records = list(map(json.loads, logs[0].read_text().splitlines()))
+    assert [req[0] for req, sent in records if not sent] == [136]
+    assert [i for req, sent in records for i in sent] == [i for i in range(1, LAST + 1) if i != 136]
+    supplied(logs[1], 136, 136)
+    assert rows(data) == rows(baseline)
+
+    # An invalid replacement must leave both sides of the hole reusable
+    # and publish no part of this window. A retry needs just one body.
+    data, cache = work / "sparse-bad", work / "sparse-bad-cache"
+    data.mkdir()
+    with providers("sparse-bad", sparse, (136, 136, "body")) as logs:
+        sync(LAST, hashes[-1], "--connections", "1", online=True, error="no remaining peers",
+             diagnostic="switching peer (ommers hash)")
+    supplied(logs[1], 136, 136)
+    assert rows(data) == origin and not (cache / (hashes[136] + ".rlp")).exists()
+    with providers("sparse-retry", (136, 136, "normal")) as logs:
+        assert sync(LAST, hashes[-1], online=True) == reference
+    supplied(logs[0], 136, 136)
+    assert rows(data) == rows(baseline)
+
+    # Chunk workers can exhaust their individual providers. The serial
+    # recovery pass must preserve their checked files and close the gap.
+    data, cache = work / "sparse-parallel", work / "sparse-parallel-cache"
+    data.mkdir()
+    with providers("sparse-parallel", sparse, (136, 136, "normal")):
+        assert sync(LAST, hashes[-1], "--connections", "2", online=True) == reference
+    assert rows(data) == rows(baseline)
+
+    # The default connection budget still uses one worker for 64 blocks.
+    data, cache = work / "sparse-short", work / "sparse-short-cache"
+    data.mkdir()
+    with providers("sparse-short", (0, 64, "normal", "-missing", "32"), (32, 32, "normal")) as logs:
+        assert sync(64, hashes[64], online=True)["hash"] == hashes[64]
+    supplied(logs[1], 32, 32)
+    assert run("history", "--data", data, "--audit") == run(
+        "history", "--data", baseline, "--audit", "--through", "64")
+
     # A range update accompanying a short reply removes part of the
     # advertised prefix. A malformed fallback cannot fill that gap.
     data, cache = work / "moving", work / "moving-cache"
@@ -343,7 +388,7 @@ def check(client, refs, work):
         assert sync(LAST, hashes[-1], online=True) == reference
     supplied(logs[0], 136, 136)
     assert rows(data) == rows(baseline)
-    print("Mainnet ETH/71 split provider ranges, update, malformed fallback and single-hole restart passed")
+    print("Mainnet ETH/71 split ranges, sparse Geth, update, malformed fallback and single-hole restart passed")
 
     # Two complete windows and an uneven prefix. The bad terminal seal
     # must roll back the final commit, including after restoring headers.

@@ -66,7 +66,17 @@ change the target.
 
 Use `--connections 1` for serial handoff between providers. With more
 slots the importer can keep the header connection open while fetching
-older bodies. If a gap remains, the affected window stops before import.
+older bodies. If parallel downloads leave gaps, the importer retries
+serially after all workers finish.
+
+[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L229-L251)
+ends a reply at the first unavailable hash. With multiple providers,
+the range planner can try the next height after an empty reply, once
+per provider per window. It requests the remaining bodies by hash and
+leaves the missing height for another provider. It never shifts the
+position of a returned body to make it match a different header.
+
+If a gap remains, the affected window stops before import.
 Keep the cache and retry the same anchor with a provider that covers
 the gap. An untrusted or unavailable peer cannot authorize skipping a
 height.
@@ -156,6 +166,12 @@ short reply, a malformed fallback and a single missing block. Three
 providers also serve the 2,323-block import across window boundaries
 and repair separate damaged cache entries. The test compares every
 database row and committed checkpoint with file import.
+
+Another fixture uses Geth's `ServiceGetBlockBodiesQuery` against an
+in-memory database missing one body inside its advertised interval.
+A second provider holds only that body. Tests cover serial and parallel
+downloads, a 64-block window, rejection of an incorrect replacement
+and restart using both checked sides of the gap.
 
 Public network availability and execution through the Merge and current
 head remain unverified.

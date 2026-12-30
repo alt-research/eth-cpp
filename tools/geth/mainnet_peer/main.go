@@ -11,8 +11,10 @@ import (
 	"os"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/consensus/ethash"
 	"github.com/ethereum/go-ethereum/core"
 	"github.com/ethereum/go-ethereum/core/forkid"
+	"github.com/ethereum/go-ethereum/core/rawdb"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/eth/protocols/eth"
@@ -30,6 +32,7 @@ var (
 	latest   = flag.Uint64("latest", 0, "last height served (defaults to the end of input)")
 	limit    = flag.Uint("limit", 128, "maximum bodies per reply")
 	rewind   = flag.Uint64("rewind", 0, "announce a lower latest block after the first body request")
+	missing  = flag.Uint64("missing", 0, "serve through Geth with this interior body omitted")
 	requests = flag.String("requests", "", "write requested and returned body heights to a new JSONL file")
 )
 
@@ -104,6 +107,28 @@ func main() {
 	for i, block := range blocks {
 		hashes = append(hashes, block.Hash())
 		index[block.Hash()] = uint64(i)
+	}
+	// Exercise the pinned Geth query handler against a sparse body store.
+	// Leave the omitted block's header available to the reverse walk.
+	var sparse *core.BlockChain
+	if *missing != 0 {
+		if *missing <= first || *missing >= base+lastAvailable || *rewind != 0 || *mode != "normal" {
+			log.Fatal("invalid missing body scenario")
+		}
+		db := rawdb.NewMemoryDatabase()
+		defer db.Close()
+		sparse, err = core.NewBlockChain(db, core.DefaultGenesisBlock(), ethash.NewFaker(), nil)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer sparse.Stop()
+		for _, b := range blocks {
+			n := b.NumberU64()
+			rawdb.WriteHeader(db, b.Header())
+			if n >= first && n <= base+lastAvailable && n != *missing {
+				rawdb.WriteBody(db, b.Hash(), n, b.Body())
+			}
+		}
 	}
 	status := func(i uint64, version uint) eth.StatusPacket {
 		height := blocks[i].NumberU64()
@@ -184,9 +209,8 @@ func main() {
 						return errors.New("unexpected body")
 					}
 					requested = append(requested, base+at)
-					// Like Geth, omit unavailable bodies. A short response may
-					// also end at the configured packet limit.
-					if base+at < first || at > end || len(delivered) >= int(*limit) {
+					// The synthetic range peer can omit unavailable bodies.
+					if sparse != nil || base+at < first || at > end || len(delivered) >= int(*limit) {
 						continue
 					}
 					delivered = append(delivered, base+at)
@@ -199,6 +223,11 @@ func main() {
 						return err
 					}
 					res.BlockBodiesRLPResponse = append(res.BlockBodiesRLPResponse, raw)
+				}
+				if sparse != nil {
+					ids := q.GetBlockBodiesRequest
+					res.BlockBodiesRLPResponse = eth.ServiceGetBlockBodiesQuery(sparse, ids[:min(len(ids), int(*limit))])
+					delivered = requested[:len(res.BlockBodiesRLPResponse)]
 				}
 				if trace != nil {
 					if err := json.NewEncoder(trace).Encode([2][]uint64{requested, delivered}); err != nil {
