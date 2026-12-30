@@ -10,6 +10,18 @@
 #include <test/state/precompiles_libsecp256k1.hpp>
 
 namespace eth {
+evmc_status_code charge_frame_sender(uint64_t nonce, bool empty, int64_t &state_gas) noexcept {
+    // The sender's nonce can change between transaction admission and APPROVE.
+    if (nonce == UINT64_MAX)
+        return EVMC_FAILURE;
+    if (empty) {
+        if (state_gas < NEW_ACCOUNT_STATE_GAS)
+            return EVMC_OUT_OF_GAS;
+        state_gas -= NEW_ACCOUNT_STATE_GAS;
+    }
+    return EVMC_SUCCESS;
+}
+
 namespace {
 constexpr auto secp = 0x81a1_address;
 constexpr auto sphincs = 0x81a3_address;
@@ -306,8 +318,12 @@ class Execution final : public FrameContext {
             if (!proves(fixed<Address>({record, 20}), {record + 21, record[20]}))
                 return fail();
         }
-        if (op == 3)
-            return approve(f, unsigned(f.flags & approve_both), left) ? success() : fail();
+        if (op == 3) {
+            const auto status = approve(f, unsigned(f.flags & approve_both), left);
+            if (status == EVMC_SUCCESS)
+                return success();
+            return status == EVMC_REVERT ? fail() : out();
+        }
         if (op == 2) {
             if (gas < 100)
                 return out();
@@ -350,30 +366,23 @@ class Execution final : public FrameContext {
         }
         return success();
     }
-    bool shortfall = false;
-    bool approve(const Frame &f, unsigned scope, int64_t &left) {
+    evmc_status_code approve(const Frame &f, unsigned scope, int64_t &left) {
         if (!scope || (scope & ~(f.flags & approve_both)))
-            return false;
+            return EVMC_REVERT;
         auto next = approval;
         const auto sender = tx.info.sender;
         if (scope & approve_exec) {
             if (next.execution || f.target != sender)
-                return false;
+                return EVMC_REVERT;
             next.execution = true;
         }
         if (scope & approve_pay) {
             if (next.payer || !next.execution || state.get(f.target).balance < tx.max_cost)
-                return false;
-            auto &account = state.get(sender);
-            if (account.nonce == UINT64_MAX)
-                return false;
-            if (account.is_empty()) {
-                if (left < NEW_ACCOUNT_STATE_GAS) {
-                    shortfall = true;
-                    return false;
-                }
-                left -= NEW_ACCOUNT_STATE_GAS;
-            }
+                return EVMC_REVERT;
+            const auto &account = state.get(sender);
+            const auto status = charge_frame_sender(account.nonce, account.is_empty(), left);
+            if (status != EVMC_SUCCESS)
+                return status;
             next.payer = f.target;
             auto &from = state.touch(sender);
             state.journal_bump_nonce(from);
@@ -384,7 +393,7 @@ class Execution final : public FrameContext {
         }
         undo.push_back(approval);
         approval = next;
-        return true;
+        return EVMC_SUCCESS;
     }
 
     using Slot = std::pair<evmc::address, evmc::bytes32>;
@@ -513,10 +522,11 @@ class Execution final : public FrameContext {
                 return halt(EVMC_OUT_OF_GAS);
             if (current.mode != verify && vm.in_static_mode())
                 return halt(EVMC_STATIC_MODE_VIOLATION);
-            shortfall = false;
-            if (to_address(vm.msg->recipient) != current.target || scope > approve_both ||
-                !approve(current, unsigned(scope), vm.state_gas.left))
-                return halt(shortfall ? EVMC_OUT_OF_GAS : EVMC_REVERT);
+            if (to_address(vm.msg->recipient) != current.target || scope > approve_both)
+                return halt(EVMC_REVERT);
+            const auto status = approve(current, unsigned(scope), vm.state_gas.left);
+            if (status != EVMC_SUCCESS)
+                return halt(status);
             vm.output_offset = size ? size_t(first) : 0;
             vm.output_size = size_t(size);
             return halt(EVMC_SUCCESS);

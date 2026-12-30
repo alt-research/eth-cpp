@@ -1,10 +1,12 @@
 #include "node.hpp"
 #include "../src/filters.hpp"
+#include "../src/frame.hpp"
 #include "../src/history.hpp"
 #include "../src/snap_batch.hpp"
 #include "../src/access_list.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
+#include <evmone/constants.hpp>
 #include <test/state/host.hpp>
 #include <test/state/bal.hpp>
 #include <iostream>
@@ -12,6 +14,21 @@
 #include <random>
 #include <set>
 namespace eth {
+void frame_sender_tests() {
+    int64_t gas = NEW_ACCOUNT_STATE_GAS;
+    require(charge_frame_sender(UINT64_MAX - 1, false, gas) == EVMC_SUCCESS &&
+                gas == NEW_ACCOUNT_STATE_GAS,
+            "last valid sender increment");
+    require(charge_frame_sender(UINT64_MAX, false, gas) == EVMC_FAILURE &&
+                gas == NEW_ACCOUNT_STATE_GAS,
+            "sender nonce limit must halt exceptionally");
+    require(charge_frame_sender(0, true, gas) == EVMC_SUCCESS && gas == 0,
+            "sender creation at exact state gas");
+    gas = NEW_ACCOUNT_STATE_GAS - 1;
+    require(charge_frame_sender(0, true, gas) == EVMC_OUT_OF_GAS &&
+                gas == NEW_ACCOUNT_STATE_GAS - 1,
+            "sender creation with insufficient state gas");
+}
 #ifdef ETHCPP_BOGOTA
 void frame_rpc_tests() {
     Address sender{};
@@ -1136,6 +1153,7 @@ void invalid_encodings() {
 }
 } // namespace eth
 int main() try {
+    eth::frame_sender_tests();
 #ifdef ETHCPP_BOGOTA
     eth::frame_rpc_tests();
 #endif

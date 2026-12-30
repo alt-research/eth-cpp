@@ -7,6 +7,8 @@ StateDiff bogota_system(World &, const Header &, const OrbitHashes &, Address, V
 std::array<Address, 6> bogota_requests(const Chain &);
 
 bytes frame_envelope(const Json &, Header &, World &, bool strict);
+// EIP-8141 payment approval checks the sender at execution time.
+evmc_status_code charge_frame_sender(uint64_t nonce, bool empty, int64_t &state_gas) noexcept;
 struct Interpreter;
 inline constexpr auto frame_entry_point = 0xaa_address;
 // Trace only this transaction using the request's private interpreter.
