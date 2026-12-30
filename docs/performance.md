@@ -6,7 +6,7 @@ The [comparison tables](client-comparison.md) cover execution, the Engine API,
 block building, CPU, memory, import, archive size, peer serving and all
 19 measured public RPC workloads. They also list remaining coverage gaps.
 
-* [Mainnet witness replay](#replay-with-equal-cpu-counts-at-50acb7d) finished
+* [Mainnet witness replay](#portable-replay-at-b0a747a) finished
   sooner in eth-c++ in all 24 timed pairs against Ethrex, eth-rattle and Geth.
   Both sides used one process per assigned CPU on a shared Linux VM.
 * [Persistent import](#combined-retest-at-fa2f34a) finished sooner in Geth
@@ -483,6 +483,35 @@ to 9.64 during the experiment. Use the within-pair comparisons, since
 absolute rates across pairs reflect different loads. These runs cover
 offline witness replay. Live sync and sustained import require separate
 measurements.
+
+### Portable replay at b0a747a
+
+The [portable release](replay-portable-b0a747a.json) finished first in
+24/24 timed pairs. This is the same binary that passed the portable
+[Linux checks](linux-b0a747a.json). Each side replayed 115 mainnet
+witnesses covering 3,345,712,583 gas at heights 26,687,151–26,687,265.
+Every block number, hash and gas value matched. The runner, reference
+binaries, input and output digests, CPU assignments and trial order
+matched the [CPU-tuned run](#replay-with-equal-cpu-counts-at-50acb7d).
+
+| CPUs per side | Reference | eth-c++ Mgas/s | Reference Mgas/s | Rate ratio | Median paired ratio | C++ wins |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Ethrex | 166.82 | 129.03 | 1.293× | 1.280× | 4/4 |
+| 1 | eth-rattle | 168.94 | 134.85 | 1.253× | 1.246× | 4/4 |
+| 1 | Geth | 168.03 | 59.76 | 2.812× | 2.828× | 4/4 |
+| 4 | Ethrex | 841.68 | 624.24 | 1.348× | 1.307× | 4/4 |
+| 4 | eth-rattle | 774.70 | 610.08 | 1.270× | 1.254× | 4/4 |
+| 4 | Geth | 769.36 | 238.85 | 3.221× | 3.293× | 4/4 |
+
+We used GCC 13.3.0 with `NATIVE=OFF` so the Intel build could also run
+on the AMD EPYC replay VM. The one-minute load samples on that shared
+32-vCPU VM ranged from 19.14 to 38.98. The three one-CPU comparisons
+ran concurrently on separate CPUs. The four-CPU comparisons ran in
+sequence with four processes on identical, independent shards. Each
+pair alternated the starting client after one warm-up per side.
+Load and CPU tuning differed between runs, so the tables cannot isolate
+revision effects or scaling. These trials exclude sync, networking and
+persistent database writes.
 
 ### Replay with equal CPU counts at 50acb7d
 

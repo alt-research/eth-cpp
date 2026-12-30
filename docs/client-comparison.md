@@ -1,8 +1,8 @@
 # Execution client performance by workload
 
 **C++ led all 24 stateless replay pairs against Ethrex, eth-rattle and
-Geth. Geth finished all 32 persistent imports first across the last two
-builds.** The fastest client
+Geth on the portable Linux build. Geth finished all 32 persistent imports
+first across the two older builds tested for that workload.** The fastest client
 depends on the work being timed. These runs cover specific revisions and
 inputs. There is no measured winner for sustained mainnet sync.
 
@@ -18,10 +18,21 @@ Each pass replayed 115 mainnet witnesses from blocks 26,687,151–26,687,265
 covering 3,345,712,583 gas. Every pass matched height, block hash and gas.
 The shared Linux VM assigned the same CPUs to each side in turn. The
 four-CPU runs used four processes per client on independent inputs.
-[Raw samples](replay-50acb7d.json) and [setup](performance.md#replay-with-equal-cpu-counts-at-50acb7d)
-cover C++ at `50acb7d`. Peer download, state reconstruction and writes
-are outside these times. The [earlier run](replay-fa2f34a.json) also
-favored C++ in all 24 pairs, with a larger lead against Ethrex.
+Peer download, state reconstruction and writes are outside these times.
+The [portable binary](replay-portable-b0a747a.json) at `b0a747a` used
+`NATIVE=OFF`. The [setup and times](performance.md#portable-replay-at-b0a747a)
+include both the ratio of median rates and the median paired ratio.
+
+| Client | 1 CPU, C++ / reference Mgas/s | Paired speed | 4 CPUs, C++ / reference Mgas/s | Paired speed | C++ wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethrex | 166.82 / 129.03 | 1.280× | 841.68 / 624.24 | 1.307× | 8/8 |
+| eth-rattle | 168.94 / 134.85 | 1.246× | 774.70 / 610.08 | 1.254× | 8/8 |
+| Geth | 168.03 / 59.76 | 2.828× | 769.36 / 238.85 | 3.293× | 8/8 |
+
+The [earlier CPU-tuned build](replay-50acb7d.json) at `50acb7d` used
+`NATIVE=ON`. All three reference binaries were identical across runs.
+The shared VM had a lower load in this earlier session. Compare clients
+within each row. The two C++ builds did not run head to head.
 
 | Client | 1 CPU, C++ / reference Mgas/s | Paired speed | 4 CPUs, C++ / reference Mgas/s | Paired speed | C++ wins |
 | --- | ---: | ---: | ---: | ---: | ---: |
