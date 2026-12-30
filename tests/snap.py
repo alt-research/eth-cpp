@@ -552,6 +552,43 @@ def bad_intermediate_root(source, root, client, genesis, options, *,
     print("Rejected mismatched intermediate state root with valid BAL hashes and final root")
 
 
+def repair_ranges(root, client, genesis, options, head, peers, enode, damaged):
+    # Omit an interior account. Append garbage *after* a complete storage
+    # trie, so retry must start from the original account and storage cursor.
+    pages = damaged / "snap"
+    account = max(pages.glob("*/0-*"), key=lambda p: p.stat().st_size)
+    storage = next(p for p in pages.glob("*/2-*") if take(p.read_bytes())[2] == group())
+    expected = {0: account.read_bytes(), 2: storage.read_bytes()}
+    _, rows, proof = take(expected[0])
+    account.write_bytes(omit_second(rows) + proof)
+    _, ranges, proof = take(expected[2])
+    storage.write_bytes(group(ranges, group()) + proof)
+
+    sessions, transcript = root / "repair-sessions", root / "ranges"
+    (root / "track-code").touch()
+    peers.write_text(f"{enode}?discport={30000 + MODES.index('repair')}\n")
+    before = transcript.stat().st_size
+    with start(damaged, client, genesis, options, keep_alive=True) as target:
+        target("engine_forkchoiceUpdatedV4", fc(head), None)
+        deadline = time.monotonic() + 30
+        while target("eth_blockNumber") != hex(HEIGHT):
+            assert time.monotonic() < deadline, "damaged proof recovery stalled"
+            time.sleep(0.05)
+        assert target("eth_getBlockByNumber", "latest", False)["hash"] == head
+        assert target("eth_capabilities")["state"]["oldestBlock"] == hex(PIVOT)
+    assert len(sessions.read_text().splitlines()) == 1, "local proof damage dropped a healthy peer"
+    sessions.unlink()
+    (root / "track-code").unlink()
+    with transcript.open("rb") as reader:
+        reader.seek(before)
+        for line in reader:
+            reply = json.loads(line)
+            _, fields, _ = take(b64decode(reply["response"]))
+            assert take(fields)[2] == expected.pop(reply["code"])
+    assert not expected and not list(pages.glob("*/*"))
+    print("Repaired only the damaged account and storage pages on the same Snap session")
+
+
 def recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper):
     # The remote offers both versions. Only the downloader pins Snap/1.
     staged, full = root / "snap-one-staged", root / "snap-one-full"
@@ -1256,6 +1293,8 @@ proxy(Path({str(root)!r}), {str(helper)!r})
             target("debug_getRawBlockAccessList", pivot["hash"], error=-32001)
         (root / "interrupt").unlink()
         before = (root / "ranges").stat().st_size
+        damaged = root / "damaged-ranges"
+        shutil.copytree(staged, damaged)
         shutil.copytree(staged, full)
         with start(full, client, genesis, ["--gossip", "--peers", peers, "--transport", helper]) as target:
             n = int(target("eth_blockNumber"), 16)
@@ -1270,6 +1309,7 @@ proxy(Path({str(root)!r}), {str(helper)!r})
             assert target("eth_getBlockByNumber", "latest", False)["hash"] == head
             assert before == (root / "ranges").stat().st_size
         print(f"Resumed Snap without downloading ranges again and full-sync replayed {n} cached blocks")
+        repair_ranges(root, client, genesis, options[:-2], head, peers, enode, damaged)
         peers.write_text(f"{enode}?discport={30000 + MODES.index('snap-one')}\n")
         recover_snap_one(source, root, client, genesis, head, peers, wrapper, helper)
         for mode, height in (("legacy", HEIGHT), ("missing", HEIGHT), ("old-root", HEIGHT),

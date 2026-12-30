@@ -239,15 +239,9 @@ class DownloadState {
                         verify(data, true);
                         return;
                     } catch (const Invalid &) {
-                        // BAL and code verifiers stage the entire packet before
-                        // changing progress. Retry a damaged local copy on this
-                        // session. Fresh replies must still pass verification.
-                        if (code != 4 && code != 8) {
-                            fs::remove(file);
-                            if (only_cached_ranges)
-                                throw Unavailable{};
-                            throw;
-                        }
+                        // A rejected local packet changes no progress. Remove
+                        // it below and retry on this session if the root is
+                        // still available. A fresh invalid reply still fails.
                     } catch (const Unavailable &) {
                         fs::remove(file);
                         throw;
@@ -338,6 +332,24 @@ class DownloadState {
             }
         }
     }
+    template <class Read> void range_request(uint8_t code, const bytes &fields, Read read) {
+        request(code, fields, [&](View payload, bool cached) {
+            auto rows = sublist(payload);
+            auto proof = sublist(payload);
+            require(payload.empty(), "extra snapshot range fields");
+            if (rows.empty() && proof.empty()) {
+                // Unavailability is a peer response, never a cached success.
+                require(!cached, "empty cached snapshot range");
+                throw Unavailable{};
+            }
+            // A bad boundary proof can be detected after rebuilding interior
+            // subtrees. Keep those writes private until the whole page passes.
+            Store staged;
+            read(cached ? staged : objects, rows, proof);
+            if (cached)
+                objects.writes.merge(staged.writes);
+        });
+    }
     // Request many small storage tries together. SNAP permits a proof
     // only on the last range. Continue a split trie on its own next time.
     void storage(const std::vector<std::pair<Hash, Hash>> &accounts) {
@@ -349,26 +361,25 @@ class DownloadState {
                 hashes += rlp::encode(accounts[j].first);
             auto fields = rlp::encode(root) + list(hashes) + rlp::encode(start) +
                           rlp::encode(highest()) + rlp::encode(page_bytes);
-            request(2, fields, [&](View payload, bool) {
-                auto ranges = sublist(payload);
-                auto proof = sublist(payload);
-                require(payload.empty(), "extra storage range fields");
-                if (ranges.empty() && proof.empty())
-                    throw Unavailable{};
+            range_request(2, fields, [&](Store &out, View ranges, View proof) {
                 require(!ranges.empty(), "missing storage ranges");
+                auto next = i;
+                auto origin = start;
                 while (!ranges.empty()) {
-                    require(i < end, "unexpected storage range");
+                    require(next < end, "unexpected storage range");
                     auto rows = sublist(ranges);
                     Page part;
-                    auto more = part.read(objects, accounts[i].second, start, false, rows,
+                    auto more = part.read(out, accounts[next].second, origin, false, rows,
                                           ranges.empty() ? proof : View{});
                     if (more)
-                        start = successor(part.last);
+                        origin = successor(part.last);
                     else {
-                        start = {};
-                        ++i;
+                        origin = {};
+                        ++next;
                     }
                 }
+                i = next;
+                start = origin;
             });
             if (objects.writes.size() >= 16384)
                 flush();
@@ -384,13 +395,10 @@ class DownloadState {
             const uint64_t budget = verified < (1 << 20) ? first_page_bytes : page_bytes;
             auto fields = account_request(root, start, budget);
             Page page;
-            request(0, fields, [&](View response, bool) {
-                auto rows = sublist(response);
-                auto proof = sublist(response);
-                require(response.empty(), "unexpected account range fields");
-                if (rows.empty() && proof.empty())
-                    throw Unavailable{};
-                more = page.read(objects, root, start, true, rows, proof);
+            range_request(0, fields, [&](Store &out, View rows, View proof) {
+                Page next;
+                more = next.read(out, root, start, true, rows, proof);
+                page = std::move(next);
                 verified += rows.size();
             });
             programs(page.codes);
