@@ -42,7 +42,8 @@ The report records the compressed file digest, branch bytes and missing
 hash. The [linked recent blocks](stateless.md#code-produced-during-a-transaction)
 use a separate input set across multiple revisions.
 
-Both [Linux release builds at ebede0b](mainnet-retained-ebede0b.json)
+At [ebede0b](mainnet-retained-ebede0b.json) and again at
+[81065d5](mainnet-retained-81065d5.json), both Linux release builds
 matched every height, hash and gas count in the same 620-file manifest.
 The extra file at 21,304,397 still returned exit code 1 with the same
 missing node on each build. These results exclude it from the 620
