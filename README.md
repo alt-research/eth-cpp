@@ -72,6 +72,18 @@ python3 tools/check_replay.py build/eth-cpp mainnet-blocks.csv blocks/ old/ --jo
 
 The manifest has `number,hash,gas` columns. Files are named by decimal height followed by `.json` or `.json.gz`. A missing input, missing trie node, incorrect commitment or manifest mismatch fails the check.
 
+## Continue mainnet execution
+
+Use the [history importer](docs/era1.md) for sequential execution from genesis.
+For a bounded [ETH peer import](docs/mainnet-sync.md), supply a trusted target
+height and hash. Peers can serve different portions of the requested history.
+The mainnet peer tests use local Geth providers.
+
+To continue on a smaller volume, [export a checkpoint](docs/era1.md#continue-from-a-compact-checkpoint)
+from a stopped archive and keep the returned ID separately. The original
+archive retains historical RPC access. The new database supports forward
+execution and audits from its retained base.
+
 ## Sync the Orbit devnet
 
 ```sh
