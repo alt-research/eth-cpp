@@ -2388,15 +2388,27 @@
         "transactions": 72153,
         "first": 2375680,
         "seconds": 677.407
+      },
+      {
+        "alreadyPresent": 0,
+        "hash": "0x36a16384ca991c6cbd619484da7323cc4bdfe57ff6dbe295cc59aa7bb23961e7",
+        "imported": 8192,
+        "number": 2392063,
+        "ommers": 1390,
+        "stateRoot": "0xeff7986ff475b59df024464b4108a945da3aef431a9c50d6e8339eb6938329d3",
+        "totalDifficulty": "0x3d5805ed2ffef1775",
+        "transactions": 52257,
+        "first": 2383872,
+        "seconds": 1712.584
       }
     ],
     "cumulative": {
-      "hash": "0x4e3f69acd561a229de8dab48afc714b92d45c14d981f7a9cb6a439d570c12406",
-      "number": 2383871,
-      "stateRoot": "0xea6b23339b6840bd17d33f46a4c6bf7fe9fd59cecc63c5b9e75596e24ce58d87",
-      "totalDifficulty": "0x3cc28c431ab9a1ad8",
-      "transactions": 10985657,
-      "ommers": 191272
+      "hash": "0x36a16384ca991c6cbd619484da7323cc4bdfe57ff6dbe295cc59aa7bb23961e7",
+      "number": 2392063,
+      "stateRoot": "0xeff7986ff475b59df024464b4108a945da3aef431a9c50d6e8339eb6938329d3",
+      "totalDifficulty": "0x3d5805ed2ffef1775",
+      "transactions": 11037914,
+      "ommers": 192662
     }
   },
   "linuxReplayBuild8f61ab0": {
