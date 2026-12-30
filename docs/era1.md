@@ -98,6 +98,29 @@ the ordinary range exporter. The cache expires at process exit and never
 applies to ERE files. A fresh run with the same audit bounds independently
 checks the retained prefix after an interruption.
 
+On a Linux worker the [epoch 301 conversion benchmark](era-slices-2473983.json)
+used the same pinned Geth helper and the existing archive for blocks
+2,465,792–2,473,983. In each of four alternating pairs it exported
+32 windows of 256 blocks and an independent full closing export. Every
+output digest matched the [closed audit](mainnet-overlay-2473983.json).
+Fresh conversion took a median **90.42 s** across the four runs. Reuse
+took **8.83 s**, winning all four pairs with a paired median speedup of
+**10.04×**. This measures conversion, helper copies and digest checks.
+Block execution, Ethash verification, database writes and state walks
+are outside the timing. The original archive replay used fresh exports.
+
+The [benchmark](../tools/bench_era_slices.py) used the conversion code
+at `e25521f`. The separate window option was tested on both production
+backends at `19eb9a7` with the driver at `3aac5d7`, including a fresh
+import, a second pass over a complete database, altered sources,
+oversized conversions and a converter that failed after emitting bytes.
+
+```sh
+python3 tools/bench_era_slices.py docs/mainnet-overlay-2473983.json \
+    --helper-dir "$HELPER" --helper-sha256 "$DIGEST" --offline "$ARCHIVES" \
+    --min-free-gib 38 --pairs 4
+```
+
 Run the same command again to continue. The importer takes an exclusive
 lock. Close the archive server before using it. The tool reads the durable
 head, imports the next range and reopens the database to check the hash,
