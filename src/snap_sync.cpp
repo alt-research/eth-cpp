@@ -586,10 +586,18 @@ class DownloadState {
     SnapshotDownload run(std::span<const Header> path, const std::function<bytes(const Hash &)> &load) {
         require(!path.empty() && (peer.snapshot == 1 || peer.snapshot == 2), "snap unavailable");
         SnapshotDownload result{{}, {directory}};
-        auto count = peer.snapshot == 2 ? window_size(path) : 0;
+        auto count = window_size(path);
+        // A restart can negotiate Snap/1 after a Snap/2 download. Only
+        // try the exact pivot's BAL window. Never request lists or older
+        // proofs on this path. A gap falls back to direct pivot ranges.
+        const bool snap1 = peer.snapshot == 1;
+        if (snap1 && count &&
+            !fs::is_regular_file(cache_file(directory, 8, bal_request(path.last(count)))))
+            count = 0;
         if (count) {
             try {
-                auto prefix = resume(path, count);
+                only_cached_ranges = snap1;
+                auto prefix = snap1 ? std::nullopt : resume(path, count);
                 if (prefix && directory != result.directories.front())
                     result.directories.push_back(directory);
                 // The pivot already trails the anchor by 64 blocks. Peers
@@ -627,6 +635,7 @@ class DownloadState {
                 return result;
             } catch (const Unavailable &) {
                 objects = {};
+                only_cached_ranges = false;
                 directory = result.directories.front();
             }
         }

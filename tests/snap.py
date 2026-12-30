@@ -1079,6 +1079,42 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
         provider("wrong-bal", "shifted-bal", "extra-bal", "clean")
         original = sync(folder, first, pause=True)
         assert sum(r["invalid"] for r in original) >= 3
+
+        # A Snap/1-only peer can finish the bodies after a Snap/2 restart.
+        # Every BAL must come from the cache. A missing suffix or proof
+        # requires a direct pivot, even after a valid first BAL.
+        provider("v1-code")
+        for mode in ("complete", "code", "short", "bad-list", "storage"):
+            copy = root / ("downgrade-" + mode)
+            shutil.copytree(folder, copy)
+            cache = copy / "snap"
+            if mode == "code":
+                next(cache.glob("*/4-*")).unlink()
+            elif mode == "short":
+                next(cache.glob("*/8-*")).write_bytes(group(data(lists[base + 1])))
+            elif mode == "bad-list":
+                packet = next(cache.glob("*/8-*"))
+                raw = packet.read_bytes()
+                packet.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+            elif mode == "storage":
+                next(cache.glob("*/2-*")).unlink()
+            rows = sync(copy, first)
+            if mode == "complete":
+                assert not rows, "Snap/1 redownloaded verified Snap/2 state"
+            elif mode == "code":
+                assert [r["code"] for r in rows] == [4]
+            else:
+                assert {r["code"] for r in rows} == {0, 2}
+                for r in rows:
+                    assert data(blocks[initial]["stateRoot"]) in b64decode(r["request"])
+            assert not list(cache.glob("*/*"))
+            with start(copy, client, genesis, keep_alive=True) as reopened:
+                if mode in ("complete", "code"):
+                    for i in range(base + 1, initial + 1):
+                        assert reopened("debug_getRawBlockAccessList", hex(i)) == lists[i]
+                else:
+                    reopened("debug_getRawBlockAccessList", hex(initial), error=4444)
+        print("Snap/1 resumed cached Snap/2 state, repaired code and rejected incomplete windows")
         staged = root / "later"
         shutil.copytree(folder, staged)
         select_head(last)
