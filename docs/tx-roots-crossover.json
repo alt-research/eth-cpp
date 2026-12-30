@@ -1,0 +1,521 @@
+{
+  "host": "Apple M3 Pro, macOS 27.2.1 arm64, shared, no CPU affinity",
+  "cpp": "AppleClang 21.0.0, Release -O3 -DNDEBUG -mcpu=native, NATIVE=ON BOGOTA=ON, sccache",
+  "start_utc": "2026-12-30T14:07:05Z",
+  "end_utc": "2026-12-30T14:07:15Z",
+  "builds": {
+    "old": "tx-roots.json",
+    "new": "tx-roots-optimized.json"
+  },
+  "binary_sha256": {
+    "old": "fcadb1a034b51284bfb9ea0d8571867dc753fc39abefe4a715f7adbd39d0d6a9",
+    "new": "723b287a1d1f6f25d0acd72cacb0fe8f0f6e5fdb2f0f2240f584dd2eca0cc370"
+  },
+  "warmups": 8,
+  "measurements": {
+    "geth": {
+      "input_sha256": "fbd72446cf8ba576ebf24c3401c00ca769cabbe863bfe23a58818add97e6eb0c",
+      "passes": 500,
+      "rounds": [
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 77214625,
+            "new": 74946667
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 72370833,
+            "old": 75440750
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 78213041,
+            "new": 73566916
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 73349000,
+            "old": 76967500
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 74895959,
+            "new": 73427250
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 74161708,
+            "old": 77212833
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 75272791,
+            "new": 73707125
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 75729000,
+            "old": 77003250
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 74922917,
+            "new": 75099042
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 75307959,
+            "old": 74937125
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 75611791,
+            "new": 74981875
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 73077375,
+            "old": 77432709
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 77355333,
+            "new": 73715125
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 75346625,
+            "old": 76815583
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 76603625,
+            "new": 75065000
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 73164709,
+            "old": 77093167
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 76222250,
+            "new": 74878542
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 74381750,
+            "old": 76664167
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 75354875,
+            "new": 73600042
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 75346875,
+            "old": 76914167
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 75992958,
+            "new": 74984958
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 74587417,
+            "old": 76026375
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 76819083,
+            "new": 73281792
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 74326583,
+            "old": 76981208
+          }
+        }
+      ],
+      "median_ms_per_pass": {
+        "old": 0.15347975,
+        "new": 0.14870833300000003
+      },
+      "paired_speed": 1.0225422722792663,
+      "wins": 22
+    },
+    "mainnet": {
+      "input_sha256": "ebd521a512efa3a7de58701dfe53359c380f2478c610e99e07f92f87f3d0e435",
+      "passes": 120,
+      "rounds": [
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 87733083,
+            "new": 82656875
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 83553583,
+            "old": 87590042
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 87703375,
+            "new": 83530250
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 83588291,
+            "old": 89965334
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 88451083,
+            "new": 83813666
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 82526625,
+            "old": 88707167
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 89041958,
+            "new": 82467417
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 83776375,
+            "old": 90536333
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 91064250,
+            "new": 86757167
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 87290292,
+            "old": 88891333
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 88813500,
+            "new": 83612167
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 83064042,
+            "old": 88168375
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 90374916,
+            "new": 83568792
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 83119667,
+            "old": 88737166
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 88951583,
+            "new": 83130042
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 83766625,
+            "old": 88192291
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 88216875,
+            "new": 83688667
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 82816958,
+            "old": 88506834
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 87642334,
+            "new": 83571958
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 82771667,
+            "old": 87697042
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 88787750,
+            "new": 82724958
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 82737166,
+            "old": 89715334
+          }
+        },
+        {
+          "order": [
+            "old",
+            "new"
+          ],
+          "ns": {
+            "old": 87978083,
+            "new": 82858459
+          }
+        },
+        {
+          "order": [
+            "new",
+            "old"
+          ],
+          "ns": {
+            "new": 83508542,
+            "old": 88539375
+          }
+        }
+      ],
+      "median_ms_per_pass": {
+        "old": 0.7385272583333333,
+        "new": 0.6959949666666667
+      },
+      "paired_speed": 1.0616190786675928,
+      "wins": 24
+    }
+  }
+}
