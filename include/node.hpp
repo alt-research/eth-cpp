@@ -52,6 +52,9 @@ class Database {
     Json config;
     sqlite3 *db = nullptr;
     const Store *fixture_base = nullptr;
+    // Only an explicitly pinned history overlay can consult this read-only
+    // snapshot. The opener keeps the source alive longer than the overlay.
+    Database *history_source = nullptr;
     std::vector<Hash> *prune_arrivals = nullptr;
     sqlite3_stmt *query = nullptr, *write = nullptr, *upsert = nullptr;
     sqlite3_stmt *parent_range = nullptr;
@@ -80,7 +83,9 @@ class Database {
                  Hash expected_genesis = {});
     uint256 historical_difficulty(const Header &h);
     void record_difficulty(const Header &h, uint256 total);
-    void install_history_base(Database &source, const Header &head, const Hash &checkpoint);
+    void install_history_base(Database &source, const Header &head, const Hash &checkpoint,
+                              bool overlay);
+    void use_history_source(Database &source, const Header &anchor);
     Store state();
     void prefetch_parent(Store &, const Hash &, size_t);
     int64_t state_floor = 0, block_floor = 0, receipt_floor = 0;

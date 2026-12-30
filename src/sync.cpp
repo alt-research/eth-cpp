@@ -1408,7 +1408,7 @@ int audit_orbit(int argc, char **argv) {
 }
 int sync_chain(int argc, char **argv) {
     std::signal(SIGPIPE, SIG_IGN);
-    std::string spec, db_path, cache, peers, binary;
+    std::string spec, db_path, cache, peers, binary, source_dir;
     int64_t height = -1;
     int64_t max_blocks = Download::max_extension;
     uint64_t min_free_gib = 0;
@@ -1443,7 +1443,10 @@ int sync_chain(int argc, char **argv) {
             min_free_gib = uint64_t(decimal(value));
         else if (key == "--checkpoint-id")
             checkpoint_id = parse_checkpoint_id(value);
-        else if (key == "--hash")
+        else if (key == "--state-source") {
+            require(!value.empty(), "expected --state-source directory");
+            source_dir = value;
+        } else if (key == "--hash")
             target = fixed<Hash>(unhex(value));
         else if (key == "--safe")
             safe = fixed<Hash>(unhex(value));
@@ -1469,12 +1472,13 @@ int sync_chain(int argc, char **argv) {
             "usage: eth-cpp sync [--mainnet] --genesis FILE --db DB --cache DIR --height N --hash HASH "
             "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N] "
             "[--connections N] [--commit-interval N] [--max-blocks N] [--min-free-gib N] [--progress] "
-            "[--checkpoint-id HASH]");
+            "[--checkpoint-id HASH [--state-source DIR]]");
     const bool mainnet = options.contains("--mainnet");
     const bool progress = options.contains("--progress");
     require(!progress || mainnet, "--progress requires --mainnet");
     require(!options.contains("--min-free-gib") || mainnet, "--min-free-gib requires --mainnet");
     require(!checkpoint_id || mainnet, "--checkpoint-id requires --mainnet");
+    require(source_dir.empty() || checkpoint_id, "--state-source requires --checkpoint-id");
     require(!checkpoint_id || fs::is_regular_file(db_path), "mainnet checkpoint database missing");
     const HistorySpace space{db_path, min_free_gib};
     require(!options.contains("--max-blocks") || (mainnet && max_blocks > 0),
@@ -1485,13 +1489,14 @@ int sync_chain(int argc, char **argv) {
                 "mainnet archive sync does not set forkchoice labels");
         space.check();
     }
+    auto config = Json::parse(read_file(spec));
+    auto source = open_history_source(source_dir, db_path, config);
     fs::create_directories(cache);
     Database db(db_path, false, mainnet ? Database::Layout::History : Database::Layout::Default);
-    auto config = Json::parse(read_file(spec));
     if (mainnet) {
         // An archive can only be extended. Prove the whole bounded header path from
         // the operator's hash back to the exact checked tip before importing anything.
-        const auto head = open_mainnet_sync(db, config, checkpoint_id);
+        const auto head = open_mainnet_sync(db, config, checkpoint_id, source.get());
         if (height < head.number || height - head.number > max_blocks)
             throw Invalid("mainnet target must be within " + std::to_string(max_blocks) +
                           " blocks ahead of the archive head");

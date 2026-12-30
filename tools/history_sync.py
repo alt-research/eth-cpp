@@ -2,6 +2,7 @@
 """Resume mainnet execution from Geth-pinned Era1 files and trusted ERE checkpoints."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import fcntl
 import hashlib
 import json
@@ -110,6 +111,8 @@ def sync(args):
 
     def run(*options):
         base = ["--checkpoint-id", args.checkpoint_id] if args.checkpoint_id else []
+        if args.state_source:
+            base.extend(["--state-source", args.state_source])
         return json.loads(subprocess.check_output(
             [client, "history", "--genesis", genesis, "--data", args.data, *base, *options],
             timeout=remaining()))
@@ -117,9 +120,17 @@ def sync(args):
     if args.checkpoint_id and not (args.data / "chain.sqlite").is_file():
         raise ValueError("mainnet checkpoint database missing")
     args.data.mkdir(parents=True, exist_ok=True)
-    with (args.data / "history.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=args.data) as work:
+    with ExitStack() as stack:
+        lock = stack.enter_context((args.data / "history.lock").open("a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        work = Path(work).resolve()
+        if args.state_source:
+            # Share an existing driver's lock without creating files in a
+            # read-only source. The client rechecks the pin on every open.
+            source_lock = args.state_source / "history.lock"
+            if source_lock.exists():
+                shared = stack.enter_context(source_lock.open("rb"))
+                fcntl.flock(shared, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        work = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.data))).resolve()
         geth = era1.checkout(args.refs.resolve(), "ethereum/go-ethereum")
         entries = manifest(geth)
         helper = era1.build(geth, work, timeout=remaining())
@@ -180,7 +191,8 @@ def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path)
     p.add_argument("--data", type=Path, required=True)
-    p.add_argument("--checkpoint-id", help="trusted ID returned by history --export-checkpoint")
+    p.add_argument("--checkpoint-id", help="trusted ID from history --export-checkpoint or --export-overlay")
+    p.add_argument("--state-source", type=Path, help="read-only full archive behind an overlay")
     p.add_argument("--refs", type=Path, default=era1.ROOT / ".cache/refs")
     p.add_argument("--through", type=int, required=True, help="last block to verify, inclusive")
     p.add_argument("--offline", type=Path, help="read existing .era1 files from this directory only")
@@ -195,6 +207,8 @@ def parse_args():
     args = p.parse_args()
     if args.checkpoint_id is not None and not re.fullmatch(r"0x[0-9a-f]{64}", args.checkpoint_id):
         p.error("invalid --checkpoint-id")
+    if args.state_source and not args.checkpoint_id:
+        p.error("--state-source requires --checkpoint-id")
     if args.through < 1 or (args.through > TERMINAL and not args.ere_manifest):
         p.error(f"--through must be positive and needs --ere-manifest above {TERMINAL}")
     if not 1 <= args.batch_eras <= 16 or not 1 <= args.jobs <= 64:

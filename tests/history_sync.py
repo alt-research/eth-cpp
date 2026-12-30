@@ -1,4 +1,5 @@
 """Resume a mainnet import using pinned Nethermind and Nimbus samples, without HTTP."""
+import fcntl
 import hashlib
 import json
 from pathlib import Path
@@ -100,6 +101,35 @@ def check(client, tmp):
     base = history("--export-checkpoint", first_base)
     pin = ["--checkpoint-id", base["checkpointId"]]
     assert base["hash"] == fresh["hash"]
+
+    # Start with an immutable full archive, resume in a small independent
+    # database, and materialize a portable copy after checking both stores.
+    source = db
+    original = hashlib.sha256((source / "chain.sqlite").read_bytes()).digest()
+    layer = tmp / "layer"
+    info = history("--export-overlay", layer)
+    assert info["requiresStateSource"] and info["checkpointId"] == pin[1]
+    db = layer
+    attached = [*pin, "--state-source", source]
+    sync(133, "--state-source", source, error="requires --checkpoint-id")
+    sync(133, *pin, error="requires --state-source")
+    with (source / "history.lock").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        sync(133, *attached, error="history sync failed")
+    assert history("--status", *attached)["number"] == 130
+    resumed_layer, from_layer = sync(133, *attached, *flags, source=tmp)
+    assert resumed_layer["number"] == 130 and resumed_layer["requiresStateSource"]
+    assert all(from_layer[k] == v for k, v in extended.items() if k != "seconds")
+    again, = sync(133, *attached, source=tmp)
+    assert again["hash"] == extended["hash"] and again["requiresStateSource"]
+    layer_audit = history("--audit", *attached)
+    layer_state = history("--audit-state", "latest", *attached)
+    portable = tmp / "exported-from-layer"
+    packed = history("--export-checkpoint", portable, *attached)
+    assert hashlib.sha256((source / "chain.sqlite").read_bytes()).digest() == original
+    db = portable
+    assert history("--audit-state", "latest", "--checkpoint-id", packed["checkpointId"]) == layer_state
+
     db = first_base
     sync(133, error="requires --checkpoint-id")
     sync(133, "--checkpoint-id", "0x" + "aa" * 32, error="wrong mainnet checkpoint")
@@ -108,9 +138,12 @@ def check(client, tmp):
     assert all(resumed_tip[k] == v for k, v in extended.items() if k != "seconds")
     assert history("--audit", *pin) == json.loads(subprocess.check_output(
         [client, "history", "--data", tmp / "db", "--genesis", genesis, "--audit", "--from", "131"]))
+    assert history("--audit", *pin) == layer_audit
+    assert history("--audit-state", "latest", *pin) == layer_state
     second_base = tmp / "base-133"
     newer = history("--export-checkpoint", second_base, *pin)
     assert newer["hash"] == extended["hash"] and newer["checkpointId"] != pin[1]
+    assert newer == packed
     db = second_base
     sync(133, *pin, error="wrong mainnet checkpoint")
     again, = sync(133, "--checkpoint-id", newer["checkpointId"])

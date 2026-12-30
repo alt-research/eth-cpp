@@ -360,6 +360,7 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
     auto fingerprint = keccak256({reinterpret_cast<const uint8_t *>(text.data()), text.size()});
     if (auto old = get("config")) {
         require(fixed<Hash>(*old) == fingerprint, "genesis or configuration mismatch");
+        require(historical || !get("history-overlay"), "history overlay requires --state-source");
         if (auto meta = get("snapshot")) {
             auto fields = single_list(*meta);
             uint64_t pivot, oldest;
@@ -424,7 +425,8 @@ void Database::save_snapshot_objects(std::span<const Data::value_type *const> ro
         }
     });
 }
-void Database::install_history_base(Database &source, const Header &head, const Hash &checkpoint) {
+void Database::install_history_base(Database &source, const Header &head, const Hash &checkpoint,
+                                    bool overlay) {
     require(head.number > 0 && header(tag("latest")).number == 0, "expected fresh history checkpoint");
     // BLOCKHASH needs the preceding 256 headers. Ommer validation needs
     // recent bodies as well, including an ommer previously seen on this path.
@@ -457,7 +459,9 @@ void Database::install_history_base(Database &source, const Header &head, const 
                     "wrong checkpoint genesis");
         // Older archive readers must also recognize that history is partial.
         put("snapshot", rlp::encode_tuple(uint64_t(head.number), uint64_t(oldest)));
-        mark("history-base", checkpoint);
+        // A portable base and an overlay are different on-disk formats.
+        // Readers unaware of overlays must reject even a matching pin.
+        mark(overlay ? "history-overlay" : "history-base", checkpoint);
         mark("latest", head.hash);
     });
     // Publish a self-contained SQLite file. A read-only WAL connection
@@ -613,7 +617,16 @@ int64_t Database::replay_snapshot_batch(unsigned jobs, std::stop_token stop) {
 Store Database::state() {
     Store s;
     s.base = fixture_base;
-    s.load = [this](const Hash &h) { return object(key('s', h)); };
+    s.load = [this](const Hash &h) {
+        const auto k = key('s', h);
+        if (!history_source)
+            return object(k);
+        // Only missing trie and code rows fall through. Local corruption
+        // must fail the caller's digest check even if the source is intact.
+        if (auto raw = get(k))
+            return std::move(*raw);
+        return history_source->object(k);
+    };
     return s;
 }
 void Database::prefetch_parent(Store &store, const Hash &id, size_t rows) {

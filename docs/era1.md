@@ -382,6 +382,52 @@ includes process startup and durable writes, excluding cloning, export
 and the post-run audit. These measurements cover continuation on a
 shared Mac. The export alone cost more time than one 512-block import.
 
+## Continue with a read-only state source
+
+To keep new writes out of a large archive, stop its writer and export an
+overlay into a new directory. An overlay keeps genesis, the recent header
+and ommer windows and a pin to the original tip. It stores subsequent
+blocks and state changes locally. It reads missing state objects from
+the original archive, which must remain accessible at exactly that tip.
+Only full mainnet archives can serve as sources.
+
+```sh
+source_dir=.cache/history/db
+layer=.cache/history/extension
+genesis=.cache/history/genesis.json
+build/eth-cpp history --data "$source_dir" --genesis "$genesis" \
+    --export-overlay "$layer" --min-free-gib 20 > .cache/history/extension.json
+```
+
+Verify the hash, height, state root and cumulative difficulty against
+the trusted source. Keep the returned `checkpointId` separately. The ID
+uses the same formula as a portable checkpoint. Each command below
+requires both the ID and the source directory. Choose a target above
+the current tip for `--through`.
+
+```sh
+id=$(python3 -c 'import json; print(json.load(open(".cache/history/extension.json"))["checkpointId"])')
+build/eth-cpp history --genesis "$genesis" --data "$layer" \
+    --checkpoint-id "$id" --state-source "$source_dir" --status
+python3 tools/history_sync.py build/eth-cpp --data "$layer" \
+    --checkpoint-id "$id" --state-source "$source_dir" --through 2408447 \
+    --jobs 4 --commit-interval 256 --min-free-gib 20
+build/eth-cpp history --genesis "$genesis" --data "$layer" \
+    --checkpoint-id "$id" --state-source "$source_dir" --audit --jobs 4
+build/eth-cpp history --genesis "$genesis" --data "$layer" \
+    --checkpoint-id "$id" --state-source "$source_dir" --audit-state latest
+```
+
+Creation checks the anchor and state root without walking the entire
+state. Each read verifies the requested object's hash. A corrupted
+local value causes a failure even if the original archive has a valid
+copy. The block audit covers the extension. The state audit traverses
+both databases at the selected height. To make a standalone checkpoint
+before moving or extending the original archive, replace
+`--audit-state latest` with `--export-checkpoint NEW_DIRECTORY`. Verify
+and save the new checkpoint ID. Overlays cannot be nested or served as
+full archives. The overlay grows as blocks are imported.
+
 ## Continue through the Merge
 
 Use `--ere-manifest FILE` to switch to locally stored ERE files starting

@@ -1,10 +1,14 @@
 #pragma once
 #include "block.hpp"
+#include <memory>
 
 namespace eth {
 class Database;
 int import_history(int argc, char **argv);
-Header open_mainnet_sync(Database &db, const Json &spec, const std::optional<Hash> &base = {});
+std::unique_ptr<Database> open_history_source(const std::string &source_dir,
+                                              const std::string &destination, const Json &spec);
+Header open_mainnet_sync(Database &db, const Json &spec, const std::optional<Hash> &base,
+                         Database *source);
 Hash parse_checkpoint_id(std::string_view value);
 void verify_stored_roots(const Block &block, View encoded_receipts);
 // Only for a single, fully executed historical block before its durable write.

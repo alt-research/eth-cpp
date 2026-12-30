@@ -133,10 +133,18 @@ Hash checkpoint_id(Database &db, const Header &head) {
     return digest(rlp::encode_tuple(uint64_t(head.number), head.hash, db.historical_difficulty(head)));
 }
 
-Header checked_archive(Database &db, const Json &spec, const std::optional<Hash> &base = {}) {
+Header checked_archive(Database &db, const Json &spec, const std::optional<Hash> &base = {},
+                       Database *source = nullptr) {
     require(db.tag("config") != Hash{}, "uninitialized mainnet archive");
     const auto head = open_history(db, spec);
-    const auto marker = db.tag("history-base");
+    auto marker = db.tag("history-base");
+    const auto overlay = db.tag("history-overlay");
+    if (overlay != Hash{}) {
+        require(marker == Hash{}, "conflicting history bases");
+        require(source, "history overlay requires --state-source");
+        marker = overlay;
+    } else
+        require(!source, "--state-source requires a history overlay");
     if (base) {
         require(marker == *base && db.state_floor > 0 && db.state_floor <= head.number &&
                     db.receipt_floor == db.state_floor + 1 &&
@@ -145,6 +153,8 @@ Header checked_archive(Database &db, const Json &spec, const std::optional<Hash>
         auto anchor = db.header(db.canonical(db.state_floor));
         require(anchor.number == db.state_floor && checkpoint_id(db, anchor) == *base,
                 "damaged mainnet checkpoint");
+        if (source)
+            db.use_history_source(*source, anchor);
         db.state().get(anchor.state_root);
     } else {
         require(marker == Hash{}, "partial mainnet history requires --checkpoint-id");
@@ -167,6 +177,16 @@ Header checked_archive(Database &db, const Json &spec, const std::optional<Hash>
 }
 } // namespace
 
+void Database::use_history_source(Database &source, const Header &anchor) {
+    // Both databases have independently passed their genesis checks. Keep
+    // the source at exactly the head that was pinned when the overlay was made.
+    require(!source.write && !source.history_source && !source.state_floor &&
+                source.tag("latest") == anchor.hash && source.canonical(anchor.number) == anchor.hash &&
+                source.historical_difficulty(anchor) == historical_difficulty(anchor),
+            "wrong history overlay source");
+    history_source = &source;
+}
+
 Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
     : db(archive_db, true), jobs(workers) {
     validate_config(spec.at("config"));
@@ -174,12 +194,27 @@ Node::Node(const Json &spec, const std::string &archive_db, unsigned workers)
     db.historical_archive = true;
 }
 
-Header open_mainnet_sync(Database &db, const Json &spec, const std::optional<Hash> &base) {
+std::unique_ptr<Database> open_history_source(const std::string &source_dir,
+                                              const std::string &destination, const Json &spec) {
+    if (source_dir.empty())
+        return {};
+    const auto file = source_dir + "/chain.sqlite";
+    require(std::filesystem::is_regular_file(file), "history overlay source missing");
+    require(std::filesystem::is_regular_file(destination), "mainnet checkpoint database missing");
+    require(!std::filesystem::equivalent(file, destination), "overlay cannot be its own source");
+    validate_config(spec.at("config"));
+    auto source = std::make_unique<Database>(file, true);
+    checked_archive(*source, spec);
+    return source;
+}
+
+Header open_mainnet_sync(Database &db, const Json &spec, const std::optional<Hash> &base,
+                         Database *source) {
     validate_config(spec.at("config"));
     // A damaged archive missing its configuration must never be reinitialized.
-    if (base || db.tag("latest") != Hash{} || db.tag("config") != Hash{} ||
-        db.tag("history-base") != Hash{})
-        return checked_archive(db, spec, base);
+    if (base || source || db.tag("latest") != Hash{} || db.tag("config") != Hash{} ||
+        db.tag("history-base") != Hash{} || db.tag("history-overlay") != Hash{})
+        return checked_archive(db, spec, base, source);
     return open_history(db, spec);
 }
 
@@ -286,16 +321,17 @@ Json audit_state(Database &db, const Header &tip, int64_t number, CheckpointWrit
 }
 
 Json export_checkpoint(Database &source, const Header &head, const Json &spec,
-                       const std::string &target, uint64_t minimum) {
+                       const std::string &target, uint64_t minimum, bool overlay) {
     namespace fs = std::filesystem;
     require(head.number > 0, "checkpoint requires a mainnet descendant");
+    require(!overlay || source.state_floor == 0, "overlay requires a full mainnet archive");
     const auto id = checkpoint_id(source, head);
     const auto stage = fs::path(target) / "building.sqlite";
     const HistorySpace space{stage.string(), minimum};
     space.check();
     require(fs::create_directory(target), "checkpoint destination already exists");
     // Only remove our private stage. Atomic, no-replace publication comes
-    // after closing and independently reopening the complete state.
+    // after closing and independently reopening the staged database.
     struct Cleanup {
         fs::path stage;
         ~Cleanup() {
@@ -309,18 +345,25 @@ Json export_checkpoint(Database &source, const Header &head, const Json &spec,
     {
         Database out(stage.string(), false, Database::Layout::History);
         open_history(out, spec);
-        CheckpointWriter writer{out, space, {}};
-        result = audit_state(source, head, head.number, &writer);
-        writer.flush();
+        if (overlay) {
+            result = {{"number", head.number},
+                      {"hash", hex_data(head.hash)},
+                      {"stateRoot", hex_data(head.state_root)},
+                      {"requiresStateSource", true}};
+        } else {
+            CheckpointWriter writer{out, space, {}};
+            result = audit_state(source, head, head.number, &writer);
+            writer.flush();
+        }
         space.check();
-        out.install_history_base(source, head, id);
+        out.install_history_base(source, head, id, overlay);
     }
     const auto wal = fs::path(stage.string() + "-wal");
     require(!fs::exists(wal) || fs::file_size(wal) == 0, "checkpoint WAL still active");
     {
         Database saved(stage.string(), true);
-        const auto tip = checked_archive(saved, spec, id);
-        require(tip.hash == head.hash && audit_state(saved, tip, tip.number) == result,
+        const auto tip = checked_archive(saved, spec, id, overlay ? &source : nullptr);
+        require(tip.hash == head.hash && (overlay || audit_state(saved, tip, tip.number) == result),
                 "checkpoint state differs after reopening");
     }
     result["checkpointId"] = hex_data(id);
@@ -435,13 +478,13 @@ void HistorySpace::check() const {
 }
 
 int import_history(int argc, char **argv) {
-    std::string genesis, dir, path;
+    std::string genesis, dir, path, source_dir;
     std::optional<std::string> checkpoint;
     std::optional<Hash> base;
     unsigned jobs = 1;
     std::optional<unsigned> commit_interval;
     std::optional<uint64_t> min_free_gib;
-    bool status = false, audit = false, progress = false, state_audit = false;
+    bool status = false, audit = false, progress = false, state_audit = false, overlay = false;
     std::optional<int64_t> first, last, state_height;
     for (int i = 2; i < argc; ++i) {
         std::string_view opt = argv[i];
@@ -467,9 +510,13 @@ int import_history(int argc, char **argv) {
             dir = argv[i];
         else if (opt == "--chain")
             path = argv[i];
-        else if (opt == "--export-checkpoint") {
+        else if (opt == "--state-source") {
+            require(source_dir.empty() && *argv[i], "expected one --state-source directory");
+            source_dir = argv[i];
+        } else if (opt == "--export-checkpoint" || opt == "--export-overlay") {
             require(!checkpoint && *argv[i], "expected one checkpoint destination");
             checkpoint = argv[i];
+            overlay = opt == "--export-overlay";
         } else if (opt == "--checkpoint-id") {
             require(!base, "duplicate --checkpoint-id");
             base = parse_checkpoint_id(argv[i]);
@@ -520,25 +567,27 @@ int import_history(int argc, char **argv) {
     }
     require(!path.empty() || !commit_interval, "--commit-interval requires --chain");
     require(!path.empty() || checkpoint || !min_free_gib,
-            "--min-free-gib requires --chain or --export-checkpoint");
+            "--min-free-gib requires --chain, --export-checkpoint or --export-overlay");
     require(!path.empty() || !progress, "--progress requires --chain");
     require(audit || (!first && !last), "audit bounds require --audit");
-    require(!genesis.empty() && !dir.empty() &&
-                int(status) + int(audit) + int(state_audit) + int(!path.empty()) +
-                        int(bool(checkpoint)) ==
-                    1,
-            "usage: eth-cpp history --genesis FILE --data DIR [--checkpoint-id HASH] "
-            "(--status | --audit-state N|latest | --audit [--from N] [--through N] [--jobs N] | "
-            "--export-checkpoint DIR [--min-free-gib N] | "
-            "--chain FILE [--jobs N] [--commit-interval N] [--min-free-gib N] [--progress])");
+    require(source_dir.empty() || base, "--state-source requires --checkpoint-id");
+    require(
+        !genesis.empty() && !dir.empty() &&
+            int(status) + int(audit) + int(state_audit) + int(!path.empty()) + int(bool(checkpoint)) ==
+                1,
+        "usage: eth-cpp history --genesis FILE --data DIR [--checkpoint-id HASH [--state-source DIR]] "
+        "(--status | --audit-state N|latest | --audit [--from N] [--through N] [--jobs N] | "
+        "--export-checkpoint DIR [--min-free-gib N] | --export-overlay DIR [--min-free-gib N] | "
+        "--chain FILE [--jobs N] [--commit-interval N] [--min-free-gib N] [--progress])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
+    auto source = open_history_source(source_dir, dir + "/chain.sqlite", spec);
     if (status || audit || state_audit || checkpoint) {
         Database db(dir + "/chain.sqlite", true);
-        const auto head = checked_archive(db, spec, base);
+        const auto head = checked_archive(db, spec, base, source.get());
         if (checkpoint) {
             const auto result =
-                export_checkpoint(db, head, spec, *checkpoint, min_free_gib.value_or(0));
+                export_checkpoint(db, head, spec, *checkpoint, min_free_gib.value_or(0), overlay);
             std::cout << result.dump() << '\n';
             return 0;
         }
@@ -561,6 +610,8 @@ int import_history(int argc, char **argv) {
             result["checkpointId"] = hex_data(*base);
             result["checkpointNumber"] = db.state_floor;
         }
+        if (source)
+            result["requiresStateSource"] = true;
         std::cout << result.dump() << '\n';
         return 0;
     }
@@ -572,7 +623,7 @@ int import_history(int argc, char **argv) {
     const HistorySpace space{dir + "/chain.sqlite", min_free_gib.value_or(0)};
     space.check();
     Database db(space.database, false, Database::Layout::History);
-    auto head = open_mainnet_sync(db, spec, base);
+    auto head = open_mainnet_sync(db, spec, base, source.get());
     const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
     return import_mainnet_blocks(
         db, head, [&](bytes &raw) { return read_block(in, raw); }, jobs, commit_interval.value_or(128),

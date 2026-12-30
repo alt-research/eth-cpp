@@ -311,6 +311,46 @@ def test(client, work, legacy=False):
     assert history(compact, '--status', *pin) == dict(summary, checkpointId=pin[1], checkpointNumber=130)
     run(rows[-1], 'requires --checkpoint-id', data=compact)
     assert run(rows[-1], data=compact, extra=pin)['alreadyPresent'] == 1
+
+    # An overlay imports into its own database and reads missing state
+    # from the original archive. Its anchor is identical to a portable
+    # checkpoint's, but it must never open as a portable checkpoint.
+    layer = work / 'overlay'
+    source = ('--state-source', work / 'db')
+    anchored = (*pin, *source)
+    overlay = ('--export-overlay', layer)
+    history(work / 'db', *overlay, *limit, error=space_error)
+    history(work / 'db', *overlay, *export, error='one checkpoint destination')
+    assert not layer.exists()
+    opened = history(work / 'db', *overlay)
+    assert opened == dict(summary, checkpointId=pin[1], requiresStateSource=True,
+                          databaseBytes=(layer / 'chain.sqlite').stat().st_size)
+    history(work / 'db', *overlay, error='destination already exists')
+    history(layer, '--status', *pin, error='requires --state-source')
+    history(layer, '--status', *source, error='requires --checkpoint-id')
+    history(layer, '--status', *pin, '--state-source', layer, error='own source')
+    history(layer, '--status', *pin, '--state-source', work / 'absent', error='source missing')
+    history(layer, '--status', *anchored, *source, error='one --state-source')
+    history(compact, '--status', *anchored, error='requires a history overlay')
+    history(layer, *anchored, '--export-overlay', work / 'nested', error='requires a full')
+    assert not (work / 'nested').exists()
+    assert history(layer, '--status', *anchored) == dict(summary, checkpointId=pin[1],
+                                                        checkpointNumber=130, requiresStateSource=True)
+    assert history(layer, '--audit-state', 'latest', *anchored) == tip
+    root_key = b's' + bytes.fromhex(summary['stateRoot'][2:])
+    with closing(sqlite3.connect(layer / 'chain.sqlite')) as db:
+        # Corruption in the overlay must never be hidden by the good original.
+        assert not db.execute('SELECT 1 FROM kv WHERE k=?', (root_key,)).fetchone()
+        db.execute("INSERT INTO kv VALUES(?, x'c0')", (root_key,))
+        db.commit()
+        history(layer, '--status', *anchored, error='corrupt object')
+        db.execute('DELETE FROM kv WHERE k=?', (root_key,))
+        db.execute('INSERT INTO kv VALUES(?,?)', (b'history-base', bytes.fromhex(pin[1][2:])))
+        db.commit()
+        history(layer, '--status', *anchored, error='conflicting history bases')
+        db.execute('DELETE FROM kv WHERE k=?', (b'history-base',))
+        db.commit()
+    assert history(layer, '--audit-state', 'latest', *anchored) == tip
     with closing(sqlite3.connect(compact / 'chain.sqlite')) as db:
         assert db.execute('UPDATE kv SET v=zeroblob(32) WHERE k=?',
                           (b'td' + summary['hash'].encode(),)).rowcount == 1
@@ -363,7 +403,25 @@ def test(client, work, legacy=False):
         run(rows[0] + invalid_next, 'Ethash seal', data=alternate, extra=('--commit-interval', '17'))
         tip = json.loads(subprocess.check_output([*status[:-1], alternate]))
         assert tip['number'] == 1 + 7 * 17, tip
+        # Extend a stopped full archive without publishing any new data to it.
+        child = work / 'from120'
+        emitted = history(alternate, '--export-overlay', child)
+        flags = ('--checkpoint-id', emitted['checkpointId'], '--state-source', alternate)
+        history(child, '--status', *flags[:2], *source, error='wrong history overlay source')
+        run(b''.join(rows[120:-1]) + corrupt_nonce(rows[-1]), 'Ethash seal', data=child, extra=flags)
+        assert history(child, '--status', *flags)['hash'] == tip['hash']
+        sub = run(b''.join(rows[120:]), data=child, extra=flags)
+        assert sub['imported'] == 10 and all(sub[k] == v for k, v in summary.items())
+        assert history(child, '--audit', *flags) == audit('--from', '121')
+        assert history(child, '--audit-state', 'latest', *flags) == audit_state('latest')
+        portable = work / 'portable'
+        exported = history(child, '--export-checkpoint', portable, *flags)
+        assert exported['checkpointId'] == pin[1]
+        assert history(portable, '--audit-state', 'latest', *pin) == audit_state('latest')
+        assert history(alternate, '--status') == tip
         recovered = run(b''.join(rows), data=alternate, extra=wide)
+        history(child, '--status', *flags, error='wrong history overlay source')
+        assert history(portable, '--audit-state', 'latest', *pin) == audit_state('latest')
         assert recovered['alreadyPresent'] == 120 and recovered['imported'] == 10
         assert all(recovered[k] == v for k, v in summary.items())
         with closing(sqlite3.connect(alternate / 'chain.sqlite')) as db:

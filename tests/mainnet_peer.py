@@ -174,6 +174,21 @@ def check(client, refs, work):
     assert run("history", "--data", data, "--audit", *pin) == run(
         "history", "--data", baseline, "--audit", "--from", "194")
     assert sync(LAST, hashes[-1], *pin)["alreadyPresent"] == 1
+    portable = data
+    data, cache = work / "overlay", work / "overlay-cache"
+    overlay = run("history", "--data", full, "--export-overlay", data)
+    assert overlay["checkpointId"] == pin[1] and overlay["requiresStateSource"]
+    attached = (*pin, "--state-source", full)
+    sync(LAST, hashes[-1], *pin, error="requires --state-source")
+    sync(LAST, hashes[-1], "--state-source", full, error="requires --checkpoint-id")
+    sync(LAST, hashes[-1], *pin, "--state-source", baseline, error="wrong history overlay source")
+    sync(LAST, hashes[-1], *attached, "--state-source", full, error="duplicate mainnet")
+    with peer("normal", 193):
+        assert sync(LAST, hashes[-1], *attached, online=True) == part
+    assert sync(LAST, hashes[-1], *attached)["alreadyPresent"] == 1
+    for check in (("--audit",), ("--audit-state", "latest")):
+        assert run("history", "--data", data, *attached, *check) == run(
+            "history", "--data", portable, *pin, *check)
     data, cache = full, full_cache
     assert rows(data) == stored
 
