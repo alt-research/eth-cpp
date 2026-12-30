@@ -375,6 +375,15 @@ The reopened state had 18,600,106 accounts, 1,815,007 storage slots and
 119,878 code references. The temporary overlay grew to 16,607,682,560
 bytes and uses the same base.
 
+The [epoch 300 audit](mainnet-overlay-2465791.json) passed the
+[EIP-150 activation](../src/history.cpp) at block 2,463,000 and continued
+through **2,465,791**. The 8,192-block range contained 64,018 transactions
+and 976 ommers. The client checked 9,168 seals, matched the exported
+blocks and reopened the linked overlay. The state traversal counted
+19,784,617 accounts, 1,817,897 storage slots and 120,350 code references.
+The temporary overlay occupied 19,598,569,472 bytes. The cumulative
+totals reached 11,521,389 transactions and 204,502 ommers.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
