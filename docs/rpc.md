@@ -335,8 +335,9 @@ Omit the percentile array, pass `null` or use `[]` to request headers alone.
 For repeated queries the node retains up to 1,024 header summaries and
 128 blocks of sorted, gas-weighted tips. The canonical end hash and each
 parent hash select the entries, including after a same-height reorg.
-The node computes all rewards in a block with more than 512 transactions
-and discards its weights after the request. Pending results are computed
+Transactions paying the same effective tip share one cumulative weight.
+For blocks with more than 512 distinct tips, the node computes all rewards
+and discards the weights after the request. Pending results are computed
 from the current sample each time. See [Ethrex's sorted fees](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/fee_market.rs#L225-L256)
 and [Erigon's history cache](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/gasprice/feehistory.go#L50-L98).
 

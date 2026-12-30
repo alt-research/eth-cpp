@@ -41,7 +41,7 @@ GasWeights gas_weights(const Block &b, View encoded) {
         return {};
     auto rows = single_list(encoded);
     GasWeights sorted;
-    sorted.reserve(b.txs.size());
+    sorted.reserve(std::min<size_t>(b.txs.size(), 16));
     uint64_t total = 0;
     for (auto &tx : b.txs) {
         auto item = take(rows);
@@ -51,17 +51,27 @@ GasWeights gas_weights(const Block &b, View encoded) {
         uint64_t gas;
         if (!rlp::decode(fields, gas) || gas < total || gas > INT64_MAX)
             throw Missing("invalid receipt gas");
-        sorted.emplace_back(tip(tx, b.h), gas - total);
+        const auto price = tip(tx, b.h);
+        if (!sorted.empty() && sorted.back().first == price)
+            sorted.back().second += gas - total;
+        else
+            sorted.emplace_back(price, gas - total);
         total = gas;
     }
     if (!rows.empty())
         throw Missing("extra receipts");
     std::sort(sorted.begin(), sorted.end());
+    // Equal tips give the same reward at every threshold in the run.
+    // Retain only the final cumulative weight of each distinct price.
     uint64_t cumulative = 0;
-    for (auto &entry : sorted) {
+    size_t distinct = 0;
+    for (const auto &entry : sorted) {
         cumulative += entry.second;
-        entry.second = cumulative;
+        if (distinct == 0 || sorted[distinct - 1].first != entry.first)
+            sorted[distinct++] = entry;
+        sorted[distinct - 1].second = cumulative;
     }
+    sorted.resize(distinct);
     return sorted;
 }
 
@@ -128,10 +138,12 @@ struct FeeWindow {
         if (slot.number != number || slot.hash != hash) {
             const auto block = db.block(hash);
             auto sorted = gas_weights(block, block.txs.empty() ? bytes{} : db.receipts(hash));
-            // Never truncate a large block. Limit the retained weights to
-            // 128 x 512 transactions, independent of the block gas limit.
+            // A large block with many equal tips can still fit in the
+            // window. Never retain the scratch space of a large sort.
             if (sorted.size() > 512)
                 return percentiles(sorted, points);
+            if (sorted.capacity() > sorted.size())
+                sorted = GasWeights(sorted.begin(), sorted.end());
             slot = {number, hash, std::move(sorted)};
         }
         return percentiles(slot.sorted, points);

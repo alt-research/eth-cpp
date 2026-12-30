@@ -228,6 +228,20 @@ def fee_queries(directory):
             assert rpc(method, "0x1", tag, [100])["reward"] == [[high]]
             assert "reward" not in rpc(method, "0x1", tag, [])
             assert rpc("eth_maxPriorityFeePerGas") == low
+
+        # Equal tips can be adjacent or interleaved in transaction order.
+        # Four low, two middle and two high prices split the gas at 50% and 75%.
+        for nonce, price in enumerate((2, 2, 5, 2, 3, 3, 5, 2), 2):
+            rpc("eth_sendTransaction", dict(LEGACY, nonce=hex(nonce), gasPrice=hex(price * 10**9)))
+        second = submit(rpc, proposal(rpc, tip, 2, amount=0))
+        set_head(rpc, second, tip)
+        result = rpc(method, "0x1", "latest", [0, 50, 50.001, 75, 75.001, 100])
+        base = int(result["baseFeePerGas"][0], 16)
+        low, middle, high = [hex(price * 10**9 - base) for price in (2, 3, 5)]
+        assert result["reward"] == [[low, low, middle, middle, high, high]]
+        assert rpc(method, "0x1", "latest", [0, 100])["reward"] == [[low, high]]
+        assert rpc("eth_maxPriorityFeePerGas") == low
+        assert rpc(method, "0x2", "0x1", points) == warm
     print("Fee history parameters, pending samples and exact weighted percentiles passed")
 
 
