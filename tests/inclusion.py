@@ -208,6 +208,47 @@ def withdrawals(root):
         assert payload(rpc, child, [HASH_CALL])["inclusionListSatisfied"] is False
 
 
+def queued(root):
+    def block_hash(block):
+        return block["executionPayload"]["blockHash"]
+
+    # Build real siblings so successful replay also proves which payloads fit.
+    with start(root, genesis=genesis(), keep_alive=True) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        parent = build(rpc, origin, attrs(1, []))
+        assert payload(rpc, parent, [])["status"] == "VALID"
+        middle = build(rpc, block_hash(parent), attrs(2, []))
+        assert payload(rpc, middle, [])["status"] == "VALID"
+        tip = build(rpc, block_hash(middle), attrs(3, []))
+        siblings = [build(rpc, block_hash(parent), attrs(i, [])) for i in range(3, 131)]
+
+    # The 129th submission connects the selected chain in either arrival order.
+    # A further sibling must not displace the head or its buffered parent.
+    for first, second in ((middle, tip), (tip, middle)):
+        with tempfile.TemporaryDirectory() as path, start(
+                Path(path), genesis=genesis(), keep_alive=True) as rpc:
+            def defer(block):
+                status = payload(rpc, block, [HASH_CALL] if block is tip else [])
+                assert status["status"] == "SYNCING" and status["inclusionListSatisfied"] is None
+
+            defer(first)
+            choice = fc(block_hash(tip))
+            status = rpc("engine_forkchoiceUpdatedV5", choice, None)["payloadStatus"]
+            assert status["status"] == "SYNCING" and status["inclusionListSatisfied"] is None
+            for sibling in siblings[:-1]:
+                defer(sibling)
+            defer(second)
+            defer(siblings[-1])
+            assert payload(rpc, parent, [])["status"] == "VALID"
+            assert rpc("eth_syncing") is False
+            assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == block_hash(tip)
+            status = rpc("engine_forkchoiceUpdatedV5", choice, None)["payloadStatus"]
+            assert status["status"] == "VALID" and status["inclusionListSatisfied"] is False
+            for i, block in enumerate(siblings):
+                found = rpc("eth_getBlockByHash", block_hash(block), False) is not None
+                assert found == (i >= 2), i
+
+
 def selection(root):
     from bogota_tracing import install
     from engine import LOG_CALLS
@@ -294,6 +335,6 @@ def selection(root):
 
 
 if __name__ == "__main__":
-    for test in [selection, check, withdrawals, restart, retry]:
+    for test in [selection, check, withdrawals, restart, retry, queued]:
         with tempfile.TemporaryDirectory() as path:
             test(Path(path))

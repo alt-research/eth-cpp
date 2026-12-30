@@ -59,6 +59,13 @@ queue and bad-block diagnostics. A well-encoded list that differs from
 execution is a separate block validity failure. The Engine and Snap paths
 share the [list decoder](../src/access_list.hpp).
 
+The deferred queue holds up to 128 payloads and 32 MiB of accounted
+payload data. Under pressure it keeps the requested forkchoice head
+and as many consecutive parents as fit. Other entries leave in arrival
+order. A new parent can join two waiting segments. The [Bogota inclusion
+tests](../tests/inclusion.py) check both arrival orders and the saved
+inclusion result after competing payloads fill the queue.
+
 ## Wallets and events
 
 ```sh
