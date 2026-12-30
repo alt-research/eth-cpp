@@ -1,5 +1,24 @@
 # Execution and RPC performance
 
+## Cross-client results by workload
+
+* [Mainnet witness replay](#replay-with-equal-cpu-counts-at-94dccdf) finished
+  sooner in eth-c++ in all 24 timed pairs against Ethrex, eth-rattle and Geth.
+  Both sides used one process per assigned CPU on a shared Linux VM.
+* [Persistent import](#geth-import-retest-at-a807026) finished sooner in Geth
+  in 23 of 24 pairs on a synthetic 600-block chain. C++ used less CPU time
+  in 23 pairs. The largest consistent gap was fork choice.
+* [Public HTTP RPC](#warm-rpc-latency-against-geth) had lower median paired
+  latency in C++ on 14 of 19 matching workloads. Geth was faster on proofs,
+  storage, code, transaction lookup and receipt lookup.
+* [ETH/72 and Snap/2 serving](peer-serving.md) favored Geth in 27 of 28
+  mixed trials. C++ delivered 136.85 MiB/s and Geth 201.38 MiB/s of
+  decoded replies. C++ led on account ranges. Receipts dominated the mix.
+
+The last three tests ran on an Apple M3 Pro using Geth's devp2p fixture.
+The Linux test used real mainnet witnesses. These different workloads
+cannot establish an overall live sync ranking.
+
 ## Cross-client replay
 
 The [Linux conformance build](conformance.json) at [1c6b3ba](https://github.com/jiayaoqijia/eth-cpp/commit/1c6b3ba432b48a3335110ea907d96b802bea9043) processed 115 mainnet witnesses, blocks 26,687,151 through 26,687,265, with 3,345,712,583 gas. [All timed rounds](replay-vs-clients.json) contain the input and binary digests. Rates are millions of gas per second, calculated from median wall time. Each row is a separate paired measurement.
@@ -169,6 +188,53 @@ to 9.64 during the experiment. Use the within-pair comparisons, since
 absolute rates across pairs reflect different loads. These runs cover
 offline witness replay. Live sync and sustained import require separate
 measurements.
+
+### Replay with equal CPU counts at 94dccdf
+
+On December 30, 2026, [94dccdf](https://github.com/jiayaoqijia/eth-cpp/commit/94dccdfa040b42261c4926841fccf5de67fad9e5)
+replayed 115 mainnet witnesses from blocks 26,687,151–26,687,265.
+All six comparisons matched block number, hash and gas in input order
+for every pass. Each pass covered 3,345,712,583 gas. The [measurements](replay-94dccdf.json)
+include all wall times and the digests of inputs, outputs and executables.
+
+| CPUs per side | Reference | eth-c++ Mgas/s | Reference Mgas/s | Rate ratio | Median paired ratio | C++ wins |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Ethrex | 151.71 | 104.58 | 1.451× | 1.414× | 4/4 |
+| 1 | eth-rattle | 146.64 | 113.85 | 1.288× | 1.282× | 4/4 |
+| 1 | Geth | 161.87 | 51.29 | 3.156× | 3.147× | 4/4 |
+| 4 | Ethrex | 831.97 | 603.11 | 1.379× | 1.420× | 4/4 |
+| 4 | eth-rattle | 865.18 | 641.90 | 1.348× | 1.346× | 4/4 |
+| 4 | Geth | 843.10 | 253.71 | 3.323× | 3.325× | 4/4 |
+
+Rates divide total gas by median elapsed time. The first ratio divides
+the two rates. The paired ratio takes the median of reference time
+divided by C++ time within each round. Each experiment warmed up both
+programs once, then timed four pairs in alternating order. Timers cover
+CLI startup, parsing and verification. C++ used evmone, with GCC 13.3.0,
+Release, `-DNATIVE=ON -DBOGOTA=OFF`. The reference binaries were identical
+to the previous run, including the Ethrex LEVM stateless adapter.
+
+The shared GCP Linux VM exposed 32 logical CPUs on 16 AMD EPYC 7B12
+cores. The three one-CPU comparisons ran concurrently on separate cores,
+each in block order. The four-CPU comparisons ran one at a time. Each
+program received the same four input shards, balanced by file size,
+one process per CPU. One-minute load averages sampled at experiment
+boundaries ranged from 13.51 to 38.83. The lighter load in the four-CPU
+phase makes the two phases unsuitable for measuring scaling.
+
+Use the [reference binaries](results.md#reproduce-the-comparison), the
+same `files` array as above, and the [updated runner](../tools/compare.py)
+from [c385e8e](https://github.com/jiayaoqijia/eth-cpp/commit/c385e8efc91bac48fd09a05b8aba98a321055f9d).
+For each `ref` and `exe` from the loop above, set `cpu` to 1 for Ethrex,
+2 for eth-rattle and 3 for Geth. Use the following command for each phase.
+
+```bash
+export GOMAXPROCS=1 RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1
+nice -n 8 python3 tools/compare.py --rounds 4 --reference-name "$ref" \
+  --jobs 1 --cpus "$cpu" build/eth-cpp "$exe" "${files[@]}"
+nice -n 8 python3 tools/compare.py --rounds 4 --reference-name "$ref" \
+  --batch --shard-both --jobs 4 --cpus 0,1,2,3 build/eth-cpp "$exe" "${files[@]}"
+```
 
 ## Bogota frame tracing
 
