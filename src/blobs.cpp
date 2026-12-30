@@ -319,8 +319,9 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
     std::optional<FrameInfo> frame;
     if (tx.raw.front() == 6)
         frame = frame_info(tx.raw);
-    tx.id = frame ? frame->hash : transaction_id(tx.raw);
-    require(!expected || tx.id == *expected, "wrong pooled transaction hash");
+    const auto payload_hash = digest(tx.raw);
+    require(!expected || payload_hash == *expected, "wrong pooled transaction hash");
+    tx.id = frame ? frame->hash : payload_hash;
     auto store = db.state();
     if (head.rev >= Revision::CANCUN)
         head.blob_base_fee = compute_blob_gas_price(rules.blob, *head.excess_blob_gas);
@@ -343,7 +344,7 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
         tx.sender = frame->sender;
         tx.nonce = frame->nonce;
         tx.fee_cap = max_fee / frame->gas;
-        tx.frame = std::make_unique<PoolTx::FrameTerms>(max_fee, frame->deadline);
+        tx.frame = std::make_unique<PoolTx::FrameTerms>(max_fee, frame->deadline, payload_hash);
         const auto sender = read_account(store, head.state_root, frame->sender);
         state_nonce = sender ? sender->info.nonce : 0;
         require(sender.value_or(Record{}).info.balance >= max_fee, "insufficient frame fee balance");

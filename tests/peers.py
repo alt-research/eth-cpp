@@ -1,10 +1,12 @@
 """Run two fixed-fork nodes and relay ETH/69-72 packets on isolated Unix sockets."""
 from contextlib import ExitStack, contextmanager
+import os
 from pathlib import Path
 import socket
 import sys
 import tempfile
 import zlib
+from unittest.mock import patch
 
 from engine import LOG_CALLS, SENDER, ZERO, TO, extended_genesis, fc, start
 from peer_packets import await_value, data, encode, group, integer, receive, send, take
@@ -362,6 +364,79 @@ def fork_gas(root, client):
         print("ETH/71 EIP-2780 self-transfer at activation passed")
 
 
+def frame_relay(root, client, version, blob):
+    # EIP-8141 gives an exact payload its own network identity. The
+    # transaction hash used by RPC omits the variable proof bytes.
+    from bogota_tracing import install
+    from frame import rlp, signed
+    from inclusion import attrs, build, genesis
+
+    spec = genesis()
+    if blob:
+        import hashlib
+        from cells import BLOB, FIXTURE
+
+        sender = bytes([0x42]) * 20
+        spec["alloc"]["0x" + sender.hex()] = dict(balance=hex(10**18), code="0x60035f5faa")
+        verify = [1, 3, b"", [20000, 0], 0, b""]
+        hashes = [FIXTURE["blobHash"]]
+        body = rlp([31337, [], 0, sender, [verify], [10**16, 10**9], [data(hashes[0])]])
+        raw = "0x06" + body.hex()
+        txid = "0x" + hashlib.shake_256(data(raw)).hexdigest(32)
+        wire = b"\x06" + group(body, b"\x01", group(encode(BLOB)),
+                                group(encode(data(FIXTURE["commitment"]))),
+                                group(*(encode(data(p)) for p in FIXTURE["proofs"])))
+        other = "0x" + wire.hex()
+    else:
+        raw, txid = signed(0)
+        wire, hashes = data(raw), []
+        other, same = signed(0, bad=True)
+        assert same == txid and other != raw
+
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), \
+            node(root / "source", client, version, genesis=spec) as (a, first), \
+            node(root / "relay", client, version, genesis=spec, count=2) as (b, peers):
+        second, observer = peers
+        for sock in (first, second, observer):
+            send(sock, 0, receive(sock, 0))
+        await_value(lambda: b("net_peerCount"), "0x2")
+        for rpc in (a, b):
+            parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            head = install(rpc, parent, attrs(1, []))["hash"]
+        key, wrong = (a("web3_sha3", text) for text in (raw, other))
+        assert len({key, wrong, txid}) == 3
+        assert a("eth_sendRawTransaction", "0x" + wire.hex()) == txid
+        mask = encode(bytes(16)) if version >= 72 else b""
+        announcement = group(b"\x06", group(integer(len(wire))), group(encode(data(key))), mask)
+        assert receive(first, 8) == announcement
+
+        # Neither a different proof nor the entire blob wrapper is a key.
+        send(first, 9, group(integer(3), group(encode(data(txid)), encode(data(wrong)))))
+        assert receive(first, 10) == group(integer(3), group())
+        send(second, 8, announcement)
+        request = receive(second, 9)
+        token, _, asked = take(take(request)[1])
+        assert asked == group(encode(data(key)))
+        send(first, 9, request)
+        reply = receive(first, 10)
+        assert reply == group(token, group(encode(wire)))
+        send(second, 10, reply)
+        assert receive(observer, 8) == announcement
+        assert b("eth_getRawTransactionByHash", txid) == raw
+        assert b("eth_getRawTransactionByHash", key) is None
+
+        made = build(b, head, attrs(2, []))
+        block = made["executionPayload"]
+        assert block["transactions"] == [raw]
+        result = b("engine_newPayloadV6", block, hashes, ZERO, made["executionRequests"], [])
+        assert result["status"] == "VALID" and result["inclusionListSatisfied"] is True
+        assert b("engine_forkchoiceUpdatedV5", fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
+        assert b("eth_getTransactionReceipt", txid)["transactionHash"] == txid
+        assert b("eth_getTransactionReceipt", key) is None
+        assert b("txpool_status")["pending"] == "0x0"
+    print(f"ETH/{version} frame payload relay and RPC transaction ID passed, blob={blob}")
+
+
 def check(root, client, version):
     spec = peer_genesis(version)
     with node(root / "a", client, version, wallet=True, genesis=spec, keep_alive=True) as (a, first), \
@@ -482,3 +557,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
         fork_handshake(Path(d), sys.argv[1])
         fork_gas(Path(d), sys.argv[1])
+    for version, blob in ((71, False), (72, True)):
+        with tempfile.TemporaryDirectory(dir="/tmp") as d:
+            frame_relay(Path(d), sys.argv[1], version, blob)

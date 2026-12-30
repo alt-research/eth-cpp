@@ -27,6 +27,8 @@ bool take_first_is_list(View raw) {
     return take(body).is_list;
 }
 
+// Hash the signed payload with its type and proofs. An EIP-7594 sidecar
+// is transport data and does not participate in the request key.
 Hash network_id(View raw) {
     if (raw.front() == 3 || raw.front() == 6) {
         auto envelope = single_list(raw.substr(1));
@@ -34,10 +36,10 @@ Hash network_id(View raw) {
         if (body.is_list) {
             bytes signed_tx(1, raw.front());
             signed_tx.append(body.raw);
-            return transaction_id(signed_tx);
+            return digest(signed_tx);
         }
     }
-    return transaction_id(raw);
+    return digest(raw);
 }
 
 bytes list_prefix(size_t size) {
@@ -265,7 +267,7 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
         if (code == 9) {
             pending.reserve(pool.size());
             for (auto &tx : pool)
-                pending.emplace(tx.id, &tx);
+                pending.emplace(tx.network_id(), &tx);
         }
         for (size_t i = 0; i < cap && !args.empty() && out.size() < soft_limit; ++i) {
             Hash hash;
@@ -404,7 +406,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     offers.clear();
                 std::unordered_set<Hash> local;
                 for (auto &tx : pool)
-                    local.insert(tx.id);
+                    local.insert(tx.network_id());
                 // Another peer may have this transaction in flight. Keep its
                 // alternate offer until that claim is fulfilled or released.
                 size_t total = 0;
@@ -415,8 +417,10 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                         offers.push_back(a);
                         continue;
                     }
+                    // The chain indexes a frame by its RPC transaction hash.
+                    // A type-6 announcement only supplies the payload hash.
                     if (local.contains(a.id) || tx_invalid.contains(a.id) ||
-                        db.transaction_block(a.id) != Hash{})
+                        (a.kind != 6 && db.transaction_block(a.id) != Hash{}))
                         continue;
                     // A single maximal blob transaction can fill a packet.
                     // Keep its envelope and cell request under one claim.
@@ -485,17 +489,18 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     update_proof_format(latest);
                     for (auto *tx : executable(latest)) {
                         auto kind = type(tx->raw);
-                        if (!known.try_emplace(tx->id, kind).second)
+                        const auto &id = tx->network_id();
+                        if (!known.try_emplace(id, kind).second)
                             continue;
                         bytes scratch;
                         auto data = wire::pooled_envelope(*tx, peer.version, scratch);
                         if (data.empty()) {
-                            known.erase(tx->id);
+                            known.erase(id);
                             continue;
                         }
                         types.push_back(kind);
                         sizes += rlp::encode(uint64_t(data.size()));
-                        ids += rlp::encode(tx->id);
+                        ids += rlp::encode(id);
                         if (types.size() >= 256) {
                             announced_generation.reset();
                             break;

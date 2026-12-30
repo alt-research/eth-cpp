@@ -161,11 +161,15 @@ struct PoolTx {
     struct FrameTerms {
         uint256 max_fee;
         uint64_t deadline;
+        Hash payload_hash;
     };
     std::unique_ptr<const FrameTerms> frame;
     std::vector<BlobData> blobs;
     PoolOrigin origin = PoolOrigin::Local;
     std::chrono::system_clock::time_point admitted{};
+    // EIP-8141 identifies the exact proof bytes on the network. RPC and
+    // the pending journal keep the proof-elided transaction ID.
+    const Hash &network_id() const { return frame ? frame->payload_hash : id; }
     View network() const { return wrapper.empty() ? View(raw) : View(wrapper); }
 };
 namespace wire {

@@ -17,6 +17,16 @@ Use `--gossip --peers FILE --transport build/eth-rlpx` for persistent outbound s
 
 The [ETH handler](../src/peers.cpp) negotiates versions 69 through 72. It supports header and body retrieval, transaction announcements, pooled transactions and blob wrappers, range updates, split receipt responses on ETH/70+, access lists on ETH/71+ and [blob cell relay](txpool.md#eth72-blob-relay) on ETH/72. The [Snap handler](../src/snap_serve.cpp) serves account and storage ranges with proofs, bytecodes, Snap/1 trie nodes and Snap/2 access lists. The node limits state serving to recent canonical roots.
 
+For [EIP-8141 frames](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-8141.md#networking),
+peer announcements, requests and replies use the Keccak-256 hash of the
+type byte and the complete transaction payload, including its proofs.
+The hash excludes any blob wrapper. RPC, receipts and the pending journal
+use the [transaction ID](frames.md#execution-and-pool-policy), which can
+remain the same when proof bytes change. This follows
+[eth-rattle’s Bogota1 rules](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/transaction.rs#L90-L137).
+The [local relay tests](../tests/peers.py) check both a signed frame and
+a frame with a blob sidecar through Engine import and receipt lookup.
+
 [GetBlockHeaders](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/eth.md#L469-L488) by number follows the canonical chain. An unavailable origin returns an empty list. Like [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L175-L214) and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/rlpx/eth/blocks.rs#L118-L187), the client also serves a retained side branch by exact hash. A reverse request follows its parents. A forward request from a side branch returns just the requested header because it has no unique canonical child.
 
 The server limits a reply to 1,024 headers with a 2 MiB soft target. With a nonzero skip, it follows at most [100 side-branch links](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/headerchain.go#L352-L382) per request. It can jump by height after confirming an ancestor on the canonical chain. Serving headers never changes fork choice or the range advertised to peers.
