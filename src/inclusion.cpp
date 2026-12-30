@@ -152,12 +152,24 @@ std::vector<bytes> appendable(Store &store, const Header &parent, const Block &b
 
 Json Node::inclusion_list() {
     auto out = Json::array();
+    if (pool.empty())
+        return out;
     size_t left = max_list_bytes;
+    std::unordered_set<Address> blocked;
     for (auto *tx : executable(db.header(db.tag("latest")))) {
-        if (eligible(tx->raw) && tx->raw.size() <= left) {
-            left -= tx->raw.size();
-            out.push_back(hex_data(tx->raw));
+        if (!blocked.empty() && tx->sender && blocked.contains(*tx->sender))
+            continue;
+        // A later nonce cannot stand on its own after an omitted predecessor.
+        // Leave space available to independent senders in the same pool.
+        if (!eligible(tx->raw) || tx->raw.size() > left) {
+            if (tx->sender)
+                blocked.insert(*tx->sender);
+            continue;
         }
+        out.push_back(hex_data(tx->raw));
+        left -= tx->raw.size();
+        if (left == 0)
+            break;
     }
     return out;
 }

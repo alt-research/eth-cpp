@@ -215,8 +215,13 @@ def check_sidecars(root, client, fixture, genesis, modern, raw, proofs):
         assert rpc("txpool_status")["pending"] == "0x0"
         assert rpc("eth_sendRawTransaction", signed["raw"]) == signed["tx"]["hash"]
         assert rpc("eth_getRawTransactionByHash", signed["tx"]["hash"]) == canonical["raw"]
+        # A non-blob successor is pending, but cannot stand alone in a list.
+        rpc("eth_sendTransaction", dict(DYNAMIC, nonce="0x1"))
+        assert rpc("txpool_status") == dict(pending="0x2", queued="0x0")
+        assert rpc("engine_getInclusionListV1") == []
     with start(root, client, genesis) as rpc:
         assert rpc("eth_getTransactionByHash", signed["tx"]["hash"])["blobVersionedHashes"] == hashes
+        assert rpc("engine_getInclusionListV1") == []
         result = rpc("engine_getBlobsV2" if modern else "engine_getBlobsV1", hashes)
         assert result == [dict(blob=raw, proofs=proofs) if modern else dict(blob=raw, proof=proofs[0])]
     print("Generated, signed and reloaded Geth-compatible sidecar v" + str(int(modern)))

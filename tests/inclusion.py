@@ -208,7 +208,92 @@ def withdrawals(root):
         assert payload(rpc, child, [HASH_CALL])["inclusionListSatisfied"] is False
 
 
+def selection(root):
+    from bogota_tracing import install
+    from engine import LOG_CALLS
+    from frame import signed
+    from wallet import DEV_FILE, DYNAMIC, LEGACY
+
+    wallet = root / "dev.wallet"
+    wallet.write_text(DEV_FILE)
+    wallet.chmod(0o600)
+    other = LOG_CALLS[1][1]
+    method = "engine_getInclusionListV1"
+
+    def node(name):
+        directory = root / name
+        directory.mkdir()
+        return start(directory, genesis=genesis(), extra=("--wallet-key", wallet), keep_alive=True)
+
+    def activate(rpc):
+        return install(rpc, rpc("eth_getBlockByNumber", "latest", False)["hash"], attrs(1, []))["hash"]
+
+    def wire(rpc, template, nonce, size=None):
+        tx = dict(template, nonce=hex(nonce), gas="0xf4240")
+        raw = rpc("eth_signTransaction", tx)["raw"]
+        if size is None:
+            return raw
+        # Account for the RLP length prefix and the variable signature length.
+        padding = size - (len(raw) - 2) // 2
+        for _ in range(5):
+            raw = rpc("eth_signTransaction", dict(tx, data="0x" + "00" * padding))["raw"]
+            delta = size - (len(raw) - 2) // 2
+            if not delta:
+                return raw
+            padding += delta
+        raise AssertionError("unable to construct transaction of requested length")
+
+    with node("frames") as rpc:
+        head = activate(rpc)
+        frame, frame_id = signed(0)
+        # Frame transactions in a consensus list have no force, even if
+        # their signatures are valid. An ordinary omitted transfer still counts.
+        listed = [frame, other, signed(1)[0]]
+        block = build(rpc, head, attrs(2, listed))
+        assert block["executionPayload"]["transactions"] == [other]
+        assert payload(rpc, block, listed)["inclusionListSatisfied"] is True
+        empty = build(rpc, head, attrs(2, []))
+        assert payload(rpc, empty, listed)["inclusionListSatisfied"] is False
+        assert payload(rpc, empty, [frame])["inclusionListSatisfied"] is True
+        later = wire(rpc, DYNAMIC, 1)
+        later_id = rpc("eth_sendRawTransaction", later)
+        assert rpc(method) == []
+        other_id = rpc("eth_sendRawTransaction", other)
+        assert rpc("eth_sendRawTransaction", frame) == frame_id
+        assert rpc("txpool_status") == {"pending": "0x3", "queued": "0x0"}
+        assert rpc(method) == [other]
+        # Local list policy must leave normal payload assembly intact.
+        result = install(rpc, head, attrs(3, []))
+        assert result["transactions"] == [frame_id, other_id, later_id]
+        assert rpc(method) == []
+
+    with node("limit") as rpc:
+        activate(rpc)
+        first = wire(rpc, LEGACY, 0, 7960)
+        second = wire(rpc, DYNAMIC, 1, 232)
+        for raw in (second, first, other):
+            rpc("eth_sendRawTransaction", raw)
+        assert rpc(method) == [first, second]  # Exactly 8 KiB, across both envelopes.
+        higher = dict(DYNAMIC, maxFeePerGas=hex(3_000_000_000), maxPriorityFeePerGas="0x2")
+        rpc("eth_sendRawTransaction", wire(rpc, higher, 1, 233))
+        rpc("eth_sendRawTransaction", wire(rpc, DYNAMIC, 2))
+        # Nonce two fits but depends on a transaction that missed by one byte.
+        assert rpc(method) == [first, other]
+        assert rpc("txpool_status")["pending"] == "0x4"
+
+    with node("oversize") as rpc:
+        activate(rpc)
+        first = wire(rpc, LEGACY, 0, 8193)
+        later = wire(rpc, DYNAMIC, 1)
+        for raw in (first, later, other):
+            rpc("eth_sendRawTransaction", raw)
+        assert rpc(method) == [other]
+        replacement = wire(rpc, dict(LEGACY, gasPrice=hex(3_000_000_000)), 0)
+        rpc("eth_sendRawTransaction", replacement)
+        assert rpc(method) == [replacement, other, later]
+
+
 if __name__ == "__main__":
-    for test in [check, withdrawals, restart, retry]:
+    for test in [selection, check, withdrawals, restart, retry]:
         with tempfile.TemporaryDirectory() as path:
             test(Path(path))
