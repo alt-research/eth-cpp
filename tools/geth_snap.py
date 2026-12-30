@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sync the pinned 600-block Geth chain over real loopback RLPx, ETH and Snap/2."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import ExitStack, contextmanager
 import json
 import os
@@ -20,10 +20,11 @@ from upstream_vectors import read_blob, reference_pins
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from engine import fc, start
-from peers import data, encode, send, take
+from peers import data, encode, group, send, take
 from snap import code_rows, packet
 
 FIRST, LAST, TAIL = 376, 600, 64
+GETH_FIRST = 540
 INITIAL, PIVOT = FIRST - TAIL, LAST - TAIL
 BASE = INITIAL - 32
 # The deterministic deployer is present at genesis and remains outside
@@ -240,7 +241,66 @@ def check_replica(client, folder, genesis, reference, state, head):
         return totals
 
 
-def reverse(root, client, helper, geth, genesis, reference, env):
+def compare_download(report, reference, payloads, delay=None):
+    """Distinguish bytes received by Geth from BALs it actually stored."""
+    hashes = {encode(data(p["blockHash"])): i for i, p in enumerate(payloads)}
+    pending, seen = {}, {"eth": set(), "snap": set()}
+    totals, errors = Counter(), defaultdict(list)
+    for frame in report.pop("balFrames"):
+        proto, code, raw = frame["Protocol"], frame["Code"], data(frame["Data"])
+        request = {"eth": 0x12, "snap": 0x08}[proto]
+        token, entries = code_rows(raw)
+        key = proto, token
+        if code == request:
+            if key in pending:
+                raise ValueError(f"duplicate {proto} BAL request ID")
+            pending[key] = [hashes[h] for h in entries]
+            continue
+        if code != request + 1 or key not in pending:
+            raise ValueError(f"unmatched {proto} BAL reply")
+        numbers = pending.pop(key)
+        totals[proto + "Replies"] += 1
+        totals[proto + "Entries"] += len(entries)
+        # These fixture batches fit in one reply. Check positions, values and
+        # packet shape, even for requests cancelled by the pivot change.
+        if len(entries) != len(numbers) or raw != group(token, group(*entries)):
+            errors[proto + "Packet"].append(numbers)
+        for i, entry in zip(numbers, entries):
+            if entry != data(reference[i]["BAL"]):
+                errors[proto + "Wire"].append(i)
+            else:
+                seen[proto].add(i)
+    for proto, packet in (("eth", "eth/0x13"), ("snap", "snap/0x09")):
+        total = report["packets"].get(packet, 0)
+        if not total or total != totals[proto + "Replies"]:
+            errors[proto + "ReplyCount"].append(total)
+        totals[proto + "Unique"] = len(seen[proto])
+    pivot = report["pivot"]
+    window = set(range(pivot - report["catchUp"] + 1, pivot + 1))
+    if seen["snap"] != window:
+        errors["snapWindow"] = sorted(seen["snap"] ^ window)
+    if delay is not None:
+        totals["delayedETHHeight"] = delay
+        if delay not in seen["eth"]:
+            errors["missingDelayedReply"].append(delay)
+    if pending:
+        totals["outstandingRequests"] = len(pending)
+
+    rows = report.pop("blocks")
+    for i, row in enumerate(rows, 1):
+        for field, expected in reference[i].items():
+            if row[field] != expected:
+                if field == "BAL" and row[field] == "0x":
+                    errors["missingAfterETH" if i in seen["eth"] else "missingWithoutETH"].append(i)
+                else:
+                    errors["stored" + field].append(i)
+        totals["storedBALs"] += row["BAL"] != "0x"
+    if errors:
+        raise ValueError("Geth download mismatch " + json.dumps(dict(checks=totals, errors=errors)))
+    return totals
+
+
+def reverse(root, client, helper, geth, genesis, reference, payloads, env, delay):
     """The new Geth process gets only genesis and two trusted head headers."""
     source, fresh = root / "source", root / "fresh"
     source.mkdir()
@@ -251,22 +311,23 @@ def reverse(root, client, helper, geth, genesis, reference, env):
         check("C++ fixture height", provider("eth_blockNumber"), hex(LAST))
         peer = provider("admin_nodeInfo")["enode"]
         check("C++ loopback", urlsplit(peer).hostname, "127.0.0.1")
-        cfg = dict(Peer=peer, Initial=reference[540]["Header"], Final=reference[LAST]["Header"])
-        report = json.loads(subprocess.check_output([geth, "download", fresh], text=True,
+        cfg = dict(Peer=peer, Initial=reference[GETH_FIRST]["Header"], Final=reference[LAST]["Header"])
+        command = [geth, "download", fresh]
+        if delay is not None:
+            command.append(payloads[delay]["blockHash"])
+        report = json.loads(subprocess.check_output(command, text=True,
                                                     input=json.dumps(cfg), timeout=65, env=env))
-    rows = report.pop("blocks")
-    check("Geth sync height", len(rows), LAST)
+    check("Geth sync height", len(report["blocks"]), LAST)
     check("Geth pivot", report["pivot"], PIVOT)
-    for i, row in enumerate(rows, 1):
-        for field, expected in reference[i].items():
-            check(f"downloaded {field} at {i}", row[field], expected)
+    check("Geth pivot movement", report["catchUp"], LAST - GETH_FIRST)
+    report["balChecks"] = compare_download(report, reference, payloads, delay)
     for packet_id in ("snap/0x01", "snap/0x03", "snap/0x05", "snap/0x09", "eth/0x10", "eth/0x13"):
         if not report["packets"].get(packet_id):
             raise ValueError(f"missing Geth response {packet_id}")
     return report
 
 
-def run(root, repo, pin, client, helper, geth, env, sparse, sparse_code):
+def run(root, repo, pin, client, helper, geth, env, sparse, sparse_code, delay=None):
     def load(name):
         return read_blob(repo, pin, SOURCE + "/" + name, text=False)
 
@@ -280,6 +341,8 @@ def run(root, repo, pin, client, helper, geth, env, sparse, sparse_code):
     missing = contracts[DEPLOYER]["codeHash"] if sparse_code else None
     payloads = [msg["params"][0] for msg in json.loads(load("newpayload.json"))]
     check("fixture length", len(payloads), LAST + 1)
+    if delay is not None and not (0 < delay <= PIVOT and "blockAccessList" in payloads[delay]):
+        raise ValueError("expected an Amsterdam block at or before the pivot")
     check("fixture head root", "0x" + state["root"], head["stateRoot"])
     with ExitStack() as stack:
         providers = []
@@ -307,7 +370,7 @@ def run(root, repo, pin, client, helper, geth, env, sparse, sparse_code):
                   replay=dict(blocks=LAST, receipts=receipts, accessLists=lists))
     reopened = check_replica(client, folder, genesis, ref, state, head)
     report["gethToCpp"] = dict(sessions=packets, pivot=PIVOT, reopened=reopened)
-    report["cppToGeth"] = reverse(root, client, helper, geth, genesis, ref, env)
+    report["cppToGeth"] = reverse(root, client, helper, geth, genesis, ref, payloads, env, delay)
     return report
 
 
@@ -338,11 +401,13 @@ def main():
     parser.add_argument("--geth", type=Path, default=ROOT / ".cache/refs/go-ethereum")
     parser.add_argument("--sparse", action="store_true", help="fill missing BALs from a second Geth node")
     parser.add_argument("--sparse-code", action="store_true", help="also omit a contract on the first provider")
+    parser.add_argument("--delay-eth-bal", type=int, metavar="HEIGHT",
+                        help="diagnose late BALs by delaying the matching ETH request 50 ms")
     args = parser.parse_args()
     repo = args.geth.resolve()
     with binaries(repo) as (root, pin, helper, geth, env):
         print(json.dumps(run(root, repo, pin, args.client.resolve(), helper, geth, env,
-                             args.sparse, args.sparse_code), indent=2))
+                             args.sparse, args.sparse_code, args.delay_eth_bal), indent=2))
 
 
 if __name__ == "__main__":

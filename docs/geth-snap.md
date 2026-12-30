@@ -37,3 +37,18 @@ A separate C++ provider imports the original RLP with `--testing --fixture-chain
 Geth must complete trie generation and expose the expected head with state available. The test checks its entire canonical chain against the full replay, including all 565 Amsterdam BALs. Each Geth service rederives every receipt root from its 612 stored receipts.
 
 Packet counts can vary with scheduling. The JSON field `responseBytes` measures decoded Snap response payloads before RLPx framing and compression. These checks cover this pinned corpus on loopback. Public peer discovery, a consensus client and sustained mainnet sync are outside this test.
+
+### Diagnosing historical BAL gaps
+
+The Geth peer records ETH and Snap BAL messages at the downloader’s protocol handlers. It passes the original bytes through immediately by default. The adapter matches replies by protocol and request ID and compares every received BAL to Geth’s independent full replay by block hash and position. In `cppToGeth.balChecks`, entry counts include repeated requests across the pivot change. Unique counts cover distinct heights with matching bytes. The 60 Snap heights must match 477 through 536 exactly. The separate database check still requires every historical BAL through the head.
+
+Geth [delivers a block once its body and receipts are ready](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/queue.go#L154-L159), [prunes queued ETH BAL requests](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/queue.go#L475-L480) and [discards late replies](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/queue.go#L1064-L1071). It [persists the BAL when attached](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/downloader/downloader.go#L1197-L1209). A successful Snap pivot can therefore coexist with gaps in the historical BAL index. The adapter fails on any such gap. It lists heights with a matching ETH reply under `missingAfterETH` and those without one under `missingWithoutETH`. Wire mismatches and incorrect stored values are separate failures.
+
+Run the comparison controls offline. The second command is an optional timing diagnostic and can exit nonzero.
+
+```sh
+python3 tests/geth_bal_observer.py
+python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum --sparse-code --delay-eth-bal 421
+```
+
+The diagnostic queues the ETH request containing the selected block hash for 50 ms. Bodies, receipts and Snap messages proceed normally. In a local run Geth received 513 exact ETH BALs and all 60 Snap BALs but omitted heights 421 through 536 from its database. The unpaced run stored all 565 BALs. The missing range depends on scheduling. The diagnostic keeps the same checks and never repairs stored results.

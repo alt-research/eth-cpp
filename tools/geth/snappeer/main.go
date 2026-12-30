@@ -3,12 +3,15 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -166,9 +169,91 @@ func serve(stack *node.Node, backend *eth.Ethereum, dir string) {
 	}
 }
 
+// Observe the two BAL packet exchanges at the downloading node, before
+// canonical storage. Keep the original bytes for Geth's own handlers.
+type frame struct {
+	Protocol string
+	Code     uint64
+	Data     hexutil.Bytes
+}
+
+type capture struct {
+	sync.Mutex
+	frames []frame
+	delay  *common.Hash
+}
+
+type observed struct {
+	p2p.MsgReadWriter
+	*capture
+	protocol string
+	request  uint64
+}
+
+func (c *capture) attach(protocols []p2p.Protocol) {
+	for i := range protocols {
+		p := &protocols[i]
+		var request uint64
+		switch p.Name {
+		case "eth":
+			request = ethwire.GetBlockAccessListsMsg
+		case "snap":
+			request = snap.GetAccessListsMsg
+		default:
+			continue
+		}
+		run := p.Run
+		p.Run = func(peer *p2p.Peer, rw p2p.MsgReadWriter) error {
+			return run(peer, &observed{rw, c, p.Name, request})
+		}
+	}
+}
+
+func (c *capture) snapshot() []frame {
+	c.Lock()
+	defer c.Unlock()
+	return slices.Clone(c.frames)
+}
+
+func (w *observed) record(m *p2p.Msg) []byte {
+	data := make([]byte, m.Size)
+	_, err := io.ReadFull(m.Payload, data)
+	check(err)
+	m.Payload = bytes.NewReader(data)
+	w.Lock()
+	w.frames = append(w.frames, frame{w.protocol, m.Code, data})
+	w.Unlock()
+	return data
+}
+
+func (w *observed) ReadMsg() (p2p.Msg, error) {
+	m, err := w.MsgReadWriter.ReadMsg()
+	if err == nil && m.Code == w.request+1 {
+		w.record(&m)
+	}
+	return m, err
+}
+
+func (w *observed) WriteMsg(m p2p.Msg) error {
+	if m.Code == w.request {
+		data := w.record(&m)
+		// Optional fault injection only. Queue this request independently so
+		// the downloader can still receive ordinary bodies and receipts.
+		if w.protocol == "eth" && w.delay != nil {
+			var req ethwire.GetBlockAccessListsPacket
+			check(rlp.DecodeBytes(data, &req))
+			if slices.Contains(req.GetBlockAccessListsRequest, *w.delay) {
+				time.AfterFunc(50*time.Millisecond, func() { check(w.MsgReadWriter.WriteMsg(m)) })
+				return nil
+			}
+		}
+	}
+	return w.MsgReadWriter.WriteMsg(m)
+}
+
 // The fresh downloader receives genesis and two trusted headers. No blocks
 // or state are loaded from the prior Geth service or from a fixture file.
-func download(stack *node.Node, backend *eth.Ethereum) {
+func download(stack *node.Node, backend *eth.Ethereum, wire *capture) {
 	var cfg struct {
 		Peer           string
 		Initial, Final hexutil.Bytes
@@ -206,8 +291,7 @@ func download(stack *node.Node, backend *eth.Ethereum) {
 			}
 			code := fmt.Sprintf("%s/0x%02x", e.Protocol, *e.MsgCode)
 			counts[code]++
-			// Advance on observed traffic, without touching the payloads
-			// or delaying packets. This moves the pivot from 476 to 536.
+			// Advance on observed traffic. This moves the pivot from 476 to 536.
 			if e.Protocol == "snap" && *e.MsgCode == snap.AccountRangeMsg && counts[code] == 3 {
 				previous := rawdb.ReadLastPivotNumber(backend.ChainDb())
 				if previous == nil || *previous != initial-tail {
@@ -239,7 +323,8 @@ func download(stack *node.Node, backend *eth.Ethereum) {
 				}
 			}
 			check(json.NewEncoder(os.Stdout).Encode(map[string]any{
-				"eth": version, "snap": dl.SnapSyncVersion(),
+				"balFrames": wire.snapshot(),
+				"eth":       version, "snap": dl.SnapSyncVersion(),
 				"blocks":  canonical(backend.BlockChain(), 0),
 				"packets": counts, "pivot": *checkpoint, "catchUp": p.SyncedAccessLists,
 				"accounts": p.SyncedAccounts, "slots": p.SyncedStorage, "codes": p.SyncedBytecodes,
@@ -275,10 +360,18 @@ func main() {
 	stack := must(node.New(&node.Config{Name: "snap-reference", P2P: conf}))
 	defer stack.Close()
 	backend := must(eth.New(stack, &options))
+	wire := new(capture)
+	if os.Args[1] == "download" {
+		if len(os.Args) == 4 {
+			wire.delay = new(common.Hash)
+			check(wire.delay.UnmarshalText([]byte(os.Args[3])))
+		}
+		wire.attach(stack.Server().Protocols)
+	}
 	check(stack.Start())
 	if os.Args[1] == "serve" {
 		serve(stack, backend, os.Args[2])
 	} else {
-		download(stack, backend)
+		download(stack, backend, wire)
 	}
 }
