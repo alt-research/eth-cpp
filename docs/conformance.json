@@ -1205,12 +1205,12 @@
     }
   },
   "mainnetHistory": {
-    "number": 1384447,
-    "hash": "0x93b9ae7af67c65a0c1cec887ee8b43a97462dc54de500e2203b2ad6bdb6008df",
-    "stateRoot": "0x039e5d0036626494ee7fd765de0a04b0ee16eac72253f30ba842f401e26d4feb",
-    "totalDifficulty": "0xd0db39937e505c69",
-    "transactions": 3618448,
-    "ommers": 105997,
+    "number": 1417215,
+    "hash": "0xee68ce3b83a413e80fe2078cdd312fe85f615b4c77b12aec118980c6f2948f50",
+    "stateRoot": "0x5aab4e44bc17db3b2e5acc287000029848328ab9b658225bf3606cac1432ddd6",
+    "totalDifficulty": "0xdf03133ef60dcf73",
+    "transactions": 3798455,
+    "ommers": 108417,
     "linuxAndMacMatched": true,
     "linuxAlreadyPresentOnRestart": 98304,
     "linuxRestartTestHeight": 204799
@@ -2050,12 +2050,12 @@
     }
   },
   "linuxMainnetHistory": {
-    "number": 2269183,
-    "hash": "0xcaf8d64b4ed7f2b640667ad9e2532b2bcee66313ed5f01d8f70cd17a16d0b400",
-    "stateRoot": "0xc35334c32ea05edd521ba9a6fc74286497e101f149c5e04559d2ea928b7fa421",
-    "totalDifficulty": "0x352adbc8c00dc37dd",
-    "transactions": 10121677,
-    "ommers": 176488
+    "number": 2301951,
+    "hash": "0x7e3bdeedfebeac8fbfaff3aa3d6d52970489864abf6684fc9fa841d0da28acb4",
+    "stateRoot": "0x6f1785ede7a6689ac2a1f9ad3a89738d641ab26996ef6c314f80ddc95f7c38df",
+    "totalDifficulty": "0x3739668958c8f5885",
+    "transactions": 10374523,
+    "ommers": 179252
   },
   "dockerHiveRangesRetest": {
     "dateUTC": "2026-12-30",
