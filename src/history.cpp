@@ -479,6 +479,15 @@ void HistorySpace::check() const {
         throw Missing("less than " + std::to_string(min_free_gib) + " GiB free on history volume");
 }
 
+unsigned parse_history_cache_mib(std::string_view value) {
+    unsigned n{};
+    const auto end = value.data() + value.size();
+    auto [ptr, ec] = std::from_chars(value.data(), end, n);
+    require(ec == std::errc{} && ptr == end && n >= 1 && n <= 16384,
+            "--cache-mib must be 1..16384");
+    return n;
+}
+
 void Database::set_history_cache(unsigned mib) {
     // SQLite interprets negative cache sizes as KiB. Only the writer's
     // connection is affected. Keep WAL commits, spills and sync policy intact.
@@ -557,7 +566,10 @@ int import_history(int argc, char **argv) {
             auto [ptr, ec] = std::from_chars(v.data(), end, n);
             require(!bound && ec == std::errc{} && ptr == end && n > 0, "invalid history audit bound");
             bound = n;
-        } else if (opt == "--jobs" || opt == "--commit-interval" || opt == "--cache-mib") {
+        } else if (opt == "--cache-mib") {
+            require(!cache_mib, "duplicate --cache-mib");
+            cache_mib = parse_history_cache_mib(argv[i]);
+        } else if (opt == "--jobs" || opt == "--commit-interval") {
             std::string_view v = argv[i];
             const auto end = v.data() + v.size();
             unsigned n{};
@@ -566,10 +578,6 @@ int import_history(int argc, char **argv) {
             if (opt == "--jobs") {
                 require(valid && n <= 64, "invalid jobs");
                 jobs = n;
-            } else if (opt == "--cache-mib") {
-                require(!cache_mib, "duplicate --cache-mib");
-                require(valid && n <= 16384, "--cache-mib must be 1..16384");
-                cache_mib = n;
             } else {
                 require(!commit_interval, "duplicate --commit-interval");
                 require(valid && n <= 512, "commit interval must be 1..512");

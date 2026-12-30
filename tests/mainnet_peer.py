@@ -132,6 +132,11 @@ def check(client, refs, work, *, all_header_orders=False):
         "--progress", error="--progress requires --mainnet")
     sync(0, GENESIS, "--progress", "--progress", error="duplicate mainnet")
     run("sync", "--db", data / "chain.sqlite", "--cache", cache, "--height", "0", "--hash", GENESIS,
+        "--cache-mib", "1", error="--cache-mib requires --mainnet")
+    for value in ("0", "-1", "2m", "16385", "4294967296"):
+        sync(0, GENESIS, "--cache-mib", value, error="--cache-mib must be 1..16384")
+    sync(0, GENESIS, "--cache-mib", "1", "--cache-mib", "8", error="duplicate mainnet")
+    run("sync", "--db", data / "chain.sqlite", "--cache", cache, "--height", "0", "--hash", GENESIS,
         "--min-free-gib", "1", error="--min-free-gib requires --mainnet")
     sync(0, GENESIS, "--min-free-gib", "-1", error="bad decimal value")
     sync(0, GENESIS, "--min-free-gib", "0", "--min-free-gib", "1", error="duplicate mainnet")
@@ -155,7 +160,7 @@ def check(client, refs, work, *, all_header_orders=False):
         assert hashes[-1] == reference["hash"]
         sync(LAST - 1, hashes[-1], online=True, error="disconnected header")
         assert rows(data) == origin and not list(cache.iterdir())
-        prefix = sync(193, hashes[193], online=True)
+        prefix = sync(193, hashes[193], "--cache-mib", "1", online=True)
     assert prefix["number"] == prefix["imported"] == 193 and prefix["hash"] == hashes[193]
     assert status()["hash"] == hashes[193]
     stored = rows(data)
@@ -769,7 +774,8 @@ def check(client, refs, work, *, all_header_orders=False):
     staged[2].write_bytes(good[0])
     updates = []
     with providers("staged", *ranges) as logs:
-        assert sync(count, canonical[-1], *limit, online=True, progress=updates) == reference
+        assert sync(count, canonical[-1], *limit, "--cache-mib", "128",
+                    online=True, progress=updates) == reference
     for log, height in zip(logs, (276, 2050, 2300)):
         supplied(log, height, height)
     assert updates == expected and [p.read_bytes() for p in staged] == good

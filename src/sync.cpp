@@ -1484,6 +1484,7 @@ int sync_chain(int argc, char **argv) {
     int64_t height = -1;
     int64_t max_blocks = Download::max_extension;
     uint64_t min_free_gib = 0;
+    std::optional<unsigned> cache_mib;
     std::optional<Hash> checkpoint_id;
     Hash target{}, safe{}, finalized{};
     unsigned jobs = 1;
@@ -1513,6 +1514,8 @@ int sync_chain(int argc, char **argv) {
             max_blocks = decimal(value);
         else if (key == "--min-free-gib")
             min_free_gib = uint64_t(decimal(value));
+        else if (key == "--cache-mib")
+            cache_mib = parse_history_cache_mib(value);
         else if (key == "--checkpoint-id")
             checkpoint_id = parse_checkpoint_id(value);
         else if (key == "--state-source") {
@@ -1544,10 +1547,11 @@ int sync_chain(int argc, char **argv) {
             "usage: eth-cpp sync [--mainnet] --genesis FILE --db DB --cache DIR --height N --hash HASH "
             "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N] "
             "[--connections N] [--commit-interval N] [--max-blocks N] [--min-free-gib N] [--progress] "
-            "[--checkpoint-id HASH [--state-source DIR]]");
+            "[--cache-mib N] [--checkpoint-id HASH [--state-source DIR]]");
     const bool mainnet = options.contains("--mainnet");
     const bool progress = options.contains("--progress");
     require(!progress || mainnet, "--progress requires --mainnet");
+    require(!cache_mib || mainnet, "--cache-mib requires --mainnet");
     require(!options.contains("--min-free-gib") || mainnet, "--min-free-gib requires --mainnet");
     require(!checkpoint_id || mainnet, "--checkpoint-id requires --mainnet");
     require(source_dir.empty() || checkpoint_id, "--state-source requires --checkpoint-id");
@@ -1569,6 +1573,8 @@ int sync_chain(int argc, char **argv) {
         // An archive can only be extended. Prove the whole bounded header path from
         // the operator's hash back to the exact checked tip before importing anything.
         const auto head = open_mainnet_sync(db, config, checkpoint_id, source.get());
+        if (cache_mib)
+            db.set_history_cache(*cache_mib);
         if (height < head.number || height - head.number > max_blocks)
             throw Invalid("mainnet target must be within " + std::to_string(max_blocks) +
                           " blocks ahead of the archive head");

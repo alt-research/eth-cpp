@@ -145,6 +145,11 @@ before opening the archive and before each new group of writes. Zero
 disables this check and is the default. Budget separately for downloaded
 bodies and temporary headers, especially on other volumes.
 
+Use `--cache-mib N` to set the SQLite writer's page cache target for
+this run, between 1 and 16,384 MiB. The default is 64 MiB. The
+[`history` importer](era1.md#resume-from-a-checked-mainnet-head) accepts
+the same option. The on-disk peer files in `--cache DIR` are separate.
+
 `--commit-interval` selects 1–256 blocks per durable group, default 32.
 Large groups also stop after reaching 32 MiB of encoded input. A failed
 group rolls back. Earlier verified groups remain committed. Rerun with
