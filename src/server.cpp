@@ -155,16 +155,18 @@ struct ReceiptWait {
     std::unique_lock<std::mutex> &lock;
     std::condition_variable_any &ready;
     std::mutex &slot;
+    uint32_t default_ms, max_ms;
     Json submit(Node &node, const Json &params) const {
         require(params.is_array() && (params.size() == 1 || params.size() == 2),
                 "expected a transaction and optional timeout");
         std::unique_lock reserve(slot, std::try_to_lock);
         if (!reserve)
             throw RpcError(-32005, "receipt waiter busy");
-        uint64_t ms = 2000;
+        // EIP-7966 falls back to the default for invalid timeouts, even above the cap.
+        uint64_t ms = default_ms;
         if (params.size() == 2 && params[1].is_number_unsigned()) {
             auto requested = params[1].get<uint64_t>();
-            if (requested && requested <= 10000)
+            if (requested && requested <= max_ms)
                 ms = requested;
         }
         auto id = node.submit_immediate(data_of(params[0]));
@@ -321,6 +323,13 @@ void read_builder_limit(std::string_view value, uint64_t &limit) {
     require(err == std::errc{} && next == end && limit >= 5000 && limit <= INT64_MAX,
             "--builder-gas-limit requires a decimal integer from 5000 to 9223372036854775807");
 }
+void read_sync_timeout(std::string_view value, uint32_t &ms) {
+    require(!ms, "duplicate transaction sync timeout option");
+    const auto end = value.data() + value.size();
+    const auto [next, err] = std::from_chars(value.data(), end, ms);
+    require(err == std::errc{} && next == end && ms > 0,
+            "transaction sync timeout must be 1..4294967295 milliseconds");
+}
 } // namespace
 Json fixture_rpc(Node &node, const Json &request) {
     return dispatch(node, request);
@@ -428,6 +437,7 @@ int serve(int argc, char **argv) {
     std::string advertise, wallet_file, fixture;
     std::vector<std::string> seeds, trees;
     unsigned jobs = 1, connections = 3;
+    uint32_t sync_default_ms = 0, sync_max_ms = 0;
     int port = 8551, public_port = -1, peer_port = -1;
     bool snap = false, explicit_sync = false;
     unsigned snap_version = 0;
@@ -560,7 +570,11 @@ int serve(int argc, char **argv) {
         } else if (arg == "--rpc-port") {
             public_port = std::stoi(value);
             require(public_port > 0 && public_port <= 65535, "invalid loopback RPC port");
-        } else if (arg == "--port")
+        } else if (arg == "--rpc-txsync-default-ms")
+            read_sync_timeout(value, sync_default_ms);
+        else if (arg == "--rpc-txsync-max-ms")
+            read_sync_timeout(value, sync_max_ms);
+        else if (arg == "--port")
             port = std::stoi(value);
         else if (arg == "--connections") {
             auto n = std::stoul(value);
@@ -573,6 +587,11 @@ int serve(int argc, char **argv) {
     }
     require(port >= 0 && port <= 65535 && jobs && jobs <= 64 && !genesis.empty() && !data.empty(),
             "usage: eth-cpp serve --data DIR --genesis FILE [--port PORT] [--jwt FILE] [--jobs N]");
+    if (!sync_default_ms)
+        sync_default_ms = 2000;
+    if (!sync_max_ms)
+        sync_max_ms = 10000;
+    require(sync_default_ms <= sync_max_ms, "default transaction sync timeout exceeds maximum");
     auto spec = Json::parse(read_file(genesis));
     require(!hive_discovery || (testing && !fixture.empty() && !local_discovery && peers.empty() &&
                                  peer_port == 30304 && !archive && trees.empty()),
@@ -713,7 +732,8 @@ int serve(int argc, char **argv) {
                    {"error", {{"code", -32700}, {"message", "Parse error"}}}};
         else {
             std::unique_lock guard(lock);
-            ReceiptWait wait{guard, ready, engine ? engine_waiter : public_waiter};
+            ReceiptWait wait{guard, ready, engine ? engine_waiter : public_waiter, sync_default_ms,
+                             sync_max_ms};
             auto handle = [&](const Json &item, size_t i) {
                 return dispatch(node, item, input.repeated[i], engine, &wait, subscriptions,
                                 loopback_admin, engine ? wallet.get() : nullptr, rpc_trace, archive);

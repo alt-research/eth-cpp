@@ -1414,6 +1414,32 @@ def check_engine_x(directory):
     run(2, "allocation root")
 
 
+def check_sync_timeouts(directory):
+    default, maximum = "--rpc-txsync-default-ms", "--rpc-txsync-max-ms"
+    command = [sys.argv[1], "serve", "--genesis", str(Path(__file__).with_name("genesis.json")),
+               "--data", str(directory), "--port", "0"]
+    for options in ((default, "0"), (maximum, "-1"), (maximum, "4294967296"),
+                    (default, "20ms"), (default, "1", default, "2"),
+                    (maximum, "10", default, "11")):
+        result = subprocess.run([*command, *options], capture_output=True, text=True, timeout=5)
+        assert result.returncode and "transaction sync timeout" in result.stderr, result
+        assert not (directory / "jwt.hex").exists()
+
+    # Draft EIP-7966 uses the configured default even for an above-cap request.
+    # The multi-second case catches clamping without relying on millisecond precision.
+    cases = [((), 150, 35), ((0,), 150, 35), (("1",), 150, 35),
+             ((150,), 150, 150), ((9500,), 8000, 35)]
+    for i, (params, cap, minimum) in enumerate(cases):
+        with start(directory / str(i), extra=(maximum, str(cap), default, "35")) as rpc:
+            before = time.monotonic()
+            tx = rpc("eth_sendRawTransactionSync", RAW, *params, error=4)["data"]
+            elapsed = time.monotonic() - before
+            assert elapsed >= minimum / 1000, (params, elapsed)
+            if params == (9500,):
+                assert elapsed < 5, elapsed
+            assert rpc("eth_getRawTransactionByHash", tx) == RAW
+
+
 def check_sync_receipt(directory):
     # Signed by the development account with Geth for chain 31337.
     one = (
@@ -1795,6 +1821,8 @@ if __name__ == "__main__":
         check_logs(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_sync_receipt(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_sync_timeouts(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_engine_x(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
