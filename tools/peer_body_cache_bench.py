@@ -100,7 +100,6 @@ def wire(args):
     labels = ('before', 'after')
     clients = {k: getattr(args, k).resolve() for k in labels}
     helper = args.helper.resolve()
-    expected = {k: ref['per_trial'][k]['reply_bytes'] * 10 // ref['repetitions'] for k in plan}
     sessions = []
     for first in (labels, labels[::-1]):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
@@ -122,7 +121,15 @@ def wire(args):
                 require(status.hex() == ref['status'], 'status mismatch')
                 sockets[name] = sock
             cache = {}
+            if args.snap:
+                state = json.loads(bench.g.read_blob(args.geth, ref['geth'],
+                                                       bench.g.SOURCE + '/headstate.json', text=False))
+                queries = bench.state_workload(rpc, state, ref['state_root'])
+                plan = {key: queries[key] for key in ('storage', 'accounts')}
+            expected = {k: ref['per_trial'][k]['reply_bytes'] * 10 // ref['repetitions'] for k in plan}
             bench.run_trial(sockets, plan, cache, -1, 1, first)
+            for (name, i), body in cache.items():
+                require(digest(body) == ref['hashes'][f'{name}/{i}'], f'{name} mismatch with Geth')
             rows = []
             for i in range(14):
                 time.sleep(1.15)
@@ -157,6 +164,8 @@ if __name__ == '__main__':
     compare.add_argument('--geth', type=Path, default=ROOT / '.cache/refs/go-ethereum')
     compare.add_argument('--interleave', action='store_true',
                          help='pair each request and reverse the first provider on every pass')
+    compare.add_argument('--snap', action='store_true',
+                         help='compare Snap storage and account ranges in place of block bodies and headers')
     args = parser.parse_args()
     if args.action == 'source':
         sys.stdout.write(source(args.base, args.linear, args.variant))

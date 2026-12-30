@@ -98,8 +98,19 @@ def workload(rpc, fixture, blocks, state, payloads):
         add('access_lists', 0x28, group(*(encode(h) for h, _ in batch)) + BUDGET, len(batch),
             group(*(bal for _, bal in batch)))
 
+    plan.update(state_workload(rpc, state, payloads[-1]['stateRoot']))
+    return plan
+
+
+def state_workload(rpc, state, state_root):
+    """Pin bytecodes, slot values and account pages to the fixture's head."""
+    plan = defaultdict(list)
+
+    def add(name, kind, fields, n, expected):
+        plan[name].append((kind, fields, n, expected))
+
     ordered = sorted(state['accounts'].values(), key=lambda v: v['key'])
-    root = encode(data(payloads[-1]['stateRoot']))
+    root = encode(data(state_root))
     require(len(ordered) == 48 and root == encode(bytes.fromhex(state['root'])), "bad state fixture")
     codes = sorted((data(v['codeHash']), data(v['code'])) for v in ordered if v.get('code'))
     add('bytecodes', 0x24, group(*(encode(h) for h, _ in codes)) + BUDGET, len(codes),
