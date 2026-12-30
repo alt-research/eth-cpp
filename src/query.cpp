@@ -728,10 +728,12 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         if (!estimate || frame || requested >= base_gas)
             limit = std::min(limit, requested);
     }
+    // Both backends decode devnet 1 frames. The earlier wire and
+    // signature rules cannot be simulated by that decoder.
+    if (frame && db.chain.legacy_queues)
+        throw RpcError(-32000, "frames require Hegota devnet 1");
 #ifndef ETHCPP_BOGOTA
     if (frame) {
-        if (db.chain.legacy_queues)
-            throw RpcError(-32000, "frames require Hegota devnet 1");
         auto item =
             frame_call(call, h, state, history, rules.blob, limit, estimate, access_list, trace);
         if (trace)

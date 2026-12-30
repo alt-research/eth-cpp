@@ -1227,6 +1227,37 @@ def test_blob_overrides(rpc):
     assert rpc("eth_getBlockByNumber", "latest", False) == head
 
 
+def test_frame_version_gate(client):
+    # Both backends support the devnet 1 envelope. Do not evaluate it
+    # with devnet 1 rules against a devnet 0 state.
+    from frame_compat import SENDER as signer, TX as tx
+
+    for version in (0, 1):
+        spec = genesis()
+        spec["config"].update(bogotaTime=0, hegotaDevnet=version)
+        spec["alloc"][signer] = dict(balance=hex(10**18), code="0x600360006000aa")
+        spec["alloc"][TO] = dict(balance="0x0", code="0x00")
+        for addr in ("0x0000a087e18201adfab5f03b33cb571f7e158344",
+                     "0x00001d225e8c1148b8f9c412a514727f9808ee20"):
+            spec["alloc"][addr] = dict(balance="0x0", code="0x00")
+        with tempfile.TemporaryDirectory() as root, start(Path(root), client, spec) as rpc:
+            plan = dict(blockStateCalls=[dict(calls=[tx])])
+            for method, args in (
+                ("eth_call", [tx]), ("eth_estimateGas", [tx]), ("eth_createAccessList", [tx]),
+                ("debug_traceCall", [tx, "latest", dict(tracer="callTracer")]),
+                ("trace_call", [tx, ["trace"]]), ("eth_simulateV1", [plan]),
+            ):
+                if version == 0:
+                    error = rpc(method, *args, error=-32000)
+                    assert error["message"] == "frames require Hegota devnet 1"
+                else:
+                    result = rpc(method, *args)
+                    if method == "eth_estimateGas":
+                        assert result == hex(100000)
+            assert rpc("eth_call", dict(to=TO)) == "0x"
+            assert rpc("eth_getTransactionCount", signer, "latest") == "0x0"
+
+
 def test_legacy_simulation(rpc):
     from blobs import data
     from frame import rlp
@@ -2180,6 +2211,7 @@ if __name__ == "__main__":
         test_simulation_refund(args.binary)
         print("Bogota simulation base fees, refunds and request gas cap passed")
         test_step_limits(args.binary)
+        test_frame_version_gate(args.binary)
         print("Bogota trace timeouts, step limits, response sizes and recovery passed")
     check_preimages(args.binary, args.backend, install)
     print("Bogota KECCAK256 input replay, mux, overrides and bounds passed")
