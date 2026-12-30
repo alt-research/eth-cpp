@@ -197,12 +197,24 @@ def main():
         audit = subprocess.run([*args_audit, "--rows"], check=True, capture_output=True, text=True)
         assert json.loads(audit.stderr) == report
         assert audit.stdout == bad.stdout + result.stdout
-        assert subprocess.run([*args_audit, "--unknown"], capture_output=True).returncode != 0
+        for jobs in (1, 3, 8):
+            again = subprocess.run([*args_audit, "--rows", "--jobs", str(jobs)],
+                                   check=True, capture_output=True, text=True)
+            assert (again.stdout, again.stderr) == (audit.stdout, audit.stderr)
+        for flags in (["--unknown"], ["--jobs"], ["--jobs", "0"], ["--jobs", "65"],
+                      ["--jobs", "3x"], ["--jobs", "2", "--jobs", "2"], ["--rows", "--rows"]):
+            assert subprocess.run([*args_audit, *flags], capture_output=True).returncode != 0
         with sqlite3.connect(root / "other.sqlite") as db:
             db.execute("UPDATE kv SET v=? WHERE k=?", (b"\xc0", b"r" + bytes.fromhex(HEAD[2:])))
         db.close()
         bad = subprocess.run(args_audit, capture_output=True, text=True)
         assert bad.returncode != 0 and "stored receipts" in bad.stderr
+        # Failure in the final, partially filled worker batch must propagate.
+        corrupt = subprocess.run([*args_audit, "--jobs", "3", "--rows"],
+                                 capture_output=True, text=True)
+        assert corrupt.returncode != 0 and "stored receipts" in corrupt.stderr
+        assert audit.stdout.startswith(corrupt.stdout) and len(corrupt.stdout) < len(audit.stdout)
+        assert "sha256OfOrderedTransactionHashes" not in corrupt.stderr
         print("Engine peer recovery, payload round trip, safe head, restart, corrupt data and resume passed")
 
 

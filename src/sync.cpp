@@ -962,9 +962,26 @@ static void import_row(std::ostream &out, const Header &h, size_t count) {
 // Post-import check in one read-only SQLite snapshot. This verifies the
 // persisted canonical indexes and commitments. Full execution is done on
 // import and can be repeated from the raw cache into an empty database.
-int audit_orbit(const std::string &path, const std::string &genesis, bool rows) {
-    Database db(path, true);
-    auto initial = db.start(Json::parse(read_file(genesis)), true);
+int audit_orbit(int argc, char **argv) {
+    constexpr auto usage = "usage: eth-cpp audit DB GENESIS [--rows] [--jobs N]";
+    require(argc >= 4, usage);
+    bool rows = false;
+    unsigned jobs = 0;
+    for (int i = 4; i < argc; ++i) {
+        std::string_view option{argv[i]};
+        if (option == "--rows" && !rows)
+            rows = true;
+        else if (option == "--jobs" && !jobs && i + 1 < argc) {
+            const auto n = decimal(argv[++i]);
+            require(n >= 1 && n <= 64, "jobs must be 1..64");
+            jobs = unsigned(n);
+        } else
+            throw Invalid(usage);
+    }
+    if (!jobs)
+        jobs = 1;
+    Database db(argv[2], true);
+    auto initial = db.start(Json::parse(read_file(argv[3])), true);
     require(initial.hash == orbit_genesis, "wrong genesis");
     auto head = db.header(db.tag("latest"));
     auto safe = db.header(db.tag("safe")), finalized = db.header(db.tag("finalized"));
@@ -980,44 +997,83 @@ int audit_orbit(const std::string &path, const std::string &genesis, bool rows) 
     std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ids{EVP_MD_CTX_new(), EVP_MD_CTX_free};
     if (!ids || !EVP_DigestInit_ex(ids.get(), EVP_sha256(), nullptr))
         throw Missing("audit SHA-256 unavailable");
-    for (int64_t n = 0;; ++n) {
-        auto id = db.canonical(n);
-        auto block = db.block(id);
-        auto &h = block.h;
-        require(h.hash == id && h.number == n && db.header(id).hash == id,
-                "inconsistent canonical block");
-        if (n)
-            validate_header(h, parent, db.chain);
-        require(ordered_root(block.txs) == h.tx_root &&
+    // A single reader owns the SQLite snapshot. Workers receive only
+    // immutable input and write their own transaction identifiers. Bound
+    // the batch by both height count and bytes, allowing one whole block
+    // to cross the target. Publish rows and consume hashes in chain order.
+    struct Record {
+        Block block;
+        bytes receipts, access_list;
+        std::vector<Hash> hashes;
+    };
+    std::vector<Record> batch;
+    const size_t limit = jobs == 1 ? 1 : std::min(4u * jobs, 64u);
+    batch.reserve(limit);
+    size_t buffered = 0;
+    auto verify = [&](size_t i) {
+        auto &record = batch[i];
+        const auto &b = record.block;
+        const auto &h = b.h;
+        require(ordered_root(b.txs) == h.tx_root &&
                     withdrawal_root(h.withdrawals) == h.withdrawal_root,
                 "body root");
-        if (n) {
-            auto bal = db.access_list(id);
-            require(bal && digest(*bal) == h.bal, "stored block access list");
-            require(db.senders(block).size() == 20 * block.txs.size(), "stored sender count");
-            for (const auto &tx : block.txs) {
-                const auto hash = transaction_id(tx);
-                if (!EVP_DigestUpdate(ids.get(), hash.bytes, sizeof(hash.bytes)))
-                    throw Missing("cannot hash audit transaction ID");
-            }
+        if (h.number) {
+            require(digest(record.access_list) == h.bal, "stored block access list");
+            record.hashes.reserve(b.txs.size());
+            for (const auto &tx : b.txs)
+                record.hashes.push_back(transaction_id(tx));
         }
-        auto raw = db.receipts(id);
-        auto items = single_list(raw);
+        auto items = single_list(record.receipts);
         std::vector<bytes> receipts;
+        receipts.reserve(b.txs.size());
         while (!items.empty()) {
             auto r = take(items);
             receipts.emplace_back(r.is_list ? r.raw : r.payload);
         }
-        require(receipts.size() == block.txs.size() && ordered_root(receipts) == h.receipt_root,
+        require(receipts.size() == b.txs.size() && ordered_root(receipts) == h.receipt_root,
                 "stored receipts");
+    };
+    for (int64_t n = 0;; ++n) {
+        const auto id = db.canonical(n);
+        auto &record = batch.emplace_back();
+        auto &block = record.block;
+        block = db.block(id);
+        const auto &h = block.h;
+        require(h.hash == id && h.number == n && db.header(id).hash == id,
+                "inconsistent canonical block");
+        if (n) {
+            validate_header(h, parent, db.chain);
+            auto bal = db.access_list(id);
+            require(bal.has_value(), "stored block access list");
+            record.access_list = std::move(*bal);
+            require(db.senders(block).size() == 20 * block.txs.size(), "stored sender count");
+        }
+        record.receipts = db.receipts(id);
         if (h.state_root != EMPTY_MPT_HASH)
             db.state().get(h.state_root);
-        if (rows && n)
-            import_row(std::cout, h, block.txs.size());
         chain.append(id.bytes, 32);
         gas += h.gas_used;
         transactions += block.txs.size();
         parent = h;
+        if (jobs > 1) {
+            buffered += record.receipts.size() + record.access_list.size();
+            buffered += h.withdrawals.size() * sizeof(Withdrawal);
+            for (const auto &tx : block.txs)
+                buffered += sizeof(bytes) + sizeof(Hash) + tx.size();
+        }
+        if (n != head.number && batch.size() < limit && buffered < (16u << 20))
+            continue;
+        parallel_for(batch.size(), jobs, verify);
+        static_assert(sizeof(Hash) == 32);
+        for (const auto &entry : batch) {
+            const auto &v = entry.hashes;
+            if (!v.empty() && !EVP_DigestUpdate(ids.get(), v.data(), v.size() * sizeof(Hash)))
+                throw Missing("cannot hash audit transaction ID");
+            if (rows && entry.block.h.number)
+                import_row(std::cout, entry.block.h, entry.block.txs.size());
+        }
+        batch.clear();
+        buffered = 0;
         if (n == head.number)
             break;
     }
@@ -1043,7 +1099,9 @@ int audit_orbit(const std::string &path, const std::string &genesis, bool rows) 
                    {"keccak256OfOrderedBlockHashes", hex_data(digest(chain))}};
     if (rows)
         require(std::cout.flush().good(), "cannot write canonical rows");
-    (rows ? std::cerr : std::cout) << result.dump(2) << "\n";
+    auto &report = rows ? std::cerr : std::cout;
+    report << result.dump(2) << "\n";
+    require(report.flush().good(), "cannot write audit report");
     return 0;
 }
 int sync_chain(int argc, char **argv) {

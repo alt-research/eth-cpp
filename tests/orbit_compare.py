@@ -31,6 +31,17 @@ class Comparison(unittest.TestCase):
         with redirect_stdout(StringIO()):
             compare(self.snapshot, StringIO(self.rows), StringIO(self.rows), iter(blocks))
 
+    def test_invalid_audit_jobs(self):
+        for value in ("0", "-1", "65"):
+            with self.subTest(value=value), patch.object(sys, "argv", [
+                    "orbit_sync.py", "eth-cpp", "--audit-jobs", value]), \
+                    patch.object(orbit_sync, "prepare") as prepare, redirect_stderr(StringIO()) as err:
+                with self.assertRaises(SystemExit) as exc:
+                    orbit_sync.main()
+                self.assertEqual(exc.exception.code, 2)
+                self.assertIn("1 to 64 audit jobs", err.getvalue())
+                prepare.assert_not_called()
+
     def test_matches(self):
         self.check(self.origin, self.one, self.two)
 
@@ -150,7 +161,7 @@ class Comparison(unittest.TestCase):
             spec = root / "genesis.json"
             spec.write_text("{}")
             args = SimpleNamespace(client=root / "peer", data=root, verify_with=root / "replay",
-                                   verify_data=root / "other", jobs=2, commit_interval=32,
+                                   verify_data=root / "other", jobs=2, audit_jobs=3, commit_interval=32,
                                    rpc_cache=None, cache=None)
 
             def run(cmd, **options):
@@ -158,7 +169,7 @@ class Comparison(unittest.TestCase):
                     self.assertNotIn("--peers", cmd)
                     self.assertEqual(cmd[cmd.index("--db") + 1], args.verify_data / "chain.sqlite")
                     return
-                self.assertEqual((cmd[1], cmd[-1]), ("audit", "--rows"))
+                self.assertEqual((cmd[1], cmd[-3:]), ("audit", ["--jobs", "3", "--rows"]))
                 options["stdout"].write((rows if cmd[0] == args.verify_with.resolve() else self.rows).encode())
                 return SimpleNamespace(stderr=json.dumps(report).encode())
 

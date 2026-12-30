@@ -117,6 +117,21 @@ original import logs retain both versions of heights 7,960 and 7,964.
 The two databases agreed on each replacement. Each canonical audit row was
 present in its own execution log and matched the public RPC by height.
 
+For a faster check, run `build/eth-cpp audit DB GENESIS --rows --jobs 4`.
+The audit accepts 1 to 64 workers and defaults to one. The sync helper
+takes `--audit-jobs` per database, separately from the import worker count.
+One SQLite reader checks the canonical path in a single snapshot. Workers
+check body, receipt and access list commitments and compute transaction IDs.
+The reader consumes results in block order. It groups at most 64 blocks,
+closing a group once it reaches 16 MiB of buffered input. A single block
+can take the batch above that target.
+
+On the first 1,024 Orbit blocks, [five paired runs](orbit-audit-bench.json)
+on a shared Mac took a median 1.54 s with one worker and 0.64 s with
+four. Median CPU time was 0.85 s and 0.87 s respectively. Every row
+and summary matched the earlier serial implementation. These timings
+cover the post-import check on a warm filesystem cache.
+
 Use `--rows` to export one row per canonical descendant in one read-only
 snapshot. The JSON audit report goes to standard error. Check the exit
 status before using the rows. A failed audit can leave a partial file.

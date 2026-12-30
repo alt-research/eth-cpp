@@ -135,6 +135,13 @@ def separate_databases(primary, replay):
         raise ValueError("the verification database must be separate from the peer database")
 
 
+def audit_command(client, data, jobs):
+    command = [client.resolve(), "audit", data / "chain.sqlite", data / "genesis.json"]
+    if jobs > 1:
+        command.extend(["--jobs", str(jobs)])
+    return command
+
+
 def verify_replay(args, snap, spec):
     """Replay the downloaded branch on a second client and check both canonical histories."""
     from concurrent.futures import ThreadPoolExecutor
@@ -163,8 +170,7 @@ def verify_replay(args, snap, spec):
 
     def audit(client, data, output):
         with output.open("wb") as rows:
-            result = subprocess.run([client.resolve(), "audit", data / "chain.sqlite",
-                                     data / "genesis.json", "--rows"],
+            result = subprocess.run([*audit_command(client, data, args.audit_jobs), "--rows"],
                                     check=True, stdout=rows, stderr=subprocess.PIPE)
         report = json.loads(result.stderr)
         for name in ("genesis", "finalized", "safe", "latest"):
@@ -211,6 +217,8 @@ def main():
     p.add_argument("--data", type=Path, default=Path(".cache/orbit-node"))
     p.add_argument("--cache", type=Path, help="hash-indexed raw blocks, defaults to DATA/blocks")
     p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--audit-jobs", type=int, default=1,
+                   help="commitment check workers per database during a post-import audit")
     p.add_argument("--connections", type=int, default=3, help="concurrent peer limit (1 to 8)")
     p.add_argument("--commit-interval", type=int, default=32, help="blocks per durable commit (1 to 256)")
     sources = p.add_mutually_exclusive_group()
@@ -224,6 +232,8 @@ def main():
     p.add_argument("--rpc-cache", type=Path, help="reuse and save checked finalized RPC blocks")
     p.add_argument("--rounds", type=int, default=6, help="bounded catch-up attempts")
     args = p.parse_args()
+    if not 1 <= args.audit_jobs <= 64:
+        p.error("expected 1 to 64 audit jobs")
     if not 1 <= args.jobs <= 64 or args.rounds < 1:
         p.error("expected positive rounds and 1 to 64 jobs")
     if not 1 <= args.connections <= 8 or not 1 <= args.commit_interval <= 256:
@@ -265,7 +275,7 @@ def main():
                     continue
             elif args.audit:
                 result = json.loads(subprocess.check_output(
-                    [args.client.resolve(), "audit", args.data / "chain.sqlite", spec]))
+                    audit_command(args.client, args.data, args.audit_jobs)))
                 for name in ("genesis", "finalized", "safe", "latest"):
                     if snap[name] != result[name]:
                         raise ValueError("database disagrees with " + name)

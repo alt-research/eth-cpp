@@ -1,0 +1,110 @@
+{
+  "dateUTC": "2026-12-30",
+  "host": "shared macOS arm64",
+  "baseCommit": "4f74fd3efa7413bd586ced08ceb6559fa04e4e41",
+  "previousBinarySha256": "0607b853c743a1777b3ef1f694588166c33aa9dd40fc3d54070e02d1430641a1",
+  "candidateBinarySha256": "0d657e6312d555f7438f708210bdab983b3485de1cecac0829c6b181f8c75012",
+  "candidate": "4c97c25 plus the parallel audit change before integration",
+  "blocks": 1024,
+  "rowsSHA256": "7c561c4492b8089900e612d2b32f9734a7d7c16a3c88a7f01017471f70245014",
+  "audit": {
+    "blocksAfterGenesis": 1024,
+    "chainId": 708091751,
+    "finalized": {
+      "hash": "0xee4ccaf492e975c97ea546150d273c925ef8cb81b95f5689a8a94f770cc8d170",
+      "number": "0x3c8",
+      "slotNumber": "0x418",
+      "stateRoot": "0x6793d0f3e6d1905f7dec6bc691633b6b59e0a0eb65a3fbab0bdb9a9510e4615a"
+    },
+    "gasUsed": 19121724220,
+    "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+    "keccak256OfOrderedBlockHashes": "0xec7105a706b0305aae4aab552445334b77707559ddfd5a3de9eb72255e55a382",
+    "latest": {
+      "hash": "0x8e1155c9f6c8f55ff001f277e5796d957d79222068200fb9d1b0070800cee1e8",
+      "number": "0x400",
+      "slotNumber": "0x452",
+      "stateRoot": "0xb1aedb87c7641493c591a25da2a6744df255252022b748273d8f3f21c6bc4816"
+    },
+    "safe": {
+      "hash": "0xa1812fc373a7bd46b7b1e9ea9c592f51b4cb6becdced3545cc5bb88fdaea3ef9",
+      "number": "0x3e1",
+      "slotNumber": "0x431",
+      "stateRoot": "0xe8c28e35d98f79e62aad317d88712e30733f61d41f142e28d22fa1f2c4bf6a19"
+    },
+    "sha256OfOrderedTransactionHashes": "0x8b17f3aa7d380ada2a002e03efab0038cc10155c30f42f4dd03c70231885731d",
+    "transactions": 279924
+  },
+  "method": "One untimed warmup per binary and mode, then five timed rounds. Each object lists the measurement order. Elapsed and CPU times in seconds include process startup, the entire audit and output. Every row and summary matched.",
+  "rounds": [
+    {
+      "four": {
+        "elapsed": 0.6108591250000002,
+        "cpu": 0.8317079999999999
+      },
+      "one": {
+        "elapsed": 1.5404699170000002,
+        "cpu": 0.832732
+      },
+      "old": {
+        "elapsed": 2.8827609579999987,
+        "cpu": 0.8582989999999997
+      }
+    },
+    {
+      "old": {
+        "elapsed": 2.3907165829999997,
+        "cpu": 0.8958689999999994
+      },
+      "one": {
+        "elapsed": 1.5285095000000002,
+        "cpu": 0.9312750000000003
+      },
+      "four": {
+        "elapsed": 0.6411986249999995,
+        "cpu": 0.873558000000001
+      }
+    },
+    {
+      "four": {
+        "elapsed": 0.7088496249999992,
+        "cpu": 0.8723849999999995
+      },
+      "one": {
+        "elapsed": 2.6418815,
+        "cpu": 0.8456869999999999
+      },
+      "old": {
+        "elapsed": 1.9211224580000028,
+        "cpu": 0.860316000000001
+      }
+    },
+    {
+      "old": {
+        "elapsed": 1.3498826249999993,
+        "cpu": 0.7330279999999991
+      },
+      "one": {
+        "elapsed": 1.348592,
+        "cpu": 0.7868220000000008
+      },
+      "four": {
+        "elapsed": 0.6072305419999999,
+        "cpu": 1.011628
+      }
+    },
+    {
+      "four": {
+        "elapsed": 0.6509232499999982,
+        "cpu": 0.9032939999999989
+      },
+      "one": {
+        "elapsed": 2.179071541999999,
+        "cpu": 0.8784179999999999
+      },
+      "old": {
+        "elapsed": 1.7551431660000034,
+        "cpu": 0.8140980000000013
+      }
+    }
+  ]
+}

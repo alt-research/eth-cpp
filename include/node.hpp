@@ -384,7 +384,7 @@ Json fixture_rpc(Node &, const Json &request);
 inline constexpr auto orbit_genesis =
     0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6_bytes32;
 int sync_chain(int argc, char **argv);
-int audit_orbit(const std::string &path, const std::string &genesis, bool rows);
+int audit_orbit(int argc, char **argv);
 int serve(int argc, char **argv);
 int rpc_fixtures(int argc, char **argv);
 } // namespace eth

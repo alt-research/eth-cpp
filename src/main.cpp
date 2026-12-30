@@ -15,11 +15,8 @@ int run(int argc, char **argv) {
     std::string cmd = argv[1];
     if (cmd == "rpc-fixtures")
         return rpc_fixtures(argc, argv);
-    if (cmd == "audit") {
-        const bool rows = argc == 5 && std::string_view{argv[4]} == "--rows";
-        require(argc == 4 || rows, "usage: eth-cpp audit DB GENESIS [--rows]");
-        return audit_orbit(argv[2], argv[3], rows);
-    }
+    if (cmd == "audit")
+        return audit_orbit(argc, argv);
     if (cmd == "history")
         return import_history(argc, argv);
     if (cmd == "sync")
