@@ -229,9 +229,23 @@ bytes Database::snap_bytecodes(View hashes, uint64_t budget) {
             out.append(out, entry.offset, entry.encoded);
         } else {
             entry = {hash, out.size()};
-            const auto index = std::hash<Hash>{}(hash) % snap_code_slots;
-            const auto *saved = reuse && snap_codes ? &(*snap_codes)[index] : nullptr;
-            if (saved && saved->raw && saved->id == hash) {
+            auto index = std::hash<Hash>{}(hash) % snap_code_slots;
+            const SnapCode *saved = nullptr;
+            if (reuse && snap_codes) {
+                // As for peer bodies, entries are only replaced or cleared together.
+                // Stop at the first vacancy, or replace the home slot on overflow.
+                for (size_t offset = 0; offset < 8; ++offset) {
+                    const auto probe = (index + offset) % snap_code_slots;
+                    const auto &slot = (*snap_codes)[probe];
+                    if (slot.raw && slot.id != hash)
+                        continue;
+                    index = probe;
+                    if (slot.raw)
+                        saved = &slot;
+                    break;
+                }
+            }
+            if (saved) {
                 if (saved->encoded.size() > room)
                     break;
                 out += saved->encoded;

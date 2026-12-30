@@ -2056,8 +2056,29 @@ void snapshot_staging_tests() {
         require(db.bytecode(hash) == value, "missing snapshot code or marker");
 }
 
+// Capture just this connection at open to observe statement runs and snapshots.
+auto open_snap_test_db(const std::string &path, bool read_only) {
+    static thread_local sqlite3 *captured = nullptr;
+    auto capture = +[](sqlite3 *db, char **, const sqlite3_api_routines *) {
+        captured = db;
+        return SQLITE_OK;
+    };
+    const auto hook = reinterpret_cast<void (*)()>(capture);
+    require(sqlite3_auto_extension(hook) == SQLITE_OK, "capture Snap connection");
+    struct Cancel {
+        void (*hook)();
+        ~Cancel() { sqlite3_cancel_auto_extension(hook); }
+    } cancel{hook};
+    auto db = std::make_unique<Database>(path, read_only);
+    auto *handle = captured;
+    captured = nullptr;
+    require(handle && sqlite3_db_readonly(handle, "main") == int(read_only), "wrong Snap connection");
+    return std::pair{std::move(db), handle};
+}
+
 void snap_bytecode_tests() {
-    Database db(":memory:");
+    auto [connection, handle] = open_snap_test_db(":memory:", false);
+    auto &db = *connection;
     auto stage = [&](const Store &s) {
         snap::stage_objects(s, [&](auto rows) { db.save_snapshot_objects(rows, s.code_writes); });
     };
@@ -2088,13 +2109,34 @@ void snap_bytecode_tests() {
 
     // Address more codes than the table can hold, then revisit every hash.
     Store batch;
-    bytes keys, expected;
+    std::array<std::optional<Hash>, 64> homes{};
+    bytes keys, expected, collision, pair;
     for (uint64_t n = 0; n < 65; ++n) {
         const bytes value{0x60, uint8_t(n)};
-        keys += rlp::encode(batch.save_code(value));
+        const auto hash = batch.save_code(value);
+        auto &first = homes[std::hash<Hash>{}(hash) % homes.size()];
+        if (first) {
+            collision = rlp::encode(*first) + rlp::encode(hash);
+            pair = rlp::encode(batch.get(*first)) + rlp::encode(value);
+        } else
+            first = hash;
+        keys += rlp::encode(hash);
         expected += rlp::encode(value);
     }
     stage(batch);
+    // At least two codes share a home slot. The second request should
+    // serve both verified entries without executing another SQLite query.
+    const auto runs = [&] {
+        int total = 0;
+        for (auto *s = sqlite3_next_stmt(handle, nullptr); s; s = sqlite3_next_stmt(handle, s))
+            total += sqlite3_stmt_status(s, SQLITE_STMTSTATUS_RUN, 0);
+        return total;
+    };
+    const auto before = runs();
+    require(!collision.empty() && db.snap_bytecodes(collision, 1024) == pair, "Snap collision order");
+    const auto warm = runs();
+    require(warm > before && db.snap_bytecodes(collision, 1024) == pair && runs() == warm,
+            "colliding Snap codes evicted one another");
     for (int i = 0; i < 2; ++i)
         require(db.snap_bytecodes(keys, 1024) == expected, "Snap code cache collision");
 
@@ -2196,23 +2238,7 @@ void snap_marker_tests() {
     require(rc == SQLITE_OK &&
                 sqlite3_exec(writer, "PRAGMA journal_mode=DELETE", nullptr, nullptr, nullptr) == SQLITE_OK,
             "open Snap marker writer");
-    static thread_local sqlite3 *captured = nullptr;
-    auto reader = [&] {
-        auto capture = +[](sqlite3 *db, char **, const sqlite3_api_routines *) {
-            captured = db;
-            return SQLITE_OK;
-        };
-        const auto hook = reinterpret_cast<void (*)()>(capture);
-        require(sqlite3_auto_extension(hook) == SQLITE_OK, "capture Snap reader");
-        struct Cancel {
-            void (*hook)();
-            ~Cancel() { sqlite3_cancel_auto_extension(hook); }
-        } cancel{hook};
-        return std::make_unique<Database>(path, true);
-    }();
-    auto *handle = captured;
-    captured = nullptr;
-    require(handle && sqlite3_db_readonly(handle, "main") == 1, "expected read-only Snap store");
+    auto [reader, handle] = open_snap_test_db(path, true);
     warm(*reader);
     const auto child = reader->canonical(1);
     require(reader->header(child).number == 1 && !reader->peer_body(child, true).empty(),
