@@ -115,3 +115,7 @@ and JWT handling. They cover one short, low-occupancy fixture. Startup,
 background work and cleanup affect the process results. Geth still runs
 its separate initialization outside the measurement, which precludes a
 like-for-like CPU comparison.
+
+A [separate comparison of two C++ builds](get-payload.md) isolates
+retrieving an already frozen proposal over authenticated HTTP with zero
+or one signed blob. It includes no Geth latency measurement.

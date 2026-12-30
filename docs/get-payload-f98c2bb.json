@@ -1,0 +1,295 @@
+{
+  "clients": {
+    "prior": {
+      "client": "eth-c++/0.1.0",
+      "engine": [
+        {
+          "code": "EC",
+          "commit": "0xf98c2bba",
+          "name": "eth-c++",
+          "version": "0.1.0"
+        }
+      ],
+      "sha256": "be1ab62bce74ff6ba3358fd365bb13b364822acae743b891ed404f13213f105e"
+    },
+    "retained": {
+      "client": "eth-c++/0.1.0",
+      "engine": [
+        {
+          "code": "EC",
+          "commit": "0xf98c2bba",
+          "name": "eth-c++",
+          "version": "0.1.0"
+        }
+      ],
+      "sha256": "6970f96eaedfd2cb99866969de5039d8a6e14f3f31a6b2c6abe093071558e324"
+    }
+  },
+  "rounds": 16,
+  "repeat": 128,
+  "warmup": 8,
+  "envelope_sha256": {
+    "empty": "aef1a92684a80599fb42c2e19fa93fe6b1c472fbf95c3ebff3401daed69cfd10",
+    "blob": "6a91a18ac93066620c54291f75c8833e897f87a4f9dfec81476c84c2b03c27c4"
+  },
+  "canonical_rpc_bytes": {
+    "empty": 3170,
+    "blob": 278795
+  },
+  "summary": {
+    "empty": {
+      "median_mean_us": {
+        "prior": 123.109671875,
+        "retained": 119.90853125000001
+      },
+      "paired_prior_over_retained": 1.0268519335299888,
+      "retained_lower": 16,
+      "by_first": {
+        "prior": 1.0275147267489728,
+        "retained": 1.0233431119748921
+      }
+    },
+    "blob": {
+      "median_mean_us": {
+        "prior": 723.50135546875,
+        "retained": 720.2581210937501
+      },
+      "paired_prior_over_retained": 1.0078361845776842,
+      "retained_lower": 15,
+      "by_first": {
+        "prior": 1.0083458468087572,
+        "retained": 1.0056923415244432
+      }
+    }
+  },
+  "pairs": {
+    "empty": [
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 131.59996875,
+          "retained": 127.4235390625
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 115.4791484375,
+          "retained": 113.5550625
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 125.755890625,
+          "retained": 121.423140625
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 117.035578125,
+          "retained": 114.7314453125
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 129.9238046875,
+          "retained": 127.1226875
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 126.1367265625,
+          "retained": 124.0234375
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 123.1015234375,
+          "retained": 119.9836796875
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 124.7207109375,
+          "retained": 121.2437578125
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 123.1178203125,
+          "retained": 119.8333828125
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 116.756828125,
+          "retained": 113.7653125
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 120.9622734375,
+          "retained": 117.71096875
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 123.58728125,
+          "retained": 119.7229921875
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 113.4524921875,
+          "retained": 110.1048125
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 125.909234375,
+          "retained": 121.6145546875
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 119.13575,
+          "retained": 116.735
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 122.5631796875,
+          "retained": 120.11396875
+        }
+      }
+    ],
+    "blob": [
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 719.074203125,
+          "retained": 712.118171875
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 723.8295,
+          "retained": 721.7552421875
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 723.926125,
+          "retained": 720.3834765625
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 733.1637265625,
+          "retained": 726.218046875
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 737.7058203125,
+          "retained": 736.069703125
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 723.9482265625,
+          "retained": 718.4954296875
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 742.9563671875,
+          "retained": 736.2060625
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 723.1732109375,
+          "retained": 720.4387890625
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 722.9778046875,
+          "retained": 717.180703125
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 702.0566484375,
+          "retained": 694.9674765625
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 721.5976796875,
+          "retained": 710.904609375
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 720.768234375,
+          "retained": 720.132765625
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 719.7591328125,
+          "retained": 713.6159609375
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 719.3492578125,
+          "retained": 711.043046875
+        }
+      },
+      {
+        "first": "prior",
+        "mean_us": {
+          "prior": 741.8138046875,
+          "retained": 740.2476953125
+        }
+      },
+      {
+        "first": "retained",
+        "mean_us": {
+          "prior": 726.5712890625,
+          "retained": 727.485734375
+        }
+      }
+    ]
+  }
+}
