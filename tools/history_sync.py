@@ -239,9 +239,12 @@ def sync(args, *, slices=None, stderr=None):
         base = ["--checkpoint-id", args.checkpoint_id] if args.checkpoint_id else []
         if args.state_source:
             base.extend(["--state-source", args.state_source])
+        # If the driver dies during import, the client can still be committing.
+        # Keep its locks until the last copy closes. Only history clients need
+        # these descriptors, not the converter or download processes.
         return json.loads(subprocess.check_output(
             [client, "history", "--genesis", genesis, "--data", args.data, *base, *options],
-            timeout=remaining(), stderr=stderr))
+            timeout=remaining(), stderr=stderr, pass_fds=lock_fds))
 
     if args.checkpoint_id and not (args.data / "chain.sqlite").is_file():
         raise ValueError("mainnet checkpoint database missing")
@@ -249,6 +252,7 @@ def sync(args, *, slices=None, stderr=None):
     with ExitStack() as stack:
         lock = stack.enter_context((args.data / "history.lock").open("a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_fds = (lock.fileno(),)
         if args.state_source:
             # Share an existing driver's lock without creating files in a
             # read-only source. The client rechecks the pin on every open.
@@ -256,6 +260,7 @@ def sync(args, *, slices=None, stderr=None):
             if source_lock.exists():
                 shared = stack.enter_context(source_lock.open("rb"))
                 fcntl.flock(shared, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                lock_fds += (shared.fileno(),)
         work = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.data))).resolve()
         if args.helper_dir:
             entries = parse_manifest(era1.read_checksums(args.helper_dir / era1.CHECKSUMS.name))

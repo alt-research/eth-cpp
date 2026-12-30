@@ -1,10 +1,11 @@
 """Resume a mainnet import using pinned Nethermind and Nimbus samples, without HTTP."""
-from contextlib import closing, redirect_stdout
+from contextlib import closing, ExitStack, redirect_stdout
 import fcntl
 import hashlib
 import io
 import json
 from pathlib import Path
+import select
 import shutil
 import sqlite3
 import subprocess
@@ -166,6 +167,58 @@ def check_download(client, tmp, listing, tip):
     fresh = json.loads(out.getvalue())
     assert fresh["audit"]["blocks"] == 130 and fresh["audit"]["hash"] == tip["hash"]
     assert all(fresh[key] == tip[key] for key in ("number", "hash", "totalDifficulty", "stateRoot"))
+
+
+def check_client_locks(client, layer, source, flags):
+    # Use the real converter and --status. Interrupt only the driver's wait
+    # for --chain, retaining ownership of the child so the test can reap it.
+    class InterruptedDriver(Exception):
+        pass
+
+    client = Path(client).resolve()
+    args = history_sync.parse_args(list(map(str, [client, "--data", layer, "--through", 131,
+        "--offline", SAMPLES, "--min-free-gib", 0, *flags])))
+    check_output = subprocess.check_output
+    child = None
+
+    def interrupt(command, **kwargs):
+        nonlocal child
+        if command[0] != client or "--chain" not in command:
+            return check_output(command, **kwargs)
+        # Forward the actual spawn options, including pass_fds if present.
+        kwargs.pop("timeout", None)
+        wait = "import sys; print('ready', flush=True); sys.stdin.buffer.read(1)"
+        child = children.enter_context(subprocess.Popen(
+            [sys.executable, "-I", "-c", wait], stdin=subprocess.PIPE, stdout=subprocess.PIPE, **kwargs))
+        raise InterruptedDriver
+
+    destination = layer / "history.lock"
+    base = source / "history.lock"
+    with ExitStack() as children:
+        with patch.object(subprocess, "check_output", interrupt), redirect_stdout(io.StringIO()):
+            try:
+                history_sync.sync(args)
+            except InterruptedDriver:
+                pass
+        # The driver closed its copies. Wait until exec has dropped all
+        # non-inherited descriptors before probing the two lock modes.
+        assert child and select.select([child.stdout], [], [], 10)[0]
+        assert child.stdout.readline() == b"ready\n"
+        for path, mode in ((destination, fcntl.LOCK_SH), (base, fcntl.LOCK_EX)):
+            with path.open("rb") as probe:
+                try:
+                    fcntl.flock(probe, mode | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    pass
+                else:
+                    raise AssertionError(f"lost history lock on {path} during import")
+        with base.open("rb") as reader:
+            fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        child.stdin.close()
+        assert child.wait(timeout=10) == 0
+    for path in (destination, base):
+        with path.open("rb") as probe:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def check(client, tmp):
@@ -355,6 +408,7 @@ def check(client, tmp):
     assert info["requiresStateSource"] and info["checkpointId"] == pin[1]
     db = layer
     attached = [*pin, "--state-source", source]
+    check_client_locks(client, layer, source, [*attached, *options])
     sync(133, "--state-source", source, error="requires --checkpoint-id")
     sync(133, *pin, error="requires --state-source")
     with (source / "history.lock").open("rb") as lock:

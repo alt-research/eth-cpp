@@ -133,8 +133,12 @@ python3 tools/bench_era_slices.py docs/mainnet-overlay-2473983.json \
     --min-free-gib 38 --pairs 4
 ```
 
-Run the same command again to continue. The importer takes an exclusive
-lock. Close the archive server before using it. The tool reads the durable
+Run `tools/history_sync.py` again with the same arguments to continue.
+Close the archive server first. The driver locks the destination's
+`history.lock` exclusively and takes a shared lock on the source's
+`history.lock` if present. The client inherits both locks, so another
+driver cannot take over while a surviving child finishes its commit.
+Other writers must honor the same locks. The tool reads the durable
 head, imports the next range and reopens the database to check the hash,
 state root, height and total difficulty. Standard output contains one JSON
 record per completed range and a resume record when reopening existing
