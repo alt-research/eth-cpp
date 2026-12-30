@@ -1,0 +1,314 @@
+{
+  "clients": {
+    "geth": {
+      "client": "Geth/v1.17.13-unstable-3c308e7c-20261227/darwin-arm64/go1.27.4",
+      "engine": [
+        {
+          "code": "GE",
+          "name": "go-ethereum",
+          "version": "1.17.13-unstable",
+          "commit": "0x3c308e7c"
+        }
+      ],
+      "sha256": "c1f4ac35e54c3dd680b737aec4d119843c81edd2d5c6c8da26a163cb580787c2"
+    },
+    "cpp": {
+      "client": "eth-c++/0.1.0",
+      "engine": [
+        {
+          "code": "EC",
+          "commit": "0xa824b7a0",
+          "name": "eth-c++",
+          "version": "0.1.0"
+        }
+      ],
+      "sha256": "06fa2051c35ca247dd23a57e7abe4fdb49ab895e1f4bcb75e49d55b6f58590ca"
+    }
+  },
+  "pin": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+  "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+  "blocks": 600,
+  "proposals": 64,
+  "rounds": 12,
+  "geth_cache": 64,
+  "extraData": {
+    "geth": [
+      "0xd98301110d846765746888676f312e32372e348664617277696e"
+    ],
+    "cpp": [
+      "0x"
+    ]
+  },
+  "envelopes_sha256": {
+    "geth": "4e0d4053b5a792c82822ab302003d533151e7f6ce0be04433ef0fbf09b149282",
+    "cpp": "fd52859295373b6b62be24ed2dcb29d101e23dd321ce24977a4343106afa5bad"
+  },
+  "round_mean_us": [
+    {
+      "cpp": {
+        "newPayload": 572.6718633333332,
+        "select": 207.37876166666666,
+        "build": 290.123765625,
+        "getPayloadV6": 102.18103125,
+        "import": 780.0506249999999,
+        "proposal": 392.30479687499997
+      },
+      "geth": {
+        "newPayload": 2862.836676666667,
+        "select": 570.3043366666667,
+        "build": 387.76365625,
+        "getPayloadV6": 182.66671875,
+        "import": 3433.1410133333334,
+        "proposal": 570.430375
+      }
+    },
+    {
+      "geth": {
+        "newPayload": 2032.0631933333334,
+        "select": 584.1907416666667,
+        "build": 321.971359375,
+        "getPayloadV6": 150.666734375,
+        "import": 2616.253935,
+        "proposal": 472.63809375000005
+      },
+      "cpp": {
+        "newPayload": 567.5597933333333,
+        "select": 202.093895,
+        "build": 282.417890625,
+        "getPayloadV6": 100.59565625,
+        "import": 769.6536883333333,
+        "proposal": 383.013546875
+      }
+    },
+    {
+      "cpp": {
+        "newPayload": 546.9581066666667,
+        "select": 203.25529500000002,
+        "build": 283.120421875,
+        "getPayloadV6": 101.09046875,
+        "import": 750.2134016666668,
+        "proposal": 384.210890625
+      },
+      "geth": {
+        "newPayload": 2740.8578716666666,
+        "select": 509.63778666666667,
+        "build": 3597.201171875,
+        "getPayloadV6": 177.948609375,
+        "import": 3250.4956583333333,
+        "proposal": 3775.14978125
+      }
+    },
+    {
+      "geth": {
+        "newPayload": 2186.000181666667,
+        "select": 580.502715,
+        "build": 337.40746875,
+        "getPayloadV6": 154.37959375,
+        "import": 2766.502896666667,
+        "proposal": 491.78706250000005
+      },
+      "cpp": {
+        "newPayload": 567.4001816666666,
+        "select": 205.41284833333333,
+        "build": 289.709,
+        "getPayloadV6": 105.463515625,
+        "import": 772.81303,
+        "proposal": 395.172515625
+      }
+    },
+    {
+      "cpp": {
+        "newPayload": 558.3001983333334,
+        "select": 208.79059333333333,
+        "build": 287.298796875,
+        "getPayloadV6": 102.253234375,
+        "import": 767.0907916666667,
+        "proposal": 389.55203125
+      },
+      "geth": {
+        "newPayload": 2720.146545,
+        "select": 527.7463916666667,
+        "build": 353.233015625,
+        "getPayloadV6": 160.570921875,
+        "import": 3247.8929366666666,
+        "proposal": 513.8039375000001
+      }
+    },
+    {
+      "geth": {
+        "newPayload": 2517.954305,
+        "select": 540.3172333333333,
+        "build": 3057.847046875,
+        "getPayloadV6": 144.84175,
+        "import": 3058.2715383333334,
+        "proposal": 3202.688796875
+      },
+      "cpp": {
+        "newPayload": 585.9366166666667,
+        "select": 212.35207833333334,
+        "build": 292.985015625,
+        "getPayloadV6": 103.249953125,
+        "import": 798.2886950000001,
+        "proposal": 396.23496875
+      }
+    },
+    {
+      "cpp": {
+        "newPayload": 551.5282683333334,
+        "select": 200.64222166666667,
+        "build": 285.66403125,
+        "getPayloadV6": 100.296203125,
+        "import": 752.17049,
+        "proposal": 385.960234375
+      },
+      "geth": {
+        "newPayload": 2730.3312483333334,
+        "select": 525.582215,
+        "build": 316.670578125,
+        "getPayloadV6": 165.82028125,
+        "import": 3255.9134633333333,
+        "proposal": 482.490859375
+      }
+    },
+    {
+      "geth": {
+        "newPayload": 2147.8902066666665,
+        "select": 556.39201,
+        "build": 321.839875,
+        "getPayloadV6": 166.490796875,
+        "import": 2704.2822166666665,
+        "proposal": 488.330671875
+      },
+      "cpp": {
+        "newPayload": 563.443535,
+        "select": 204.70960166666666,
+        "build": 291.3684375,
+        "getPayloadV6": 102.923171875,
+        "import": 768.1531366666667,
+        "proposal": 394.291609375
+      }
+    },
+    {
+      "cpp": {
+        "newPayload": 556.07617,
+        "select": 204.07127499999999,
+        "build": 296.68171875,
+        "getPayloadV6": 103.632171875,
+        "import": 760.1474450000001,
+        "proposal": 400.313890625
+      },
+      "geth": {
+        "newPayload": 2221.743545,
+        "select": 511.59468666666663,
+        "build": 305.653671875,
+        "getPayloadV6": 164.735078125,
+        "import": 2733.3382316666666,
+        "proposal": 470.38874999999996
+      }
+    },
+    {
+      "geth": {
+        "newPayload": 2549.2664016666668,
+        "select": 505.454235,
+        "build": 3281.987671875,
+        "getPayloadV6": 144.697921875,
+        "import": 3054.720636666667,
+        "proposal": 3426.68559375
+      },
+      "cpp": {
+        "newPayload": 567.1261733333333,
+        "select": 204.48021333333335,
+        "build": 295.025390625,
+        "getPayloadV6": 102.439421875,
+        "import": 771.6063866666667,
+        "proposal": 397.4648125
+      }
+    },
+    {
+      "cpp": {
+        "newPayload": 552.7549300000001,
+        "select": 205.65341,
+        "build": 288.688859375,
+        "getPayloadV6": 102.557890625,
+        "import": 758.4083400000001,
+        "proposal": 391.24675
+      },
+      "geth": {
+        "newPayload": 2275.506535,
+        "select": 496.868205,
+        "build": 332.76421875,
+        "getPayloadV6": 148.935515625,
+        "import": 2772.37474,
+        "proposal": 481.699734375
+      }
+    },
+    {
+      "geth": {
+        "newPayload": 2498.2249516666666,
+        "select": 560.748385,
+        "build": 3381.899078125,
+        "getPayloadV6": 147.47584375,
+        "import": 3058.9733366666665,
+        "proposal": 3529.374921875
+      },
+      "cpp": {
+        "newPayload": 569.2248733333333,
+        "select": 203.15746,
+        "build": 287.865890625,
+        "getPayloadV6": 102.221296875,
+        "import": 772.3823333333333,
+        "proposal": 390.0871875
+      }
+    }
+  ],
+  "workloads": {
+    "newPayload": {
+      "median_us": {
+        "cpp": 565.2848541666667,
+        "geth": 2508.089628333333
+      },
+      "paired_geth_over_cpp": 4.343067090299181,
+      "cpp_faster_rounds": 12
+    },
+    "select": {
+      "median_us": {
+        "cpp": 204.5949075,
+        "geth": 534.0318125
+      },
+      "paired_geth_over_cpp": 2.581970050723214,
+      "cpp_faster_rounds": 12
+    },
+    "build": {
+      "median_us": {
+        "cpp": 289.1989296875,
+        "geth": 345.3202421875
+      },
+      "paired_geth_over_cpp": 1.1970698562062605,
+      "cpp_faster_rounds": 12
+    },
+    "getPayloadV6": {
+      "median_us": {
+        "cpp": 102.346328125,
+        "geth": 157.4752578125
+      },
+      "paired_geth_over_cpp": 1.534036008993594,
+      "cpp_faster_rounds": 12
+    },
+    "import": {
+      "median_us": {
+        "cpp": 768.9034125000001,
+        "geth": 3056.4960875
+      },
+      "paired_geth_over_cpp": 3.894972511161819,
+      "cpp_faster_rounds": 12
+    },
+    "proposal": {
+      "median_us": {
+        "cpp": 391.7757734375,
+        "geth": 502.79550000000006
+      },
+      "paired_geth_over_cpp": 1.2845330536125654,
+      "cpp_faster_rounds": 12
+    }
+  }
+}
