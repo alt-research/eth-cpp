@@ -606,6 +606,14 @@ baseline took 19.72–20.04 seconds. The candidate led in three of four
 pairs with a median throughput ratio of 1.008×. The timings overlap.
 All ten imports matched the reference audit and reopened tip.
 
+A [second experiment](history-encoding-2514943.json) reused the encoded
+header from each block for the header index. This removes one encoding per
+block. Under the same protocol each variant led in two of four measured
+pairs. The median throughput ratio was 1.0002×, too close to establish a
+speedup. All ten imports matched the range audit and reopened tip.
+A separate pair of imports produced identical SHA-256 digests over all
+672,095 key/value pairs in key order, with each field length prefixed.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both

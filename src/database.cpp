@@ -1208,8 +1208,11 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
             b, result, s,
             [&](const auto &k, View v) { put(k.row(), v, k.row().front() == 's' ? upsert : nullptr); },
             historical_archive);
-        put(key('h', h.hash), h.encode());
-        put(key('b', h.hash), b.encode());
+        // The first RLP item is the exact header persisted in the header index.
+        const auto raw = b.encode();
+        auto fields = single_list(raw);
+        put(key('h', h.hash), take(fields).raw);
+        put(key('b', h.hash), raw);
         // Keep the last validated V6 outcome with its block across reorgs.
         // Sync imports without an inclusion list preserve any existing result.
         if (inclusion)
