@@ -632,6 +632,12 @@ Json Node::simulate_blocks(const Json &args) {
                 gas = std::min<uint64_t>(gas, MAX_TX_GAS_LIMIT);
             if (gas > remaining || (rules.bogota && tx.blob_gas_used() > blob_left))
                 throw RpcError(-38015, "block gas limit reached");
+            // A depleted RPC allowance must not make an explicit Osaka
+            // gas limit valid by shrinking it before transaction validation.
+            if (strict && h.rev == R::OSAKA && gas > MAX_TX_GAS_LIMIT) {
+                const auto error = make_error_code(evmone::state::GAS_LIMIT_EXCEEDS_MAXIMUM);
+                throw RpcError(simulation_error_code(error), error.message());
+            }
             tx.gas_limit = std::min(gas, budget);
             if (!strict && !tx.max_gas_price)
                 env.base_fee = 0;

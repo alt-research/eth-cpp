@@ -838,6 +838,17 @@ def test_relaxed_gas_limits(client):
             block, = simulate(10, [over])
             assert block["transactions"][0]["gas"] == over["gas"]
             simulate(10, [over], strict=True, error=-32000)
+
+            # Deplete the shared RPC budget below 2^24. This must not
+            # hide an oversized strict Osaka envelope on the second call.
+            spend = dict(tx, to=TO, input="0x" + "01" * 100_000)
+            rejection = simulate(10, [spend, over], strict=True, error=-32000)
+            assert "GAS_LIMIT_EXCEEDS_MAXIMUM" in rejection["message"]
+            for stamp, strict in ((10, False), (20, True), (30, True)):
+                block, = simulate(stamp, [spend, over], strict=strict)
+                left = budget - int(block["calls"][0]["gasUsed"], 16)
+                assert left < cap and block["transactions"][1]["gas"] == hex(left)
+
             raw = rlp([0, 2, cap + 1, data(TO), 0, b"", 27, 0, 0])
             rpc("trace_rawTransaction", "0x" + raw.hex(), [], "earliest", error=-32602)
 
