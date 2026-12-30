@@ -734,31 +734,42 @@ std::optional<bytes> Database::bytecode(const Hash &hash) {
         throw Missing("damaged code");
     return value;
 }
-std::unique_ptr<Header> &Database::header_slot(const Hash &id) {
-    return headers[std::hash<Hash>{}(id) % headers.size()];
+const Header *Database::cached_header(const Hash &id) const {
+    auto index = header_hints[std::hash<Hash>{}(id) % header_hints.size()];
+    const auto &slot = headers[index];
+    return slot && slot->hash == id ? slot.get() : nullptr;
 }
 bool Database::has(const Hash &id) {
-    auto &slot = header_slot(id);
-    return (slot && slot->hash == id) || get(key('h', id)).has_value();
+    return cached_header(id) || read_value(key('h', id), [](View) {});
 }
-std::optional<Header> Database::find_header(const Hash &id) {
-    auto &slot = header_slot(id);
-    if (slot && slot->hash == id)
-        return *slot;
-    auto encoded = get(key('h', id));
-    if (!encoded)
-        return {};
-    auto h = Header::decode(*encoded, chain);
-    if (h.hash != id)
-        throw Missing("damaged header");
-    slot = std::make_unique<Header>(h);
-    return h;
+const Header *Database::lookup_header(const Hash &id) {
+    if (auto h = cached_header(id))
+        return h;
+    const Header *found = nullptr;
+    read_value(key('h', id), [&](View encoded) {
+        auto h = Header::decode(encoded, chain);
+        if (h.hash != id)
+            throw Missing("damaged header");
+        const auto index = uint16_t(h.number % header_slots);
+        headers[index] = std::make_unique<Header>(std::move(h));
+        header_hints[std::hash<Hash>{}(id) % header_hints.size()] = index;
+        found = headers[index].get();
+    });
+    return found;
 }
-Header Database::header(const Hash &id) {
-    auto h = find_header(id);
+const Header &Database::require_header(const Hash &id) {
+    auto h = lookup_header(id);
     if (!h)
         throw Missing("object unavailable in database");
-    return std::move(*h);
+    return *h;
+}
+std::optional<Header> Database::find_header(const Hash &id) {
+    if (auto h = lookup_header(id))
+        return *h;
+    return {};
+}
+Header Database::header(const Hash &id) {
+    return require_header(id);
 }
 Block Database::block(const Hash &id) {
     auto b = Block::decode(object(key('b', id)), chain);
@@ -802,7 +813,7 @@ History Database::history(const Header &parent) {
     path.hashes.emplace(parent.number, parent.hash);
     path.oldest = parent.number;
     path.parent_of = [this](const Hash &hash, int64_t number) {
-        auto child = header(hash);
+        const auto &child = require_header(hash);
         if (child.number != number)
             throw Missing("disconnected stored ancestor");
         return child.parent_hash;
@@ -810,8 +821,8 @@ History Database::history(const Header &parent) {
     return path;
 }
 Hash Database::canonical(int64_t n) {
-    auto tip = header(tag("latest"));
-    return n < 0 || n > tip.number ? Hash{} : tag(height(n));
+    const auto tip = require_header(tag("latest")).number;
+    return n < 0 || n > tip ? Hash{} : tag(height(n));
 }
 void Database::import_group(const std::function<void()> &write_blocks) {
     if (!write)

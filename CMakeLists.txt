@@ -110,6 +110,8 @@ target_link_libraries(geth-import-bench PRIVATE execution)
 
 add_executable(forkchoice-bench EXCLUDE_FROM_ALL tools/forkchoice_bench.cpp)
 target_link_libraries(forkchoice-bench PRIVATE execution)
+add_executable(recent-headers-bench EXCLUDE_FROM_ALL tools/recent_headers_bench.cpp)
+target_link_libraries(recent-headers-bench PRIVATE execution)
 
 add_executable(peer-bodies-bench EXCLUDE_FROM_ALL tools/peer_bodies_bench.cpp)
 target_link_libraries(peer-bodies-bench PRIVATE execution)

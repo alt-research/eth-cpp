@@ -49,8 +49,15 @@ struct JournalTx {
 class Database {
     // Cache only decoded, hash-verified objects. Canonical mappings and
     // forkchoice labels must always be read from the current DB transaction.
-    std::array<std::unique_ptr<Header>, 512> headers{};
-    std::unique_ptr<Header> &header_slot(const Hash &id);
+    // Keep adjacent heights in separate slots. A colliding hash hint or a
+    // competing header at the same height can only turn a hit into a miss.
+    static constexpr size_t header_slots = 512;
+    std::array<std::unique_ptr<Header>, header_slots> headers{};
+    std::array<uint16_t, 4 * header_slots> header_hints{};
+    // Borrowed until another header lookup or rollback on this connection.
+    const Header *cached_header(const Hash &id) const;
+    const Header *lookup_header(const Hash &id);
+    const Header &require_header(const Hash &id);
     // Verified state nodes for read-only RPC requests on this connection.
     Data rpc_nodes;
     size_t rpc_capacity = 0;

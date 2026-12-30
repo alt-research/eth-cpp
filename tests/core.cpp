@@ -285,6 +285,61 @@ void writeback_tests() {
             "code removal stored an empty bytecode object");
     cleared.check();
 }
+void recent_header_tests() {
+    Database db(":memory:");
+    auto store = [&](int64_t n, Hash parent, uint8_t branch) {
+        Block b{};
+        auto &h = b.h;
+        h.number = n;
+        h.parent_hash = parent;
+        h.timestamp = n * 12;
+        h.extra_data = {branch};
+        h.hash = digest(h.encode());
+        db.save(b, {}, {});
+        return h.hash;
+    };
+    // Force collisions in both the 512-height ring and the 2048 hash hints.
+    std::vector<Hash> ids;
+    db.import_group([&] {
+        for (int64_t i = 0; i <= 2048; ++i)
+            ids.push_back(store(i, i ? ids.back() : Hash{}, 0));
+    });
+    auto sibling = store(2048, ids[2047], 1);
+    for (const auto &id : ids)
+        require(db.header(id).hash == id, "recent header mismatch");
+    for (auto id : {sibling, ids[2048], ids[1536], sibling, ids[2048]}) {
+        auto h = db.find_header(id);
+        require(h && h->hash == id && h->extra_data.front() == (id == sibling),
+                "header collision returned the wrong branch");
+        auto path = db.history(*h);
+        require(path.get_block_hash(h->number - 255) == ids[h->number - 255], "wrong ancestor");
+        path.check();
+    }
+    struct Abort {};
+    Hash candidate{};
+    try {
+        db.import_group([&] {
+            candidate = store(2049, sibling, 1);
+            require(db.header(candidate).parent_hash == sibling, "uncommitted header missing");
+            throw Abort{};
+        });
+    } catch (const Abort &) {
+    }
+    require(!db.has(candidate) && !db.find_header(candidate) &&
+                db.header(sibling).parent_hash == ids[2047],
+            "stale header after rollback");
+    Block damaged{};
+    damaged.h.hash = candidate;
+    damaged.h.number = 2049;
+    db.save(damaged, {}, {});
+    bool rejected = false;
+    try {
+        db.find_header(candidate);
+    } catch (const Missing &) {
+        rejected = true;
+    }
+    require(rejected, "accepted a header under the wrong hash");
+}
 void forkchoice_path_tests() {
     // The database can attach a branch longer than the header cache in one
     // forkchoice. A path stores the head first and publishes events oldest first.
@@ -1309,6 +1364,7 @@ int main() try {
     eth::orbit_precompile_tests();
     eth::creation_storage_tests();
     eth::writeback_tests();
+    eth::recent_header_tests();
     eth::forkchoice_path_tests();
     eth::rpc_read_tests();
     eth::prefetch_tests();
