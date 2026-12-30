@@ -213,6 +213,8 @@ def check_request_contracts(folder):
         raw = "debug_getRawExecutionRequests"
         assert rpc(raw, "earliest") == [] and rpc(raw, head) == []
         assert rpc(raw, ZERO) is None and rpc(raw, "0x1") is None
+        for tag in ("safe", "finalized"):
+            rpc(raw, tag, error=-39001)
         for args in ((), ("0x00",), ("latest", False), ({"blockNumber": "0x0", "blockHash": head},)):
             rpc(raw, *args, error=-32602)
         plan = {"blockStateCalls": [{"calls": [{"from": SENDER, "to": LOG_CONTRACT}]}]}

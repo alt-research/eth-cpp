@@ -715,8 +715,10 @@ def key_request(root, client, source):
                     assert made["executionRequests"] == [request], made["executionRequests"]
                     assert payload(rpc, made, [])["status"] == "VALID"
                     head = made["executionPayload"]["blockHash"]
+                    assert rpc("debug_getRawExecutionRequests", head) == [request]
                     status = rpc("engine_forkchoiceUpdatedV5", fc(head), None)
                     assert status["payloadStatus"]["status"] == "VALID"
+                    assert rpc("debug_getRawExecutionRequests", "latest") == [request]
                 else:
                     head = install(rpc, head, a)["hash"]
         receipt = rpc("eth_getTransactionReceipt", txid)

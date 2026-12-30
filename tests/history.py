@@ -420,6 +420,16 @@ def test(client, work, legacy=False):
         db.execute('INSERT INTO kv(k,v) VALUES(?,?)', (child, table[child]))
         db.commit()
         assert audit_state('latest') == tip
+        # Child zero belongs to the calling thread. Damage the next child
+        # to check that a worker error also suppresses the success record.
+        assert root[36] == 0xa0
+        sibling = b's' + root[37:69]
+        assert db.execute('UPDATE kv SET v=? WHERE k=?', (b'\xc0', sibling)).rowcount == 1
+        db.commit()
+        audit_state('latest', '--jobs', '4', error='corrupt state object 0x' + sibling[1:].hex())
+        db.execute('UPDATE kv SET v=? WHERE k=?', (table[sibling], sibling))
+        db.commit()
+        assert audit_state('latest', '--jobs', '4') == tip
         mid = table[b'n23']
         for key, value, error in [
             (b'n23', table[b'n22'], 'inconsistent canonical block'),
