@@ -1688,9 +1688,13 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
     if (method == "eth_getBalance" || method == "eth_getCode" || method == "eth_getStorageAt" ||
         method == "eth_getTransactionCount" || method == "eth_getAccount" ||
         method == "eth_getAccountInfo") {
-        if (method == "eth_getAccount" || method == "eth_getAccountInfo")
+        const bool extended = method == "eth_getAccount" || method == "eth_getAccountInfo";
+        if (extended)
             require(params.size() == 2, "expected address and block");
-        auto addr = field<Address>(params.at(0));
+        // Keep the Reth extensions' existing address decoder. Standard state
+        // reads use the same RPC address type as eth_getProof.
+        const auto &account_arg = params.at(0);
+        const auto addr = extended ? field<Address>(account_arg) : state_address(account_arg);
         size_t n = method == "eth_getStorageAt" ? 2 : 1;
         require(params.size() == n || params.size() == n + 1, "expected optional block");
         const auto key = n == 2 ? storage_slot(params.at(1)) : Bytes32{};

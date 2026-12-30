@@ -27,14 +27,21 @@ inline Bytes32 storage_slot(const Json &value, bool describe_error = true) {
     }
 }
 
+// The address schema allows mixed-case digits but requires the 0x prefix.
+// Check the width before decoding any caller-supplied data.
+inline Address state_address(const Json &account) {
+    const auto &hex = str(account);
+    require(hex.size() == 42 && hex.starts_with("0x"), "invalid address");
+    return field<Address>(account);
+}
+
 struct StorageRequest {
     enum class Kind { Values, Proof, MultiProof };
     Address address;
     std::vector<Bytes32> slots;
 
-    StorageRequest(const Json &account, const Json &keys, Kind kind = Kind::Values) {
-        require(str(account).size() == 42 && str(account).starts_with("0x"), "invalid address");
-        address = field<Address>(account);
+    StorageRequest(const Json &account, const Json &keys, Kind kind = Kind::Values)
+        : address(state_address(account)) {
         slots.reserve(keys.size());
         for (const auto &key : keys) {
             if (kind == Kind::MultiProof)

@@ -509,6 +509,11 @@ block returns `-32001`.
 
 ## Selecting a state by number or hash
 
+For `eth_getBalance`, `eth_getCode`, `eth_getTransactionCount`, `eth_getStorageAt`
+and `eth_getProof`, supply an [address](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/base-types.yaml#L1-L4)
+with a lowercase `0x` prefix and 40 hex digits. Mixed-case digits are valid.
+A malformed address returns `-32602` before the block lookup.
+
 State reads, simulations, block receipts and access lists share the
 [execution API block selector](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/block.yaml#L246-L276).
 For an EIP-1898 object pass either `{"blockNumber":"0x1"}` or

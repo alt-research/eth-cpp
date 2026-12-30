@@ -1367,7 +1367,26 @@ def invalid_selectors(origin):
             {"blockHash": ZERO, "requireCanonical": 0}, {"blockHash": ZERO, "requireCanonical": None}]
 
 
+def state_addresses(rpc, origin):
+    # execution-apis schemas/base-types.yaml allows mixed-case addresses.
+    mixed = SENDER[:10] + SENDER[10:].upper()
+    tag = dict(blockHash=origin, requireCanonical=True)
+    missing = dict(blockHash=ZERO, requireCanonical=True)
+    for method, args in (("eth_getBalance", []), ("eth_getCode", []),
+                         ("eth_getTransactionCount", []), ("eth_getStorageAt", ["0x0"]),
+                         ("eth_getProof", [["0x0"]])):
+        expected = rpc(method, SENDER, *args)
+        assert rpc(method, mixed, *args, tag) == expected
+        rpc(method, mixed, *args, missing, error=-32001)
+        for bad in (SENDER[2:], mixed[2:], "0X" + SENDER[2:], SENDER[:-1], SENDER + "00",
+                    SENDER[:-1] + "g", None, 0):
+            # The caller error takes priority over a missing block or state.
+            rpc(method, bad, *args, missing, error=-32602)
+        rpc(method, SENDER[2:], *args, error=-32602)
+
+
 def state_selectors(rpc, origin):
+    state_addresses(rpc, origin)
     # Exercise the same selector across direct reads, proof construction,
     # call simulation and receipt lookup. Malformed input wins over a miss.
     # Keep the child before the Prague activation in this override fixture.
