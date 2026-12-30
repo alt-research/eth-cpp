@@ -90,8 +90,13 @@ def check(client, refs, work):
     run("sync", "--db", data / "chain.sqlite", "--cache", cache, "--height", "0", "--hash", GENESIS,
         "--progress", error="--progress requires --mainnet")
     sync(0, GENESIS, "--progress", "--progress", error="duplicate mainnet")
+    run("sync", "--db", data / "chain.sqlite", "--cache", cache, "--height", "0", "--hash", GENESIS,
+        "--min-free-gib", "1", error="--min-free-gib requires --mainnet")
+    sync(0, GENESIS, "--min-free-gib", "-1", error="bad decimal value")
+    sync(0, GENESIS, "--min-free-gib", "0", "--min-free-gib", "1", error="duplicate mainnet")
+    sync(0, GENESIS, "--min-free-gib", "9223372036854775807", error="GiB free on history volume")
     assert not cache.exists() and not list(data.iterdir())
-    assert sync(0, GENESIS)["alreadyPresent"] == 1
+    assert sync(0, GENESIS, "--min-free-gib", "0")["alreadyPresent"] == 1
     origin = rows(data)
     sync(1025, GENESIS, error="within 1024")
     sync(0, GENESIS, "--hash", GENESIS, error="duplicate mainnet")

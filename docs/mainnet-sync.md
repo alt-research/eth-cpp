@@ -71,6 +71,11 @@ group emits no checkpoint. If writing a checkpoint fails, the command
 exits with an error. Check the durable tip with `history --status` before
 resuming because the commit precedes the report.
 
+Set `--min-free-gib N` to [check available database space](era1.md#resume-from-a-checked-mainnet-head)
+before opening the archive and before each new group of writes. Zero
+disables this check and is the default. Budget separately for downloaded
+bodies and temporary headers, especially on other volumes.
+
 `--commit-interval` selects 1–256 blocks per durable group, default 32.
 Large groups also stop after reaching 32 MiB of encoded input. A failed
 group rolls back. Earlier verified groups remain committed. Rerun with

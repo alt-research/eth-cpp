@@ -1188,6 +1188,7 @@ int sync_chain(int argc, char **argv) {
     std::string spec, db_path, cache, peers, binary;
     int64_t height = -1;
     int64_t max_blocks = Download::max_extension;
+    uint64_t min_free_gib = 0;
     Hash target{}, safe{}, finalized{};
     unsigned jobs = 1;
     size_t interval = 32, connections = 3;
@@ -1214,6 +1215,8 @@ int sync_chain(int argc, char **argv) {
             height = decimal(value);
         else if (key == "--max-blocks")
             max_blocks = decimal(value);
+        else if (key == "--min-free-gib")
+            min_free_gib = uint64_t(decimal(value));
         else if (key == "--hash")
             target = fixed<Hash>(unhex(value));
         else if (key == "--safe")
@@ -1239,16 +1242,19 @@ int sync_chain(int argc, char **argv) {
                 binary.empty() == peers.empty(),
             "usage: eth-cpp sync [--mainnet] --genesis FILE --db DB --cache DIR --height N --hash HASH "
             "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N] "
-            "[--connections N] [--commit-interval N] [--max-blocks N] [--progress]");
+            "[--connections N] [--commit-interval N] [--max-blocks N] [--min-free-gib N] [--progress]");
     const bool mainnet = options.contains("--mainnet");
     const bool progress = options.contains("--progress");
     require(!progress || mainnet, "--progress requires --mainnet");
+    require(!options.contains("--min-free-gib") || mainnet, "--min-free-gib requires --mainnet");
+    const HistorySpace space{db_path, min_free_gib};
     require(!options.contains("--max-blocks") || (mainnet && max_blocks > 0),
             "--max-blocks requires --mainnet and a positive limit");
     if (mainnet) {
         require(!duplicate, "duplicate mainnet sync option");
         require(!options.contains("--safe") && !options.contains("--finalized"),
                 "mainnet archive sync does not set forkchoice labels");
+        space.check();
     }
     fs::create_directories(cache);
     Database db(db_path, false, mainnet ? Database::Layout::History : Database::Layout::Default);
@@ -1295,7 +1301,7 @@ int sync_chain(int argc, char **argv) {
             require(digest(take(fields).raw) == id, "cached block hash");
             return true;
         };
-        return import_mainnet_blocks(db, head, read, jobs, interval, jobs > 1, progress);
+        return import_mainnet_blocks(db, head, read, jobs, interval, jobs > 1, progress, space);
     }
     auto genesis = db.start(config, true);
     require(genesis.hash == orbit_genesis, "orb-devnet-1 genesis allocation mismatch");

@@ -310,10 +310,26 @@ Json audit_history(Database &db, const Header &tip, int64_t first, int64_t last,
 }
 } // namespace
 
+void HistorySpace::check() const {
+    if (!min_free_gib)
+        return;
+    // Before SQLite creates the file, check its containing volume. Once
+    // open, follow the file itself, including an archive on another mount.
+    auto path = std::filesystem::absolute(database);
+    while (path.has_relative_path() && !std::filesystem::exists(path))
+        path = path.parent_path();
+    const auto available = std::filesystem::space(path).available;
+    if (available == uintmax_t(-1))
+        throw Missing("history volume free space unavailable");
+    if ((available >> 30) < min_free_gib)
+        throw Missing("less than " + std::to_string(min_free_gib) + " GiB free on history volume");
+}
+
 int import_history(int argc, char **argv) {
     std::string genesis, dir, path;
     unsigned jobs = 1;
     std::optional<unsigned> commit_interval;
+    std::optional<uint64_t> min_free_gib;
     bool status = false, audit = false, progress = false, state_audit = false;
     std::optional<int64_t> first, last, state_height;
     for (int i = 2; i < argc; ++i) {
@@ -340,7 +356,15 @@ int import_history(int argc, char **argv) {
             dir = argv[i];
         else if (opt == "--chain")
             path = argv[i];
-        else if (opt == "--audit-state") {
+        else if (opt == "--min-free-gib") {
+            require(!min_free_gib, "duplicate --min-free-gib");
+            std::string_view v = argv[i];
+            const auto end = v.data() + v.size();
+            uint64_t n{};
+            auto [ptr, ec] = std::from_chars(v.data(), end, n);
+            require(ec == std::errc{} && ptr == end, "invalid --min-free-gib");
+            min_free_gib = n;
+        } else if (opt == "--audit-state") {
             require(!state_audit, "duplicate --audit-state");
             state_audit = true;
             std::string_view v = argv[i];
@@ -378,13 +402,14 @@ int import_history(int argc, char **argv) {
             throw Invalid("unknown history option");
     }
     require(!path.empty() || !commit_interval, "--commit-interval requires --chain");
+    require(!path.empty() || !min_free_gib, "--min-free-gib requires --chain");
     require(!path.empty() || !progress, "--progress requires --chain");
     require(audit || (!first && !last), "audit bounds require --audit");
     require(!genesis.empty() && !dir.empty() &&
                 int(status) + int(audit) + int(state_audit) + int(!path.empty()) == 1,
             "usage: eth-cpp history --genesis FILE --data DIR "
             "(--status | --audit-state N|latest | --audit [--from N] [--through N] [--jobs N] | "
-            "--chain FILE [--jobs N] [--commit-interval N] [--progress])");
+            "--chain FILE [--jobs N] [--commit-interval N] [--min-free-gib N] [--progress])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
     if (status || audit || state_audit) {
@@ -412,12 +437,14 @@ int import_history(int argc, char **argv) {
     std::ifstream in(path, std::ios::binary);
     require(in.good(), "cannot open history file");
     std::filesystem::create_directories(dir);
-    Database db(dir + "/chain.sqlite", false, Database::Layout::History);
+    const HistorySpace space{dir + "/chain.sqlite", min_free_gib.value_or(0)};
+    space.check();
+    Database db(space.database, false, Database::Layout::History);
     auto head = open_history(db, spec);
     const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
     return import_mainnet_blocks(
         db, head, [&](bytes &raw) { return read_block(in, raw); }, jobs, commit_interval.value_or(128),
-        overlap, progress);
+        overlap, progress, space);
 }
 
 void retain_block_state(Store &state, const Hash &root) {
@@ -447,7 +474,8 @@ void retain_block_state(Store &state, const Hash &root) {
 }
 
 int import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
-                          unsigned jobs, size_t group_limit, bool overlap, bool progress) {
+                          unsigned jobs, size_t group_limit, bool overlap, bool progress,
+                          const HistorySpace &space) {
     db.historical_archive = true;
     auto total = db.historical_difficulty(head);
     size_t imported = 0, existing = 0, uncles = 0, txs = 0;
@@ -505,6 +533,9 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
     };
     auto group = read_group(head, true, jobs);
     while (!group.empty()) {
+        // Stop between durable groups, before starting more asynchronous
+        // work or opening a new write transaction. Earlier commits survive.
+        space.check();
         // Overlap at most one batch of PoW checks with the current batch's
         // execution and durable write. Only the caller accesses SQLite. The
         // reader owns read_next/raw/previous/total/done until get() joins it.

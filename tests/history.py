@@ -106,7 +106,14 @@ def test(client, work, legacy=False):
     run(rows[0], 'missing history option value', data=bad, extra=('--commit-interval',))
     run(rows[0], 'duplicate --commit-interval', data=bad, extra=('--commit-interval', '1') * 2)
     run(rows[0], 'duplicate --progress', data=bad, extra=('--progress',) * 2)
+    for value in ('-1', '1.5', '1g', '', '18446744073709551616'):
+        run(rows[0], 'invalid --min-free-gib', data=bad, extra=('--min-free-gib', value))
+    run(rows[0], 'duplicate --min-free-gib', data=bad, extra=('--min-free-gib', '0') * 2)
     assert not bad.exists()
+    space_error = 'GiB free on history volume'
+    limit = ('--min-free-gib', '18446744073709551615')
+    run(rows[0], space_error, data=bad, extra=limit)
+    assert not (bad / 'chain.sqlite').exists()
 
     for name in ('depositContractAddress', 'withdrawalRequestContractAddress',
                  'consolidationRequestContractAddress'):
@@ -125,8 +132,14 @@ def test(client, work, legacy=False):
         assert row.endswith(b'\xc0\xc0')
         return row[:-3] + bytes([row[-3] ^ 1]) + row[-2:]
     run(rows[0]+corrupt_nonce(rows[1]), 'Ethash seal')
-    first = run(rows[0], jobs=1)
+    first = run(rows[0], jobs=1, extra=('--min-free-gib', '0'))
     assert first['number'] == first['imported'] == 1
+    no_commits = []
+    run(rows[1], space_error, extra=limit, progress=no_commits)
+    assert not no_commits
+    current = json.loads(subprocess.check_output(
+        [client, 'history', '--genesis', genesis, '--data', work / 'db', '--status']))
+    assert current['number'] == 1 and current['hash'] == first['hash']
     run(corrupt_nonce(rows[0]), 'disagrees with stored chain')
     run(rows[0]+rows[2], 'noncontiguous archive')
     # Abort partway through publishing the next 128 canonical mappings,
@@ -230,6 +243,7 @@ def test(client, work, legacy=False):
     audit('--status', error='usage')
     audit('--chain', segment, error='usage')
     audit('--commit-interval', '1', error='requires --chain')
+    audit('--min-free-gib', '0', error='requires --chain')
     run(rows[0], 'audit bounds require --audit', extra=('--through', '1'))
 
     def audit_state(height, *args, error=None):

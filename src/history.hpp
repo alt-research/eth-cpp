@@ -8,7 +8,13 @@ Header open_mainnet_sync(Database &db, const Json &spec);
 void verify_stored_roots(const Block &block, View encoded_receipts);
 // Only for a single, fully executed historical block before its durable write.
 void retain_block_state(Store &state, const Hash &root);
+struct HistorySpace {
+    std::string database;
+    uint64_t min_free_gib = 0;
+    void check() const;
+};
 // Both file and peer imports use the same canonical, seal-checked state transition.
 int import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
-                          unsigned jobs, size_t group_limit, bool overlap, bool progress = false);
+                          unsigned jobs, size_t group_limit, bool overlap, bool progress,
+                          const HistorySpace &space);
 } // namespace eth

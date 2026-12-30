@@ -90,6 +90,8 @@ def sync(args):
     checkpoints = ere_manifest(args.ere_manifest, args.through)
     cutover = min(checkpoints) * SPAN if checkpoints else TERMINAL + 1
     interval = [] if args.commit_interval is None else ["--commit-interval", str(args.commit_interval)]
+    if args.min_free_gib:
+        interval.extend(["--min-free-gib", str(args.min_free_gib)])
     if args.progress:
         interval.append("--progress")
     deadline = time.monotonic() + args.max_seconds if args.max_seconds else None
@@ -181,7 +183,8 @@ def parse_args():
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--commit-interval", type=int, help="maximum new blocks per durable commit (1..512)")
     p.add_argument("--progress", action="store_true", help="log each durable commit as JSON to stderr")
-    p.add_argument("--min-free-gib", type=int, default=20, help="free-space check before each stage")
+    p.add_argument("--min-free-gib", type=int, default=20,
+                   help="check space before each stage and each durable block group")
     p.add_argument("--max-seconds", type=int, default=0, help="limit child processes, 0 for unlimited")
     args = p.parse_args()
     if args.through < 1 or (args.through > TERMINAL and not args.ere_manifest):

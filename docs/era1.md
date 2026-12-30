@@ -84,8 +84,18 @@ record per completed range and a resume record when reopening existing
 data. `--status` checks an existing archive against its genesis and needs
 no network or archive input. It does not re-execute historical blocks.
 
-The free-space floor is checked between stages. Allow extra room for
-database growth, the downloaded files and their decoded RLP. The time
+The driver checks `--min-free-gib` between stages and passes it to the
+client. Use matching versions of the driver and client. The default is
+20 GiB in the driver. Direct `history --chain` and `sync --mainnet`
+commands default to zero, which disables the check. A positive value
+checks the database volume before opening it for writes and before
+each new commit group. If available space falls below that value, the
+client exits before starting the next group. Previously committed groups
+remain available for restart. The check follows the database file on disk.
+
+Allow extra room for a whole group of database and WAL growth, concurrent
+disk use, downloaded files and decoded RLP. The check cannot reserve
+space or prevent an in-progress group from crossing the floor. The time
 limit bounds child processes, so a timeout may interrupt an import. SQLite
 keeps committed batches. Each batch publishes the blocks and canonical
 index together with full synchronization enabled. For a regular file and

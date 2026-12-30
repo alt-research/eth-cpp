@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -45,7 +46,8 @@ def check(client, tmp):
     assert first["first"] == 1 and first["number"] == first["imported"] == 127
     sync(130, source=tmp, error="SHA-256 mismatch")
     commits = []
-    resume, tip = sync(130, "--commit-interval", "1", progress=commits)
+    floor = "1" if shutil.disk_usage(db).free >= 2 * 1024**3 else "0"
+    resume, tip = sync(130, "--commit-interval", "1", "--min-free-gib", floor, progress=commits)
     assert [row["number"] for row in commits] == [128, 129, 130]
     assert [row["imported"] for row in commits] == [1, 2, 3]
     assert all(row["committed"] is True for row in commits)
