@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "storage_rpc.hpp"
 #include "graphql.hpp"
 #include "trace.hpp"
 #include "bogota.hpp"
@@ -57,7 +58,8 @@ Json Node::witness(const Hash &hash, bool wire_headers) {
             {"keys", Json::array()}};
 }
 namespace {
-Json account_proof(Store &store, const Hash &root, const Address &address, const Json &slots) {
+Json account_proof(Store &store, const Hash &root, const StorageRequest &request, const Json &slots) {
+    const auto &address = request.address;
     std::vector<bytes> path;
     auto record = read_account(store, root, address, &path);
     auto account = record.value_or(Record{});
@@ -68,16 +70,15 @@ Json account_proof(Store &store, const Hash &root, const Address &address, const
                      {"codeHash", hex_data(record ? account.info.code_hash : Hash{})},
                      {"accountProof", nodes(path)},
                      {"storageProof", Json::array()}};
-    for (auto &slot : slots) {
+    for (size_t i = 0; i < request.slots.size(); ++i) {
         path.clear();
-        auto &raw = str(slot);
-        require(raw.starts_with("0x") && raw.size() <= 66, "invalid storage key");
-        auto n = raw == "0x" ? uint256{} : quantity(slot);
-        auto key = intx::be::store<Bytes32>(n);
+        const auto &key = request.slots[i];
+        const bool full = str(slots[i]).size() >= 65;
         auto value = read_slot(store, account.storage, key, &path);
-        response["storageProof"].push_back({{"key", raw.size() >= 65 ? hex_data(key) : qty(n)},
-                                            {"value", qty(intx::be::load<uint256>(value))},
-                                            {"proof", nodes(path)}});
+        response["storageProof"].push_back(
+            {{"key", full ? hex_data(key) : qty(intx::be::load<uint256>(key))},
+             {"value", qty(intx::be::load<uint256>(value))},
+             {"proof", nodes(path)}});
     }
     return response;
 }
@@ -86,31 +87,30 @@ Json Node::proof(const Json &args, bool multi) {
     constexpr size_t limit = 1024;
     size_t n = multi ? 1 : 2;
     require(args.size() == n || args.size() == n + 1, "invalid proof arguments");
-    Address address{};
+    std::vector<StorageRequest> requests;
     if (multi) {
         require(args[0].is_array() && args[0].size() <= limit, "invalid proof targets");
+        requests.reserve(args[0].size());
         size_t remaining = limit;
         for (const auto &target : args[0]) {
             require(target.is_array() && target.size() == 2 && target[1].is_array() &&
                         target[1].size() <= remaining,
                     "invalid proof target or too many slots");
             remaining -= target[1].size();
-            for (const auto &slot : target[1])
-                require(str(slot).size() == 66 && str(slot).starts_with("0x"),
-                        "expected 32-byte storage key");
+            requests.emplace_back(target[0], target[1], true);
         }
     } else {
         require(args[1].is_array() && args[1].size() <= limit, "invalid proof slots");
-        address = field<Address>(args[0]);
+        requests.emplace_back(args[0], args[1]);
     }
     // All targets share one root and one request-local cache, including on a sample.
     auto [header, store] =
         state_at(args.size() == n || (multi && args[n].is_null()) ? Json("latest") : args[n]);
     if (!multi)
-        return account_proof(store, header.state_root, address, args[1]);
+        return account_proof(store, header.state_root, requests.front(), args[1]);
     Json proofs = Json::array();
-    for (const auto &target : args[0])
-        proofs.push_back(account_proof(store, header.state_root, field<Address>(target[0]), target[1]));
+    for (size_t i = 0; i < requests.size(); ++i)
+        proofs.push_back(account_proof(store, header.state_root, requests[i], args[0][i][1]));
     return proofs;
 }
 // Solidity Error(string) and Panic(uint256), as in geth accounts/abi.UnpackRevert.

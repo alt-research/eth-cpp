@@ -263,6 +263,28 @@ Each entry adds the pooled `raw` bytes, including any blob sidecar, to the pendi
 
 `eth_maxPriorityFeePerGas` uses the gas-weighted median tip of the most recent nonempty block with receipts in the last 20 blocks, or zero when none qualifies. `eth_gasPrice` adds this suggestion to `eth_baseFee`.
 
+## Batched storage reads
+
+`eth_getStorageValues` reads up to 1,024 slots across accounts at a
+single block. Omit the block for `latest`. The key format matches
+[`eth_getStorageAt`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L34-L44)
+and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/account.rs#L1000-L1052).
+Use `0x` followed by up to 64 hex digits, including odd lengths and
+leading zeros. The first three slots in this request all refer to slot
+zero. The last one refers to slot 16.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"eth_getStorageValues","params":[{"0x0909090909090909090909090909090909090909":["0x","0x0","0x00","0x10"]}]}
+```
+
+Each account gets one 32-byte value per requested slot in input order.
+Repeated keys count toward the batch limit. An account may have an
+empty slot list if another account supplies a key. A request with
+[no slots](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L61-L82)
+or a malformed key returns `-32602`. Exceeding the slot limit returns
+`-32005`. For [`eth_getProof`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L165-L180),
+the limit error is `-32602`.
+
 ## Account and transaction lookups
 
 These read-only [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs) work on the Engine, application and mainnet archive listeners.

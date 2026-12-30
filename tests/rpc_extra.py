@@ -222,6 +222,54 @@ def fee_retention(directory):
     print("Fee history and suggestions respect the Snap receipt boundary")
 
 
+def storage_values(directory):
+    directory.mkdir()
+    g = extended_genesis()
+    high = 1 << 248
+    maximum = (1 << 256) - 1
+    stored = {0: 42, 1: 30, 16: 55, high: 17, maximum: 21}
+    g["alloc"][LOG_CONTRACT]["storage"] = {hex(k): hex(v) for k, v in stored.items()}
+    g["alloc"][HASH_CONTRACT]["storage"] = {"0x0": "0x8"}
+    method = "eth_getStorageValues"
+
+    def word(n):
+        return f"0x{n:064x}"
+
+    with start(directory, genesis=g, keep_alive=True) as rpc:
+        # bytesMax32 permits 0..64 hex digits. Different encodings of
+        # one key still have distinct positions in the response.
+        keys = ["0x", "0x10", "0x00", hex(high), hex(maximum)]
+        keys += ["0x" + "1".zfill(width) for width in range(1, 65)]
+        numbers = [int(key[2:] or "0", 16) for key in keys]
+        values = [word(stored[n]) for n in numbers]
+        requests = {LOG_CONTRACT: keys, HASH_CONTRACT: ["0x0"] * 17, TO: ["0x"], SENDER: []}
+        expected = {LOG_CONTRACT: values, HASH_CONTRACT: [word(8)] * 17, TO: [ZERO], SENDER: []}
+        assert rpc(method, requests) == rpc(method, requests, {"blockNumber": "0x0"}) == expected
+        assert [rpc("eth_getStorageAt", LOG_CONTRACT, k) for k in keys] == values
+        proof = rpc("eth_getProof", LOG_CONTRACT, keys)["storageProof"]
+        assert [word(int(p["value"], 16)) for p in proof] == values
+        echoes = [word(n) if len(k) >= 65 else hex(n) for k, n in zip(keys, numbers)]
+        assert [p["key"] for p in proof] == echoes
+        rpc("eth_getMultiProof", [[LOG_CONTRACT, ["0x1"]]], error=-32602)
+
+        # Check the entire request before accessing even an unknown block.
+        for malformed in ("", "10", "a" * 64, "0xgg", "0x1\0f", "0x" + "0" * 65, 0, None):
+            rpc(method, {LOG_CONTRACT: ["0x", malformed]}, ZERO, error=-32602)
+            rpc("eth_getStorageAt", LOG_CONTRACT, malformed, ZERO, error=-32602)
+            rpc("eth_getProof", LOG_CONTRACT, [malformed], ZERO, error=-32602)
+        for bad in ({}, {TO: [], LOG_CONTRACT: []}, {TO: "0x1"}, {TO[2:]: ["0x"]}):
+            rpc(method, bad, ZERO, error=-32602)
+        rpc(method, {LOG_CONTRACT: ["0x1"]}, ZERO, error=-32001)
+        # The cap counts every supplied slot, across account boundaries.
+        slots = [hex(i) for i in range(1024)]
+        assert rpc(method, {LOG_CONTRACT: slots})[LOG_CONTRACT] == [
+            word(stored.get(i, 0)) for i in range(1024)]
+        rpc(method, {LOG_CONTRACT: slots + ["0x"]}, error=-32005)
+        rpc("eth_getProof", LOG_CONTRACT, slots + ["0x"], error=-32602)
+        rpc(method, {LOG_CONTRACT: slots[:512], TO: ["0x"] * 513}, error=-32005)
+    print("Storage batches, slot widths, order, proof keys and aggregate limits passed")
+
+
 def pending_sample(directory):
     directory.mkdir()
     chain = extended_genesis()
@@ -260,7 +308,9 @@ def pending_sample(directory):
         call = {"to": LOG_CONTRACT}
         word = lambda n: "0x" + f"{n:064x}"
         assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, tag) == word(2)
-        assert rpc("eth_getStorageValues", {LOG_CONTRACT: [ZERO]}, tag) == {LOG_CONTRACT: [word(2)]}
+        slots = {LOG_CONTRACT: ["0x", "0x1", ZERO]}
+        writes = {LOG_CONTRACT: [word(2), ZERO, word(2)]}
+        assert rpc("eth_getStorageValues", slots, tag) == writes
         proof = rpc("eth_getProof", LOG_CONTRACT, [ZERO], tag)
         assert proof["storageProof"][0]["value"] == "0x2"
         assert rpc("eth_getMultiProof", [[LOG_CONTRACT, [ZERO]]], tag) == [proof]
@@ -343,6 +393,10 @@ def pending_sample(directory):
         assert rpc("eth_getBlockTransactionCountByNumber", tag) == "0x0"
         assert rpc("eth_getBlockByNumber", tag, False)["parentHash"] == block["hash"]
         set_head(rpc, origin)
+        assert rpc("eth_getStorageValues", slots) == {LOG_CONTRACT: [ZERO] * 3}
+        assert rpc("eth_getStorageValues", slots, {"blockHash": block["hash"]}) == writes
+        rpc("eth_getStorageValues", slots, {"blockHash": block["hash"], "requireCanonical": True},
+            error=-32000)
         assert trace_sample(tag) == (debug, located, replayed)
         assert rpc("eth_getBlockByNumber", tag, True) == block
         assert rpc("trace_callMany", traces, tag) == sequence
@@ -1081,6 +1135,7 @@ if __name__ == "__main__":
         blob_fill_limits(Path(folder) / "blob-fill")
         fee_forks(Path(folder) / "fees")
         fee_retention(Path(folder) / "fee-retention")
+        storage_values(Path(folder) / "storage-values")
         pending_sample(Path(folder) / "pending-sample")
         log_reorg(Path(folder) / "log-reorg")
         pool_origins(Path(folder) / "origins")

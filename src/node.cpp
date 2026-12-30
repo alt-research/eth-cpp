@@ -7,6 +7,7 @@
 #include "payload_reader.hpp"
 #include "pool_rpc.hpp"
 #include "stateless.hpp"
+#include "storage_rpc.hpp"
 #include "filters.hpp"
 #include "parity.hpp"
 #include "graphql.hpp"
@@ -1406,20 +1407,42 @@ Json Node::request(const std::string &method, const Json &params) {
         require((params.size() == 1 || params.size() == 2) && params[0].is_object() &&
                     params[0].size() <= 1024,
                 "expected storage map and optional block");
-        auto [header, store] = state_at(params.size() == 1 ? Json("latest") : params.at(1));
-        const auto root = header.state_root;
-        Json out = Json::object();
+        // Validate the whole request before looking up the state. In
+        // particular, an empty request is invalid even on an unknown block.
+        std::vector<StorageRequest> requests;
+        requests.reserve(params[0].size());
         size_t total = 0;
-        for (auto &[name, keys] : params[0].items()) {
-            auto addr = field<Address>(name);
+        for (const auto &[name, keys] : params[0].items()) {
+            require(keys.is_array(), "invalid slot list");
             total += keys.size();
-            require(keys.is_array() && total <= 1024, "invalid slot list");
-            auto account = read_account(store, root, addr).value_or(Record{});
-            auto &values = out[hex_data(addr)] = Json::array();
-            for (auto &key : keys)
-                values.push_back(hex_data(read_slot(store, account.storage, field<Hash>(key))));
+            if (total > 1024)
+                throw RpcError(-32005, "too many slots (max 1024)");
+            requests.emplace_back(name, keys);
         }
         require(total, "empty request");
+        auto [header, store] = state_at(params.size() == 1 ? Json("latest") : params.at(1));
+        Json out = Json::object();
+        for (const auto &[addr, keys] : requests) {
+            auto &result = out[hex_data(addr)] = Json::array();
+            if (keys.empty())
+                continue;
+            auto &values = result.get_ref<Json::array_t &>();
+            values.reserve(keys.size());
+            const auto account = read_account(store, header.state_root, addr).value_or(Record{});
+            // A repeated slot must appear in the original order. Reuse
+            // its encoded value only within this account and this state.
+            std::unordered_map<Bytes32, size_t> seen;
+            for (const auto &key : keys) {
+                if (keys.size() >= 16 && account.storage != EMPTY_MPT_HASH) {
+                    const auto [it, first] = seen.try_emplace(key, values.size());
+                    if (!first) {
+                        values.push_back(values[it->second]);
+                        continue;
+                    }
+                }
+                values.push_back(hex_data(read_slot(store, account.storage, key)));
+            }
+        }
         return out;
     }
     if (method == "eth_getBalance" || method == "eth_getCode" || method == "eth_getStorageAt" ||
@@ -1430,6 +1453,7 @@ Json Node::request(const std::string &method, const Json &params) {
         auto addr = field<Address>(params.at(0));
         size_t n = method == "eth_getStorageAt" ? 2 : 1;
         require(params.size() == n || params.size() == n + 1, "expected optional block");
+        const auto key = n == 2 ? storage_slot(params.at(1)) : Bytes32{};
         bool next_nonce =
             method == "eth_getTransactionCount" && params.size() > n && params.at(n) == "pending";
         auto [header, store] =
@@ -1464,10 +1488,7 @@ Json Node::request(const std::string &method, const Json &params) {
                     {"nonce", qty(account.info.nonce)},
                     {"code", std::move(code)}};
         }
-        auto &key = str(params.at(1));
-        require(key.starts_with("0x") && key.size() <= 66, "invalid storage key");
-        return hex_data(read_slot(store, account.storage,
-                                  intx::be::store<Bytes32>(key == "0x" ? uint256{} : quantity(key))));
+        return hex_data(read_slot(store, account.storage, key));
     }
     throw RpcError(-32601, "Method not found");
 }
