@@ -18,7 +18,7 @@ On December 29, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-Both Linux builds at [3b0378f](https://github.com/jiayaoqijia/eth-cpp/commit/3b0378fe88bb6eef04c63f5e94ba9a2c18bc508c) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 21 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
+Both Linux builds at [37ac3d7](https://github.com/jiayaoqijia/eth-cpp/commit/37ac3d7fc2b3442201acb38beaae7b58630a8851) subsequently passed the same 14 suite runs with no failures or skips. Each also passed all 23 CTest targets. The [results file](conformance.json) records both executable digests under `linuxBackendRetest`.
 
 [The runner](../tools/eest.py) requires each count and fails on skipped cases. [The fixture driver](../src/fixtures.cpp) checks transaction acceptance, sender, hash and intrinsic gas, state roots and logs, block commitments, rejection and the selected final hash as applicable. Basic Engine and Engine X use the payload decoder and transition directly. They check acceptance versus rejection without requiring exact error strings. Engine X validates each allocation's root, isolates writes per graph and checks the supplied post-state changes. There were 2,575 shared groups in v21 and 4,003 in Hegotá. The optional Engine X sync announcements are outside this replay path, as described in the [upstream format](https://github.com/ethereum/execution-specs/blob/2f3393a821974b33256dd86a33f144fcff74c25c/packages/testing/src/execution_testing/fixtures/blockchain.py#L1193).
 
@@ -131,7 +131,7 @@ All four Reth failures report an extra `blockTimestamp` in `eth_getLogs`. The [p
 
 The eth-rattle Engine target drives real HTTP clients with a [CLI translator](../tools/rattle_client.py). It selects the earlier Engine dialect and metrics prefix, and leaves RPC responses unchanged. Passing cases include peer catch-up, Snap range proofs, invalid ancestry, reorgs, subscriptions, inclusion lists, [synchronous transaction receipts](https://eips.ethereum.org/EIPS/eip-7966) and blob exchange.
 
-A macOS rerun at [aa37269](https://github.com/jiayaoqijia/eth-cpp/commit/aa3726951ea7c56b8fbe93da25c807d4821ba89d) repeated all 42 outcomes from `99888f3`. Four differences remain.
+macOS reruns at `aa37269` and [835cecf](https://github.com/jiayaoqijia/eth-cpp/commit/835cecfb5965fcc5be0f2ba2354de3e56dea6679) repeated all 42 outcomes from `99888f3`. Four differences remain.
 
 * `finds_other_nodes` expects every connected client name to start with `eth-rattle/`. The C++ peer advertises its own name.
 * `snap::gets_rid_of_old_states` expects unauthenticated pruning and checks eth-rattle's files. The C++ node requires explicit retention settings and an authenticated call. [Pruning tests](../tests/prune.py) inspect SQLite retention independently.

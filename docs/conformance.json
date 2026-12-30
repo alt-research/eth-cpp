@@ -783,7 +783,12 @@
       }
     ],
     "retestedAt": "aa3726951ea7c56b8fbe93da25c807d4821ba89d",
-    "retestBinarySHA256": "31075d5a341fe5ec14f6ab310ee55fe2782d2a9fb9664291f28df568698e2b89"
+    "retestBinarySHA256": "31075d5a341fe5ec14f6ab310ee55fe2782d2a9fb9664291f28df568698e2b89",
+    "macosRetest": {
+      "source": "835cecfb5965fcc5be0f2ba2354de3e56dea6679",
+      "binarySHA256": "52615ddd2e35f9b5684fdbd7bee323714ee2a43f81fc3e8b2a4c78087fb87624",
+      "identicalOutcomes": 42
+    }
   },
   "ethereumTests": {
     "transaction": {
@@ -1278,18 +1283,18 @@
     }
   },
   "linuxBackendRetest": {
-    "source": "3b0378fe88bb6eef04c63f5e94ba9a2c18bc508c",
+    "source": "37ac3d7fc2b3442201acb38beaae7b58630a8851",
     "platform": "Linux x86-64",
     "levm": {
-      "linuxBinarySHA256": "6623c5bd4e8036c6af448d898d8961c52eafeb34047eb663de44df4bae1a16ae",
-      "ctestsPassed": 21,
+      "linuxBinarySHA256": "51e7e08ca829e8b25479d5db8e7b7f8a480765c338169026432cc04e69ae39bc",
+      "ctestsPassed": 23,
       "executionSpecRuns": 925991,
       "failed": 0,
       "skipped": 0
     },
     "native": {
-      "linuxBinarySHA256": "741bf39baff95d21a119b1716da558af2f5fe449a499124d82689a423c054eb9",
-      "ctestsPassed": 21,
+      "linuxBinarySHA256": "5a622ab7100f20a96fa6baaaa14a9ca5579224b7c555e4017a29e34f455b09e3",
+      "ctestsPassed": 23,
       "executionSpecRuns": 925991,
       "failed": 0,
       "skipped": 0
