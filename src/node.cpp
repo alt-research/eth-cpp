@@ -1207,8 +1207,15 @@ Json Node::request(const std::string &method, const Json &params) {
         return trace_past(method, params);
     if (parity_method(method))
         return parity_trace(method, params);
-    if (method == "eth_call" || method == "eth_estimateGas" || method == "eth_createAccessList")
+    if (method == "eth_call" || method == "eth_estimateGas" || method == "eth_createAccessList") {
+        if (!params.empty() && params.front().is_object()) {
+            const auto &tx = params.front();
+            if (!tx.contains("frames") && !tx.contains("maxFee") &&
+                (!tx.contains("nonceKeys") || tx.at("nonceKeys").empty()))
+                validate_transaction_fields(tx);
+        }
         return simulate(params, method == "eth_estimateGas", method == "eth_createAccessList");
+    }
     if (method == "engine_getInclusionListV1") {
         require(params.empty(), "unexpected arguments");
         return inclusion_list();

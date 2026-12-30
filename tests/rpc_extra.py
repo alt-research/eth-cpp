@@ -84,6 +84,50 @@ def fill_fields(directory):
     print("Unsigned transaction field encodings, aliases and nested lists passed")
 
 
+def call_fields(directory):
+    directory.mkdir()
+    g = extended_genesis()
+    g["config"]["pragueTime"] = 0
+    target = "0x" + "aB" * 20
+    tx = {"from": SENDER, "to": target, "gas": "0x186a0", "input": "0xa0"}
+    entry = dict(address=target, storageKeys=[ZERO])
+    invalid = [{"type": "0x002"}, {"type": 2}, {"nonce": "0x10000000000000000"},
+               {"from": SENDER[2:]}, {"to": target[2:]}, {"input": "a0"}, {"data": "0xA0"},
+               {"accessList": [dict(entry, extra=True)]}, {"accessList": [dict(entry, address=TO[2:])]},
+               {"accessList": [dict(entry, storageKeys=[ZERO[2:]])]},
+               {"blobVersionedHashes": ["0x01" + "AB" * 31]},
+               {"authorizationList": [dict(AUTH, nonce=0)]}]
+    for field in ("gas", "value", "nonce", "gasPrice", "maxFeePerGas",
+                  "maxPriorityFeePerGas", "maxFeePerBlobGas", "chainId"):
+        invalid.extend({field: bad} for bad in (1, "1", "0x01", "0xA"))
+    with start(directory, genesis=g, keep_alive=True) as rpc:
+        for method in ("eth_call", "eth_estimateGas", "eth_createAccessList"):
+            expected = rpc(method, tx)
+            # A valid type hint and a well-formed nonce do not change the call.
+            for kind in ("0x2", "0x02", "0xff"):
+                assert rpc(method, dict(tx, type=kind, nonce="0x7", data=tx["input"])) == expected
+            for change in invalid:
+                rpc(method, dict(tx, **change), error=-32602)
+            rpc(method, dict(tx, nonce=1), ZERO, error=-32602)
+            rpc(method, tx, ZERO, error=-32001)
+            rpc(method, dict(tx, nonceKeys=[]), error=-32602)
+
+    from unittest.mock import patch
+    from bogota_tracing import install
+    from inclusion import attrs
+    bogota = directory / "bogota"
+    bogota.mkdir()
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), start(
+            bogota, genesis=fork_genesis(), keep_alive=True) as rpc:
+        install(rpc, rpc("eth_getBlockByNumber", "latest", False)["hash"], attrs(1, []))
+        call = {"from": SENDER, "to": TO, "gas": "0x186a0"}
+        for method in ("eth_call", "eth_estimateGas", "eth_createAccessList"):
+            assert rpc(method, dict(call, nonceKeys=[])) == rpc(method, call)
+            for change in (dict(nonce=0), dict(gas="0x0186a0"), dict(input="a0")):
+                rpc(method, dict(call, nonceKeys=[], **change), error=-32602)
+    print("Public call transaction encodings, type hints, nested lists and validation order passed")
+
+
 def blob_fill_limits(directory):
     # Explicit gas skips estimation but cannot make an oversized transaction
     # valid. Prague allows nine before Osaka caps each transaction at six.
@@ -1596,6 +1640,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check(Path(folder))
         fill_fields(Path(folder) / "fill-fields")
+        call_fields(Path(folder) / "call-fields")
         blob_fill_limits(Path(folder) / "blob-fill")
         fee_forks(Path(folder) / "fees")
         fee_queries(Path(folder) / "fee-queries")

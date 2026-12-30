@@ -92,21 +92,29 @@ std::string checksum(const Address &address) {
     return text;
 }
 
-// GenericTransaction uses minimal quantities except for byte fields. Keep
-// the wire checks on eth_fillTransaction. The wallet validates its own input
-// and the shared decoders also accept quantities from genesis files.
-void validate_fill_fields(const Json &input) {
+} // namespace
+
+// Public call methods and eth_fillTransaction use GenericTransaction.
+// The wallet, frame extensions and internal simulations have separate inputs.
+void validate_transaction_fields(const Json &input) {
     auto address = [](const Json &v) {
-        // Addresses may use mixed-case checksums. The decoder checks width.
-        require(str(v).starts_with("0x"), "expected 0x-prefixed address");
+        // Addresses may use mixed-case checksums.
+        require(str(v).size() == 42 && str(v).starts_with("0x"), "expected 20-byte address");
     };
     auto byte = [](const Json &v) { require(rpc_hex(v).size() <= 4, "expected hex byte"); };
     auto data = [](const Json &v) {
         require(v == "0x" || rpc_hex(v).size() % 2 == 0, "expected hex bytes");
     };
     for (const auto &[name, value] : input.items()) {
-        if (name == "type") {
+        if (name == "nonceKeys") {
+            // On Bogota an empty list can accompany an ordinary call.
+            // The method and fork checks still decide where this field is allowed.
+            require(value.is_array() && value.empty(), "expected empty nonce keys");
+        } else if (name == "type") {
             byte(value);
+        } else if (name == "nonce") {
+            // Calls use the selected state's nonce, but still require a valid wire nonce.
+            rpc_index(value);
         } else if (name == "from" || name == "to") {
             if (name != "to" || !value.is_null())
                 address(value);
@@ -119,7 +127,7 @@ void validate_fill_fields(const Json &input) {
                         "invalid access list entry");
                 address(row.at("address"));
                 for (const auto &slot : row.at("storageKeys"))
-                    rpc_hex(slot);
+                    require(rpc_hex(slot).size() == 66, "expected 32-byte storage key");
             }
         } else if (name == "authorizationList") {
             require(value.is_array(), "expected authorizations");
@@ -134,14 +142,19 @@ void validate_fill_fields(const Json &input) {
         } else if (name == "blobVersionedHashes" || name == "blobs" || name == "commitments" ||
                    name == "proofs") {
             require(value.is_array(), "expected blob fields");
-            for (const auto &v : value)
-                data(v);
+            for (const auto &v : value) {
+                if (name == "blobVersionedHashes")
+                    require(rpc_hex(v).size() == 66, "expected 32-byte versioned hash");
+                else
+                    data(v);
+            }
         } else {
             rpc_quantity(value);
         }
     }
 }
 
+namespace {
 uint256 fee_cap(uint256 base, uint256 tip = {}) {
     require(base <= (~uint256{} - tip) / 2, "fee cap overflow");
     return base * 2 + tip;
@@ -397,7 +410,7 @@ Transaction Node::prepare_transaction(const Json &params, TransactionSidecar &si
 
 Json Node::fill_transaction(const Json &params) {
     require(params.size() == 1 && params[0].is_object(), "expected one transaction");
-    validate_fill_fields(params[0]);
+    validate_transaction_fields(params[0]);
     TransactionSidecar sidecar;
     auto tx = prepare_transaction(params, sidecar);
     // The signed decoder correctly rejects a legacy envelope with zero v, r and s.

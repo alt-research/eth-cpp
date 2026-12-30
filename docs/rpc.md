@@ -473,6 +473,14 @@ The [pinned Reth implementation](https://github.com/paradigmxyz/reth/blob/61f7b2
 
 ## Temporary call overrides
 
+The three public call methods use [GenericTransaction](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/transaction.yaml#L519-L599).
+Use minimal lowercase hex quantities such as `0x1` and whole bytes for
+`input` or its `data` alias. Addresses may use mixed-case checksums.
+The optional type hint takes one or two hex digits. On ordinary calls
+the fields determine the transaction type and the selected account
+supplies the nonce. The client validates both hints before looking up
+the block. Bogota frame calls use their own field rules.
+
 `eth_call` and `eth_estimateGas` accept `[transaction, block, stateOverrides, blockOverrides]`. For `eth_createAccessList` the last supported argument is `stateOverrides`. These optional positional arguments follow the [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L881) and [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs#L259) extensions. Pass `null` for an omitted argument before another override. The default block is `latest`.
 
 This call temporarily installs a contract that returns the simulated timestamp as a 32-byte word ending in `07`. The stored code and header stay unchanged.
