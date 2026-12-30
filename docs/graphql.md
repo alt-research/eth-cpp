@@ -137,6 +137,10 @@ absent from the header. This query reads both fields at the head and its parent.
 When selecting a block by hash, its transaction receipts and the transactions
 referenced by its logs follow that block even before fork choice selects it.
 The resolver reuses the most recent block's receipts within a query.
+For an EIP-8141 frame transaction, `gasPrice` reports the price the VM
+observed when reserving gas. Once included, `effectiveGasPrice` and
+[`effectiveTip`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/schema.graphqls#L482-L485)
+use the final fee per gas after refunds and exclude the separate blob burn.
 
 Historical proof-of-work blocks include the headers of their ommers.
 Both `ommers` and `ommerAt` expose each header's fields and RLP through
@@ -185,9 +189,12 @@ The same option works with `rpc-fixtures`, which already accepts GraphQL.
   and [one-based percentile](https://github.com/openethereum/openethereum/blob/6c2d392d867b058ff867c4373e40850ca3f96969/crates/util/stats/src/lib.rs#L116-L125)
   with rank `floor(transactionCount / 2)`. The scan stops at the oldest
   retained body. It uses the ordinary suggestion for fewer than two samples
-  or a window larger than 64 MiB or 100,000 transactions. Aliases share one
-  scan per query, charged as 100 reads. The price may fall below the current
-  base fee. JSON-RPC suggestions and transaction fields remain unchanged.
+  or a window larger than 64 MiB or 100,000 transactions. Blocks containing
+  frames need receipts to calculate the effective price. Those receipts
+  count toward the byte limit, and missing history triggers the same fallback.
+  Aliases share one scan per query, charged as 100 reads. The price may fall
+  below the current base fee. JSON-RPC suggestions and transaction fields
+  remain unchanged.
 * `pending.transactionCount` and `pending.transactions` include queued
   transactions, in local admission order. [Besu's resolver](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/graphql/internal/pojoadapter/PendingStateAdapter.java#L66-L79)
   counts and lists the [whole pool](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/layered/AbstractTransactionsLayer.java#L150-L157).

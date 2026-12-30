@@ -236,6 +236,42 @@ def pending_state(root, post, flags):
         assert rpc("eth_getStorageAt", TO, ZERO, "latest") == word(7)
 
 
+def frame_prices(root, post, flags):
+    from bogota_tracing import install
+    from frame import DEST, rlp
+    from inclusion import attrs
+
+    directory = root / "frame-prices"
+    directory.mkdir()
+    spec = fork_genesis()
+    senders = [bytes([i]) * 20 for i in (0x42, 0x43)]
+    for sender in senders:
+        spec["alloc"]["0x" + sender.hex()] = dict(balance=hex(10**18), code="0x60035f5faa")
+    verify = [1, 3, b"", [20000, 0], 0, b""]
+    action = [2, 0, DEST, [1_000_000, 0], 0, b""]
+    fee, tip = 10**15, 10**9
+    with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), \
+            start(directory, genesis=spec, extra=[*flags, "--graphql-legacy"]) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        head = install(rpc, parent, attrs(1, []))["hash"]
+        for sender in senders:
+            body = rlp([31337, [], 0, sender, [verify, action], [fee, tip], []])
+            rpc("eth_sendRawTransaction", "0x06" + body.hex())
+        pending = post("{pending{transactions{effectiveGasPrice effectiveTip}}}")
+        assert pending["pending"]["transactions"] == [dict(effectiveGasPrice=None, effectiveTip=None)] * 2
+        block = install(rpc, head, attrs(2, []))
+        price = int(block["baseFeePerGas"], 16) + tip
+        # Unused gas releases enough of the budget to pay the full priority fee.
+        data = post("{gasPrice block{transactions{gas gasPrice effectiveGasPrice effectiveTip}}}")
+        txs = data["block"]["transactions"]
+        assert len(txs) == 2
+        for tx in txs:
+            assert int(tx["gasPrice"], 16) == fee // int(tx["gas"], 16) < price
+            assert tx["effectiveGasPrice"] == hex(price)
+            assert tx["effectiveTip"] == hex(tip), data
+        assert data["gasPrice"] == hex(price), data
+
+
 def legacy_profile(root, post, flags):
     directory = root / "profiles"
     directory.mkdir()
@@ -561,6 +597,7 @@ def test(root):
     wallet = [*flags, "--graphql", "--wallet-key", str(key)]
     pending_state(root, post, wallet)
     legacy_profile(root, post, wallet)
+    frame_prices(root, post, [*flags, "--graphql"])
     london_activation(root)
     directory = root / "amsterdam"
     directory.mkdir()

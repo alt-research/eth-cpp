@@ -48,15 +48,10 @@ uint256 tip(View raw, const Header &h, std::optional<uint64_t> used = {}) {
     return std::min(tx->max_priority_gas_price, tx->max_gas_price - h.base_fee);
 }
 
-// Receipt gas is the percentile weight, including on two-dimensional gas
-// forks where the header total can differ from the sum of the receipts.
-using GasWeights = std::vector<std::pair<uint256, uint64_t>>;
-GasWeights gas_weights(const Block &b, View encoded) {
-    if (b.txs.empty())
-        return {};
+// Receipt deltas determine settled frame tips and percentile weights. Their
+// sum can differ from the header gas total on forks with two gas dimensions.
+void for_each_reward(const Block &b, View encoded, auto visit) {
     auto rows = single_list(encoded);
-    GasWeights sorted;
-    sorted.reserve(std::min<size_t>(b.txs.size(), 16));
     uint64_t total = 0;
     for (auto &tx : b.txs) {
         auto item = take(rows);
@@ -66,15 +61,25 @@ GasWeights gas_weights(const Block &b, View encoded) {
         uint64_t gas;
         if (!rlp::decode(fields, gas) || gas < total || gas > INT64_MAX)
             throw Missing("invalid receipt gas");
-        const auto price = tip(tx, b.h, gas - total);
-        if (!sorted.empty() && sorted.back().first == price)
-            sorted.back().second += gas - total;
-        else
-            sorted.emplace_back(price, gas - total);
+        visit(tip(tx, b.h, gas - total), gas - total);
         total = gas;
     }
     if (!rows.empty())
         throw Missing("extra receipts");
+}
+
+using GasWeights = std::vector<std::pair<uint256, uint64_t>>;
+GasWeights gas_weights(const Block &b, View encoded) {
+    if (b.txs.empty())
+        return {};
+    GasWeights sorted;
+    sorted.reserve(std::min<size_t>(b.txs.size(), 16));
+    for_each_reward(b, encoded, [&](uint256 price, uint64_t weight) {
+        if (!sorted.empty() && sorted.back().first == price)
+            sorted.back().second += weight;
+        else
+            sorted.emplace_back(price, weight);
+    });
     std::sort(sorted.begin(), sorted.end());
     // Equal tips give the same reward at every threshold in the run.
     // Retain only the final cumulative weight of each distinct price.
@@ -178,8 +183,22 @@ std::optional<uint256> Node::graph_historical_price() {
             if (size > bytes_left || block.txs.size() > 100'000 - prices.size())
                 return {};
             bytes_left -= size;
-            for (const auto &tx : block.txs)
-                prices.push_back(block.h.base_fee + tip(tx, block.h));
+            auto frame = [](const auto &tx) { return tx.front() == 6; };
+            if (db.chain.at(h.timestamp).bogota &&
+                std::any_of(block.txs.begin(), block.txs.end(), frame)) {
+                if (h.number < db.receipt_floor)
+                    return {};
+                auto encoded = db.receipts(h.hash);
+                if (encoded.size() > bytes_left)
+                    return {};
+                bytes_left -= encoded.size();
+                for_each_reward(block, encoded, [&](uint256 price, uint64_t) {
+                    prices.push_back(block.h.base_fee + price);
+                });
+            } else {
+                for (const auto &tx : block.txs)
+                    prices.push_back(block.h.base_fee + tip(tx, block.h));
+            }
         }
         h = db.header(h.parent_hash);
     }

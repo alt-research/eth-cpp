@@ -880,7 +880,7 @@ class Executor {
                     {"status", trace.contains("error") ? "0x0" : "0x1"},
                     {"gasUsed", trace.at("gasUsed")}};
     }
-    Json receipt(const Json &tx, const Selection &s) {
+    Json receipt(const Json &tx, const Selection &s, Text field = {}) {
         const auto &hash = tx.at("blockHash");
         const bool raw = s.name == "rawReceipt";
         if (hash.is_null())
@@ -900,7 +900,7 @@ class Executor {
         require(row.at("transactionHash") == tx.at("hash"), "inconsistent receipt index");
         if (s.name == "createdContract")
             return account(member(row, "contractAddress"), s.args.value("block", "latest"));
-        return member(row, s.name);
+        return member(row, field.empty() ? Text(s.name) : field);
     }
     Json transaction(const Json &tx, const Selection &s) {
         const auto &k = s.name;
@@ -923,9 +923,11 @@ class Executor {
                        {tx.at("blockHash"), tx.at("transactionIndex")});
         }
         if (k == "effectiveTip") {
-            auto price = quantity(tx.at("gasPrice"));
             if (member(tx, "blockHash").is_null())
                 return nullptr;
+            // Frame GASPRICE uses the reservation. Only the receipt knows the settled tip.
+            auto price = tx.at("type") == "0x6" ? quantity(receipt(tx, s, "effectiveGasPrice"))
+                                                : quantity(tx.at("gasPrice"));
             auto header = rpc("eth_getHeaderByHash", {tx.at("blockHash")});
             auto base = quantity(header.value("baseFeePerGas", "0x0"));
             return qty(price > base ? price - base : uint256{});
