@@ -200,6 +200,9 @@ configurations can be empty objects or `null` to use defaults.
   the base fee. This follows Geth's
   [simulated block context](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/simulate.go#L354-L375)
   and [fee checks](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state_transition.go#L611-L625).
+  When multiple checks fail, both simulation backends report an insufficient
+  execution fee cap before intrinsic gas and sender funds, as in
+  [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state_transition.go#L609-L747).
   Free direct `eth_call` requests still observe a zero base fee.
 * The shared RPC gas allowance decreases by each call's `gasUsed` after
   refunds, as in
@@ -239,6 +242,11 @@ configurations can be empty objects or `null` to use defaults.
   [`authorizationList`](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L134-L148)
   gives `-32602`. A zero address is valid. Bogota frame transactions carry
   their own targets and can include blob hashes without a top-level `to`.
+* For ordinary simulated transactions, each blob hash must start with
+  [version byte `0x01`](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-4844.md#L268-L279).
+  From Osaka, [EIP-7594](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-7594.md#L32)
+  also limits each transaction to six blobs. Violating either rule returns
+  `-32602` in both modes. The block still has its own blob limit.
 * Before Amsterdam, `traceTransfers: true` interleaves synthetic ETH transfer
   events at `0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` with contract logs.
   Reverted frames lose both kinds of events. Synthetic events leave receipt

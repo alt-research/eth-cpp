@@ -569,6 +569,20 @@ def check_simulation_validation(rpc, *, bogota=False):
         row = dict(first, calls=[valid])
         [included] = rpc(method, dict(params, blockStateCalls=[row]))
         assert included["transactions"][0]["type"] == "0x3" and included["blobGasUsed"] == "0x20000"
+        # This fixture runs on Prague and Bogota. Prague can include seven
+        # blobs in one transaction, while Osaka and later allow at most six.
+        for count in (6, 7):
+            many = dict(valid, blobVersionedHashes=valid["blobVersionedHashes"] * count)
+            request = dict(params, blockStateCalls=[dict(first, calls=[many])])
+            if bogota and count == 7:
+                rpc(method, request, error=-32602)
+            else:
+                [included] = rpc(method, request)
+                assert included["blobGasUsed"] == hex(count * 131072)
+        for version in ("00", "02", "ff"):
+            invalid = dict(valid, blobVersionedHashes=["0x" + version + "00" * 31],
+                           maxFeePerBlobGas=hex(1 << 64))
+            rpc(method, dict(params, blockStateCalls=[dict(first, calls=[invalid])]), error=-32602)
         auth = dict(address=CONTRACT, authority=EMPTY, chainId="0x0", nonce="0x0")
         for conflict in (blob, dict(blob, to=None), dict(valid, authorizationList=[]),
                          dict(valid, authorizationList=[auth])):

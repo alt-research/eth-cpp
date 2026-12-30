@@ -102,6 +102,12 @@ void validate_simulation_calls(const Json &calls, const Rules &rules) {
             require(!call.contains("authorizationList"), "authorization list with blobs");
             require(call.contains("to") && !call.at("to").is_null(),
                     "blob transaction without recipient");
+            // EIP-7594 limits a transaction independently of the block's
+            // blob allowance. GenericCallTransaction already checked hash32.
+            require(rules.rev < R::OSAKA || blobs->size() <= MAX_TX_BLOB_COUNT,
+                    "too many blobs in transaction");
+            for (const auto &hash : *blobs)
+                require(str(hash).starts_with("0x01"), "unsupported blob hash version");
         }
         if (const auto auth = call.find("authorizationList");
             rules.rev >= R::PRAGUE && auth != call.end()) {

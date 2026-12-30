@@ -793,6 +793,18 @@ def test_simulated_prices(rpc):
     for strict in (False, True):
         for args in [dict(gasPrice="0x1"), dict(maxFeePerGas="0x1")]:
             run([dict(free, **args)], strict, error=-38012)
+    # When the fee cap is too low, Geth checks it before intrinsic
+    # gas and affordability. Cover both fee styles and a blob call.
+    for change, code in [(dict(gas="0x1"), -38013), (dict(value=hex(1 << 200)), -38014),
+                         (dict(blobVersionedHashes=["0x01" + "00" * 31],
+                               maxFeePerBlobGas=hex(1 << 64)), -38014)]:
+        bad = dict(free, **change)
+        run([bad], strict=True, error=-38012)
+        run([bad], error=code)
+        for strict in (False, True):
+            run([dict(bad, maxFeePerGas="0x6")], strict, error=-38012)
+            run([dict(bad, gasPrice="0x6")], strict, error=-38012)
+            run([dict(bad, maxFeePerGas="0x7")], strict, error=code)
     # The free direct call still uses eth_call's own zero-fee context.
     assert rpc("eth_call", free, "latest", state, env) == "0x" + "00" * 64
 

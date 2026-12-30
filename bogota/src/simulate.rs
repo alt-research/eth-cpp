@@ -153,6 +153,7 @@ impl Call {
             trace_transfers: false,
         };
         let h = &mut block.header;
+        let base_fee = U256::from(h.base_fee_per_gas.unwrap_or_default());
         vm.enable_bal_recording();
         vm.set_bal_index(0);
         vm.apply_system_calls(h)?;
@@ -205,6 +206,15 @@ impl Call {
             blob_gas += tx.blob_versioned_hashes().len() as u64 * u64::from(GAS_PER_BLOB);
             if blob_gas > u64::from(self.maximum) * u64::from(GAS_PER_BLOB) {
                 return Err(self.rpc_error(-38015, "block blob gas limit reached"));
+            }
+            // Match Geth and native RPC ordering. Once the transaction fits
+            // the block, check its fee cap before intrinsic gas and funds.
+            // Relaxed free calls and EIP-8141 total budgets have separate rules.
+            if !matches!(tx, Transaction::FrameTransaction(_)) {
+                let cap = tx.max_fee_per_gas().unwrap_or_else(|| tx.gas_price());
+                if (validate || !cap.is_zero()) && cap < base_fee {
+                    return Err(self.rpc_error(-38012, Invalid::InsufficientMaxFeePerGas));
+                }
             }
             // The validated per-tuple identities are supplied only by the
             // block simulator and live for one transaction. Never derive
