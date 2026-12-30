@@ -109,7 +109,7 @@ The standard seven-suite run continues to exercise the direct execution
 path. Counts from the extra pass overlap those tests. See the
 [Engine X timing comparison](performance.md#engine-x-fixtures).
 
-Both Linux backends at [f6196f1](https://github.com/jiayaoqijia/eth-cpp/commit/f6196f104bdd1f13ab196a2ad85f4ad1093d2d92)
+Both Linux backends at [bf2ee76](https://github.com/jiayaoqijia/eth-cpp/commit/bf2ee76a5185d9dc45baf833f3606a2ab6bb7614)
 passed **432,746 Engine RPC cases each** with no failures or skips.
 Each backend ran 83,694 Engine and 83,694 Engine X cases from v21,
 then 132,679 of each from Hegotá. The ordinary Engine inputs included
