@@ -39,6 +39,13 @@ and the timestamp ordering matches
 
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
+[Cancun’s ordered blob hash check](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#L115-L119)
+applies to every V3 through V6 submission. If the supplied hashes differ
+from those in the transactions, the result is `INVALID` with a null
+`latestValidHash`, even for a previously rejected block or its child.
+A retry with the correct hashes still reports any underlying block
+failure. The [signed blob tests](../tests/blobs.py) cover both orders.
+
 V4 through V6 also check the common payload fields, execution requests,
 and any required slot and inclusion list fields before returning
 `-38005`. This checks their encoding without running the transactions.

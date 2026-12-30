@@ -62,11 +62,12 @@ bytes testing_transaction(const Json &item) {
     }
     return raw;
 }
-// When execution is deferred or a validated block is resubmitted, Cancun
-// still requires an ordered comparison of the separately supplied blob hashes.
-void check_payload_blobs(const Block &b) {
+// Cancun requires this ordered comparison even if execution is skipped
+// or a header fails before transaction decoding. A malformed transaction
+// throws Invalid, distinct from a mismatched consensus-layer argument.
+bool payload_blobs_match(const Block &b) {
     if (!b.expected_blobs)
-        return;
+        return true;
     auto &expected = *b.expected_blobs;
     size_t index = 0;
     for (const auto &raw : b.txs) {
@@ -80,12 +81,12 @@ void check_payload_blobs(const Block &b) {
         auto hashes = sublist(fields);
         while (!hashes.empty()) {
             Hash hash;
-            require(index < expected.size() && rlp::decode(hashes, hash) && expected[index] == hash,
-                    "blob versioned hashes");
-            ++index;
+            require(rlp::decode(hashes, hash), "blob versioned hashes");
+            if (index == expected.size() || expected[index++] != hash)
+                return false;
         }
     }
-    require(index == expected.size(), "blob versioned hashes");
+    return index == expected.size();
 }
 Json transactions(const Block &b, bool raw) {
     auto a = Json::array();
@@ -415,6 +416,21 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         }
         return {};
     };
+    // An invalid block or ancestor does not authenticate this request's
+    // expected hashes. A mismatch must neither report an ancestor as the
+    // latest valid hash nor insert a block into the rejection cache.
+    auto invalid_inputs = [&]() -> std::optional<Json> {
+        if (auto error = invalid_list())
+            return error;
+        try {
+            if (!payload_blobs_match(b))
+                return status("INVALID", nullptr, "blob versioned hashes");
+        } catch (const Invalid &) {
+            // A malformed transaction belongs to the committed body.
+            // Keep the original block rejection and its ancestry.
+        }
+        return {};
+    };
     auto reject = [&](const Hash &ancestor, const char *message) {
         if (rejected.size() == 1024)
             rejected.pop_front();
@@ -422,12 +438,12 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         return status("INVALID", hex_data(ancestor), message);
     };
     if (auto bad = invalid_ancestor(b.h.hash)) {
-        if (auto error = invalid_list())
+        if (auto error = invalid_inputs())
             return *error;
         return status("INVALID", hex_data(*bad), "known invalid block");
     }
     if (auto bad = invalid_ancestor(b.h.parent_hash)) {
-        if (auto error = invalid_list())
+        if (auto error = invalid_inputs())
             return *error;
         return reject(*bad, "invalid ancestor");
     }
@@ -453,7 +469,7 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
                 return *error;
         }
         try {
-            check_payload_blobs(b);
+            require(payload_blobs_match(b), "blob versioned hashes");
         } catch (const Invalid &e) {
             return status("INVALID", nullptr, e.what());
         }
@@ -485,7 +501,7 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         // the block. A later submission with corrected inputs may succeed.
         if (std::string_view(e.what()) == "blob versioned hashes" || db.has(b.h.hash))
             return status("INVALID", nullptr, e.what());
-        if (auto error = invalid_list())
+        if (auto error = invalid_inputs())
             return *error;
         db.record_bad(b, e.what());
         return reject(p.hash, e.what());

@@ -229,6 +229,35 @@ def check_sidecars(root, client, fixture, genesis, modern, raw, proofs):
     print("Generated, signed and reloaded Geth-compatible sidecar v" + str(int(modern)))
 
 
+def check_invalid_branch(rpc, submit, block, versioned, extra):
+    # Rebind the same signed blob transaction to a known parent at the
+    # wrong height. Recompute each block hash so validation reaches the
+    # header and the rejected-ancestor cache, not a stale commitment.
+    header = rpc("debug_getRawHeader", block["blockHash"])
+    old = block["parentHash"][2:]
+    assert header.count(old) == 1
+
+    def reparent(parent):
+        new_hash = rpc("web3_sha3", header.replace(old, parent[2:]))
+        return dict(block, parentHash=parent, blockHash=new_hash)
+
+    def mismatched(payload):
+        for hashes in ([], [ZERO], [versioned, versioned]):
+            bad = rpc(submit, payload, hashes, ZERO, *extra)
+            assert bad["status"] == "INVALID" and bad["latestValidHash"] is None, bad
+
+    ancestor = reparent(block["blockHash"])
+    child = reparent(ancestor["blockHash"])
+    for payload in (ancestor, child):
+        mismatched(payload)
+        if payload is ancestor:
+            assert rpc("debug_getBadBlocks") == []
+        bad = rpc(submit, payload, [versioned], ZERO, *extra)
+        assert bad["status"] == "INVALID" and bad["latestValidHash"] == block["blockHash"], bad
+        mismatched(payload)
+    assert len(rpc("debug_getBadBlocks")) == 1
+
+
 def check(root, client, fixture, fork):
     modern = fork != "cancun"
     amsterdam = fork == "amsterdam"
@@ -331,6 +360,7 @@ def check(root, client, fixture, fork):
         assert rpc(submit, block, [ZERO], ZERO, *extra)["status"] == "INVALID"
         accepted = rpc(submit, block, [versioned], ZERO, *extra)
         assert accepted["status"] == "VALID"
+        check_invalid_branch(rpc, submit, block, versioned, extra)
         # Versioned hashes are separate from the verified execution block.
         for hashes in ([], [ZERO], [versioned, versioned]):
             bad = rpc(submit, block, hashes, ZERO, *extra)

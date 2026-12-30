@@ -982,8 +982,18 @@ def check_deferred_access_lists(directory, version):
 
         # A well-encoded but wrong list is a block validity failure.
         disjoint = group(address, storage, group(b"\x01\x03"), empty, empty, empty)
-        mismatch = rpc(submit, with_list(group(disjoint)), *rest)
+        wrong = with_list(group(disjoint))
+        mismatch = rpc(submit, wrong, *rest)
         assert mismatch["status"] == "INVALID" and mismatch["latestValidHash"] == child["parentHash"]
+        # The cached rejection cannot replace validation of the independent
+        # blob hash list, even for an empty payload on Bogota.
+        for method in (submit, f"engine_newPayloadWithWitnessV{version}"):
+            bad = rpc(method, wrong, [ZERO], *rest[1:])
+            assert bad["status"] == "INVALID" and bad["latestValidHash"] is None, bad
+            assert "witness" not in bad
+            if version == 6:
+                assert bad["inclusionListSatisfied"] is None
+        assert rpc(submit, wrong, *rest)["latestValidHash"] == child["parentHash"]
         assert len(rpc("debug_getBadBlocks")) == 1
 
 
