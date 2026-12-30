@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 
 from engine import HASH_CONTRACT, LOG_CALLS, LOG_CONTRACT, SENDER, ZERO, extended_genesis, fc, start
+from simulation_limits import check_simulation_limits
 
 
 CONTRACT = "0x" + "c1" * 20
@@ -717,6 +718,7 @@ if __name__ == "__main__":
         check_keccak(rpc)
         check_mux(rpc)
         check_transfers(rpc)
+        check_simulation_limits(rpc)
         check_simulation_validation(rpc)
         check_delegation(rpc)
     with tempfile.TemporaryDirectory() as folder:

@@ -73,6 +73,32 @@ void override_accounts(World &state, Revision rev, Json items, SimulationHashes 
 namespace {
 using R = Revision;
 constexpr uint64_t max_blocks = 256;
+constexpr size_t max_calls_per_block = 5000;
+constexpr size_t max_total_calls = 10000;
+
+// Match Geth and Ethrex before resolving the base state, especially when
+// "pending" would require building an entire block. The gas cap applies
+// separately during execution, and the height check below also counts gaps.
+void check_simulation_limits(const Json &blocks) {
+    require(blocks.is_array() && !blocks.empty(), "empty input");
+    if (blocks.size() > max_blocks)
+        throw RpcError(-38026, "too many blocks");
+    size_t total = 0;
+    for (const auto &item : blocks) {
+        require(item.is_object(), "expected block options");
+        const auto calls = item.find("calls");
+        if (calls == item.end())
+            continue;
+        require(calls->is_array(), "expected calls");
+        if (calls->size() > max_calls_per_block)
+            throw RpcError(-38026, "too many calls in block: " + std::to_string(calls->size()) +
+                                       " > " + std::to_string(max_calls_per_block));
+        total += calls->size();
+        if (total > max_total_calls)
+            throw RpcError(-38026, "too many calls: " + std::to_string(total) + " > " +
+                                       std::to_string(max_total_calls));
+    }
+}
 
 bool frame_fields(const Json &call) {
     return call.contains("frames") || call.contains("maxFee") ||
@@ -81,7 +107,6 @@ bool frame_fields(const Json &call) {
 }
 
 void validate_simulation_calls(const Json &calls, const Rules &rules) {
-    require(calls.is_array(), "expected calls");
     for (const auto &call : calls) {
         require(call.is_object(), "expected call");
         validate_transaction_fields(call, TransactionSchema::Simulation);
@@ -363,7 +388,7 @@ Json Node::simulate_blocks(const Json &args) {
             "expected options and an optional block tag");
     const auto &options = args.at(0);
     const auto &blocks = options.at("blockStateCalls");
-    require(blocks.is_array() && !blocks.empty(), "empty input");
+    check_simulation_limits(blocks);
     const bool strict = options.value("validation", false);
     const bool full = options.value("returnFullTransactions", false);
     const bool trace_transfers = options.value("traceTransfers", false);
@@ -401,7 +426,6 @@ Json Node::simulate_blocks(const Json &args) {
     std::vector<Input> chain;
     // Validate ordering, including all gap blocks, before any state access.
     for (const auto &item : blocks) {
-        require(item.is_object(), "expected block options");
         auto overrides = item.value("blockOverrides", Json::object());
         require(overrides.is_object(), "bad block overrides");
         auto target = overrides.contains("number") ? u64(overrides.at("number")) : number + 1;

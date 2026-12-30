@@ -165,6 +165,13 @@ configurations can be empty objects or `null` to use defaults.
 * `eth_simulateV1` starts after the selected block. Omitting the second
   argument or passing `null` selects `latest`, as in
   [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L922-L926).
+* Each request allows up to 256 blocks, 5,000 calls per block and 10,000
+  calls in total. Exceeding a limit returns `-38026`. The node checks the
+  submitted counts before looking up the base state, following
+  [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L905-L927)
+  and [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/simulate.rs#L322-L355).
+  Empty blocks inserted to fill a number gap also count toward the 256-block
+  limit. The shared RPC gas cap still applies to the calls that execute.
 * With `pending`, the node executes a [temporary child](rpc.md#reading-the-pending-block)
   first. The simulation starts from that child's post-state. The first
   simulated block can read both the pending block hash and earlier
