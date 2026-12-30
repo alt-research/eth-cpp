@@ -18,7 +18,15 @@ On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-The [Linux test record](linux-b0a747a.json) identifies the four binaries,
+After changes to header serving, payload field checks and opcode
+tracing, both [Linux builds at de0d6b2](linux-de0d6b2.json) passed
+all 24 CTest targets, the 925,991 cases above and 432,746 overlapping
+strict Engine RPC reruns. They reproduced the execution-apis, Nimbus,
+Geth and archive results below. All three Besu modes still exited with
+failures. The report retains each of the 12 differences at the 60M
+builder gas target.
+
+The [earlier Linux test record](linux-b0a747a.json) identifies the four binaries,
 the revised sibling-frame gas test at `402eb9e` and the log digests.
 Each release build also passed 432,746 overlapping strict Engine RPC
 reruns, 470 execution-apis requests, 26 Nimbus traces, 600 Geth witnesses

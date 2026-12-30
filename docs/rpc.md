@@ -109,6 +109,12 @@ cover all three limits, including a fee change between parent and child.
 
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
+From V3 through V6 the [field check](../src/node.cpp) rejects unexpected
+populated members in the payload or a withdrawal with `-32602`. This
+applies even when the parent is missing or the block is cached. A null
+field counts as absent. The [Engine tests](../tests/engine.py) cover
+both retries and first submissions.
+
 On the active fork, the Engine also checks wire encodings before narrowing
 block numbers, gas quantities and base fees to the execution backend's
 limits. For example, a V5 request with a gas limit of `2^63` and a

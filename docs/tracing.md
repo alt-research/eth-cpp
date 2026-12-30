@@ -10,6 +10,23 @@ state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
 `ETHCPP_NATIVE_BOGOTA=1` when serving with the experimental
 [C++ backend](frames.md) built with `-DBOGOTA=OFF`.
 
+## Opcode storage and refunds
+
+An opcode trace associates storage snapshots with the contract whose
+storage is in use. A `DELEGATECALL` shares its caller's slots. A call
+to a different contract uses that contract's slots. The tracer records
+a write only after `SSTORE` succeeds. A write that fails in a static
+context or for lack of gas reports an opcode error without a storage
+update.
+
+The [Bogota trace tests](../tests/bogota_tracing.py) clear a slot before
+a child call and another inside it. The child sees the parent's refund
+before its first instruction. Only a successful child contributes its
+own refund to the caller. An ordinary `REVERT` rolls back the frame
+without an opcode error. Its `gasCost` includes memory expansion and
+excludes the state gas returned on rollback. If memory expansion runs
+out of gas, the same instruction reports an error.
+
 ## Revert reasons
 
 For a contract revert, `eth_call`, `eth_estimateGas` and failed calls in
