@@ -100,24 +100,38 @@ checkpoint interval, its disk cost and timings against another client.
 | 24,576–32,767 | 0 | 9.988 s | 6.269 s | 1.59× |
 | 65,536–73,727 | 5,821 | 21.548 s | 15.859 s | 1.36× |
 
-## Replay through block 1,286,143
+## Replay through block 1,318,911
 
-The macOS run continued with Era1 files 00003 through 00156 from the
+The macOS run continued with Era1 files 00003 through 00160 from the
 [ethPandaOps archive](https://data.ethpandaops.io/era1/mainnet/), checked against
 the published SHA-256 list and Geth’s manifest. A fresh Linux run imported through 106,495 and
 then continued from that database. Reopening the Linux database and feeding
 the last 98,304 blocks at height 204,799 again reported every block already present. Both
 machines agreed on the block hash, state root and total difficulty.
 
-The range covers 1,286,143 descendants, 3,066,593 transactions
-and 99,299 ommers. It includes Homestead. The DAO and later fork
-tests are separate checks.
+The range covers 1,318,911 descendants, 3,240,761 transactions
+and 101,460 ommers. It includes Homestead.
 
-| Field | Value at 1,286,143 |
+| Field | Value at 1,318,911 |
 | --- | --- |
-| Hash | `0xef048701c430c308ce7ecf6773c9e00ba54810df4cd3b81c06daecdcfd20ace1` |
-| State root | `0xbd1998f7bfca27419a5d4d69144c9e6a866e4f7a55fe3cb90104627bebe9b64d` |
-| Total difficulty | `0xaad1eb6d256e3074` |
+| Hash | `0x2c457a99656f666242a086d5a3de4e534e6ddaed14f580069ae860bf20a707c7` |
+| State root | `0x70cdd6c7295835ddf2350881bc494365b008eb758e7b87dfa7e0442f6c269afe` |
+| Total difficulty | `0xb6bf4e48272a4da9` |
+
+## Linux replay beyond the common checkpoint
+
+The Linux run continued from the shared history through block
+2,007,039, including the [DAO transition](../src/dao.cpp) at
+1,920,000. The cumulative totals were 8,114,267 transactions
+and 156,114 ommers. The [recorded Linux checkpoint](conformance.json)
+uses the same manifest, execution and proof-of-work checks as the shared
+range. A second machine has yet to verify the entire extension.
+
+| Field | Value at 2,007,039 |
+| --- | --- |
+| Hash | `0xe29e593c21bf52b6022374d6239bc5ff28fed9dc3b1ecf1a35ef2de108b4ed58` |
+| State root | `0xd1a19f455f6cdea10271d57f630813e02a4d97d116c10dc77d58634321e6c6a6` |
+| Total difficulty | `0x267845809f482de3a` |
 
 ## Use other archives
 

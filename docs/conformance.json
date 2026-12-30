@@ -1200,12 +1200,12 @@
     }
   },
   "mainnetHistory": {
-    "number": 1286143,
-    "hash": "0xef048701c430c308ce7ecf6773c9e00ba54810df4cd3b81c06daecdcfd20ace1",
-    "stateRoot": "0xbd1998f7bfca27419a5d4d69144c9e6a866e4f7a55fe3cb90104627bebe9b64d",
-    "totalDifficulty": "0xaad1eb6d256e3074",
-    "transactions": 3066593,
-    "ommers": 99299,
+    "number": 1318911,
+    "hash": "0x2c457a99656f666242a086d5a3de4e534e6ddaed14f580069ae860bf20a707c7",
+    "stateRoot": "0x70cdd6c7295835ddf2350881bc494365b008eb758e7b87dfa7e0442f6c269afe",
+    "totalDifficulty": "0xb6bf4e48272a4da9",
+    "transactions": 3240761,
+    "ommers": 101460,
     "linuxAndMacMatched": true,
     "linuxAlreadyPresentOnRestart": 98304,
     "linuxRestartTestHeight": 204799
@@ -2043,5 +2043,13 @@
       "tests@v21.0.3": 75,
       "tests-hegota-devnet@v1.0.0": 103
     }
+  },
+  "linuxMainnetHistory": {
+    "number": 2007039,
+    "hash": "0xe29e593c21bf52b6022374d6239bc5ff28fed9dc3b1ecf1a35ef2de108b4ed58",
+    "stateRoot": "0xd1a19f455f6cdea10271d57f630813e02a4d97d116c10dc77d58634321e6c6a6",
+    "totalDifficulty": "0x267845809f482de3a",
+    "transactions": 8114267,
+    "ommers": 156114
   }
 }
