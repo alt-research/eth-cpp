@@ -15,6 +15,7 @@
 #include <poll.h>
 #include <spawn.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <zlib.h>
@@ -53,18 +54,30 @@ class Transport {
     int fd = -1;
     pid_t pid = -1;
 
-    void transfer(uint8_t *data, size_t size, bool sending, Clock::time_point until) {
+    void transfer(uint8_t *data, size_t size, bool sending, Clock::time_point until,
+                  std::span<uint8_t> payload = {}) {
         while (size) {
             auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
-            pollfd p{fd, short(sending ? POLLOUT : POLLIN), 0};
             require(left.count() > 0, "peer deadline");
-            auto ready = poll(&p, 1, int(left.count()));
-            if (ready < 0 && errno == EINTR)
+            // The local descriptor is nonblocking. A peer loop may have
+            // just observed readability. Poll only when progress stalls.
+            ssize_t n;
+            if (!payload.empty()) {
+                iovec frame[]{{data, size}, {payload.data(), payload.size()}};
+                n = writev(fd, frame, 2);
+            } else {
+                n = sending ? write(fd, data, size) : read(fd, data, size);
+            }
+            if (n < 0 && errno == EINTR)
                 continue;
-            require(ready > 0, "peer timeout");
-            auto n = sending ? write(fd, data, size) : read(fd, data, size);
-            if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                pollfd p{fd, short(sending ? POLLOUT : POLLIN), 0};
+                auto ready = poll(&p, 1, int(left.count()));
+                if (ready < 0 && errno == EINTR)
+                    continue;
+                require(ready > 0, "peer timeout");
                 continue;
+            }
             if (n <= 0 && sending) {
                 // The helper may have reported a socket loss and exited
                 // while we were checking the previous reply. Only its
@@ -77,8 +90,16 @@ class Transport {
                     throw Interrupted{};
             }
             require(n > 0, "peer closed");
-            size -= n;
-            data += n;
+            // A short writev may end inside either part of the frame.
+            auto done = size_t(n);
+            if (!payload.empty() && done >= size) {
+                done -= size;
+                data = payload.data();
+                size = payload.size();
+                payload = {};
+            }
+            size -= done;
+            data += done;
         }
     }
 
@@ -160,8 +181,7 @@ class Transport {
         intx::be::unsafe::store(frame + 1, uint32_t(prefix.size() + data.size()));
         if (!prefix.empty())
             std::copy(prefix.begin(), prefix.end(), frame + 5);
-        transfer(frame, 5 + prefix.size(), true, until);
-        transfer(data.data(), data.size(), true, until);
+        transfer(frame, 5 + prefix.size(), true, until, {data.data(), data.size()});
     }
     void disconnect(uint8_t reason) {
         // Give the helper a bounded opportunity to flush the Disconnect.

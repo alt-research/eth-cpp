@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/ecdsa"
 	"encoding/binary"
@@ -231,6 +232,52 @@ func handshake(conn net.Conn, target *ecdsa.PublicKey, key *ecdsa.PrivateKey) (*
 	return s, nil
 }
 
+// Borrow ordinary messages until the synchronous RLPx write completes.
+// Larger messages still use a one-off allocation, so a large receipts or
+// Snap reply cannot inflate the persistent read buffer of an idle peer.
+const relayBuffer = 128 << 10
+
+func forwardPacket(input *bufio.Reader, code uint64, size uint32, send func(uint64, []byte) error) error {
+	if size == 0 || size > limit {
+		return errors.New("invalid local packet length")
+	}
+	n := int(size)
+	if n > input.Size() {
+		payload := make([]byte, n)
+		if _, err := io.ReadFull(input, payload); err != nil {
+			return err
+		}
+		return send(code, payload)
+	}
+	payload, err := input.Peek(n)
+	if err != nil {
+		return err
+	}
+	if err := send(code, payload); err != nil {
+		return err
+	}
+	_, err = input.Discard(n)
+	return err
+}
+
+// Common requests, including complete 128-hash ETH body requests, fit
+// with their IPC header in one write. Keep larger packets copy-free.
+type localFrame [5 + 8<<10]byte
+
+func (frame *localFrame) write(out io.Writer, code byte, data []byte) error {
+	frame[0] = code
+	binary.BigEndian.PutUint32(frame[1:5], uint32(len(data)))
+	if len(data) <= len(frame)-5 {
+		_, err := out.Write(append(frame[:5], data...))
+		return err
+	}
+	if _, err := out.Write(frame[:5]); err != nil {
+		return err
+	}
+	_, err := out.Write(data)
+	return err
+}
+
 // IPC framing is one relative message code and a four-byte big endian
 // length, followed by a single RLP payload. The peer never controls a path.
 func relay(c *session, reportLoss bool) error {
@@ -275,32 +322,27 @@ func relay(c *session, reportLoss bool) error {
 	}()
 	go func() {
 		defer c.Close()
+		input := bufio.NewReaderSize(os.Stdin, relayBuffer)
 		var hdr [5]byte
 		for {
-			if _, err := io.ReadFull(os.Stdin, hdr[:]); err != nil {
+			if _, err := io.ReadFull(input, hdr[:]); err != nil {
 				return
 			}
 			size := binary.BigEndian.Uint32(hdr[1:])
 			if mux && hdr[0] == 253 && size == 1 {
 				var reason [1]byte
-				if _, err := io.ReadFull(os.Stdin, reason[:]); err == nil {
+				if _, err := io.ReadFull(input, reason[:]); err == nil {
 					send(1, []byte{0xc1, reason[0]})
 				}
 				return
 			}
 			code, ok := c.wireCode(hdr[0])
-			if size == 0 || size > limit || !ok {
-				return
-			}
-			payload := make([]byte, size)
-			if _, err := io.ReadFull(os.Stdin, payload); err != nil {
-				return
-			}
-			if send(code, payload) != nil {
+			if !ok || forwardPacket(input, code, size, send) != nil {
 				return
 			}
 		}
 	}()
+	var frame localFrame
 	for {
 		if err := c.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
 			return err
@@ -331,13 +373,7 @@ func relay(c *session, reportLoss bool) error {
 		if !ok || len(data) == 0 || len(data) > limit {
 			return errors.New("invalid eth packet")
 		}
-		var hdr [5]byte
-		hdr[0] = local
-		binary.BigEndian.PutUint32(hdr[1:], uint32(len(data)))
-		if _, err = os.Stdout.Write(hdr[:]); err != nil {
-			return err
-		}
-		if _, err = os.Stdout.Write(data); err != nil {
+		if err = frame.write(os.Stdout, local, data); err != nil {
 			return err
 		}
 	}

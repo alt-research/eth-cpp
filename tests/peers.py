@@ -773,6 +773,45 @@ def expire_active_query(root, client, *, partial=False, shutdown=False):
         await_value(lambda: rpc("net_peerCount"), "0x0")
 
 
+def large_body_transport(root, client):
+    # A real transaction makes the reply much larger than either local
+    # socket buffer. Exercise a short frame behind it and a blocked writer.
+    with node(root / "large-body", client, 71, wallet=True, keep_alive=True) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        tx = dict(LEGACY, gas="0x50000", data="0x" + "ab" * 12288)
+        raw = rpc("eth_signTransaction", tx)["raw"]
+        txid = rpc("eth_sendRawTransaction", raw)
+        assert data(txid) in receive(peer, 8)
+        genesis = rpc("eth_getBlockByNumber", "earliest", False)["hash"]
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        method = "engine_forkchoiceUpdatedV3"
+        proposal = rpc(method, fc(genesis), attrs)
+        payload = rpc("engine_getPayloadV3", proposal["payloadId"])["executionPayload"]
+        assert payload["transactions"] == [raw]
+        assert rpc("engine_newPayloadV3", payload, [], ZERO)["status"] == "VALID"
+        head = payload["blockHash"]
+        assert rpc(method, fc(head), None)["payloadStatus"]["status"] == "VALID"
+        _, block, _ = take(data(rpc("debug_getRawBlock", head)))
+        _, _, body = take(block)
+        token = integer((1 << 64) - 1)
+        query = group(token, group(encode(data(head)) * 128))
+        expected = group(token, group(group(body) * 128))
+        assert 1 << 20 < len(expected) < 2 << 20
+        send(peer, 5, query)
+        send(peer, 5, group(integer(1), group()))
+        assert receive(peer, 6) == expected
+        assert receive(peer, 6) == group(integer(1), group())
+
+        # Read only the first byte. Cancellation must wake the write even
+        # when the relay has stopped draining a partially written payload.
+        send(peer, 5, query)
+        assert peer.recv(1) == b"\x06"
+        rpc.process.terminate()
+        assert rpc.process.wait(timeout=5) == 0
+
+
 def stop_during_handshake(root, client):
     # Keep the other end open after reading Status. A blocked handshake
     # would otherwise keep the process waiting for the 20-second deadline.
@@ -794,6 +833,7 @@ if __name__ == "__main__":
         expire_active_query(Path(d), sys.argv[1])
         expire_active_query(Path(d), sys.argv[1], partial=True)
         expire_active_query(Path(d), sys.argv[1], partial=True, shutdown=True)
+        large_body_transport(Path(d), sys.argv[1])
         stop_during_handshake(Path(d), sys.argv[1])
         fork_handshake(Path(d), sys.argv[1])
         fork_gas(Path(d), sys.argv[1])
