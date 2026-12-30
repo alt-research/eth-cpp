@@ -1,7 +1,8 @@
 # Execution client performance by workload
 
 **C++ led all 24 stateless replay pairs against Ethrex, eth-rattle and
-Geth. Geth finished all 16 persistent imports first.** The fastest client
+Geth. Geth finished all 32 persistent imports first across the last two
+builds.** The fastest client
 depends on the work being timed. These runs cover specific revisions and
 inputs. There is no measured winner for sustained mainnet sync.
 
@@ -28,6 +29,14 @@ are outside these times.
 | Geth | 171.39 / 57.83 | 3.008× | 704.60 / 198.05 | 3.558× | 8/8 |
 
 ## Transaction trie construction
+
+At `637f5f2`, C++ constructed and checked the transaction roots for all
+30,877 transactions in the 115 mainnet blocks used for replay above.
+The [median pass](tx-roots.md#replay-blocks-and-inline-index-keys)
+took 31.48 ms in C++, 32.57 ms in Erigon and 67.47 ms in Geth. C++ led
+in 18/18 rounds against each, with paired rates of 1.030× and 2.133×
+respectively. This run used one thread on an Apple M3 Pro and excluded
+execution and storage.
 
 [Three client implementations](tx-roots.md) computed and checked roots
 from the same signed transaction bytes on one Apple M3 Pro. The C++
@@ -66,6 +75,16 @@ Median peak RSS was 76.05 MiB for C++ and 229.62 MiB for Geth with a
 This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
+
+After the inline trie key change at `637f5f2`, Geth still finished
+all [16 paired imports](geth-persistent-import-637f5f2.json) first.
+Median elapsed time was 367.72 ms in C++ and 242.83 ms in Geth, a
+paired rate of 0.662×. C++ used less process CPU in all 16 pairs
+(296.19 vs 359.56 ms). Fork choice alone took 74.15 vs 12.40 ms.
+A separate direct comparison against `72489d6` found little change
+in end-to-end time (342.61 vs 343.75 ms, 1.003×, 10/16 wins).
+Timing variation between sessions exceeds that difference. Both
+sessions used the protocol and storage settings described below.
 
 The [in-process run](geth-persistent-import-72489d6.json) at `72489d6` used
 the same chain with 612 transactions, three workers and fork choice at

@@ -46,9 +46,7 @@ def validate(result, published):
             raise ValueError(f"invalid {label} result")
 
 
-def run(args):
-    programs = dict(zip(NAMES, (p.resolve() for p in args.run)))
-    cpp = programs["old"]
+def inputs_for(args, cpp):
     data = args.refs / "go-ethereum/cmd/devp2p/internal/ethtest/testdata"
     witnesses = json.loads((DOCS / "native-trie.json").read_bytes())["witness"]["inputSHA256"]
     chunks = []
@@ -65,6 +63,12 @@ def run(args):
     expected = json.loads((DOCS / "tx-roots.json").read_bytes())["sessions"][-1]["measurements"]
     if any(sha(data) != expected[k]["input_sha256"] for k, data in inputs.items()):
         raise ValueError("unexpected benchmark inputs")
+    return inputs
+
+
+def run(args):
+    programs = dict(zip(NAMES, (p.resolve() for p in args.run)))
+    inputs = inputs_for(args, programs["old"])
     result = dict(binary_sha256={k: sha(p.read_bytes()) for k, p in programs.items()},
                   warmups=8, measurements={})
     for label, n in PASSES.items():

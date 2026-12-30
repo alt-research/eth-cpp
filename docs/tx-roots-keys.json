@@ -1,0 +1,507 @@
+{
+  "host": "Apple M3 Pro, macOS 27.2.1 arm64, shared, no CPU affinity",
+  "cpp": "AppleClang 21.0.0, Release -O3 -DNDEBUG -mcpu=native, NATIVE=ON BOGOTA=ON, sccache",
+  "go": "1.27.4 darwin/arm64, GOMAXPROCS=1 at runtime",
+  "base_revision": "72489d63cbed364efedcb70dfd999a4a57febc0d",
+  "inline_revision": "637f5f2544256dbaf7b97fb233f315c67a496178",
+  "trie_sha256": {
+    "base": {
+      "cpp": "2119530aadc07932813fc0a9e567b88822bb32e806185894f98fe7a9905e0f04",
+      "o": "633375859dda4c02b3b550aaa8d5b11106cefe33ffb190fe5850f67a761e9516"
+    },
+    "inline": {
+      "cpp": "484982026368cc99ffa3bb2ca5e1bfea19d77e32fc7ea051df370586bc135cf4",
+      "o": "201dacf023c333ddbb9e73960316ae2c55fc16ce640418ab3befac46a39170d3"
+    },
+    "singleton": {
+      "cpp": "71313f8ba8a2f6b29bae43d66e9a036fbca007f54c92411458fbd194a2664d3f",
+      "o": "e2d4d171f88c887d8d904e01d9fb570d572020fc994405819f390726a8d606f9"
+    }
+  },
+  "sha256": {
+    "base": "1eb0555e175d1dc90ac4632c2fb79b52cd32f069e5392f612ca86ef7b547171f",
+    "inline": "e8034824e507898f4857dca3c9a0b6ed295654c676f867d667431db5271aa1a6",
+    "singleton": "3834949241b5f62d2fbb8df92b1261c53de1fba9f9a2eee5fbe48232eb7dacc7"
+  },
+  "warmup": 8,
+  "mainnet": {
+    "sha256": "ebd521a512efa3a7de58701dfe53359c380f2478c610e99e07f92f87f3d0e435",
+    "passes": 120,
+    "samples": [
+      {
+        "order": [
+          "base",
+          "inline",
+          "singleton"
+        ],
+        "ns": {
+          "base": 86681666,
+          "inline": 85857167,
+          "singleton": 86856708
+        }
+      },
+      {
+        "order": [
+          "base",
+          "singleton",
+          "inline"
+        ],
+        "ns": {
+          "base": 83450458,
+          "singleton": 83783958,
+          "inline": 82769459
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "base",
+          "singleton"
+        ],
+        "ns": {
+          "inline": 82797292,
+          "base": 83534667,
+          "singleton": 83627583
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "singleton",
+          "base"
+        ],
+        "ns": {
+          "inline": 82838416,
+          "singleton": 83633833,
+          "base": 83628792
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "base",
+          "inline"
+        ],
+        "ns": {
+          "singleton": 83597833,
+          "base": 83545917,
+          "inline": 82764833
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "inline",
+          "base"
+        ],
+        "ns": {
+          "singleton": 83624834,
+          "inline": 82701416,
+          "base": 83529333
+        }
+      },
+      {
+        "order": [
+          "base",
+          "inline",
+          "singleton"
+        ],
+        "ns": {
+          "base": 83536750,
+          "inline": 82759417,
+          "singleton": 83556250
+        }
+      },
+      {
+        "order": [
+          "base",
+          "singleton",
+          "inline"
+        ],
+        "ns": {
+          "base": 83650459,
+          "singleton": 83540208,
+          "inline": 83911334
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "base",
+          "singleton"
+        ],
+        "ns": {
+          "inline": 82751459,
+          "base": 83480125,
+          "singleton": 83598834
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "singleton",
+          "base"
+        ],
+        "ns": {
+          "inline": 83144042,
+          "singleton": 83543917,
+          "base": 83698375
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "base",
+          "inline"
+        ],
+        "ns": {
+          "singleton": 83568083,
+          "base": 83531917,
+          "inline": 82714750
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "inline",
+          "base"
+        ],
+        "ns": {
+          "singleton": 83605875,
+          "inline": 82718583,
+          "base": 83598791
+        }
+      },
+      {
+        "order": [
+          "base",
+          "inline",
+          "singleton"
+        ],
+        "ns": {
+          "base": 83584583,
+          "inline": 82679625,
+          "singleton": 83583958
+        }
+      },
+      {
+        "order": [
+          "base",
+          "singleton",
+          "inline"
+        ],
+        "ns": {
+          "base": 83611667,
+          "singleton": 83571750,
+          "inline": 82777916
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "base",
+          "singleton"
+        ],
+        "ns": {
+          "inline": 82760208,
+          "base": 83581459,
+          "singleton": 83527000
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "singleton",
+          "base"
+        ],
+        "ns": {
+          "inline": 82721416,
+          "singleton": 83571625,
+          "base": 83556833
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "base",
+          "inline"
+        ],
+        "ns": {
+          "singleton": 86095500,
+          "base": 83584291,
+          "inline": 82761583
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "inline",
+          "base"
+        ],
+        "ns": {
+          "singleton": 83561917,
+          "inline": 82709250,
+          "base": 83492041
+        }
+      }
+    ]
+  },
+  "geth": {
+    "sha256": "fbd72446cf8ba576ebf24c3401c00ca769cabbe863bfe23a58818add97e6eb0c",
+    "passes": 500,
+    "samples": [
+      {
+        "order": [
+          "base",
+          "inline",
+          "singleton"
+        ],
+        "ns": {
+          "base": 74489083,
+          "inline": 67640583,
+          "singleton": 68166750
+        }
+      },
+      {
+        "order": [
+          "base",
+          "singleton",
+          "inline"
+        ],
+        "ns": {
+          "base": 74814167,
+          "singleton": 68385250,
+          "inline": 67687375
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "base",
+          "singleton"
+        ],
+        "ns": {
+          "inline": 68302666,
+          "base": 74569875,
+          "singleton": 68584208
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "singleton",
+          "base"
+        ],
+        "ns": {
+          "inline": 68225875,
+          "singleton": 68500375,
+          "base": 74577416
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "base",
+          "inline"
+        ],
+        "ns": {
+          "singleton": 68527458,
+          "base": 74458458,
+          "inline": 67582166
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "inline",
+          "base"
+        ],
+        "ns": {
+          "singleton": 69174791,
+          "inline": 67811334,
+          "base": 74570000
+        }
+      },
+      {
+        "order": [
+          "base",
+          "inline",
+          "singleton"
+        ],
+        "ns": {
+          "base": 74673000,
+          "inline": 67695042,
+          "singleton": 68442167
+        }
+      },
+      {
+        "order": [
+          "base",
+          "singleton",
+          "inline"
+        ],
+        "ns": {
+          "base": 74716416,
+          "singleton": 68211042,
+          "inline": 67638709
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "base",
+          "singleton"
+        ],
+        "ns": {
+          "inline": 67658416,
+          "base": 74630209,
+          "singleton": 68424000
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "singleton",
+          "base"
+        ],
+        "ns": {
+          "inline": 68260500,
+          "singleton": 68264917,
+          "base": 74819959
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "base",
+          "inline"
+        ],
+        "ns": {
+          "singleton": 68371250,
+          "base": 75675583,
+          "inline": 67759541
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "inline",
+          "base"
+        ],
+        "ns": {
+          "singleton": 68317167,
+          "inline": 67737292,
+          "base": 74355125
+        }
+      },
+      {
+        "order": [
+          "base",
+          "inline",
+          "singleton"
+        ],
+        "ns": {
+          "base": 74168792,
+          "inline": 67635083,
+          "singleton": 68248709
+        }
+      },
+      {
+        "order": [
+          "base",
+          "singleton",
+          "inline"
+        ],
+        "ns": {
+          "base": 75466167,
+          "singleton": 68477125,
+          "inline": 67677292
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "base",
+          "singleton"
+        ],
+        "ns": {
+          "inline": 67560333,
+          "base": 75496542,
+          "singleton": 68512166
+        }
+      },
+      {
+        "order": [
+          "inline",
+          "singleton",
+          "base"
+        ],
+        "ns": {
+          "inline": 67675542,
+          "singleton": 68080250,
+          "base": 73756083
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "base",
+          "inline"
+        ],
+        "ns": {
+          "singleton": 68442083,
+          "base": 75701583,
+          "inline": 68361334
+        }
+      },
+      {
+        "order": [
+          "singleton",
+          "inline",
+          "base"
+        ],
+        "ns": {
+          "singleton": 68189459,
+          "inline": 67804542,
+          "base": 74814958
+        }
+      }
+    ]
+  },
+  "summary": {
+    "geth": {
+      "base": {
+        "ms": 0.149303209,
+        "paired_speed": 1.0,
+        "wins": 0
+      },
+      "inline": {
+        "ms": 0.13538241699999998,
+        "paired_speed": 1.1023955631721112,
+        "wins": 18
+      },
+      "singleton": {
+        "ms": 0.13680925,
+        "paired_speed": 1.091892987470224,
+        "wins": 18
+      }
+    },
+    "mainnet": {
+      "base": {
+        "ms": 0.69640955,
+        "paired_speed": 1.0,
+        "wins": 0
+      },
+      "inline": {
+        "ms": 0.6896741291666667,
+        "paired_speed": 1.0095721620886593,
+        "wins": 17
+      },
+      "singleton": {
+        "ms": 0.6965907958333333,
+        "paired_speed": 0.9996669256997621,
+        "wins": 5
+      }
+    }
+  }
+}

@@ -1,6 +1,28 @@
 # Transaction trie roots across three clients
 
-In 24 alternating pairs per corpus, optimized C++ computed transaction roots at 1.023× the original throughput on the Geth fixture and 1.062× on four mainnet blocks. A separate CMake build achieved 3.2% higher throughput than Erigon on those four blocks. The small margin and narrow sample limit what we can infer about other workloads.
+On 115 mainnet blocks containing 30,877 transactions, C++ produced and checked transaction roots at **1.030× Erigon’s rate and 2.133× Geth’s rate**. C++ led in all 18 rounds against each reference. These times cover trie construction from signed envelopes in memory. Execution, database writes and initial sync have separate [performance results](client-comparison.md).
+
+## Replay blocks and inline index keys
+
+| Corpus | Passes per sample | C++ ms | Erigon ms | Geth ms | C++ vs Erigon | C++ vs Geth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mainnet 26,687,151–26,687,265 | 4 | 31.478344 | 32.569531 | 67.465719 | 1.030× (18/18) | 2.133× (18/18) |
+| Geth fixture | 500 | 0.136574 | 0.312006 | 0.396613 | 2.258× (18/18) | 2.900× (18/18) |
+
+The [new run](tx-roots-replay.json) used the same Go executables as the earlier CMake comparison. C++ used the source committed as `637f5f2`, built on `b920f87` with the trie changes applied. The CMake target’s trie object matched the direct comparison’s inline variant byte for byte. Every implementation rejected a deliberately incorrect root on a nonempty block from each corpus. We used two untimed passes, then rotated through all six orders three times per corpus.
+
+The 115 blocks came from the [stateless replay witnesses](replay-fa2f34a.json). They contained 26,781,569 bytes of signed transactions, with up to 548 transactions and 569,233 transaction bytes per block. The driver verifies a SHA-256 digest over the concatenated block RLP and checks parent continuity before extracting transactions. When given the witness directory it also verifies the combined digest of all 115 witness files. All three implementations checked every root on every pass.
+
+### Isolating the key changes
+
+The earlier optimized code built a string of nibbles for each transaction index. Following Erigon’s fixed-size index example, C++ now encodes the nibbles into an array inside each leaf. A single transaction can bypass the leaf vector and recursive traversal altogether. Its key is always RLP(0), or `0x80`.
+
+| Corpus | Baseline ms | Singleton only ms | Both changes ms | Both vs baseline | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mainnet 26,687,119–26,687,122 | 0.696410 | 0.696591 | 0.689674 | 1.010× | 17/18 |
+| Geth fixture | 0.149303 | 0.136809 | 0.135382 | 1.102× | 18/18 |
+
+The [direct run](tx-roots-keys.json) compared three C++ executables with the same adapter and Release library. Each used its own trie object, compiled with the library flags through sccache. The baseline used `72489d6`. The singleton variant added only the one-element case from `637f5f2`. The inline variant used the whole change. Each process completed eight warmups and then 120 mainnet passes or 500 Geth passes. The singleton shortcut alone gave 1.092× on the Geth fixture, where 553 of 600 blocks have one transaction. All four mainnet blocks have multiple transactions. The singleton-only result there was 1.000×. A [second run](tx-roots-keys-repeat.json) with the same three binaries measured 1.007× and 1.108× for both changes together on four mainnet blocks and the Geth fixture, respectively.
 
 ## Direct C++ comparison
 
@@ -48,7 +70,7 @@ Each helper starts with an ordered list of signed transaction envelopes already 
 * [Erigon](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/execution/types/hashing.go#L36-L43) passes [BinaryTransactions](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/execution/types/transaction.go#L153-L162) to `types.DeriveSha`, which calls its [list-root implementation](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/execution/commitment/trie/list_root.go#L105-L171).
 * [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/types/hashing.go#L108-L151) calls `types.DeriveSha` with a resettable StackTrie and an adapter writing the same raw signed bytes. Both Go helpers used Go 1.27.4 defaults on arm64 with `GOMAXPROCS=1`. The C++ routine is single-threaded.
 
-The Apple M3 Pro ran macOS 27.2.1 on a shared machine without CPU affinity. Each round started one process per implementation in sequence. In each three-client session, all six possible orders ran three times per corpus. A process first checked eight untimed passes, then measured the complete loop including equality checks with a monotonic clock. The [original](tx-roots.json) and [optimized](tx-roots-optimized.json) samples give all elapsed times in nanoseconds, process orders, input and binary SHA-256 digests. The corpora, Go binaries and adapter sources were identical across builds.
+The Apple M3 Pro ran macOS 27.2.1 on a shared machine without CPU affinity. Each round started one process per implementation in sequence. In each three-client session, all six possible orders ran three times per corpus. A process first checked eight untimed passes (two in the 115-block comparison), then measured the complete loop including equality checks with a monotonic clock. The [original](tx-roots.json) and [optimized](tx-roots-optimized.json) samples give all elapsed times in nanoseconds, process orders, input and binary SHA-256 digests. Those two runs used identical corpora, Go binaries and adapter sources.
 
 The Geth fixture covers heights 1–600 and 612 transactions. It includes 45 empty blocks, 553 singletons and two other blocks containing 3 and 56 transactions respectively. The harness compares every block hash and transaction with the pinned `newpayload.json`. The four mainnet blocks 26,687,119–26,687,122 contain 82, 422, 239 and 250 transactions. All four witness files must match [the earlier input digests](native-trie.json). The adapter checks RLP round trips and parent continuity. Each three-client session first requires an intentionally wrong root to fail on every implementation. The direct comparison reused the validated transaction lists and checked the executable and input digests before timing.
 
@@ -92,6 +114,16 @@ For the direct comparison set `OLD` and `NEW` to the two C++ executable paths. R
 python3 -B tools/txroots/crossover.py --run "$OLD" "$NEW" --blocks "$BLOCKS" > "$out/crossover.json"
 ```
 
+For the 115-block run use the CMake target at `637f5f2` and set `REPLAY` to the witness directory or its concatenated block RLP file. To repeat the three-way C++ comparison set `BASE`, `INLINE` and `SINGLETON` to the corresponding benchmark executable paths described above.
+
+```sh
+python3 -B tools/txroots/run.py build/tx-root-bench "$out" --replay "$REPLAY" \
+    --cycles 3 --warmup 2 --small 500 --large 4 > "$out/replay.json"
+python3 -B tools/txroots/check.py --reference docs/tx-roots-replay.json "$out/replay.json"
+python3 -B tools/txroots/keys.py --run "$BASE" "$INLINE" "$SINGLETON" --blocks "$BLOCKS" > "$out/keys.json"
+python3 -B tools/txroots/keys.py --check "$out/keys.json"
+```
+
 To audit all published records with the current checker, run the commands below. The optional reference check compares client pins and corpus metadata while allowing different executable hashes between builds. Reproducing the inputs and compiling the helpers independently remain necessary to establish provenance.
 
 ```sh
@@ -99,4 +131,7 @@ python3 -B tools/txroots/check.py docs/tx-roots.json
 python3 -B tools/txroots/check.py --reference docs/tx-roots.json docs/tx-roots-optimized.json
 python3 -B tools/txroots/check.py --reference docs/tx-roots.json docs/tx-roots-cmake.json
 python3 -B tools/txroots/crossover.py --check
+python3 -B tools/txroots/check.py docs/tx-roots-replay.json
+python3 -B tools/txroots/keys.py --check
+python3 -B tools/txroots/keys.py --check docs/tx-roots-keys-repeat.json
 ```
