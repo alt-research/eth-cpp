@@ -1,0 +1,117 @@
+{
+  "platform": "Shared Linux VM, Xeon 2.20 GHz, portable Release, sccache",
+  "cpuSet": [
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27
+  ],
+  "clientSHA256": "ffedcc7cbffb8b2cf6c6ad97f9ef2160de2f44d0100e4e03e66fdc9d333ca8d6",
+  "historySHA256": "1ed5761a075a5a5a86a61cb25b422e61d776d000454fb145fccbcaa9717e4209",
+  "sourceSHA256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c",
+  "source": {
+    "accountNodes": 2010065,
+    "accounts": 1438088,
+    "checkpointId": "0x3c42899c31d347acd4762eedeaca5a4c6b0345de526ca3806311133d44f99c00",
+    "codeReferences": 119710,
+    "databaseBytes": 788049920,
+    "hash": "0x24b3545e6bc004cf9ede0e428a5cee614610c5716bb1535d9c0171203a92a646",
+    "number": 2422527,
+    "objectBytes": 548678036,
+    "stateRoot": "0xc97b90b6e31939dbfd954607f69a5befe96d082587a43e2d1d690f7bad287f53",
+    "storageNodes": 2485570,
+    "storageSlots": 1812521,
+    "totalDifficulty": "0x3f7cb50bdfb88d9dd"
+  },
+  "measurement": "Full export including closed-file verification and publication. Warm tmpfs source to fresh persistent disk destinations. External file hashing and cleanup excluded.",
+  "runs": [
+    {
+      "start": "2026-12-30T19:41:08.636382+00:00",
+      "warmup": true,
+      "jobs": 8,
+      "elapsedNs": 135115184104,
+      "sha256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c"
+    },
+    {
+      "start": "2026-12-30T19:43:26.361917+00:00",
+      "warmup": false,
+      "jobs": 1,
+      "elapsedNs": 155826151845,
+      "sha256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c"
+    },
+    {
+      "start": "2026-12-30T19:46:04.792588+00:00",
+      "warmup": false,
+      "jobs": 8,
+      "elapsedNs": 117991678288,
+      "sha256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c"
+    },
+    {
+      "start": "2026-12-30T19:48:05.403207+00:00",
+      "warmup": false,
+      "jobs": 8,
+      "elapsedNs": 115154002323,
+      "sha256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c"
+    },
+    {
+      "start": "2026-12-30T19:50:03.181285+00:00",
+      "warmup": false,
+      "jobs": 1,
+      "elapsedNs": 130237528960,
+      "sha256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c"
+    },
+    {
+      "start": "2026-12-30T19:52:16.039267+00:00",
+      "warmup": false,
+      "jobs": 1,
+      "elapsedNs": 135637251612,
+      "sha256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c"
+    },
+    {
+      "start": "2026-12-30T19:54:34.393791+00:00",
+      "warmup": false,
+      "jobs": 8,
+      "elapsedNs": 117219082315,
+      "sha256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c"
+    },
+    {
+      "start": "2026-12-30T19:56:34.232190+00:00",
+      "warmup": false,
+      "jobs": 8,
+      "elapsedNs": 114315347373,
+      "sha256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c"
+    },
+    {
+      "start": "2026-12-30T19:58:31.165751+00:00",
+      "warmup": false,
+      "jobs": 1,
+      "elapsedNs": 127156839941,
+      "sha256": "9ace56827cab93fa6428d22593c254b63548460c476e728ef591588b0d5aaf1c"
+    }
+  ],
+  "export": {
+    "accountNodes": 2010065,
+    "accounts": 1438088,
+    "checkpointId": "0x3c42899c31d347acd4762eedeaca5a4c6b0345de526ca3806311133d44f99c00",
+    "codeReferences": 119710,
+    "databaseBytes": 788049920,
+    "hash": "0x24b3545e6bc004cf9ede0e428a5cee614610c5716bb1535d9c0171203a92a646",
+    "number": 2422527,
+    "objectBytes": 548678036,
+    "stateRoot": "0xc97b90b6e31939dbfd954607f69a5befe96d082587a43e2d1d690f7bad287f53",
+    "storageNodes": 2485570,
+    "storageSlots": 1812521,
+    "totalDifficulty": "0x3f7cb50bdfb88d9dd"
+  },
+  "pairedSpeedups": [
+    1.320653745297628,
+    1.1309856916192251,
+    1.1571260321549464,
+    1.1123339329591453
+  ],
+  "medianPairedSpeedup": 1.1440558618870857
+}

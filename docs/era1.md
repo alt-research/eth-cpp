@@ -631,6 +631,16 @@ readers check the closed staging file. The initial copy still uses a single
 writer. Omitting `--jobs` uses one reader. An interrupted export can leave
 a staging directory. Choose a fresh destination for a retry.
 
+In a [Linux export comparison](checkpoint-export-0fb2f5b.json), eight
+readers finished faster in all four alternating pairs after warmup.
+The median paired speedup was **1.144×**. One reader took 127.16–155.83
+seconds and eight took 114.32–117.99 seconds. All nine exports matched
+the 788,049,920-byte source file byte for byte. The portable build with
+the `0fb2f5b` history change read a warm checkpoint at block 2,422,527
+from tmpfs and wrote fresh files to persistent disk on a shared Xeon VM.
+Timing includes the serial copy, verification and publication. It excludes
+external file hashing and cleanup. Import speed is a separate measurement.
+
 The compact database supports forward execution. Use `--audit-state`
 at or above its base and `--audit` for blocks executed after that base.
 The [read-only RPC server](#query-imported-mainnet-history) also requires

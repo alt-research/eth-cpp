@@ -4,7 +4,13 @@ The [Dec. 30 continuation](orbit-continuation-81065d5.json) reached the
 live head at **15,459** at 19:41:54 UTC. The two execution databases
 agreed with the public RPC from genesis through that height, including
 all **4,688,717 transaction hashes in order** and 280,860,656,235 gas.
-The finalized block was 15,391. The head can still change.
+The finalized block at the time was 15,391.
+
+At 20:05 UTC a [second check](orbit-finality-15459.json) confirmed that
+**15,459 had finalized**. The beacon payload at slot 16,104 matched the
+execution block number, hash and state root with optimistic execution
+disabled. RPC queries by hash and by height agreed. The network head had
+advanced to 15,578. This check covers finality of the earlier head only.
 
 Both Linux builds at `81065d5` resumed from the previously checked
 databases at 13,870. The LEVM build fetched blocks from ETH/72 peers.
