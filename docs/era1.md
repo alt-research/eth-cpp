@@ -100,38 +100,38 @@ checkpoint interval, its disk cost and timings against another client.
 | 24,576–32,767 | 0 | 9.988 s | 6.269 s | 1.59× |
 | 65,536–73,727 | 5,821 | 21.548 s | 15.859 s | 1.36× |
 
-## Replay through block 1,351,679
+## Replay through block 1,384,447
 
-The macOS run continued with Era1 files 00003 through 00164 from the
+The macOS run continued with Era1 files 00003 through 00168 from the
 [ethPandaOps archive](https://data.ethpandaops.io/era1/mainnet/), checked against
 the published SHA-256 list and Geth’s manifest. A fresh Linux run imported through 106,495 and
 then continued from that database. Reopening the Linux database and feeding
 the last 98,304 blocks at height 204,799 again reported every block already present. Both
 machines agreed on the block hash, state root and total difficulty.
 
-The range covers 1,351,679 descendants, 3,426,143 transactions
-and 103,639 ommers. It includes Homestead.
+The range covers 1,384,447 descendants, 3,618,448 transactions
+and 105,997 ommers. It includes Homestead.
 
-| Field | Value at 1,351,679 |
+| Field | Value at 1,384,447 |
 | --- | --- |
-| Hash | `0x78d502cf3b6a6a20c015e186934806123e9430e591758c9bd763637545ae93a4` |
-| State root | `0xa0eee210041f670c214b70fa485e431044b982a41d5ffa993f016ca7388beb46` |
-| Total difficulty | `0xc34c7a3624668509` |
+| Hash | `0x93b9ae7af67c65a0c1cec887ee8b43a97462dc54de500e2203b2ad6bdb6008df` |
+| State root | `0x039e5d0036626494ee7fd765de0a04b0ee16eac72253f30ba842f401e26d4feb` |
+| Total difficulty | `0xd0db39937e505c69` |
 
 ## Linux replay beyond the common checkpoint
 
 The Linux run continued from the shared history through block
-2,203,647, including the [DAO transition](../src/dao.cpp) at
-1,920,000. The cumulative totals were 9,595,945 transactions
-and 171,401 ommers. The [recorded Linux checkpoint](conformance.json)
+2,236,415, including the [DAO transition](../src/dao.cpp) at
+1,920,000. The cumulative totals were 9,861,065 transactions
+and 173,832 ommers. The [recorded Linux checkpoint](conformance.json)
 uses the same manifest, execution and proof-of-work checks as the shared
 range. A second machine has yet to verify the entire extension.
 
-| Field | Value at 2,203,647 |
+| Field | Value at 2,236,415 |
 | --- | --- |
-| Hash | `0x75550dcd329ca17ede8a9182e7b6b1072040d60e678a3b451599505dc8610675` |
-| State root | `0x531cab46baa867faa4ee63be6cdd0b9c424472d85a1de32add64a33490c47506` |
-| Total difficulty | `0x312c49be23b89980a` |
+| Hash | `0x21c8560d04a1711ffe7c7a04af8c4e424e60ea9d2334ac13452fd8a141b2ee01` |
+| State root | `0x281d30ff216d1179287327afe5beb20644488134d052d8c1ea6fddf0760500ce` |
+| Total difficulty | `0x331f573c8f78fdcd0` |
 
 ## Use other archives
 
