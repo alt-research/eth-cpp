@@ -13,9 +13,20 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import era1
+from peer_packets import group, take
 
 LAST = 275
 GENESIS = "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3"
+
+
+def wrong_body(raw):
+    # Keep the exact header and ommers. Insert an empty legacy transaction
+    # into this Frontier fixture's empty list to change the transaction root.
+    _, fields, tail = take(raw)
+    header, _, body = take(fields)
+    _, transactions, ommers = take(body)
+    assert not tail and not transactions
+    return group(header, group(group()), ommers)
 
 
 def check(client, refs, work):
@@ -53,10 +64,12 @@ def check(client, refs, work):
                     raise
                 assert proc.returncode == 0
 
-    def run(*argv, error=None, progress=None):
+    def run(*argv, error=None, progress=None, diagnostic=None):
         flags = ["--progress"] if progress is not None else []
         result = subprocess.run([client, *argv, "--genesis", genesis, *flags], capture_output=True,
                                 text=True, timeout=40)
+        if diagnostic:
+            assert diagnostic in result.stderr, result
         for line in result.stderr.splitlines():
             if line.startswith("{"):
                 update = json.loads(line)
@@ -81,11 +94,12 @@ def check(client, refs, work):
     def status():
         return run("history", "--data", data, "--status")
 
-    def sync(n, target, *extra, error=None, online=False, interval=128, progress=None):
+    def sync(n, target, *extra, error=None, online=False, interval=128, progress=None, diagnostic=None):
         network = ["--transport", work / "rlpx", "--peers", work / "peers"] if online else []
         return run("sync", "--mainnet", "--db", data / "chain.sqlite", "--cache", cache,
                    "--height", str(n), "--hash", target, "--commit-interval", str(interval),
-                   "--jobs", "2", *network, *extra, error=error, progress=progress)
+                   "--jobs", "2", *network, *extra, error=error, progress=progress,
+                   diagnostic=diagnostic)
 
     run("sync", "--db", data / "chain.sqlite", "--cache", cache, "--height", "0", "--hash", GENESIS,
         "--progress", error="--progress requires --mainnet")
@@ -145,10 +159,26 @@ def check(client, refs, work):
     commits = []
     sync(LAST, invalid[-1], interval=32, error="test publication failure", progress=commits)
     assert not commits and rows(data) == stored
+    # A replacement passing the header commitments must still survive the
+    # group transaction. Repairs can be pending in both lookahead groups.
+    damaged = [cache / (invalid[i] + ".rlp") for i in (204, 234, LAST)]
+    originals = [p.read_bytes() for p in damaged]
+    broken = [wrong_body(raw) for raw in originals]
+    for p, raw in zip(damaged, broken):
+        p.write_bytes(raw)
+    sync(LAST, invalid[-1], interval=32, error="transactions root")
+    with peer("seal", 193):
+        sync(LAST, invalid[-1], interval=32, online=True, error="test publication failure",
+             progress=commits)
+    assert not commits and rows(data) == stored and [p.read_bytes() for p in damaged] == broken
     with closing(sqlite3.connect(database)) as db:
         db.execute("DROP TRIGGER abort_publish")
         db.commit()
-    sync(LAST, invalid[-1], interval=32, error="Ethash seal", progress=commits)
+    with peer("seal", 193):
+        sync(LAST, invalid[-1], interval=32, online=True, error="Ethash seal", progress=commits)
+    # The third replacement belongs to the rejected seal's group.
+    assert [p.read_bytes() for p in damaged] == [*originals[:2], broken[-1]]
+    assert not list(cache.glob("*.repair"))
     assert [(r["number"], r["hash"], r["imported"]) for r in commits] == [
         (225, hashes[225], 32), (257, hashes[257], 64)]
     assert status()["hash"] == hashes[257]
@@ -178,6 +208,47 @@ def check(client, refs, work):
     assert rows(data) == origin
     cached.write_bytes(good)
     assert sync(LAST, hashes[-1]) == reference
+    assert rows(data) == rows(baseline)
+
+    # A bad header at the tip forces an anchored reverse walk. A bad body
+    # without a header error must also be recovered. Reject a corrupt provider
+    # first, then allow failover in the same invocation.
+    data = work / "repair"
+    data.mkdir()
+    first = cache / (hashes[1] + ".rlp")
+    saved = first.read_bytes()
+    wrong = wrong_body(saved)
+    first.write_bytes(wrong)
+    cached.write_bytes(saved)
+    untouched = cache / (hashes[2] + ".rlp")
+    stable = untouched.stat().st_ino
+    with peer("body", 0):
+        sync(LAST, hashes[-1], online=True, error="ommers hash")
+        assert rows(data) == origin and first.read_bytes() == wrong and cached.read_bytes() == saved
+    with peer("body", 0):
+        rejected = (work / "peers").read_text()
+        with peer("normal", 0):
+            peers = work / "peers"
+            peers.write_text(rejected + peers.read_text())
+            assert sync(LAST, hashes[-1], "--connections", "1", online=True,
+                        diagnostic="switching peer (ommers hash)") == reference
+    assert first.read_bytes() == saved and cached.read_bytes() == good
+    assert untouched.stat().st_ino == stable and rows(data) == rows(baseline)
+
+    # A blocked cache publication cannot unwind the durable prefix or
+    # truncate an unrelated file. Restart from that prefix using the cache.
+    data = work / "blocked"
+    data.mkdir()
+    first.write_bytes(wrong)
+    obstacle = Path(str(first) + ".repair")
+    obstacle.write_bytes(b"busy")
+    commits = []
+    with peer("normal", 0):
+        sync(LAST, hashes[-1], online=True, progress=commits,
+             error="archive committed through 128, cannot replace cached block")
+    assert [r["number"] for r in commits] == [128] and status()["hash"] == hashes[128]
+    assert first.read_bytes() == wrong and obstacle.read_bytes() == b"busy"
+    assert sync(LAST, hashes[-1])["imported"] == LAST - 128
     assert rows(data) == rows(baseline)
 
     # A damaged archive cannot silently restart at genesis or use unchecked TD.
@@ -233,7 +304,21 @@ def check(client, refs, work):
     assert sync(count, canonical[-1], *limit, progress=replay) == reference
     assert replay == expected
     assert rows(data) == rows(work / "long-file")
-    print(f"Mainnet multi-window seal failure, resume and {count}-block cache replay matched file import")
+    # Both restored windows may encounter previously cached but corrupt
+    # entries. A damaged header must not make a sibling branch selectable.
+    data = work / "long-repair"
+    data.mkdir()
+    staged = [cache / (canonical[i] + ".rlp") for i in (276, 2050, 2300)]
+    good = [p.read_bytes() for p in staged]
+    staged[0].write_bytes(wrong_body(good[0]))
+    staged[1].write_bytes(good[1][:-1])
+    staged[2].write_bytes(good[0])
+    updates = []
+    with peer("normal", 0):
+        assert sync(count, canonical[-1], *limit, online=True, progress=updates) == reference
+    assert updates == expected and [p.read_bytes() for p in staged] == good
+    assert rows(data) == rows(work / "long-file")
+    print(f"Mainnet multi-window seal failure, resume, replay and {count}-block cache repair matched file import")
 
 
 if __name__ == "__main__":

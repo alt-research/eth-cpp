@@ -81,8 +81,28 @@ Large groups also stop after reaching 32 MiB of encoded input. A failed
 group rolls back. Earlier verified groups remain committed. Rerun with
 the same anchor to resume. The cache contains `0x<block-hash>.rlp` files
 and has an 8 MiB per-file read limit. Omit both `--transport` and `--peers`
-to replay entirely from that cache. If a file is damaged, remove it from
-the cache before retrying with peers. Never delete archive database rows.
+to replay entirely from that cache. A damaged entry stops offline replay
+and leaves the file intact.
+
+### Repairing a damaged cache
+
+Retry the original command with `--transport` and `--peers`. Keep the
+same trusted target and give this process exclusive use of the cache.
+A malformed or mismatched cached header prompts a new request for that
+exact hash. A damaged body prompts a single-hash body request. The client
+checks the transaction root, ommers and, where applicable, withdrawals
+against the anchored header. It can try another configured peer if the
+reply is missing or invalid. Filesystem read errors still stop the import.
+
+An existing file is replaced only after its group passes execution,
+consensus checks and the database commit. Missing peers, failed validation
+and rolled-back groups leave the corresponding originals intact. Repairs
+use an exclusive `.rlp.repair` file and an atomic rename per block.
+If a replacement cannot be published, the error identifies the already
+committed height. Check `history --status` and resume from that tip. The
+command skips older cache entries, so the unrepaired file may still need
+attention before replaying the cache into another archive. Never delete
+archive database rows.
 
 ## Offline regression
 
@@ -104,7 +124,11 @@ an invalid final seal after restoring two windows, resumes from block 2,304
 and compares the complete database with a direct import and cache replay.
 It checks all 19 reports against file import and verifies a repeated tip
 emits none. A separate SQLite failure during publication checks that no
-checkpoint escapes a rolled-back group.
+checkpoint escapes a rolled-back group. The test also checks recovery from
+corrupt bodies, truncated RLP and mismatched headers in both restored
+windows, rejection of a bad provider, and restart after blocked cache
+publication.
+
 Public network availability and execution through the Merge and current
 head remain unverified.
 

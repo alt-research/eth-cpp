@@ -475,7 +475,8 @@ void retain_block_state(Store &state, const Hash &root) {
 
 int import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
                           unsigned jobs, size_t group_limit, bool overlap, bool progress,
-                          const HistorySpace &space) {
+                          const HistorySpace &space,
+                          const std::function<void(const std::vector<Block> &)> &committed) {
     db.historical_archive = true;
     auto total = db.historical_difficulty(head);
     size_t imported = 0, existing = 0, uncles = 0, txs = 0;
@@ -585,6 +586,8 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
                         std::fflush(stderr) == 0,
                     "cannot write committed history progress");
         }
+        if (committed)
+            committed(group);
         if (next.valid())
             group = next.get();
         else if (!done)

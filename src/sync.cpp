@@ -14,6 +14,7 @@
 #include <thread>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 namespace eth {
 namespace {
 namespace fs = std::filesystem;
@@ -95,6 +96,7 @@ struct Download {
     // ETH range announcements can lag the actual head. Avoid addition
     // at an untrusted uint64 limit when checking this allowance.
     static constexpr uint64_t slack = 64;
+    static constexpr size_t max_cached_block = 8 << 20;
     static constexpr int64_t max_extension = 1024;
     std::unique_lock<std::mutex> guard() const {
         if (stop.stop_requested())
@@ -174,7 +176,7 @@ struct Download {
     bytes read_block(const Hash &id) const {
         auto path = file(id);
         auto size = fs::file_size(path);
-        require(size <= 8388608, "oversized cached block");
+        require(size <= max_cached_block, "oversized cached block");
         std::ifstream in(path, std::ios::binary);
         bytes data(size, 0);
         if (!in.read(reinterpret_cast<char *>(data.data()), data.size()))
@@ -189,8 +191,15 @@ struct Download {
                 "body does not match header");
         return b;
     }
-    // Only the node's disposable download cache is repairable. Keep an
-    // operator-provided sync --cache strict, and propagate filesystem errors.
+    bytes checked_body(const Header &h, View &bodies) const {
+        auto encoded = h.encode();
+        encoded.append(sublist(bodies));
+        auto raw = list(encoded);
+        checked_block(h.hash, raw);
+        return raw;
+    }
+    // Only the node's disposable cache permits discarding invalid files.
+    // A mainnet archive must retain them until a replacement is committed.
     void discard(const Hash &id, const Invalid &err) const {
         std::cerr << "discarding damaged cached block " << hex_data(id) << " (" << err.what() << ")\n";
         fs::remove(file(id));
@@ -217,7 +226,8 @@ struct Download {
     // Hashes are walked *backwards* from an external forkchoice anchor.
     // No peer can choose the branch by advertising a taller chain.
     std::vector<Header> headers(int64_t height, Hash id, bool defer_validation = false,
-                                const Header *ancestor = nullptr, MainnetWindows *windows = nullptr) {
+                                const Header *ancestor = nullptr, MainnetWindows *windows = nullptr,
+                                bool repair = false) {
         std::vector<Header> path;
         auto remember = [&](const Header &h) {
             if (windows && !path.empty()) {
@@ -244,26 +254,32 @@ struct Download {
                 return {};
             require(height != 0, "chain does not connect to local genesis");
             if (fs::exists(file(id))) {
-                Header h;
+                std::optional<Header> cached;
                 try {
                     auto data = read_block(id);
                     auto fields = single_list(data);
-                    h = Header::decode(take(fields).raw, db.chain);
+                    auto h = Header::decode(take(fields).raw, db.chain);
                     require(h.hash == id, "wrong cached header");
+                    cached = std::move(h);
                 } catch (const Invalid &err) {
-                    if (!db_lock)
+                    if (db_lock) {
+                        discard(id, err);
+                        continue;
+                    }
+                    if (!repair)
                         throw;
-                    discard(id, err);
+                    // Keep the original. Ask for this exact hash below.
+                }
+                if (cached) {
+                    if (height < 0)
+                        height = cached->number;
+                    require(cached->number > 0 && (defer_validation || cached->number == height),
+                            "wrong cached header");
+                    remember(*cached);
+                    id = cached->parent_hash;
+                    --height;
                     continue;
                 }
-                if (height < 0)
-                    height = h.number;
-                require(h.number > 0 && (defer_validation || h.number == height),
-                        "wrong cached header");
-                remember(h);
-                id = h.parent_hash;
-                --height;
-                continue;
             }
             attempt<true>([&](auto &peer) {
                 const auto count = height < 0 ? 1 : height - (ancestor ? ancestor->number : 0);
@@ -345,12 +361,7 @@ struct Download {
                 while (!bodies.empty()) {
                     require(i < end, "too many bodies");
                     auto &h = path[i];
-                    auto body = sublist(bodies);
-                    auto encoded = h.encode();
-                    encoded.append(body);
-                    auto raw = list(encoded);
-                    checked_block(h.hash, raw);
-                    save(h.hash, raw);
+                    save(h.hash, checked_body(h, bodies));
                     ++i;
                 }
                 std::fprintf(stderr, "downloaded through %" PRId64 "\n", path[i - 1].number);
@@ -599,6 +610,80 @@ struct Download {
             next = first;
             fetch(path);
             current.reset();
+        }
+    }
+};
+
+// An operator's archive cache can contain the only copy of a historical
+// block. Repair in memory and only replace a file after the containing group
+// commits. The reader owns the window. At most two groups of hashes are
+// shared between the importer and its one lookahead thread.
+class MainnetCache {
+    Download &dl;
+    std::vector<bool> reused;
+    std::mutex lock;
+    std::unordered_set<Hash> repairs;
+
+  public:
+    explicit MainnetCache(Download &source) : dl(source) {}
+    bool online() const { return !dl.peers.empty(); }
+    void bodies(const std::vector<Header> &path, size_t connections, bool more) {
+        // Fresh downloads already passed checked_body. Only old entries
+        // need a separate commitment check to decide whether to retry.
+        reused.clear();
+        if (online())
+            for (const auto &h : path)
+                reused.push_back(fs::exists(dl.file(h.hash)));
+        // Keep a live provider for late repairs or another body window.
+        dl.bodies(path, connections,
+                  more || std::find(reused.begin(), reused.end(), true) != reused.end());
+    }
+    bytes read(const Header &h, size_t index) {
+        if (!online() || !reused[index])
+            return dl.read_block(h.hash);
+        try {
+            auto data = dl.read_block(h.hash);
+            dl.checked_block(h.hash, data);
+            return data;
+        } catch (const Invalid &err) {
+            std::fprintf(stderr, "retrying cached block %" PRId64 " (%s)\n", h.number, err.what());
+        }
+        if (!dl.current)
+            dl.next = 0;
+        bytes raw;
+        dl.attempt([&](Peer &peer) {
+            auto packet = peer.query(5, list(rlp::encode(h.hash)));
+            View bodies{packet};
+            require(!bodies.empty(), "empty body reply");
+            raw = dl.checked_body(h, bodies);
+            require(bodies.empty() && raw.size() <= Download::max_cached_block,
+                    "invalid replacement body reply");
+        });
+        std::lock_guard guard(lock);
+        repairs.insert(h.hash);
+        return raw;
+    }
+
+    void publish(const std::vector<Block> &group) {
+        std::lock_guard guard(lock);
+        if (repairs.empty())
+            return;
+        for (auto &block : group) {
+            if (!repairs.erase(block.h.hash))
+                continue;
+            auto path = dl.file(block.h.hash);
+            auto temp = path.string() + ".repair";
+            auto data = block.encode();
+            // Exclusive creation keeps a pre-existing file or link intact.
+            if (auto out = std::fopen(temp.c_str(), "wbx")) {
+                auto written = std::fwrite(data.data(), 1, data.size(), out);
+                if (std::fclose(out) == 0 && written == data.size() &&
+                    std::rename(temp.c_str(), path.c_str()) == 0)
+                    continue;
+                std::remove(temp.c_str());
+            }
+            throw Missing("archive committed through " + std::to_string(group.back().h.number) +
+                          ", cannot replace cached block " + path.string());
         }
     }
 };
@@ -1269,6 +1354,7 @@ int sync_chain(int argc, char **argv) {
         Download dl{db, db.header(db.canonical(0)), cache, binary, wire::peer_list(peers), 0, {}};
         db.configuration(&dl.forks);
         dl.advertised = &head;
+        MainnetCache files(dl);
         std::vector<Header> path;
         MainnetWindows windows;
         if (height == head.number) {
@@ -1276,12 +1362,12 @@ int sync_chain(int argc, char **argv) {
             path.push_back(head); // Recheck the existing block without dialing a peer.
         } else {
             auto staging = height - head.number > Download::max_extension ? &windows : nullptr;
-            path = dl.headers(height, target, false, &head, staging);
+            path = dl.headers(height, target, false, &head, staging, files.online());
             require(!path.empty() && path.size() + windows.count() == size_t(height - head.number) &&
                         (windows.empty() ? path.back().hash : windows.tip()) == target &&
                         path.front().parent_hash == head.hash,
                     "mainnet target does not extend archive head");
-            dl.bodies(path, connections, !windows.empty());
+            files.bodies(path, connections, !windows.empty());
         }
         size_t next = 0;
         auto read = [&](bytes &raw) {
@@ -1291,17 +1377,19 @@ int sync_chain(int argc, char **argv) {
                 windows.restore(path, db.chain);
                 if (!dl.current)
                     dl.next = 0;
-                dl.bodies(path, connections, !windows.empty());
+                files.bodies(path, connections, !windows.empty());
                 next = 0;
             }
-            const auto id = path[next++].hash;
-            raw = height == head.number ? db.block(id).encode() : dl.read_block(id);
+            const auto &h = path[next];
+            raw = height == head.number ? db.block(h.hash).encode() : files.read(h, next);
+            ++next;
             // The cache may have changed since the reverse walk.
             auto fields = single_list(raw);
-            require(digest(take(fields).raw) == id, "cached block hash");
+            require(digest(take(fields).raw) == h.hash, "cached block hash");
             return true;
         };
-        return import_mainnet_blocks(db, head, read, jobs, interval, jobs > 1, progress, space);
+        return import_mainnet_blocks(db, head, read, jobs, interval, jobs > 1, progress, space,
+                                     [&](const auto &group) { files.publish(group); });
     }
     auto genesis = db.start(config, true);
     require(genesis.hash == orbit_genesis, "orb-devnet-1 genesis allocation mismatch");
