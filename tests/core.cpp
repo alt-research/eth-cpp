@@ -6,6 +6,7 @@
 #include "../src/import_cache.hpp"
 #include "../src/peer.hpp"
 #include "../src/snap_batch.hpp"
+#include "../src/trie_node.hpp"
 #include "../src/access_list.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
@@ -1793,6 +1794,27 @@ void raw_neighbor_tests() {
             "raw neighbor crossed disjoint extension");
 }
 void trie_tests() {
+    for (bool leaf : {false, true}) {
+        for (size_t length = leaf ? 0 : 1; length <= 64; ++length) {
+            bytes compact(1 + length / 2, 0xab);
+            compact.front() = (leaf ? 0x20 : 0) | (length % 2 ? 0x1a : 0);
+            auto raw = list(rlp::encode(compact) + rlp::encode(bytes(32, 1)));
+            mpt::ParsedNode<false, false> walk(raw);
+            mpt::TrieNode full(raw);
+            require(walk.leaf == leaf && walk.path == length && walk.path == full.path.size() &&
+                        walk.tail == full.tail,
+                    "compact path depth");
+        }
+    }
+    for (auto compact : {bytes{0}, bytes{0x21}, bytes{0x40}, bytes(34, 0x20)}) {
+        auto raw = list(rlp::encode(compact) + bytes{0x80});
+        try {
+            (void)mpt::ParsedNode<false, false>(raw);
+        } catch (const Invalid &) {
+            continue;
+        }
+        throw Invalid("accepted malformed compact path");
+    }
     require(ordered_root({}) == EMPTY_MPT_HASH, "empty trie");
     // ethereum/tests TrieTests/trietest_secureTrie.json, emptyValues.
     Store s;

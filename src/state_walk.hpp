@@ -31,14 +31,15 @@ template <class Visit> void walk_child(View ref, Role role, size_t depth, Visit 
 }
 
 template <class Visit> void walk_node(View ref, Role role, size_t depth, Visit &visit) {
-    TrieNode node(ref);
+    // Audits and pruning need only the depth, so skip unpacking each path.
+    ParsedNode<false, false> node(ref);
     if (node.branch) {
         for (auto child : node.children)
             walk_child(child, role, depth + 1, visit);
     } else if (!node.leaf)
-        walk_child(node.tail, role, depth + node.path.size(), visit);
+        walk_child(node.tail, role, depth + node.path, visit);
     else {
-        require(depth + node.path.size() == 64, "invalid leaf depth");
+        require(depth + node.path == 64, "invalid leaf depth");
         if constexpr (requires { visit.leaf(role); })
             visit.leaf(role);
         if (role != Role::State)

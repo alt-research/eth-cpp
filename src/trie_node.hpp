@@ -1,6 +1,7 @@
 #pragma once
 #include "trie.hpp"
 #include <array>
+#include <type_traits>
 
 namespace eth::mpt {
 // A parsed view borrows either a verified store object or its embedded parent.
@@ -15,9 +16,9 @@ inline bool full_branch(View raw) {
         full &= raw[3 + i * 33] == 0xa0;
     return full;
 }
-template <bool RawKeys> struct ParsedNode {
+template <bool RawKeys, bool ExpandPath = true> struct ParsedNode {
     bool branch = false, leaf = false;
-    bytes path;
+    std::conditional_t<ExpandPath, bytes, size_t> path{};
     View tail;
     std::array<View, 16> children{};
     explicit ParsedNode(View raw) {
@@ -37,9 +38,13 @@ template <bool RawKeys> struct ParsedNode {
             auto flags = first.payload.front() >> 4;
             require(flags <= 3 && ((flags & 1) || !(first.payload.front() & 15)), "bad compact prefix");
             leaf = (flags & 2) != 0;
-            path = nibbles(first.payload);
-            path.erase(0, 2 - (flags & 1));
-            require(leaf ? !second.is_list : !path.empty(), "bad short node");
+            const auto length = 2 * (first.payload.size() - 1) + (flags & 1);
+            require(leaf ? !second.is_list : length != 0, "bad short node");
+            if constexpr (ExpandPath) {
+                path = nibbles(first.payload);
+                path.erase(0, 2 - (flags & 1));
+            } else
+                path = length;
             tail = second.raw;
         } else {
             branch = true;
