@@ -515,6 +515,60 @@ def replacement(root, client):
         assert install(rpc, head, attrs(2, []))["transactions"] == [winner]
 
 
+def deploy_prefix(root, client):
+    factory = "0x4e59b44847b379578588920ca78fbf26c0b4956c"
+    runtime = ("0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0"
+               "3601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3")
+    spec = genesis()
+    spec["alloc"][factory] = dict(balance="0x0", nonce="0x1", code=runtime)
+    spec["alloc"][EXPIRY] = dict(balance="0x0", code=EXPIRY_CODE)
+    salt = bytes(32)
+    # Store a value and return a five-byte APPROVE(3) verifier.
+    init = bytes.fromhex("60015f556460035f5faa5f526005601bf3")
+    clock = bytes.fromhex("4250") + init
+    with tempfile.TemporaryDirectory() as empty, start(Path(empty), client, genesis()) as rpc:
+        def keccak(raw):
+            return data(rpc("web3_sha3", "0x" + raw.hex()))
+
+        sender, timed = [keccak(b"\xff" + data(factory) + salt + keccak(code))[12:]
+                         for code in (init, clock)]
+    for owner in (sender, timed):
+        spec["alloc"]["0x" + owner.hex()] = dict(balance=hex(10**18))
+
+    def packet(owner=sender, code=init, gas=70000, state=480000):
+        frames = [[1, 0, data(EXPIRY), [10000, 0], 0, (48).to_bytes(8, "big")],
+                  [0, 0, data(factory), [gas, state], 0, salt + code],
+                  [1, 3, b"", [20000, 20000], 0, b""],
+                  [2, 0, DEST, [10000, 0], 0, b""]]
+        return "0x06" + rlp([31337, [], 0, owner, frames, [10**16, 10**9], []]).hex()
+
+    with start(root, client, spec, extra=["--testing"]) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        head = install(rpc, origin, attrs(1, []))["hash"]
+        for raw in (packet(gas=70001), packet(state=480001), packet(timed), packet(timed, clock)):
+            rpc("eth_sendRawTransaction", raw, error=-32602)
+        txid = rpc("eth_sendRawTransaction", packet())
+        address = "0x" + sender.hex()
+        assert rpc("eth_getCode", address, "latest") == "0x"
+        assert install(rpc, head, attrs(2, []))["transactions"] == [txid]
+        assert rpc("eth_getCode", address, "latest") == "0x60035f5faa"
+        assert int(rpc("eth_getStorageAt", address, "0x0", "latest"), 16) == 1
+        assert rpc("eth_getTransactionReceipt", txid)["payer"] == address
+        # Reading TIMESTAMP in initcode excludes a transaction from the
+        # public pool but remains valid for explicit block execution.
+        a = attrs(3, [])
+        del a["inclusionListTransactions"]
+        rpc("testing_commitBlockV1", a, [packet(timed, clock)])
+        assert rpc("eth_getCode", "0x" + timed.hex(), "latest") == "0x60035f5faa"
+
+    # Unreachable trailing STOP preserves execution but changes factory identity.
+    spec["alloc"][factory]["code"] += "00"
+    with tempfile.TemporaryDirectory() as other, start(Path(other), client, spec) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        install(rpc, origin, attrs(1, []))
+        rpc("eth_sendRawTransaction", packet(), error=-32602)
+
+
 def policy(root, client):
     # The contracts all end in APPROVE(3). Only the validation trace and
     # deadline distinguish successful and rejected submissions here.
@@ -781,6 +835,8 @@ if __name__ == "__main__":
         synchronous_frames(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
         frame_reservations(Path(path), args.binary)
+    with tempfile.TemporaryDirectory() as path:
+        deploy_prefix(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
         policy(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:

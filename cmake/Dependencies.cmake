@@ -250,7 +250,9 @@ patch_evmone("const auto op = *position.code_it;"
             }
         }]=] dispatch_source "${dispatch_source}")
 patch_evmone("if (INTX_UNLIKELY(tracer != nullptr))\n    {"
-    [=[if (const auto frames = eth::Vouches::context(); frames && (frames->pure || frames->validating))
+    [=[// The fixed EIP-7997 runtime needs CREATE2. Restrict its child initcode.
+    if (const auto frames = eth::Vouches::context(); frames &&
+        (frames->pure || (frames->validating && (!frames->deploying || state.msg->depth != 0))))
     {
         if (INTX_UNLIKELY(tracer != nullptr))
         {

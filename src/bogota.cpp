@@ -811,7 +811,16 @@ Json trace_bogota(Store &store, History &history, const Hash &root, const Block 
 }
 void validate_frame(Store &store, History &history, const Header &h, const BlobParams &bp,
                     const bytes &raw) {
-    auto info = frame_info(raw, &h, true);
+    FrameInfo info{};
+    try {
+        info = frame_info(raw, &h, true);
+    } catch (const Invalid &) {
+        // The pinned LEVM prefix parser expects VERIFY immediately after
+        // expiry. Keep its static checks and use native prefix simulation
+        // only for EIP-7997 deployment. Block execution stays on LEVM.
+        frame_info(raw, &h);
+        return validate_native_prefix(store, history, h, raw, true);
+    }
     const auto limit = uint64_t(h.gas_limit);
     require(info.chain == h.chain_id && (info.gas <= limit || frame_fits_pool_gas(raw, limit)),
             "frame chain or gas limit");

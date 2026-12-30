@@ -14,6 +14,7 @@ namespace eth {
 struct FrameContext {
     bool pure = false;
     bool validating = false;
+    bool deploying = false;
     // State keeps stable slot nodes for its journal entries, so zeroing a
     // transient value between frames preserves the ability to roll back a batch.
     std::vector<uint8_t *> transient;
@@ -37,7 +38,8 @@ struct FrameContext {
             if (op == 0xb3)           // FRAMEPARAM cannot expose execution gas used.
                 return end - base >= 2 && end[-2] != 10;
             return op != 0x31 && (op < 0x3a || op > 0x3c) && (op < 0x3f || op > 0x45) && op != 0x47 &&
-                   op != 0x48 && op != 0x4a && op != 0x4b && op != 0xf1 && op != 0xf2 && op != 0xf4;
+                   op != 0x48 && op != 0x4a && op != 0x4b && op != 0xf0 && op != 0xf1 &&
+                   op != 0xf2 && op != 0xf4 && op != 0xf5 && op != 0xff;
         }
         return op <= 0x0b || (op >= 0x10 && op <= 0x1e) || op == 0x20 || (op >= 0x34 && op <= 0x39) ||
                op == 0x3d || op == 0x3e || (op >= 0x50 && op <= 0x53) || (op >= 0x56 && op <= 0x5b) ||

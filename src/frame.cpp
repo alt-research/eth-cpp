@@ -3,6 +3,7 @@
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
 #include <evmone/constants.hpp>
+#include <evmone/create_address.hpp>
 #include <evmone/instructions.hpp>
 #include <openssl/evp.h>
 #include <test/state/host.hpp>
@@ -27,6 +28,7 @@ constexpr auto secp = 0x81a1_address;
 constexpr auto sphincs = 0x81a3_address;
 constexpr auto expiry = 0x81413f0cf12e9b6a49b1d0439e081c577d57ffff_address;
 constexpr auto default_account = 0x8141_address;
+constexpr auto factory = 0x4e59b44847b379578588920ca78fbf26c0b4956c_address;
 constexpr auto rev = Revision::AMSTERDAM;
 constexpr unsigned verify = 1, sender_mode = 2, proof_mode = 3;
 constexpr unsigned approve_pay = 1, approve_exec = 2, approve_both = 3, atomic = 4;
@@ -68,6 +70,14 @@ size_t FrameTx::prefix() const {
     if (n < frames.size() && frames[n].mode == verify && frames[n].explicit_target &&
         frames[n].target == expiry)
         ++n;
+    if (n < frames.size() && frames[n].mode == 0) {
+        const auto &f = frames[n++];
+        const View data{f.data};
+        require(!f.flags && f.explicit_target && f.target == factory && data.size() >= 32 &&
+                    compute_create2_address(factory, fixed<Bytes32>(data.substr(0, 32)),
+                                            data.substr(32)) == info.sender,
+                "invalid pool deployment");
+    }
     require(n < frames.size() && frames[n].mode == verify && frames[n].flags == approve_both &&
                 frames[n].target == info.sender,
             "missing sender approval in pool prefix");
@@ -688,6 +698,13 @@ class Execution final : public FrameContext {
             return r;
         int64_t left = f.state;
         auto code = state.get_code(f.target);
+        if (pool && f.mode == 0) {
+            static const auto runtime = unhex(
+                "7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0"
+                "3601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3");
+            require(!tx.info.nonce && state.get_code(tx.info.sender).empty() && code == runtime,
+                    "invalid pool factory or sender");
+        }
         if (pool && f.mode == verify && f.explicit_target && f.target == expiry) {
             // This is the only prefix frame allowed to read TIMESTAMP.
             static const auto runtime = unhex("60083614600a575f5ffd5b5f3560c01c4211601657005b5f5ffd");
@@ -748,9 +765,10 @@ class Execution final : public FrameContext {
         }
         if (trace && trace->enter)
             trace->enter(receipts.size(), precompile);
-        validating = pool && f.mode == verify && f.flags == approve_both;
+        deploying = pool && f.mode == 0;
+        validating = deploying || (pool && f.mode == verify && f.flags == approve_both);
         auto result = host.call(msg);
-        validating = false;
+        validating = deploying = false;
         if (trace)
             trace->result(receipts.size(), result);
         if (result.state_gas.spilled || result.state_gas.left > left)
@@ -785,6 +803,8 @@ class Execution final : public FrameContext {
         if (sender.nonce != tx.info.nonce)
             throw FrameValidationError(tx.info.nonce < sender.nonce ? NONCE_TOO_LOW : NONCE_TOO_HIGH,
                                        "frame nonce");
+        if (pool)
+            require(sender.balance >= tx.fee, "insufficient frame sender balance");
         sender.access_status = EVMC_ACCESS_WARM;
         state.access(block.coinbase).access_status = EVMC_ACCESS_WARM;
         bool skip = false;
@@ -809,6 +829,7 @@ class Execution final : public FrameContext {
                 batch = before;
             }
             auto &result = receipts.emplace_back(run(f, pool));
+            require(!pool || result.status, "failed pool prefix frame");
             if (result.status) {
                 vouches.commit_frame([&](auto &owner, bytes code) {
                     write_indicator(to_address(owner), std::move(code));
@@ -930,7 +951,16 @@ bool frame_fits_pool_gas(View raw, uint64_t limit) {
 #ifndef ETHCPP_BOGOTA
 void validate_frame(Store &store, History &history, const Header &h, const BlobParams &,
                     const bytes &raw) {
+    validate_native_prefix(store, history, h, raw, false);
+}
+#endif
+void validate_native_prefix(Store &store, History &history, const Header &h, View raw,
+                            bool deploy_only) {
     auto tx = decode_frame(raw, &h);
+    if (deploy_only) {
+        const auto count = tx.prefix();
+        require(count >= 2 && tx.frames[count - 2].mode == 0, "expected deploy frame");
+    }
     require(tx.fits(uint64_t(h.gas_limit)), "frame pool gas limit");
     World world{store, h.state_root};
     OrbitHashes hashes{history};
@@ -946,5 +976,4 @@ void validate_frame(Store &store, History &history, const Header &h, const BlobP
     world.check();
     history.check();
 }
-#endif
 } // namespace eth

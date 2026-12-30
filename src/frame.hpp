@@ -58,6 +58,7 @@ std::vector<Hash> check_frame_peer_payload(View raw, uint64_t chain);
 // FrameInfo reports only the sum of both reservations. Check the two
 // dimensions separately when that sum exceeds the block gas limit.
 bool frame_fits_pool_gas(View raw, uint64_t limit);
+void validate_native_prefix(Store &, History &, const Header &, View raw, bool deploy_only);
 struct FrameTransition {
     TransactionReceipt receipt;
     bytes encoded;
