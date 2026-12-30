@@ -357,8 +357,9 @@ directory. Choose a fresh destination for a retry.
 
 The compact database supports forward execution. Use `--audit-state`
 at or above its base and `--audit` for blocks executed after that base.
-The full-history RPC server refuses a compact database. The original
-archive retains its existing history.
+The [read-only RPC server](#query-imported-mainnet-history) also requires
+the checkpoint ID for a compact database. The original archive retains
+its existing history.
 
 ### Checked continuation at block 1,442,559
 
@@ -484,7 +485,8 @@ both databases at the selected height. To make a standalone checkpoint
 before moving or extending the original archive, replace
 `--audit-state latest` with `--export-checkpoint NEW_DIRECTORY`. Verify
 and save the new checkpoint ID. Overlays cannot be nested or served as
-full archives. The overlay grows as blocks are imported.
+full archives. You can query the retained range by supplying both the
+ID and the source directory. The overlay grows as blocks are imported.
 
 On a shared Apple M3 Pro, [four paired replays](history-overlay.json)
 of mainnet blocks 1,442,560–1,443,071 took a median 36.68 seconds
@@ -594,7 +596,33 @@ build/eth-cpp serve --mainnet-archive --data .cache/history/db \
     --genesis .cache/history/genesis.json --rpc-port 18545
 ```
 
-For example, query the first block's miner balance after the block reward.
+For a portable checkpoint, pass the base ID saved at export. The same
+ID applies after importing more blocks. For an overlay, also pass
+`--state-source DIR` pointing to the stopped archive at that exact base.
+An advanced source or a different checkpoint fails before the listener
+opens. For example, to query the portable copy, run
+
+```sh
+id=$(python3 -c 'import json; print(json.load(open(".cache/history/base.json"))["checkpointId"])')
+build/eth-cpp serve --mainnet-archive --data .cache/history/base \
+    --genesis .cache/history/genesis.json --checkpoint-id "$id" --rpc-port 18545
+```
+
+Use `eth_capabilities` to check the oldest retained block for each query.
+For both checkpoint formats, state and proofs start at the base. The
+transaction hash index, receipts and logs start with the next block.
+The base and up to six preceding bodies are available for ommer checks.
+Older headers can also remain available. An overlay uses its source only
+for state objects. Query the full archive separately for earlier history.
+
+In a [512-block mainnet replay](history-checkpoint-rpc.json) from 1,442,559,
+both macOS builds returned the same 7,519 RPC results per database for
+a portable copy and an overlay. The checks included all 2,989 transactions
+by hash and by block, individual and grouped receipts, 381 logs, and
+513 account proofs. All four databases kept their original file digest
+during the read-only queries.
+
+On the full archive, query the first block's miner balance after the block reward.
 
 ```sh
 curl -s http://127.0.0.1:18545/ -H 'Content-Type: application/json' \
