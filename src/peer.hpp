@@ -1,5 +1,6 @@
 #pragma once
 #include "node.hpp"
+#include <algorithm>
 #include <array>
 #include <fcntl.h>
 #include <cerrno>
@@ -135,12 +136,18 @@ class Transport {
         while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
         }
     }
-    void send(uint8_t code, bytes data) {
-        require(data.size() <= max_message, "oversized outgoing peer packet");
+    void send(uint8_t code, bytes data, View prefix = {}) {
+        // Coalesce the ETH envelope with the IPC header instead of shifting
+        // a multi-MiB response. Two list lengths, request ID and split flag.
+        constexpr size_t max_prefix = 4 + 4 + 9 + 1;
+        require(prefix.size() <= max_prefix && data.size() <= max_message - prefix.size(),
+                "oversized outgoing peer packet");
         auto until = Clock::now() + timeout;
-        uint8_t frame[5]{code};
-        intx::be::unsafe::store(frame + 1, uint32_t(data.size()));
-        transfer(frame, 5, true, until);
+        uint8_t frame[5 + max_prefix]{code};
+        intx::be::unsafe::store(frame + 1, uint32_t(prefix.size() + data.size()));
+        if (!prefix.empty())
+            std::copy(prefix.begin(), prefix.end(), frame + 5);
+        transfer(frame, 5 + prefix.size(), true, until);
         transfer(data.data(), data.size(), true, until);
     }
     void disconnect(uint8_t reason) {

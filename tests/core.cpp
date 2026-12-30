@@ -505,6 +505,46 @@ void prefetch_tests() {
     }
 }
 
+void receipt_view_tests() {
+    Database db(":memory:");
+    Block block{};
+    const auto id = block.h.hash = digest(block.h.encode());
+    bool missing = false;
+    try {
+        db.visit_receipts(id, [](View) { return true; });
+    } catch (const Missing &) {
+        missing = true;
+    }
+    require(missing, "missing receipt row was accepted");
+    db.save(block, {}, {});
+    const auto empty = db.receipts(id);
+    require(empty == bytes{0xc0} && !db.visit_receipts(id, [](View) { return false; }),
+            "receipt rejection ignored");
+    // A failed conversion must release the borrowed row and must never
+    // expose data from an aborted import to the next peer request.
+    struct Abort {};
+    Result result{};
+    result.receipts.push_back(unhex("0x02c0"));
+    const auto expected = result.encoded_receipts();
+    bool aborted = false;
+    try {
+        db.import_group([&] {
+            db.save(block, result, {});
+            db.visit_receipts(id, [&](View raw) -> bool {
+                require(raw == expected, "stale receipt in import");
+                throw Abort{};
+            });
+        });
+    } catch (const Abort &) {
+        aborted = true;
+    }
+    require(aborted && db.visit_receipts(id, [&](View raw) { return raw == empty; }),
+            "rolled back receipt still visible");
+    db.save(block, result, {});
+    require(db.visit_receipts(id, [&](View raw) { return raw == expected; }) &&
+                db.receipts(id) == expected,
+            "receipt access after failed conversion");
+}
 void receipt_checkpoint_tests() {
     // Compare every receipt against cumulative writes from the block's parent.
     Store store, reference;
@@ -1272,6 +1312,7 @@ int main() try {
     eth::forkchoice_path_tests();
     eth::rpc_read_tests();
     eth::prefetch_tests();
+    eth::receipt_view_tests();
     eth::receipt_checkpoint_tests();
     eth::payload_root_tests();
     eth::history_tests();

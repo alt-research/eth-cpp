@@ -67,6 +67,7 @@ class Database {
     void sql(const char *);
     void check(int code);
     bytes object(const std::string &k);
+    template <class F> bool read_value(const std::string &k, F consume);
     std::optional<bytes> get(const std::string &k);
     void put(const std::string &k, View data, sqlite3_stmt *statement = nullptr);
     void mark(const std::string &k, const Hash &h);
@@ -130,6 +131,8 @@ class Database {
     Header header(const Hash &id);
     Block block(const Hash &id);
     bytes receipts(const Hash &id);
+    // The view is valid only during consume. Do not re-enter this database from it.
+    bool visit_receipts(const Hash &id, const std::function<bool(View)> &consume);
     bytes senders(const Block &b);
     std::optional<bytes> access_list(const Hash &id);
     void record_bad(const Block &, const char *reason) noexcept;
@@ -321,7 +324,7 @@ class Node {
     std::shared_ptr<wire::CellCache> cell_cache;
     std::unordered_set<Hash> tx_fetching, tx_invalid;
     std::string enode, enr;
-    bytes serve_query(uint8_t code, View args, unsigned version);
+    bytes serve_query(uint8_t code, View args, unsigned version, bytes &prefix);
     bytes serve_snap(uint8_t code, View args, unsigned version);
     bytes serve_access_lists(View hashes, uint64_t limit);
     void peer_session(const std::string &binary, const std::string &url, std::mutex &, std::stop_token,

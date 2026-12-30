@@ -705,12 +705,19 @@ def check(root, client, version):
             rows.append(group(integer(0), status, gas, logs))
         # An unknown block ends the response. Only ETH/70+ includes a
         # receipt offset and continuation flag. The offset applies once.
-        for offset in ([0, 1, 2] if version >= 70 else [0]):
+        for offset in ([0, 1, 2, (1 << 64) - 1] if version >= 70 else [0]):
             fields = integer(offset) if version >= 70 else b""
             flag = integer(0) if version >= 70 else b""
             send(second, 15, group(integer(19), fields, group(key, key, unknown, key)))
             assert receive(second, 16) == group(integer(19), flag,
                                                 group(group(*rows[offset:]), group(*rows)))
+        # A nine-byte request ID must be included in both envelope lengths.
+        # Exercise empty replies and the 128-block limit on the same stream.
+        maximum = integer((1 << 64) - 1)
+        zero = integer(0) if version >= 70 else b""
+        for keys, count in ((unknown, 0), (key * 129, 128)):
+            send(second, 15, group(maximum, zero, group(keys)))
+            assert receive(second, 16) == group(maximum, zero, group(group(*rows) * count))
         if version >= 71:
             # Pre-Amsterdam and unknown blocks both need positional holes.
             send(second, 18, group(integer(20), group(key, unknown, key)))

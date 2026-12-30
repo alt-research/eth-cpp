@@ -215,19 +215,24 @@ Database::~Database() {
     sqlite3_finalize(write);
     sqlite3_close(db);
 }
-std::optional<bytes> Database::get(const std::string &k) {
+// Keep both the static key binding and the SQLite row alive through consume.
+// Reset the statement even when the consumer rejects a malformed object.
+template <class F> bool Database::read_value(const std::string &k, F consume) {
     ResetBindings reset{query};
     check(sqlite3_bind_blob(query, 1, k.data(), int(k.size()), SQLITE_STATIC));
     int rc = sqlite3_step(query);
     if (rc == SQLITE_DONE)
-        return {};
+        return false;
     if (rc != SQLITE_ROW)
         check(rc);
     auto n = sqlite3_column_bytes(query, 0);
     auto p = static_cast<const uint8_t *>(sqlite3_column_blob(query, 0));
-    bytes value;
-    if (n)
-        value.assign(p, n);
+    consume(n ? View{p, size_t(n)} : View{});
+    return true;
+}
+std::optional<bytes> Database::get(const std::string &k) {
+    std::optional<bytes> value;
+    read_value(k, [&](View row) { value.emplace(row); });
     return value;
 }
 bytes Database::object(const std::string &k) {
@@ -785,6 +790,12 @@ bytes Database::senders(const Block &b) {
 }
 bytes Database::receipts(const Hash &id) {
     return object(key('r', id));
+}
+bool Database::visit_receipts(const Hash &id, const std::function<bool(View)> &consume) {
+    bool accepted = false;
+    if (!read_value(key('r', id), [&](View row) { accepted = consume(row); }))
+        throw Missing("object unavailable in database");
+    return accepted;
 }
 History Database::history(const Header &parent) {
     History path;

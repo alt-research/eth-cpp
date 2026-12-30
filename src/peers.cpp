@@ -64,18 +64,20 @@ bool append_receipts(bytes &out, View raw, uint64_t first, bool split, bool &inc
     // Reserve the outer packet, response ID, flag and both list headers.
     // The final response can exceed the soft limit by one block.
     const auto room = wire::max_message - 40 - start;
-    const auto hint = std::min(raw.size(), room);
+    // A continuation may need only a few KiB from a multi-MiB block.
+    // Size the reservation after skipping the receipts already served.
+    auto rows = single_list(raw);
+    while (first && !rows.empty()) {
+        take(rows);
+        --first;
+    }
+    const auto hint = std::min(rows.size(), room);
     if (hint > soft_limit)
         out.reserve(start + hint + 40);
     out += list_prefix(hint);
     const auto payload = out.size();
-    auto rows = single_list(raw);
     while (!rows.empty()) {
         auto item = take(rows);
-        if (first) {
-            --first;
-            continue;
-        }
         require(item.is_list || !item.payload.empty(), "empty receipt");
         const uint64_t kind = item.is_list ? 0 : item.payload.front();
         auto fields = item.is_list ? item.payload : single_list(item.payload.substr(1));
@@ -247,7 +249,7 @@ bytes Node::serve_access_lists(View hashes, uint64_t limit) {
 }
 
 // Called with the node lock held. Never block the RPC server on socket I/O.
-bytes Node::serve_query(uint8_t code, View data, unsigned version) {
+bytes Node::serve_query(uint8_t code, View data, unsigned version, bytes &prefix) {
     auto fields = single_list(data);
     uint64_t id;
     require(rlp::decode(fields, id), "missing request ID");
@@ -261,7 +263,20 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
     if (code == 18)
         return list(rlp::encode(id) + serve_access_lists(args, soft_limit));
     bytes out;
-    if (code == 3) {
+    if (code == 15) {
+        // Consume each stored RLP directly while SQLite owns it. The output
+        // owns all bytes before releasing the node lock for socket writes.
+        const std::function<bool(View)> append = [&](View raw) {
+            return append_receipts(out, raw, first, split, incomplete);
+        };
+        for (size_t i = 0; i < 128 && !args.empty() && out.size() < soft_limit; ++i) {
+            Hash hash;
+            require(rlp::decode(args, hash), "bad request hash");
+            if (!db.receipts_available(hash) || !db.visit_receipts(hash, append) || incomplete)
+                break;
+            first = 0;
+        }
+    } else if (code == 3) {
         auto origin = take(args);
         uint64_t limit, skip, reverse;
         require(rlp::decode_multi(args, limit, skip, reverse) && args.empty() && reverse <= 1,
@@ -288,13 +303,6 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
         for (size_t i = 0; i < cap && !args.empty() && out.size() < soft_limit; ++i) {
             Hash hash;
             require(rlp::decode(args, hash), "bad request hash");
-            if (code == 15) {
-                if (!db.receipts_available(hash) ||
-                    !append_receipts(out, db.receipts(hash), i ? 0 : first, split, incomplete) ||
-                    incomplete)
-                    break;
-                continue;
-            }
             bytes item;
             if (code == 9) {
                 auto it = pending.find(hash);
@@ -317,12 +325,11 @@ bytes Node::serve_query(uint8_t code, View data, unsigned version) {
             out += item;
         }
     }
-    auto prefix = rlp::encode(id);
+    prefix = rlp::encode(id);
     if (split)
         prefix += rlp::encode(uint64_t(incomplete));
     prefix += list_prefix(out.size());
     prefix.insert(0, list_prefix(prefix.size() + out.size()));
-    out.insert(0, prefix);
     return out;
 }
 
@@ -548,16 +555,16 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
         require(within_rate && received <= 32 * 1024 * 1024, "peer packet rate");
         if (code == 3 || code == 5 || code == 9 || code == 15 || (code == 18 && peer.version >= 71) ||
             (code == 20 && peer.version >= 72) || (code >= wire::snap_base && peer.snapshot)) {
-            bytes result;
+            bytes prefix, result;
             {
                 std::lock_guard read(lock);
                 result = code >= wire::snap_base
                              ? serve_snap(code - wire::snap_base, data, peer.snapshot)
-                             : serve_query(code, data, peer.version);
+                             : serve_query(code, data, peer.version, prefix);
             }
-            served += result.size();
+            served += prefix.size() + result.size();
             require(served <= 128 * 1024 * 1024, "peer response rate");
-            stream.send(code + 1, std::move(result));
+            stream.send(code + 1, std::move(result), prefix);
             continue;
         }
         auto fields = single_list(data);
