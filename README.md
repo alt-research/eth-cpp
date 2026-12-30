@@ -1,12 +1,12 @@
 # eth-c++
 
-A C++23 Ethereum execution client for post-Merge chains, [mainnet archive import](docs/era1.md), execution fixtures and stateless replay. It runs an authenticated Engine API, executes blocks, builds proposals, tracks competing branches and syncs [orb-devnet-1 from peers](docs/orbit.md). The C++ core owns block validation, trie updates, storage, fork choice, RPC and ETH/69–71 peer sessions. It uses [evmone](https://github.com/ipsilon/evmone), [native frame execution](docs/frames.md) and an optional [Ethrex LEVM](https://github.com/lambdaclass/ethrex) backend for Bogota.
+A C++23 Ethereum execution client for post-Merge chains, [mainnet archive import](docs/era1.md), execution fixtures and stateless replay. It runs an authenticated Engine API, executes blocks, builds proposals, tracks competing branches and syncs [orb-devnet-1 from peers](docs/orbit.md). The C++ core owns block validation, trie updates, storage, fork choice, RPC and ETH/69–72 peer sessions. It uses [evmone](https://github.com/ipsilon/evmone), [native frame execution](docs/frames.md) and an optional [Ethrex LEVM](https://github.com/lambdaclass/ethrex) backend for Bogota.
 
 **Experimental and unaudited.** Keep funded validators disconnected. The client relies on external fork choice. Full peer sync has been exercised on Orbit. Snap bootstrap, [automatic pruning](docs/retention.md) and [signed DNS discovery](docs/dns.md) have local test coverage. Public mainnet bootstrap and full RPC and consensus interoperability remain open. See the [design notes](docs/design.md).
 
 [Feature coverage and gaps](docs/coverage.md) · [Peer sync and retention](docs/peers.md) · [RPC and events](docs/rpc.md) · [Tracing](docs/tracing.md) · [Specification and cross-client tests](docs/conformance.md) · [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
-On 115 mainnet witnesses, this client processed **367–377 Mgas/s** in ordered replay and **1,396–1,469 Mgas/s** in independent batches on eight logical CPUs. The [paired runs against Ethrex, eth-rattle and Geth](docs/performance.md#cross-client-replay) measure offline verification. A separate [600-block Orbit import](docs/performance.md#persistent-orbit-import) took 13.10 seconds, down from 28.33 seconds.
+On 115 mainnet witnesses, the [latest paired runs](docs/performance.md#replay-at-0443ced) measured **301–425 Mgas/s** in ordered replay and **1,385–1,706 Mgas/s** in independent batches. These are median rates across three separate comparisons with Ethrex, eth-rattle and Geth on eight logical CPUs. The benchmark measures offline verification. A separate [600-block Orbit import](docs/performance.md#persistent-orbit-import) took 13.10 seconds, down from 28.33 seconds.
 
 ## Build and test
 

@@ -54,6 +54,33 @@ On December 29–30, 2026 UTC, the [da53893 Linux build](https://github.com/jiay
 
 In the direct comparison with 1c6b3ba, ordered throughput was essentially unchanged (−0.24%). Batch throughput rose 12.3% at the median. The two sets of batch times overlap and the VM was shared. Compare the builds within the paired run, since throughput also varies between hosts. For this comparison, use `--reference-name previous` with the older C++ binary and omit `--shard-reference` in both modes. Both versions use the same eight-worker scheduling options.
 
+### Replay at 0443ced
+
+The [Linux binary](conformance.json) built from
+[0443ced](https://github.com/jiayaoqijia/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
+completed the same 115 mainnet witnesses on December 30, 2026 UTC.
+All six comparisons matched the height, hash and gas of each block,
+totaling 3,345,712,583 gas per pass. The [paired measurements](replay-0443ced.json)
+include wall times and SHA-256 digests. The input and three reference
+executable digests match the original comparison.
+
+| Mode | Reference | eth-c++ Mgas/s | Reference Mgas/s | Ratio |
+| --- | --- | ---: | ---: | ---: |
+| Ordered | Ethrex | 302.55 | 123.52 | 2.449× |
+| Ordered | eth-rattle | 300.57 | 196.51 | 1.530× |
+| Ordered | Geth | 424.61 | 72.33 | 5.870× |
+| Batch | Ethrex | 1,706.41 | 1,302.98 | 1.310× |
+| Batch | eth-rattle | 1,385.22 | 1,030.62 | 1.344× |
+| Batch | Geth | 1,446.16 | 347.13 | 4.166× |
+
+Each row uses a separate warmup and three measured rounds in alternating
+order on logical CPUs 4–11 of a shared x86-64 Linux VM. The mainnet
+archive import ran on a different VM. In each pair, the slowest timed C++
+run took less time than the fastest reference run. Ordered C++ medians varied
+from 300.57 to 424.61 Mgas/s across pairs. Host load varied, so the
+ratios describe these paired offline runs only. They cannot establish
+relative live sync speed or a gain over a previous C++ release.
+
 ## Bogota frame tracing
 
 The LEVM [trace adapter](../cmake/LevmOverrides.cmake) now reads frame
