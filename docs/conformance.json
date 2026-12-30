@@ -2510,14 +2510,44 @@
       "totalDifficulty": "0x3f07b324c6dd1c1c0",
       "transactions": 59801
     },
-    "rows": [],
+    "rows": [
+      {
+        "first": 2416640,
+        "number": 2422527,
+        "hash": "0x24b3545e6bc004cf9ede0e428a5cee614610c5716bb1535d9c0171203a92a646",
+        "stateRoot": "0xc97b90b6e31939dbfd954607f69a5befe96d082587a43e2d1d690f7bad287f53",
+        "totalDifficulty": "0x3f7cb50bdfb88d9dd",
+        "imported": 5888,
+        "alreadyPresent": 0,
+        "transactions": 38431,
+        "ommers": 576,
+        "archive": "mainnet-00295-4efa78d0.era1",
+        "archiveSHA256": "e9b226a29d2dbbfad666c14988ab99f1b70dde5e98366a667d5951188248fd58",
+        "commits": 23,
+        "stopReason": "64 GiB free-space threshold before the next group",
+        "auditedAfterStop": true,
+        "audit": {
+          "blocks": 5888,
+          "first": 2416640,
+          "hash": "0x24b3545e6bc004cf9ede0e428a5cee614610c5716bb1535d9c0171203a92a646",
+          "number": 2422527,
+          "ommers": 576,
+          "parentHash": "0xcc7e564d683f70bce8156298fb38cf94f7a1795b04e95656b6aaefe8675e91b3",
+          "seals": 6464,
+          "sha256OfBlocks": "0x6028f62180b30257d3cbb51be35f6760bb5021806ea0366cdbf13e2858d97aaa",
+          "stateRoot": "0xc97b90b6e31939dbfd954607f69a5befe96d082587a43e2d1d690f7bad287f53",
+          "totalDifficulty": "0x3f7cb50bdfb88d9dd",
+          "transactions": 38431
+        }
+      }
+    ],
     "cumulative": {
-      "number": 2416639,
-      "hash": "0xcc7e564d683f70bce8156298fb38cf94f7a1795b04e95656b6aaefe8675e91b3",
-      "stateRoot": "0x76be6eecb9ceba312797b1bd3bb1393453c7d30e31bc2e6da16a59dfd05c10e8",
-      "totalDifficulty": "0x3f07b324c6dd1c1c0",
-      "transactions": 11212857,
-      "ommers": 198113
+      "number": 2422527,
+      "hash": "0x24b3545e6bc004cf9ede0e428a5cee614610c5716bb1535d9c0171203a92a646",
+      "stateRoot": "0xc97b90b6e31939dbfd954607f69a5befe96d082587a43e2d1d690f7bad287f53",
+      "totalDifficulty": "0x3f7cb50bdfb88d9dd",
+      "transactions": 11251288,
+      "ommers": 198689
     }
   }
 }

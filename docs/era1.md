@@ -257,9 +257,17 @@ reopened block 2,416,639 and audited the preceding batch before continuing.
 The driver compared the reconstructed canonical block stream with the
 RLP exported from the verified Era1 files. The results matched the prior
 parent hash, height, tip hash, state root and total difficulty.
-The audit covered 8,192 blocks starting at 2,408,448, including
-59,801 transactions and 9,379 proof-of-work seals. The first
-8,192 blocks overlap the prior batch and count only once in the totals.
+
+The database then committed 5,888 new blocks in 23 groups. Before the
+next group, free space fell below the configured 64 GiB threshold. The
+client stopped at **2,422,527**. Reopening the database under the
+exclusive history lock matched the last reported commit. A separate
+audit of those 5,888 blocks matched a fresh export from the pinned
+Era1 archive, including 38,431 transactions and 6,464 seals.
+
+Across both audits the client checked 14,080 blocks starting at
+2,408,448. The first 8,192 overlap the prior batch and count only once
+in the totals of 11,251,288 transactions and 198,689 ommers since genesis.
 See `mainnetHistoryAuditedContinuation` in the [results](conformance.json).
 
 ## Audit a stored mainnet range
