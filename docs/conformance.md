@@ -18,6 +18,15 @@ On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
+Both [Linux builds at 0dac111](linux-0dac111.json) passed 24/24 CTest
+targets, including sparse ETH body recovery across three live sessions
+and invalidation of cached replies on database changes. The archive
+tests passed all 24 peer orderings per build. Each build passed the
+925,991 execution cases above, 432,746 overlapping strict Engine reruns,
+470 execution-apis cases, 26 Nimbus traces, Geth witness exchange and
+the ten retained mainnet witnesses through block 26,744,347. The three
+Besu comparisons still had 36, 23 and 12 failures out of 81.
+
 At [743d0e7](linux-743d0e7.json), each build passed all 24 CTest targets
 including fork activations at the maximum unsigned timestamp,
 EIP-7702 opcode refunds and bytecode availability after pruning.

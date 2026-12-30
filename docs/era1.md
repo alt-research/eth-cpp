@@ -367,6 +367,14 @@ The reopened state contained 17,050,691 accounts, 1,814,582 storage
 slots and 119,861 code references. The 12,888,952,832-byte overlay
 still depends on the portable checkpoint at 2,429,823.
 
+The [epoch 299 audit](mainnet-overlay-2457599.json) verified blocks
+2,449,408 through **2,457,599** against the Era1 export. All 9,238
+seals passed. The 8,192 blocks added 50,100 transactions and 1,046
+ommers, for 11,457,371 transactions and 203,526 ommers since genesis.
+The reopened state had 18,600,106 accounts, 1,815,007 storage slots and
+119,878 code references. The temporary overlay grew to 16,607,682,560
+bytes and uses the same base.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both

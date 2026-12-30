@@ -1,6 +1,12 @@
 # Caching small ETH block bodies
 
-The [bounded lookup in dc2ac00](https://github.com/jiayaoqijia/eth-cpp/commit/dc2ac00c148de1120b3f950881db06d97eb03255) reduced the median cost of repeated in-process body reads from 1,766 to 1,286 ns per body. **The loopback result remains inconclusive.** The second provider was faster in 27 of 28 body trials regardless of which build ran second.
+On Linux at `0dac111`, checking for writes before repeating the database
+lookup helped C++ serve the same 600 bodies **1.732× faster than
+`743d0e7`** and **1.258× faster than Geth**. C++ won 28/28 pairs in
+each [loopback comparison](client-comparison.md#linux-body-serving-at-0dac111).
+The later test covered warm replies on an unchanged exclusive writer.
+
+The earlier [bounded lookup in dc2ac00](https://github.com/jiayaoqijia/eth-cpp/commit/dc2ac00c148de1120b3f950881db06d97eb03255) reduced the median cost of repeated in-process body reads from 1,766 to 1,286 ns per body. Its loopback result was inconclusive. The second provider was faster in 27 of 28 body trials regardless of which build ran second.
 
 All three variants use [the same base](https://github.com/jiayaoqijia/eth-cpp/commit/fa2f34ac922a5243f7472542ab456462d8d80574). The linear variant applies just the measured `Database::peer_body` method to that base. The [timings and digests](peer-body-cache.json) describe the isolated builds, separate from the combined branch at dc2ac00.
 

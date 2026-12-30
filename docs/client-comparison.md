@@ -153,6 +153,33 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Linux body serving at 0dac111
+
+The [paired Linux runs](peer-bodies-0dac111.json) used the same 600-block
+fixture and the same two CPU workers per provider. The C++ server reused
+[verified body replies on an unchanged writer](peer-body-cache.md#reuse-on-an-unchanged-writer).
+It was **1.732× faster than the previous C++ build** at `743d0e7` on
+repeated body requests, winning all 28 pairs. The middle half of the
+ratios was 1.711–1.773×. This comparison covers all changes between the
+revisions. Headers were essentially unchanged at 1.002×.
+
+The comparison with Geth pinned the head, state root and 39 reply
+digests. Each of the two starting orders ran 14 pairs on CPUs 8–15.
+Rates are items per second and the mixed row is MiB/s. These are warm
+loopback requests at a fixed head. Cold reads and imports that keep
+invalidating cache entries require separate measurement.
+
+| Service | C++ | Geth | Paired speed | C++ wins |
+| --- | ---: | ---: | ---: | ---: |
+| ETH headers | 116,091 | 114,553 | 1.000× | 15/28 |
+| ETH bodies | 197,626 | 157,175 | 1.258× | 28/28 |
+| Snap block access lists | 69,973 | 70,160 | 1.006× | 16/28 |
+| Snap bytecodes | 63,813 | 65,529 | 0.951× | 10/28 |
+| Snap storage slots | 573,819 | 276,419 | 2.067× | 28/28 |
+| Snap accounts | 42,108 | 19,402 | 2.167× | 28/28 |
+| ETH receipts | 12,203 | 7,218 | 1.722× | 28/28 |
+| Mixed throughput | 151.92 | 97.82 | 1.578× | 28/28 |
+
 ### Linux Snap bytecodes at 743d0e7
 
 The [Linux measurements](peer-bytecodes-743d0e7.json) compare the new

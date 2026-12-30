@@ -1,0 +1,185 @@
+{
+  "dateUTC": "2026-12-30",
+  "source": "0dac111bed48268dff8c8c1abf038aa2ec4044bd",
+  "platform": "Linux x86-64",
+  "pins": {
+    "ethereum/execution-apis": "074c220c6a19b89f5c75642c23a44e036c35a60c",
+    "ethereum/go-ethereum": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+    "besu-eth/besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+    "NethermindEth/nethermind": "c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878",
+    "status-im/nimbus-eth1": "3aff763823ae669b5f832daabe73abe4c985f773"
+  },
+  "fixtureHead": "0x52bccfc9c4d4874b1898c0fbd0ae3b598a0edc7b94d9b796857dbbe1093c32e0",
+  "sortedCaseNamesSHA256": "55c95c2bcd1b8a7d4b3830579114125d7c1c22d04491cbe14ca82efa1782f33a",
+  "testFilesSHA256": {
+    "api.tar": "73b202d3043febc2ed0b3eafde86d21b2d8719767c272b1288ada5bc294d2498",
+    "check": "24abc31d599f254f7b73f6461383df96e6b54083973968025578c2bc8c2b1e25",
+    "refs-openrpc.json": "eea1c4ace5dfdaaa7112a7ee6af825b80be0db17c7813d96db8f721df2cb577f",
+    "rlpx": "97e69d1d0f98e1c9e40e4d8cf1fdb9cb2bc387b89c3f186c30684dfc42451b03",
+    "bogota_tracing.py": "eecd403301551e2679f718546181374a291296a14bbdb2ede2fe62361bb6237a",
+    "wallet.py": "6810d9f5fa241a750fa688611ceb0c2c6c6962ae9f7c26618cb3d2de15809a56",
+    "core.cpp": "a582faa867257bf50513c537185b5a61e432268c52c8ca2b464a9277d0299219",
+    "engine.py": "c76989ec884733c08edc80d3575fec158d184164cf2ea63caf3a1002b8b0b8f3",
+    "tracing.py": "68480e7b65517e2d09748d22080292e6f87d60598df0cbb2b54e41787f51b0a3",
+    "trace_vectors.cpp": "57e6a06d51a50f8b81a5ce28cd2989f99d8b8a2ebcf1f511bdad9bcb98aed344",
+    "body_ranges.py": "77abb0496cd3334513c4f2c3534962acd8e2768df73c8d0deca5962bac43118d",
+    "history.py": "159140a1ab81bf99f1c0da23597314ea7bbe52378a7a50dfba9ea1bf4c56a69b"
+  },
+  "releaseCache": {
+    "hits": 211,
+    "misses": 162
+  },
+  "builds": {
+    "native": {
+      "NATIVE": true,
+      "BOGOTA": false,
+      "clientSHA256": "33e2c0c7186a9691dfe4e6184fbd86ff471961d35f3726ef5f319b6bc39258b3",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "297791ba82db68f6dfd34e43a15e7e923a320b533b13bfa5fd0ce7bd6473b210",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "56ffd071f525f49dc978d52f77b286af416496cf3230e3aca947d6adacf78583",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "085074b6d020034c2a531fe3d38a039bbbfefa336e1e7947480354caf36f2a94",
+        "witness": "e1b4f277212510a02a206c272926701e94e4a637781c94620095feed31cc94f8",
+        "literal": "46e6938a2031092405e10a8e6846a86426980b83944d4db3e0a8f1a35e862e84",
+        "bound": "68b8517d9d9ba350b2f95b8831d486856dd50e4caf6c090c0d7a6e88866cd187",
+        "target": "4bf28149b6106aa0e0c3d5387d011b392e1f2dab431b598d5a3695133f8ec5af",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 45,
+          "failed": 36,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 58,
+          "failed": 23,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 69,
+          "failed": 12,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      },
+      "offlineRattleWitnessesPassed": 10,
+      "offlineRattleSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+      "elVectorsSHA256": "4a4708624f470a8a45a5ef1fcfc5add329e5f63ac682e0a9306b9d8af2e3f11c"
+    },
+    "levm": {
+      "NATIVE": true,
+      "BOGOTA": true,
+      "clientSHA256": "dce18f202b408de9b818d7899ea79fca857e6882865e39f75c0575a49f5f6dde",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "e8ed035139cb2f2df4e7ed0fd6057b1c2975dad062b2c5c0cbd6d9958453b239",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "56ffd071f525f49dc978d52f77b286af416496cf3230e3aca947d6adacf78583",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "8c5bbeb99a593ac3ce2b1952e02fcd57c2bdb545c2be8f865daacce1b3718bd3",
+        "witness": "57b910b6769d52796f945c60c39fc32656b2078c1e80292b4a3d02cf3c872d75",
+        "literal": "46e6938a2031092405e10a8e6846a86426980b83944d4db3e0a8f1a35e862e84",
+        "bound": "68b8517d9d9ba350b2f95b8831d486856dd50e4caf6c090c0d7a6e88866cd187",
+        "target": "4bf28149b6106aa0e0c3d5387d011b392e1f2dab431b598d5a3695133f8ec5af",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 45,
+          "failed": 36,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 58,
+          "failed": 23,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 69,
+          "failed": 12,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      },
+      "offlineRattleWitnessesPassed": 10,
+      "offlineRattleSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+      "elVectorsSHA256": "4eb13e5990aef6567370d07434a7ea5ed30373cf139186b55c539fd1e6a43f42"
+    }
+  },
+  "besuTargetMismatches": [
+    "06_update_forkchoice_invalid_payload_attributes.json .error.data missing",
+    "05_shanghai_prepare_payload_invalid_null_withdrawals.json .error.data missing",
+    "11_cancun_tx_count.json .result.maxSize got 4096 expected -1",
+    "00_get_genesis_block_info.json .error extra leading zero in quantity",
+    "08_prague_invalid_null_deposit_request_execute_payload.json .error.data missing",
+    "01_get_genesis_block_info.json .error extra leading zero in quantity",
+    "03_prague_send_raw_blob-v1.json .error.code got -32602 expected -32603 expected list",
+    "08_prague_getPayloadV5.json .error.data missing",
+    "10_osaka_getPayloadV4.json .error.data missing",
+    "15_osaka_getBlobsV1.json .error.data missing",
+    "25_osaka_forkchoiceUpdatedV4_with_attributes.json .error.data missing",
+    "26_osaka_getPayloadV6.json .error.data missing"
+  ],
+  "replayedWitnessesReportSHA256": "a19ca1eb6ffaae30f07387d8217d9ab2ff58570d1473d126e43d36a9f0a16c45"
+}
