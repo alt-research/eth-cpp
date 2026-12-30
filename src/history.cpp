@@ -324,9 +324,9 @@ struct StateAudit : StateCounts {
 
 struct AuditReaders {
     unsigned jobs;
-    const std::string &dir, &source_dir;
+    std::string path, source_dir;
     const Json &spec;
-    const std::optional<Hash> &base;
+    std::optional<Hash> base;
 
     void walk(StateAudit &visit, const Header &tip, const Header &h) const {
         // Authenticate the root once. Keep its bytes alive until all of the
@@ -348,7 +348,6 @@ struct AuditReaders {
                 return children(visit);
             // Each reader pins its own read transaction and validates both
             // sides of an overlay. Never share SQLite statements across threads.
-            const auto path = dir + "/chain.sqlite";
             auto source = open_history_source(source_dir, path, spec, base);
             Database db(path, true);
             const auto head = checked_archive(db, spec, base, source.get());
@@ -394,7 +393,7 @@ Json audit_state(Database &db, const Header &tip, int64_t number, CheckpointWrit
 }
 
 Json export_checkpoint(Database &source, const Header &head, const Json &spec,
-                       const std::string &target, uint64_t minimum, bool overlay) {
+                       const std::string &target, uint64_t minimum, bool overlay, unsigned jobs) {
     namespace fs = std::filesystem;
     require(head.number > 0, "checkpoint requires a mainnet descendant");
     require(!overlay || !source.state_floor ||
@@ -438,7 +437,11 @@ Json export_checkpoint(Database &source, const Header &head, const Json &spec,
     {
         Database saved(stage.string(), true);
         const auto tip = checked_archive(saved, spec, id, overlay ? &source : nullptr);
-        require(tip.hash == head.hash && (overlay || audit_state(saved, tip, tip.number) == result),
+        // Verify the closed portable file independently of any source overlay.
+        // All reader connections must close before publication.
+        const AuditReaders readers{jobs, stage.string(), {}, spec, id};
+        require(tip.hash == head.hash &&
+                    (overlay || audit_state(saved, tip, tip.number, nullptr, &readers) == result),
                 "checkpoint state differs after reopening");
     }
     result["checkpointId"] = hex_data(id);
@@ -673,7 +676,8 @@ int import_history(int argc, char **argv) {
         "usage: eth-cpp history --genesis FILE --data DIR [--checkpoint-id HASH [--state-source DIR]] "
         "(--status | --audit-state N|latest [--jobs N] | "
         "--audit [--from N] [--through N] [--jobs N] | "
-        "--export-checkpoint DIR [--min-free-gib N] | --export-overlay DIR [--min-free-gib N] | "
+        "--export-checkpoint DIR [--jobs N] [--min-free-gib N] | "
+        "--export-overlay DIR [--min-free-gib N] | "
         "--chain FILE [--jobs N] [--commit-interval N] [--cache-mib N] [--min-free-gib N] "
         "[--progress])");
     auto spec = Json::parse(read_file(genesis));
@@ -683,13 +687,13 @@ int import_history(int argc, char **argv) {
         Database db(dir + "/chain.sqlite", true);
         const auto head = checked_archive(db, spec, base, source.get());
         if (checkpoint) {
-            const auto result =
-                export_checkpoint(db, head, spec, *checkpoint, min_free_gib.value_or(0), overlay);
+            const auto result = export_checkpoint(db, head, spec, *checkpoint,
+                                                  min_free_gib.value_or(0), overlay, jobs);
             std::cout << result.dump() << '\n';
             return 0;
         }
         if (state_audit) {
-            const AuditReaders readers{jobs, dir, source_dir, spec, base};
+            const AuditReaders readers{jobs, dir + "/chain.sqlite", source_dir, spec, base};
             const auto result =
                 audit_state(db, head, state_height.value_or(head.number), nullptr, &readers);
             std::cout << result.dump() << '\n';

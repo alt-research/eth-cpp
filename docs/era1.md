@@ -594,7 +594,7 @@ journal in addition to the completed database.
 ```sh
 build/eth-cpp history --genesis .cache/history/genesis.json \
     --data .cache/history/db --export-checkpoint .cache/history/base \
-    --min-free-gib 20 > .cache/history/base.json
+    --jobs 8 --min-free-gib 20 > .cache/history/base.json
 ```
 
 Check the reported number, block hash, state root and total difficulty
@@ -622,8 +622,10 @@ batches. It retains genesis, up to 256 recent headers for `BLOCKHASH`,
 their cumulative difficulties and up to seven recent block bodies and
 receipt sets for the ommer window and tip checks. It reopens the staged
 database, verifies the state a second time and publishes `chain.sqlite`
-only if both traversals agree. An interrupted export can leave a staging
-directory. Choose a fresh destination for a retry.
+only if both traversals agree. With `--jobs 8`, up to eight independent
+readers check the closed staging file. The initial copy still uses a single
+writer. Omitting `--jobs` uses one reader. An interrupted export can leave
+a staging directory. Choose a fresh destination for a retry.
 
 The compact database supports forward execution. Use `--audit-state`
 at or above its base and `--audit` for blocks executed after that base.

@@ -465,7 +465,7 @@ def test(client, work, legacy=False):
         assert history(child, '--audit', *flags) == audit('--from', '121')
         assert history(child, '--audit-state', 'latest', *flags) == audit_state('latest')
         portable = work / 'portable'
-        exported = history(child, '--export-checkpoint', portable, *flags)
+        exported = history(child, '--export-checkpoint', portable, '--jobs', '8', *flags)
         assert exported['checkpointId'] == pin[1]
         assert history(portable, '--audit-state', 'latest', *pin) == audit_state('latest')
         # An overlay and the full source at the same tip must export the
@@ -484,11 +484,17 @@ def test(client, work, legacy=False):
             assert dst.execute('PRAGMA journal_mode=DELETE').fetchone() == ('delete',)
         (work / 'anchor.json').write_text(json.dumps(emitted))
         extension = work / 'portable120'
-        assert history(frozen, '--export-checkpoint', extension)['checkpointId'] == flags[1]
+        serial = history(frozen, '--export-checkpoint', extension)
+        assert serial['checkpointId'] == flags[1]
         # Build a second independent overlay without copying the state.
         # Nothing in the read-only checkpoint may change across restart.
         immutable = work / 'immutable120'
-        assert history(frozen, '--export-checkpoint', immutable)['checkpointId'] == flags[1]
+        parallel = history(frozen, '--export-checkpoint', immutable, '--jobs', '8')
+        assert parallel == serial
+        with closing(sqlite3.connect(extension / 'chain.sqlite')) as a, \
+                closing(sqlite3.connect(immutable / 'chain.sqlite')) as b:
+            query = 'SELECT k,v FROM kv ORDER BY k'
+            assert a.execute(query).fetchall() == b.execute(query).fetchall()
         before = hashlib.sha256((immutable / 'chain.sqlite').read_bytes()).digest()
         borrowed = work / 'borrowed120'
         borrowed_pin = (*flags[:2], '--state-source', immutable)
