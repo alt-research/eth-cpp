@@ -339,6 +339,17 @@ transactions, 146 ommers and 2,194 Ethash seals. Both reopened databases
 also agreed on the new state traversal of 181,868 accounts, 711,944 storage
 slots and 21,362 code references.
 
+The [receipt checkpoint](../src/world.cpp) can reuse up to 16 decoded
+accounts between transactions in the same block. It drops cached slots,
+recomputes storage presence from each committed root and clears larger
+account sets to bound the next scan. Instrumenting `World::access` on the
+same 2,048 blocks showed 20,771 account trie lookups, down from 38,502
+at `744f585`. Both runs made 102,835 account accesses and 11,414 storage
+lookups. All eight commit reports and all 1,244,040 SQLite key-value
+pairs matched. In four alternating pairs after warmup on the shared
+Mac, median import time changed from 3.40 to 3.37 seconds. The small
+time difference was within the observed run-to-run variation.
+
 Both Linux x86-64 builds resumed from separate copies of the same
 macOS arm64 checkpoint. Each verified the base state, imported the 2,048
 blocks from a file and reproduced all eight commit reports, the block

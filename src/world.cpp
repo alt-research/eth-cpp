@@ -172,9 +172,21 @@ Hash World::checkpoint() {
     // Later transactions need the generated storage nodes even in witness
     // mode. The serial commit keeps them in the block's shared Store.
     root = commit(1);
-    // Discard the old slot cache together with dirty edits. The next read
-    // derives storage presence and account existence from the receipt root.
-    accounts.clear();
+    // Adjacent transactions often share the beneficiary, sender or contract.
+    // Bound the next commit's scan even for blocks with many distinct accounts.
+    if (accounts.size() > 16) {
+        accounts.clear();
+    } else {
+        for (auto &[_, c] : accounts) {
+            // Use only committed account data. A cached slot can predate a
+            // write, and deleting the last slot changes storage presence.
+            if (c.changed && c.record)
+                c.record->info.has_storage = c.record->storage != EMPTY_MPT_HASH;
+            if (!c.slots.empty() || !c.dirty.empty())
+                c = Cached{.record = c.record};
+            c.changed = false;
+        }
+    }
     return root;
 }
 Hash World::commit(unsigned jobs) {

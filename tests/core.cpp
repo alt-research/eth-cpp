@@ -467,6 +467,24 @@ void receipt_checkpoint_tests() {
     receipt(recreate);
     require(world.get_account_code(account).empty() && world.get_storage(account, slot) == Bytes32{},
             "recreated account retained old state");
+    // Keep one beneficiary hot while the other addresses cross the receipt
+    // cache bound. Compare its view with a fresh lookup after each receipt.
+    for (uint8_t i = 1; i <= 32; ++i) {
+        Address other{};
+        other.bytes[19] = i;
+        require(world.get_storage(other, slot) == second, "receipt sibling storage");
+        StateDiff delta;
+        delta.modified_accounts.push_back({account, i, i, {}, {{slot, i % 2 ? first : Bytes32{}}}});
+        auto root = receipt(delta);
+        World reopened(store, root);
+        auto live = world.get_account(account), disk = reopened.get_account(account);
+        require(live && disk && live->nonce == disk->nonce && live->balance == disk->balance &&
+                    live->code_hash == disk->code_hash && live->has_storage == disk->has_storage &&
+                    world.get_storage(account, slot) == reopened.get_storage(account, slot),
+                "cached account differs from reopened receipt");
+        reopened.check();
+        world.check();
+    }
     StateDiff reward;
     reward.modified_accounts.push_back({account, 0, 12, {}, {}});
     world.apply(reward);
