@@ -258,6 +258,12 @@ The scope is similar to [Geth's state verification](https://github.com/ethereum/
 The C++ check visits objects reachable from the selected root and leaves
 unreferenced rows and secondary indexes alone.
 
+Both macOS builds [checked the same stopped archive](mainnet-audit.json)
+at genesis and at the tip of the earlier range audit. Genesis had 8,893
+accounts. At block 1,442,559 the walker verified 181,063 accounts, 710,573
+storage slots and 21,328 code references. Each scan at that height read
+134,287,671 bytes of objects. Both builds share this C++ traversal.
+
 ## Continue through the Merge
 
 Use `--ere-manifest FILE` to switch to locally stored ERE files starting

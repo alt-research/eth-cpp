@@ -315,5 +315,38 @@
       "totalDifficulty": "0xeaa84ec582fa9a71",
       "transactions": 169920
     }
-  ]
+  ],
+  "reachableState": {
+    "driver": "history --audit-state",
+    "source": "190d06b1e82cef208c5c06d2d2feca2cf953e5d7",
+    "buildParent": "4a18155f2cb1be1a2d5799f86e0ffa83a510ea06",
+    "binarySHA256": {
+      "levm": "cc42628b377417832767de11decda53384d63eba292ac661e9a4c2cbcba19609",
+      "native": "d13403cb7ef9234d3f291ca46941dad50778426c7c76dbddb6a8ca9dc550c9c0"
+    },
+    "results": [
+      {
+        "accountNodes": 12356,
+        "accounts": 8893,
+        "codeReferences": 0,
+        "hash": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
+        "number": 0,
+        "objectBytes": 1483023,
+        "stateRoot": "0xd7f8974fb5ac78d9ac099b9ad5018bedc2ce0a72dad1827a1709da30580f0544",
+        "storageNodes": 0,
+        "storageSlots": 0
+      },
+      {
+        "accountNodes": 250241,
+        "accounts": 181063,
+        "codeReferences": 21328,
+        "hash": "0x7b35012c0478710eb9f08acbaf6502eee12848eb70168ea98d78144b9b98ca36",
+        "number": 1442559,
+        "objectBytes": 134287671,
+        "stateRoot": "0x4b22fcf61c48ba2a042300ebe6c2c8f7308801fa2bf47b8aaed31c9af3fdcf4a",
+        "storageNodes": 970787,
+        "storageSlots": 710573
+      }
+    ]
+  }
 }
