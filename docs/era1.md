@@ -294,6 +294,10 @@ every 64 blocks. The report counts only ranges that passed a fresh
 reopen and canonical RLP audit. The compact database needs the original
 archive to serve older history.
 
+Through **2,424,831** the second host added 2,304 blocks.
+The two stages together covered 11,265,767 transactions and
+198,975 ommers since genesis.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
