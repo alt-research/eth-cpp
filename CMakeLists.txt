@@ -111,6 +111,9 @@ target_link_libraries(el-vectors PRIVATE execution)
 add_executable(geth-import-bench EXCLUDE_FROM_ALL tools/geth_import_bench.cpp)
 target_link_libraries(geth-import-bench PRIVATE execution)
 
+add_executable(tx-root-bench EXCLUDE_FROM_ALL tools/txroots/main.cpp)
+target_link_libraries(tx-root-bench PRIVATE execution)
+
 add_executable(forkchoice-bench EXCLUDE_FROM_ALL tools/forkchoice_bench.cpp)
 target_link_libraries(forkchoice-bench PRIVATE execution)
 add_executable(recent-headers-bench EXCLUDE_FROM_ALL tools/recent_headers_bench.cpp)
