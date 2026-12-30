@@ -182,6 +182,14 @@ at target 9,370. After restart it verified 36 access lists through pivot
 full node byte for byte. The offline restart reproduced the same head,
 safe and finalized hashes.
 
+The [macOS LEVM retest](orbit-snap-9742.json) on `e11c794` used
+`--advance 6 --restart-every 3` and interrupted the download at
+targets 9,736 and 9,739. On restart the replica verified 38 access
+lists through pivot 9,678 and executed the next 64 blocks through
+9,742, covering 19,954 transactions. All 102 retained access lists
+and 64 receipt lists matched the full node byte for byte. The offline
+restart reproduced the recorded head and both checkpoints.
+
 ## Reorgs below the Snap pivot
 
 On a short post-Merge chain, the running peer sync service can recover a fork choice whose branch joins the canonical chain before the installed pivot. It requires a pivot at or below block 8,192, the complete body history from genesis and no prior pruning. This limit bounds replay on local chains. Larger pivots, trimmed histories and pruned state still require an independent resync. The previous finalized checkpoint remains binding.
