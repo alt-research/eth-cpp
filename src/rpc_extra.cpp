@@ -98,8 +98,16 @@ uint256 fee_cap(uint256 base, uint256 tip = {}) {
 } // namespace
 
 Json Node::block_access_list(const Json &params, bool raw) {
-    require(params.size() == 1, "expected one block");
-    auto id = params[0] == "pending" ? Hash{} : resolve_tag(params[0]);
+    Hash id{};
+    try {
+        require(params.is_array() && params.size() == 1, "expected one block");
+        if (params.front() != "pending")
+            id = resolve_tag(params.front());
+    } catch (const Invalid &) {
+        // Besu uses INVALID_BLOCK_PARAMS for both missing and malformed selectors.
+        // A valid but noncanonical hash raises a separate EIP-1898 RpcError.
+        throw RpcError(-32602, "Invalid block param (block not found)");
+    }
     if (!db.has(id)) {
         if (raw)
             throw RpcError(-32001, "Resource not found");

@@ -1166,11 +1166,17 @@ def check_bal_selectors(rpc, origin, block, rows):
                ("debug_getRawBlockAccessList", "0xc0", block["blockAccessList"])]
     side = dict(blockHash=block["blockHash"])
     strict = dict(side, requireCanonical=True)
+    # Besu's block-access-list fixtures compare the complete error object.
+    bad = dict(code=-32602, message="Invalid block param (block not found)")
     for method, empty, expected in methods:
-        rpc(method, error=-32602)
-        rpc(method, "latest", "0x0", error=-32602)
+        assert rpc(method, error=-32602) == bad
+        assert rpc(method, "latest", "0x0", error=-32602) == bad
         for selector in invalid:
-            rpc(method, selector, error=-32602)
+            assert rpc(method, selector, error=-32602) == bad
+        # A selector object belongs inside the positional parameter array.
+        request = dict(jsonrpc="2.0", id=4, method=method, params={"blockNumber": "0x0"})
+        outer = dict(code=-32602, message="params must be an array")
+        assert rpc.post(json.dumps(request)) == dict(jsonrpc="2.0", id=4, error=outer)
         for selector in ("earliest", dict(blockNumber="0x0"), dict(blockHash=origin, requireCanonical=True)):
             assert rpc(method, selector) == empty
         # A number beyond the chain's index range cannot resolve to a low
@@ -1180,7 +1186,7 @@ def check_bal_selectors(rpc, origin, block, rows):
             if method == "eth_getBlockAccessList":
                 assert rpc(method, selector) is None
             else:
-                rpc(method, selector, error=-32001)
+                assert rpc(method, selector, error=-32001) == dict(code=-32001, message="Resource not found")
         assert rpc(method, side) == rpc(method, dict(side, requireCanonical=False)) == expected
         rpc(method, strict, error=-32000)
     # Resolving a hash depends on canonicality at request time.
