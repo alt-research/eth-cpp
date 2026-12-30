@@ -406,6 +406,91 @@ def pending_sample(directory):
     print("Pending block, prefix traces, state, raw encodings and rollback matched Engine execution")
 
 
+def invalid_log_filters(origin):
+    # execution-apis Filter, BlockNumberOrTagForRange and EIP-234.
+    yield from (None, [], "latest", 0)
+    for key in ("fromBlock", "toBlock"):
+        yield {"blockHash": origin, key: "0x0"}
+        for value in (None, 0, "0", "0x", "0x00", "0xA", "pending", origin,
+                      {"blockNumber": "0x0"}, {"blockHash": origin}, "0x8000000000000000"):
+            yield {key: value}
+    yield {"fromBlock": "0x1", "toBlock": "earliest"}
+    for value in (None, "0x1", origin[2:], "0x" + "AA" * 32):
+        yield {"blockHash": value}
+    for value in (TO[2:], [TO, TO[2:]], [None], [0]):
+        yield {"address": value}
+    for value in ([ZERO[2:]], [[ZERO, ZERO[2:]]], ["0x" + "AA" * 32],
+                  [["0x12", None]], [[None, 0]], [ZERO] * 5):
+        yield {"topics": value}
+
+
+def log_criteria(directory):
+    directory.mkdir()
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        address = reservation.getsockname()
+    with start(directory, genesis=extended_genesis(), keep_alive=True,
+               extra=("--rpc-port", str(address[1]))) as rpc, websocket(address) as ws:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        get = "eth_getLogs"
+        rpc(get, error=-32602)
+        rpc(get, {}, {}, error=-32602)
+        invalid = list(invalid_log_filters(origin))
+        for query in invalid:
+            rpc(get, query, error=-32602)
+            rpc("eth_newFilter", query, error=-32602)
+            assert ws("eth_subscribe", "logs", query)["error"]["code"] == -32602
+        rpc(get, {"blockHash": ZERO}, error=-32001)
+        for tag in ("safe", "finalized"):
+            rpc(get, {"fromBlock": tag}, error=-32602)
+
+        # A watcher can be registered in advance. Direct queries must
+        # reject future ranges in full, even with no matching addresses.
+        query = dict(fromBlock="0x1", toBlock="0x2", topics=[[None, ZERO]],
+                     address=["0x" + LOG_CONTRACT[2:].upper()])
+        beyond = "block range extends beyond current head block"
+        reversed_range = "invalid block range params"
+        assert rpc(get, query, error=-32602)["message"] == beyond
+        assert rpc(get, {"fromBlock": "0x1"}, error=-32602)["message"] == reversed_range
+        watcher = rpc("eth_newFilter", query)
+        sub = ws("eth_subscribe", "logs", query)["result"]
+        assert rpc("eth_getFilterLogs", watcher) == []
+        for method in ("eth_getFilterLogs", "eth_getFilterChanges", "eth_uninstallFilter"):
+            for bad in (int(watcher, 16), watcher[2:], "0x0" + watcher[2:]):
+                rpc(method, bad, error=-32602)
+
+        blocks, events = [origin], []
+        for n, (_, raw) in enumerate(LOG_CALLS, 1):
+            tx = rpc("eth_sendRawTransaction", raw)
+            blocks.append(submit(rpc, proposal(rpc, blocks[-1], n)))
+            set_head(rpc, blocks[-1])
+            added = rpc("eth_getTransactionReceipt", tx)["logs"]
+            assert len(added) == 2
+            events.extend(added)
+            assert rpc("eth_getFilterLogs", watcher) == events
+            assert rpc("eth_getFilterChanges", watcher) == added
+            assert rpc("eth_getFilterChanges", watcher) == []
+            for event in added:
+                assert ws()["params"] == {"subscription": sub, "result": event}
+            if n == 1:
+                assert rpc(get, query, error=-32602)["message"] == beyond
+
+        set_head(rpc, blocks[2], blocks[1])
+        assert rpc(get, query) == events
+        assert rpc(get, dict(fromBlock="safe", toBlock="finalized")) == events[:2]
+        assert rpc(get, dict(fromBlock="finalized")) == events
+        assert rpc(get, dict(fromBlock="latest", toBlock="safe"), error=-32602)["message"] == reversed_range
+        assert rpc(get, dict(toBlock="0x1"), error=-32602)["message"] == reversed_range
+        assert rpc(get, dict(address=None, topics=None)) == events[2:]
+        assert rpc(get, dict(blockHash=blocks[1], topics=[[]])) == events[:2]
+        exact = rpc("eth_newFilter", dict(blockHash=blocks[1]))
+        assert rpc("eth_getFilterLogs", exact) == events[:2]
+        assert rpc("eth_uninstallFilter", exact)
+        assert rpc("eth_uninstallFilter", watcher)
+        assert ws("eth_unsubscribe", sub)["result"]
+    print("Log bounds, mixed-case addresses, wildcards, polling and WebSocket criteria passed")
+
+
 def log_reorg(directory):
     directory.mkdir()
     alt = directory / "other"
@@ -451,6 +536,9 @@ def log_reorg(directory):
             assert rpc("eth_getFilterLogs", sub) == expected
             assert rpc("eth_getLogs", dict(blockHash=first)) == a[-2:]
             assert rpc("eth_getLogs", dict(blockHash=second)) == b
+            # A detached hash used as a range endpoint must never return
+            # the canonical branch's logs at the same block number.
+            rpc("eth_getLogs", dict(fromBlock=second), error=-32602)
         changes = rpc("eth_getFilterChanges", sub)
         assert changes == ([dict(log, removed=True) for log in a[2:] + a[:2]] + b +
                            [dict(log, removed=True) for log in b] + a)
@@ -1210,6 +1298,7 @@ if __name__ == "__main__":
         fee_retention(Path(folder) / "fee-retention")
         storage_values(Path(folder) / "storage-values")
         pending_sample(Path(folder) / "pending-sample")
+        log_criteria(Path(folder) / "log-criteria")
         log_reorg(Path(folder) / "log-reorg")
         pool_origins(Path(folder) / "origins")
         besu_pending(Path(folder) / "besu-pending")

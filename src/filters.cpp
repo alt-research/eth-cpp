@@ -1,4 +1,5 @@
 #include "filters.hpp"
+#include "rpc_fields.hpp"
 #include "trace.hpp"
 
 namespace eth {
@@ -13,19 +14,36 @@ void EventLog::add(ChainEvent event) {
     }
 }
 
-namespace {
-std::optional<uint64_t> bound(const Json &query, const char *key) {
-    if (!query.contains(key))
-        return {};
-    const auto &value = query.at(key);
-    if (value == "earliest")
-        return 0;
-    if (value == "latest" || value == "safe" || value == "finalized" || value == "pending")
-        return {};
-    require(value.is_string() && str(value).starts_with("0x"), "invalid filter block");
-    return u64(value);
+LogRange log_range(const Json &query) {
+    require(query.is_object(), "expected log criteria");
+    LogRange range;
+    if (auto it = query.find("blockHash"); it != query.end()) {
+        require(!query.contains("fromBlock") && !query.contains("toBlock"),
+                "invalid argument 0: cannot specify both BlockHash and FromBlock/ToBlock, "
+                "choose one or the other");
+        range.block = rpc_hash(*it);
+        return range;
+    }
+
+    // BlockNumberOrTagForRange excludes pending, hashes and EIP-1898
+    // objects. In particular a 64-digit value cannot name a side branch.
+    auto bound = [&](const char *key) -> std::optional<int64_t> {
+        auto it = query.find(key);
+        if (it == query.end() || *it == "latest" || *it == "safe" || *it == "finalized")
+            return {};
+        if (*it == "earliest")
+            return 0;
+        const auto n = rpc_index(*it);
+        require(n <= INT64_MAX, "filter block number exceeds int64");
+        return static_cast<int64_t>(n);
+    };
+    range.first = bound("fromBlock");
+    range.last = bound("toBlock");
+    require(!range.first || !range.last || *range.first <= *range.last, "invalid block range params");
+    return range;
 }
 
+namespace {
 RpcFilter make_filter(std::string_view name, const Json &params, size_t start, uint64_t next) {
     const auto count = params.size() - start;
     if (name == "eth_newBlockFilter" || name == "newHeads" || name == "syncing") {
@@ -48,15 +66,8 @@ RpcFilter make_filter(std::string_view name, const Json &params, size_t start, u
         RpcFilter filter(RpcFilter::Logs, next);
         auto &query = filter.criteria = count ? params[start] : Json::object();
         require(query.dump().size() <= 16384, "filter too large");
+        filter.range = log_range(query);
         validate_log_filter(query);
-        if (query.contains("blockHash")) {
-            require(!query.contains("fromBlock") && !query.contains("toBlock"),
-                    "incompatible block filters");
-            filter.block = field<Hash>(query.at("blockHash"));
-        }
-        filter.first = bound(query, "fromBlock");
-        filter.last = bound(query, "toBlock");
-        require(!filter.first || !filter.last || *filter.first <= *filter.last, "invalid filter range");
         return filter;
     }
     if (name == "transactionReceipts") {
@@ -175,7 +186,7 @@ Json Node::filter_request(const std::string &method, const Json &params, FilterS
             return true;
         throw RpcError(-32000, "subscription not found");
     }
-    auto id = u64(params[0]);
+    auto id = rpc_index(params[0]);
     if (method == "eth_uninstallFilter" || method == "eth_unsubscribe") {
         bool removed = filters.erase(id) != 0;
         if (filters.empty())
@@ -191,13 +202,12 @@ Json Node::filter_request(const std::string &method, const Json &params, FilterS
         if (filter.kind != RpcFilter::Logs)
             throw missing_filter();
         auto query = filter.criteria;
-        auto tip = uint64_t(db.header(db.tag("latest")).number);
-        if (filter.first && *filter.first > tip)
+        // Watchers can be installed before the requested blocks exist.
+        const auto tip = db.header(db.tag("latest")).number;
+        if (filter.range.first && *filter.range.first > tip)
             return Json::array();
-        if ((filter.last && *filter.last > tip) || query.value("toBlock", "") == "pending")
+        if (filter.range.last && *filter.range.last > tip)
             query["toBlock"] = "latest";
-        if (query.value("fromBlock", "") == "pending")
-            query["fromBlock"] = "latest";
         return logs(query);
     }
     if (filter.cursor < group.source->next - group.source->rows.size()) {
@@ -240,9 +250,10 @@ Json Node::changes(RpcFilter &filter, const EventLog &events) {
             continue;
         }
         if (filter.kind == RpcFilter::Logs) {
-            auto number = uint64_t(db.header(event.hash).number);
-            if ((filter.first && number < *filter.first) || (filter.last && number > *filter.last) ||
-                (filter.block && event.hash != *filter.block))
+            const auto &range = filter.range;
+            const auto number = db.header(event.hash).number;
+            if ((range.first && number < *range.first) || (range.last && number > *range.last) ||
+                (range.block && event.hash != *range.block))
                 continue;
             auto query = filter.criteria;
             query.erase("fromBlock");

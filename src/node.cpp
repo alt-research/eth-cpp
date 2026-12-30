@@ -8,6 +8,7 @@
 #include "pool_rpc.hpp"
 #include "stateless.hpp"
 #include "storage_rpc.hpp"
+#include "rpc_fields.hpp"
 #include "filters.hpp"
 #include "parity.hpp"
 #include "graphql.hpp"
@@ -155,28 +156,6 @@ Node::Node(const std::string &path, const Json &spec, unsigned workers, bool orb
               << hex_data(db.tag("latest")) << '\n';
 }
 namespace {
-const std::string &rpc_hex(const Json &value) {
-    require(value.is_string(), "expected hex string");
-    const auto &hex = str(value);
-    require(hex.starts_with("0x") && hex.size() > 2 &&
-                hex.find_first_not_of("0123456789abcdef", 2) == std::string::npos,
-            "expected lowercase hex string");
-    return hex;
-}
-Hash rpc_hash(const Json &value) {
-    require(rpc_hex(value).size() == 66, "expected 32-byte hash");
-    return field<Hash>(value);
-}
-const std::string &rpc_quantity(const Json &value) {
-    const auto &hex = rpc_hex(value);
-    require(hex.size() == 3 || hex[2] != '0', "leading zero in quantity");
-    return hex;
-}
-uint64_t rpc_index(const Json &value) {
-    // Like Geth's hexutil.Uint, list indices must fit a machine word.
-    require(rpc_quantity(value).size() <= 18, "index exceeds uint64");
-    return u64(value);
-}
 Hash canonical_height(Database &db, const Json &value) {
     // A well-formed height beyond the chain index is an unknown block.
     if (rpc_quantity(value).size() > 18)
@@ -1361,8 +1340,10 @@ Json Node::request(const std::string &method, const Json &params) {
         result["size"] = qty(uncle.encode().size());
         return result;
     }
-    if (method == "eth_getLogs")
-        return logs(params.at(0));
+    if (method == "eth_getLogs") {
+        require(params.is_array() && params.size() == 1, "expected one log filter");
+        return logs(params[0]);
+    }
     if (method == "eth_newFilter" || method == "eth_newBlockFilter" ||
         method == "eth_newPendingTransactionFilter" || method == "eth_getFilterChanges" ||
         method == "eth_getFilterLogs" || method == "eth_uninstallFilter")

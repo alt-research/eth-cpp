@@ -26,6 +26,14 @@ struct EventLog {
     size_t bytes_kept = 0;
     void add(ChainEvent event);
 };
+// An explicit height is fixed. Omitted bounds and named checkpoints
+// are resolved against the current chain when reading the history.
+struct LogRange {
+    std::optional<int64_t> first, last;
+    std::optional<Hash> block;
+};
+LogRange log_range(const Json &criteria);
+
 struct RpcFilter {
     enum Kind { Blocks, Heads, Pending, Logs, Receipts, Syncing };
     Kind kind;
@@ -33,8 +41,7 @@ struct RpcFilter {
     std::chrono::steady_clock::time_point used = std::chrono::steady_clock::now();
     bool full = false;
     std::optional<bool> syncing;
-    std::optional<uint64_t> first, last;
-    std::optional<Hash> block;
+    LogRange range;
     Json criteria;
     std::shared_ptr<EventLog::Pending> pending;
     std::unordered_set<Hash> transactions;

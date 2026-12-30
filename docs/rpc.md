@@ -154,6 +154,24 @@ ceiling and share the block trace response budget.
 
 `eth_getLogs` supports one explicit `blockHash` or up to 2,048 consecutive canonical blocks via `fromBlock` and `toBlock`. Both bounds default to `latest`. Results are ordered by block, transaction and log index, with a limit of 10,000 logs. An invalid range returns `-32602`. A range starting before the log history shown by `eth_capabilities` returns [error 4444](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/filter.yaml#L151-L169), even for a filter that would match nothing.
 
+Use a [range tag](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/block.yaml#L230-L245)
+(`earliest`, `safe`, `finalized`, or `latest`) or a minimal lowercase hex
+quantity for each endpoint. The range is inclusive. A future endpoint,
+a reversed range, and `pending` all return `-32602`. To select one specific
+block, supply `blockHash` alone with no range fields. A hash passed as a
+range endpoint cannot select a block.
+
+`eth_getLogs` takes exactly one [filter object](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/filter.yaml#L13-L87).
+Prefix addresses, topics and hashes with `0x`. Addresses can use mixed
+case. Topics and block hashes take 64 lowercase hex digits. A null topic
+matches any value at that position, including a null in a list of
+alternatives. All concrete alternatives must still be valid.
+
+Log watchers installed with `eth_newFilter` or `eth_subscribe` use the same
+criteria syntax. A watcher can specify future heights. `eth_getFilterLogs`
+reads the available history up to the head and leaves the poll cursor
+unchanged. Filter identifiers are minimal hex quantities.
+
 For repeated scans the client keeps up to 2,048 verified header hashes, parent links and log blooms in memory. [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/cache.rs#L400-L410) also caches log headers by hash. The C++ scan starts at the requested canonical endpoint, checks each cached hash against the expected parent and decodes matching receipts in ascending order. After a reorg the new branch replaces stale entries. A query by explicit hash can still read the detached block.
 
 The [range benchmark](../tools/log_range_bench.py) builds a disposable chain with two signed calls emitting four logs, then starts the two binaries against identical database copies. It alternates requests and checks each response against the original receipts. The first scan uses a fresh process with a warm OS file cache. Subsequent scans cover hits, misses, a shifted range and a single block.

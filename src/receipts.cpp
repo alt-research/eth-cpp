@@ -1,8 +1,10 @@
 #include "node.hpp"
 #include "filters.hpp"
+#include "rpc_fields.hpp"
 #include <test/state/bloom_filter.hpp>
 #include <cstdlib>
 #include <cstring>
+#include <type_traits>
 
 namespace eth {
 namespace {
@@ -27,17 +29,32 @@ template <class T> struct Group {
     };
     std::vector<Choice> choices;
     void add(const Json &j) {
-        auto value = field<T>(j);
+        T value;
+        if constexpr (std::is_same_v<T, Address>) {
+            require(j.is_string() && str(j).size() == 42 && str(j).starts_with("0x"),
+                    "expected 20-byte address");
+            value = field<Address>(j);
+        } else {
+            value = rpc_hash(j);
+        }
         auto hash = digest({value.bytes, sizeof(value.bytes)});
         auto bit = [&](size_t k) { return ((hash.bytes[k] & 7u) << 8) | hash.bytes[k + 1]; };
         choices.push_back({value, {bit(0), bit(2), bit(4)}});
     }
     void parse(const Json &j) {
         if (!j.is_array())
-            add(j);
-        else
-            for (auto &item : j)
+            return add(j);
+        // A null topic alternative means wildcard. Still validate the
+        // other alternatives so the order cannot hide a malformed topic.
+        bool wildcard = false;
+        for (const auto &item : j) {
+            if (std::is_same_v<T, Bytes32> && item.is_null())
+                wildcard = true;
+            else
                 add(item);
+        }
+        if (wildcard)
+            choices.clear();
     }
     bool possible(const BloomFilter &bloom) const {
         if (choices.empty())
@@ -65,10 +82,8 @@ struct LogFilter {
             require(list.is_array() && list.size() <= 4, "bad topics");
             for (auto &item : list) {
                 auto &group = topics.emplace_back();
-                if (item.is_null() ||
-                    (item.is_array() && std::find(item.begin(), item.end(), nullptr) != item.end()))
-                    continue;
-                group.parse(item);
+                if (!item.is_null())
+                    group.parse(item);
             }
         }
     }
@@ -566,7 +581,7 @@ struct LogWindow {
 };
 
 Json Node::logs(const Json &filter) {
-    require(filter.is_object(), "bad filter");
+    const auto range = log_range(filter);
     Json out = Json::array();
     LogFilter query(filter);
     auto retained = [&](int64_t first) {
@@ -576,30 +591,35 @@ Json Node::logs(const Json &filter) {
     auto collect = [&](const Hash &h) {
         decode_receipts(out, db.block(h), db.receipts(h), {}, {}, &query);
     };
-    const bool range = filter.contains("fromBlock") || filter.contains("toBlock");
-    if (!range) {
-        const auto hash = filter.contains("blockHash") ? field<Hash>(filter.at("blockHash"))
-                                                       : db.tag("latest");
-        if (filter.contains("blockHash") && !db.has(hash))
+    if (!filter.contains("fromBlock") && !filter.contains("toBlock")) {
+        const auto hash = range.block ? *range.block : db.tag("latest");
+        if (range.block && !db.has(hash))
             throw RpcError(-32001, "Unknown block");
         const auto header = db.header(hash);
         retained(header.number);
         if (query.possible(header.bloom))
             collect(hash);
     } else {
-        require(!filter.contains("blockHash"), "incompatible block filters");
-        auto height = [&](const char *k) {
-            auto h = resolve_tag(filter.value(k, "latest"));
-            if (h == Hash{})
-                throw RpcError(-32602, "block range extends beyond current head");
-            return db.header(h).number;
+        const auto tip = db.header(db.tag("latest")).number;
+        auto height = [&](const char *key, std::optional<int64_t> number) {
+            if (number)
+                return *number;
+            auto it = filter.find(key);
+            if (it == filter.end() || *it == "latest")
+                return tip;
+            const auto hash = resolve_tag(*it);
+            require(hash != Hash{}, "unknown log range endpoint");
+            return db.header(hash).number;
         };
-        auto from = height("fromBlock"), to = height("toBlock");
-        require(to >= from && to - from < LogWindow::capacity, "invalid log range");
+        const auto from = height("fromBlock", range.first);
+        const auto to = height("toBlock", range.last);
+        require(from <= to, "invalid block range params");
+        require(to <= tip, "block range extends beyond current head block");
+        require(to - from < LogWindow::capacity, "invalid log range");
         retained(from);
         auto hash = db.canonical(to);
         if (hash == Hash{})
-            throw RpcError(-32602, "block range extends beyond current head");
+            throw RpcError(-32602, "block range extends beyond current head block");
         if (from == to) {
             if (query.possible(db.header(hash).bloom))
                 collect(hash);
