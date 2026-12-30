@@ -128,7 +128,7 @@ struct Download {
         return std::make_unique<Peer>(binary, url, genesis, db.chain.id, advertised, -1, View{}, forks,
                                       max_snapshot);
     }
-    // BAL and code gaps can be provider-specific. Keep the range session and
+    // BAL, code and storage gaps can be provider-specific. Keep the primary and
     // normal failover order. Allow one extra connection, trying at most
     // three subsequent candidates across this snapshot attempt.
     NextSnapPeer snap_peers(bool spare) const {

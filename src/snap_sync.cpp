@@ -194,7 +194,7 @@ using snap::Unavailable;
 class DownloadState {
     wire::Peer &peer;
     const NextSnapPeer &next_peer;
-    // One spare session and one candidate budget for BALs and bytecodes.
+    // BALs, bytecodes and storage ranges share one spare session and dial budget.
     std::unique_ptr<wire::Peer> alternate;
     Hash root{};
     fs::path directory;
@@ -297,6 +297,31 @@ class DownloadState {
         objects.code_writes.merge(staged.code_writes);
         pending.swap(missing);
     }
+    // A peer may have the account page but lack some of its dependencies.
+    // Keep the primary session and retry only the declined request. The
+    // alternates share a bounded dial budget with BAL recovery.
+    template <class Verify>
+    void request_with_spare(uint8_t code, const bytes &fields, bool &use_spare, Verify verify) {
+        for (;;) {
+            try {
+                return request(code, fields, verify, use_spare ? alternate.get() : nullptr);
+            } catch (const Unavailable &) {
+                // An empty response declines this batch.
+            } catch (const Invalid &err) {
+                if (!use_spare)
+                    throw;
+                std::cerr << "switching " << (code == 4 ? "bytecode" : "storage") << " peer ("
+                          << err.what() << ")\n";
+            }
+            if (use_spare)
+                alternate.reset();
+            if (!alternate)
+                alternate = next_peer(1);
+            if (!alternate)
+                throw Unavailable{};
+            use_spare = true;
+        }
+    }
     void programs(std::vector<Hash> &codes) {
         std::sort(codes.begin(), codes.end());
         codes.erase(std::unique(codes.begin(), codes.end()), codes.end());
@@ -311,29 +336,13 @@ class DownloadState {
                 for (const auto &id : pending)
                     hashes += rlp::encode(id);
                 auto verify = [&](View fields, bool cached) { read_codes(fields, cached, pending); };
-                try {
-                    request(4, list(hashes) + rlp::encode(uint64_t{2 << 20}), verify,
-                            use_spare ? alternate.get() : nullptr);
-                    continue;
-                } catch (const Unavailable &) {
-                    // No code in this batch is available from this peer.
-                } catch (const Invalid &err) {
-                    if (!use_spare)
-                        throw;
-                    std::cerr << "switching bytecode peer (" << err.what() << ")\n";
-                }
-                if (use_spare)
-                    alternate.reset();
-                if (!alternate)
-                    alternate = next_peer(1);
-                if (!alternate)
-                    throw Unavailable{};
-                use_spare = true;
+                request_with_spare(4, list(hashes) + rlp::encode(uint64_t{2 << 20}), use_spare, verify);
             }
         }
     }
     template <class Read> void range_request(uint8_t code, const bytes &fields, Read read) {
-        request(code, fields, [&](View payload, bool cached) {
+        bool use_spare = false;
+        auto verify = [&](View payload, bool cached) {
             auto rows = sublist(payload);
             auto proof = sublist(payload);
             require(payload.empty(), "extra snapshot range fields");
@@ -345,10 +354,16 @@ class DownloadState {
             // A bad boundary proof can be detected after rebuilding interior
             // subtrees. Keep those writes private until the whole page passes.
             Store staged;
-            read(cached ? staged : objects, rows, proof);
-            if (cached)
+            const bool isolate = cached || use_spare;
+            read(isolate ? staged : objects, rows, proof);
+            if (isolate)
                 objects.writes.merge(staged.writes);
-        });
+        };
+        // A missing local page at an expired root must never go to the wire.
+        if (code == 2 && !only_cached_ranges)
+            request_with_spare(code, fields, use_spare, verify);
+        else
+            request(code, fields, verify);
     }
     // Request many small storage tries together. SNAP permits a proof
     // only on the last range. Continue a split trie on its own next time.

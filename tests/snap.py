@@ -35,7 +35,16 @@ FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof"
           "code-order", "code-duplicate", "code-placeholder", "storage")
 MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state",
          "snap-one", "no-state", "no-code", "sibling", "split", "repair", "sparse-bal", "empty-bal",
-         "sparse-code", "short-code", "v1-code", "sparse-both")
+         "sparse-code", "short-code", "v1-code", "sparse-both", "split-storage", "empty-storage")
+
+
+def storage_fields(request):
+    _, packet, _ = take(request)
+    _, _, fields = take(packet)
+    _, _, rest = take(fields)  # state root
+    _, _, rest = take(rest)  # account hashes
+    _, origin, _ = take(rest)
+    return fields, origin
 
 
 def omit_second(entries):
@@ -101,6 +110,8 @@ def inject(code, response, mode):
         return group(request_id, group(encode(b""), rest))
     if mode == "no-code" and code == 4:
         return group(request_id, group())
+    if mode == "empty-storage" and code == 2:
+        return group(request_id, group(), group())
     if mode == "storage" and code == 2 and proof != group():
         # In a multi-account reply only the final range can be partial.
         prior = b""
@@ -205,6 +216,8 @@ def proxy(directory, helper):
                             action = "split"
                         if mode == "old-root" and (directory / mode).exists():
                             action = "clean"
+                        if mode == "split-storage" and kind == 2 and any(storage_fields(request)[1]):
+                            action = "empty-storage"
                         changed = inject(kind, raw, action)
                         if kind == 4 and mode in ("legacy", "cross") and not checked_codes.exists():
                             _, hashes = code_rows(request)
@@ -949,7 +962,33 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
                 encode(data(blocks[start_height + j]["hash"])) for j in (0, 12, 31)]
         print("Sparse bytecode repair, invalid alternatives, mixed Snap versions and expired base passed")
 
+    def check_storage():
+        # The primary supplies the first page but declines the continuation.
+        # Retry only that suffix. One alternate also lacks it, the next omits
+        # an interior slot, and a Snap/1 peer finally proves the page.
+        modes = ["split-storage", "empty-storage", "storage", "v1-code"]
+        provider(*modes)
+        case = root / "storage-repair"
+        case.mkdir()
+        rows = sync(case, first, pause=True)
+        pages = [r for r in rows if r["code"] == 2 and any(storage_fields(b64decode(r["request"]))[1])]
+        assert [r["mode"] for r in pages] == modes, [(r["mode"], r["code"]) for r in rows]
+        assert len({storage_fields(b64decode(r["request"]))[0] for r in pages}) == 1
+        for row in pages[:2]:
+            token, _, _ = take(take(b64decode(row["request"]))[1])
+            assert b64decode(row["response"]) == group(token, group(), group())
+        assert [r["invalid"] for r in pages] == [False, False, True, False]
+        assert all(r["mode"] == modes[0] for r in rows if r not in pages)
+        assert sum(r["code"] == 8 for r in rows) == 1
+        provider("clean")
+        assert not sync(case, first), "repaired state was downloaded again"
+        with start(case, client, genesis, keep_alive=True) as restarted:
+            for n in range(base + 1, initial + 1):
+                assert restarted("debug_getRawBlockAccessList", hex(n)) == lists[n]
+        print("Snap/2 storage continuation repaired by Snap/1 and replayed from cache")
+
     def check_sparse():
+        check_storage()
         whole = list(range(base + 1, initial + 1))
         gaps = [whole[i] for i in (0, 12, 31)]
         numbers = {encode(data(blocks[n]["hash"])): n for n in whole}
