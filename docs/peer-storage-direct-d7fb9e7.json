@@ -1,0 +1,609 @@
+{
+  "sourceBefore": "b2d33bf49a45d24a1f4eb92303f21813320cd120",
+  "sourceAfter": "d7fb9e7bfd60c194b6ffc0ca8b89994fe8bb0166",
+  "gethSource": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+  "host": "Shared Apple M3 Pro, arm64 macOS, Release NATIVE=OFF BOGOTA=OFF, two workers, GOMAXPROCS=2",
+  "measuredUTC": "Wed Dec 30 13:40:10 UTC 2026",
+  "passesPerPair": 10,
+  "queriesPerPass": {
+    "accounts": 3,
+    "storage": 1
+  },
+  "fixture_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+  "sha256": {
+    "before": "684f1e06ea428106e3dccf71a3cb23eb6ac65827dc547bc265e576436517577a",
+    "after": "3e13ca818b497761e990d2c8cdd71ee899508e669b88c0add9b51ef2021124b8",
+    "helper": "9f58f433dd3e7a9b5a223ec6848fb81ab3dc339f2669a41bc3b82cf0cc5c521d"
+  },
+  "sessions": [
+    [
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "storage": 40682666,
+            "accounts": 4774708
+          },
+          "after": {
+            "storage": 14505083,
+            "accounts": 4833499
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "accounts": 8213003,
+            "storage": 18884126
+          },
+          "before": {
+            "accounts": 7723414,
+            "storage": 55843956
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "storage": 56310751,
+            "accounts": 5602042
+          },
+          "after": {
+            "storage": 19641291,
+            "accounts": 5659957
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "accounts": 8152337,
+            "storage": 19513041
+          },
+          "before": {
+            "accounts": 8020833,
+            "storage": 56174457
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "storage": 56945583,
+            "accounts": 5992086
+          },
+          "after": {
+            "storage": 19961917,
+            "accounts": 5929335
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "accounts": 7321375,
+            "storage": 19367503
+          },
+          "before": {
+            "accounts": 7435206,
+            "storage": 55500919
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "storage": 58625666,
+            "accounts": 5257750
+          },
+          "after": {
+            "storage": 18830626,
+            "accounts": 5300835
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "accounts": 5806874,
+            "storage": 15398625
+          },
+          "before": {
+            "accounts": 5604082,
+            "storage": 43087000
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "storage": 58508709,
+            "accounts": 5851038
+          },
+          "after": {
+            "storage": 19594500,
+            "accounts": 5789332
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "accounts": 7398711,
+            "storage": 19103876
+          },
+          "before": {
+            "accounts": 6895918,
+            "storage": 55623542
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "storage": 57032585,
+            "accounts": 6037834
+          },
+          "after": {
+            "storage": 19547665,
+            "accounts": 6201668
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "accounts": 6855288,
+            "storage": 19690623
+          },
+          "before": {
+            "accounts": 6687207,
+            "storage": 55554293
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "storage": 60051084,
+            "accounts": 5544789
+          },
+          "after": {
+            "storage": 19594914,
+            "accounts": 5509001
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "accounts": 7853337,
+            "storage": 19206666
+          },
+          "before": {
+            "accounts": 7615292,
+            "storage": 56244542
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      }
+    ],
+    [
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "storage": 21499041,
+            "accounts": 6087915
+          },
+          "before": {
+            "storage": 55142958,
+            "accounts": 6152751
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "accounts": 7516837,
+            "storage": 54039249
+          },
+          "after": {
+            "accounts": 7833542,
+            "storage": 19045249
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "storage": 14074876,
+            "accounts": 4619749
+          },
+          "before": {
+            "storage": 38243750,
+            "accounts": 4517831
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "accounts": 4559793,
+            "storage": 37989748
+          },
+          "after": {
+            "accounts": 4623330,
+            "storage": 13612210
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "storage": 28865668,
+            "accounts": 14695165
+          },
+          "before": {
+            "storage": 77020418,
+            "accounts": 10786040
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "accounts": 16999452,
+            "storage": 78304458
+          },
+          "after": {
+            "accounts": 26156208,
+            "storage": 36168041
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "storage": 35766499,
+            "accounts": 12881418
+          },
+          "before": {
+            "storage": 63075792,
+            "accounts": 9845376
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "accounts": 8793001,
+            "storage": 56357790
+          },
+          "after": {
+            "accounts": 9033498,
+            "storage": 20829790
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "storage": 27611042,
+            "accounts": 10493042
+          },
+          "before": {
+            "storage": 71348833,
+            "accounts": 8921330
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "accounts": 9721122,
+            "storage": 80900000
+          },
+          "after": {
+            "accounts": 9117289,
+            "storage": 28381041
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "storage": 26178585,
+            "accounts": 9364666
+          },
+          "before": {
+            "storage": 70897666,
+            "accounts": 12375291
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "accounts": 12503294,
+            "storage": 74750043
+          },
+          "after": {
+            "accounts": 10997495,
+            "storage": 30812708
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "storage": 23916458,
+            "accounts": 12616708
+          },
+          "before": {
+            "storage": 63914250,
+            "accounts": 11545207
+          }
+        },
+        "bytes": {
+          "storage": 1059490,
+          "accounts": 65060
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "accounts": 6357584,
+            "storage": 49032499
+          },
+          "after": {
+            "accounts": 6518504,
+            "storage": 20335667
+          }
+        },
+        "bytes": {
+          "accounts": 65060,
+          "storage": 1059490
+        }
+      }
+    ]
+  ],
+  "summary": {
+    "storage": {
+      "quartiles": [
+        2.671356133818535,
+        2.8130378577610964,
+        2.887021207183122
+      ],
+      "wins": 28
+    },
+    "accounts": {
+      "quartiles": [
+        0.9547751266161395,
+        0.9767100917640823,
+        1.007517993969524
+      ],
+      "wins": 8
+    }
+  },
+  "interleaved": true,
+  "expectedSHA256": {
+    "storage/0": "aeb215bcbcbad54f6444e6dd784deab1c475012979e8e6b151c0dcbcc5e1d5b2",
+    "accounts/0": "a51aa2a3486479300d4fb411f320e9f108ca51780e9d7c41fe23da59438a15af",
+    "accounts/1": "0b790c197b509bc4b78963f4b3dee1a9114018928c678382e4b5c09452e7e3bb",
+    "accounts/2": "77da2cc28040ee2f52072a2a7aa4e62295c958f5a02f2a1be206a96b994f5607"
+  }
+}

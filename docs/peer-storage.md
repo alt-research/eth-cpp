@@ -58,8 +58,17 @@ Geth on headers, bodies, access lists and bytecodes. Account rates
 dropped from 81,295 to 71,120 per second in the first run and from
 76,672 to 70,792 in the repeat. The new client still won 28/28 account
 pairs against Geth in each run. The storage change leaves the account
-path untouched. The two C++ binaries ran in separate sessions, so this
-observation needs a direct comparison before attributing it to the cache.
+path untouched. These two C++ builds ran in separate sessions against Geth.
+
+We also [paired the C++ binaries directly](peer-storage-direct-d7fb9e7.json)
+on one storage query and three account pages, alternating providers and
+reversing the order on each of ten passes. Each provider answered 1,120
+timed requests over 28 pairs. All four replies, including the account
+proofs, matched the pinned Geth digests. Storage throughput improved
+2.813× and won all 28 pairs. Account throughput fell 2.33% and won
+8 of 28 pairs. Both session medians showed the same direction for each
+service. These observations motivated testing the same cache on account
+pages.
 
 ## Reproduction
 
@@ -90,6 +99,7 @@ measure_storage old-b "$old" --geth-first
 for variant in old new; do
     python3 tools/peer_serve_bench.py combine "$variant-a.json" "$variant-b.json"
 done
+python3 tools/peer_body_cache_bench.py wire "$old" "$new" "$helper" --interleave --snap
 ```
 
 The new executable also passed the two Snap suites below, including
