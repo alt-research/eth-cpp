@@ -27,8 +27,11 @@ class MainnetWindows {
         size_t length;
         Hash tip;
     };
+    struct CloseFile {
+        void operator()(std::FILE *stream) const noexcept { std::fclose(stream); }
+    };
     std::vector<Window> saved;
-    std::unique_ptr<std::FILE, decltype(&std::fclose)> file{nullptr, std::fclose};
+    std::unique_ptr<std::FILE, CloseFile> file;
 
   public:
     static constexpr size_t width = 1024;
