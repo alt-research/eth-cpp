@@ -8,6 +8,7 @@
 #include <cinttypes>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <openssl/evp.h>
 #include <span>
 #include <sstream>
@@ -327,7 +328,7 @@ struct Download {
                                 bool archive = false) {
         std::vector<Header> path;
         const auto first_pass = peers.size();
-        std::vector<std::pair<uint64_t, std::string>> postponed;
+        std::multimap<uint64_t, std::string, std::greater<>> postponed, eligible;
         auto remember = [&](const Header &h) {
             if (windows && !path.empty()) {
                 validate_header(path.back(), h, db.chain);
@@ -380,7 +381,7 @@ struct Download {
                     continue;
                 }
             }
-            attempt<true>([&](auto &peer) {
+            auto receive = [&](auto &peer) {
                 const auto count = height < 0 ? 1 : height - (ancestor ? ancestor->number : 0);
                 auto n = std::min<uint64_t>(count, 192);
                 auto request = rlp::encode_tuple(id, n, uint64_t{0}, uint64_t{1});
@@ -393,10 +394,14 @@ struct Download {
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                     data = peer.query(3, request);
                 }
-                if (data.empty() && (active || archive) && next < peers.size()) {
-                    if (archive && next <= first_pass)
-                        postponed.emplace_back(peer.range.last, peers[next - 1]);
-                    else
+                if (data.empty() && (active || archive) && (next < peers.size() || !eligible.empty())) {
+                    if (archive && next <= first_pass) {
+                        // Prefer shorter peers as we descend through their
+                        // advertised tips. A miss at or below the tip is a
+                        // weaker lead, but may still cover older ancestry.
+                        auto tip = peer.range.last;
+                        postponed.emplace(tip < uint64_t(height) ? tip : 0, peers[next - 1]);
+                    } else
                         header_misses.push_back(peers[next - 1]);
                 }
                 require(!data.empty(), "empty header reply");
@@ -416,18 +421,21 @@ struct Download {
                     if (!items.empty() && lookup(id))
                         break;
                 }
-            });
-            // An empty reply applies to the old origin. After advancing by
-            // parent hash, allow one more header pass over those archives.
-            // A higher advertised tip is a hint for ordering only. Header
-            // availability is independent of the advertised body floor.
-            if (!postponed.empty()) {
-                std::stable_sort(postponed.begin(), postponed.end(),
-                                 [](const auto &a, const auto &b) { return a.first > b.first; });
-                for (auto &[_, name] : postponed)
-                    peers.push_back(std::move(name));
-                postponed.clear();
+            };
+            try {
+                attempt<true>(receive);
+            } catch (const NoPeers &) {
+                if (eligible.empty())
+                    throw;
+                // Only consume a retry after all unvisited peers miss.
+                // A newly eligible archive may outrank earlier misses.
+                auto retry = eligible.extract(eligible.begin());
+                peers.push_back(std::move(retry.mapped()));
+                continue;
             }
+            // First-pass misses become eligible once, only after the
+            // reverse walk has advanced to a different parent hash.
+            eligible.merge(postponed);
         }
         if (ancestor &&
             (found->hash != ancestor->hash || (!windows && path.size() > size_t(max_extension))))
@@ -441,8 +449,11 @@ struct Download {
             validate_header(h, parent, db.chain);
             parent = h;
         }
-        if (archive && current && next > 1)
+        if (archive && current && next > 1) {
+            for (auto &[_, name] : eligible)
+                peers.push_back(std::move(name));
             prioritize_header_peer();
+        }
         return path;
     }
     // A shorter chain can lack the target header and still serve an

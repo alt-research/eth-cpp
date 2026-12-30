@@ -353,6 +353,22 @@ def check(client, refs, work):
             supplied(log, first, last)
         assert rows(data) == rows(baseline)
 
+    # The peer with 61–189 misses 230 after the peer holding 1–60
+    # already missed 275. Do not spend the latter's only retry at 189.
+    data, cache = work / "header-handoff-four", work / "header-handoff-four-cache"
+    data.mkdir()
+    stores = [(0, 60, "normal", "-headers", "1"),
+              (190, 230, "normal", "-headers", "190", "-eth72"),
+              (231, LAST, "normal", "-headers", "231"),
+              (61, 189, "normal", "-headers", "61", "-eth72")]
+    with providers("header-handoff-four", *stores) as logs:
+        assert sync(LAST, hashes[-1], "--connections", "1", online=True) == reference
+    origins = ([LAST, 60], [LAST, 230, 189], [LAST, 230], [230, 189, 60])
+    for log, (first, last, *_), expected in zip(logs, stores, origins):
+        assert [h for _, code, h in sessions(log) if code == 3] == expected
+        supplied(log, max(1, first), last)
+    assert rows(data) == rows(baseline)
+
     # No one has header 101, or the shorter peer changes its fork ID.
     # Never retry a second miss, accept a stale Status or request bodies.
     for name, mode, start, why in (("gap", "normal", 102, "empty header reply"),

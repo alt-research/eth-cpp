@@ -64,10 +64,13 @@ as applicable. A new database may contain genesis after a failed attempt.
 A peer missing the target header may still have a parent. After the
 reverse walk advances by hash, the importer can try each peer that
 returned an empty header list once more at an older origin. It tries
-unvisited peers first. Among peers that missed the same request, a
-higher advertised tip takes priority. A fresh connection must pass the
-same Status checks. A second empty reply still leaves the peer eligible
-to supply bodies.
+unvisited peers first. It then considers all eligible peers together.
+Peers that missed a header above their advertised tip get priority,
+starting with the highest such tip. This saves a shorter archive's one
+retry for an older parent. A peer that missed a header at or below its
+tip may still have older headers. Each new connection must pass the same
+Status checks. A second empty reply still leaves the peer eligible to
+supply bodies.
 
 The advertised history floor applies to bodies and receipts. Headers
 can be available below it. When a provider advertises partial history, the
