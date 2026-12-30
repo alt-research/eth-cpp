@@ -321,6 +321,34 @@ at or above its base and `--audit` for blocks executed after that base.
 The full-history RPC server refuses a compact database. The original
 archive retains its existing history.
 
+### Checked continuation at block 1,442,559
+
+The [macOS run](mainnet-checkpoint.json) at
+[5897bc4](https://github.com/jiayaoqijia/eth-cpp/commit/5897bc4e8f6cc4cbee07b5c2f00cad489239a1b5)
+exported the [audited state](mainnet-audit.json) into a 202,342,400-byte
+file. The source database contained 40,589,533,184 bytes plus a
+354,019,272-byte write-ahead log. That difference reflects how much
+history each database retains. The export took 175.38 seconds, including
+the second state traversal.
+
+The standalone client extended a copy through block 1,444,607 using a
+Geth ETH/71 loopback peer. The LEVM build read the same 2,048 blocks
+from a file into a separate copy. Both matched all eight commit reports
+and the [full archive audit](mainnet-peer-2048.json), including 12,081
+transactions, 146 ommers and 2,194 Ethash seals. Both reopened databases
+also agreed on the new state traversal of 181,868 accounts, 711,944 storage
+slots and 21,362 code references.
+
+For a shorter timing comparison, the same LEVM executable imported the
+first 512 blocks of this range into fresh APFS clones of each database.
+The order alternated across four pairs. Both used four jobs and committed
+every 256 blocks. Median elapsed time fell from **35.71 seconds to 2.27
+seconds**. Each process started from the same height and processed the
+same 2,989 transactions. All eight post-run audits matched. Timing
+includes process startup and durable writes, excluding cloning, export
+and the post-run audit. These measurements cover continuation on a
+shared Mac. The export alone cost more time than one 512-block import.
+
 ## Continue through the Merge
 
 Use `--ere-manifest FILE` to switch to locally stored ERE files starting
