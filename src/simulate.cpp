@@ -666,6 +666,19 @@ Json Node::simulate_blocks(const Json &args) {
                 if (db.chain.legacy_queues)
                     throw RpcError(-32000, "frames require Hegota devnet 1");
                 auto raw = frame_envelope(call, env, state, strict, -32602);
+                // The signed decoder rejects individual oversized budgets.
+                // Check the caller's allowance first, even when adding the
+                // two uint64 limits would overflow. The exact reservation
+                // below also accounts for intrinsic gas and calldata floors.
+                uint256 declared{};
+                for (const auto &f : call.at("frames")) {
+                    declared += u64(f.at("executionGas"));
+                    declared += u64(f.at("stateGas"));
+                }
+                if (call.contains("gas") && declared > gas)
+                    throw RpcError(-32602, "frame budgets exceed specified gas limit");
+                if (declared > remaining || declared > budget)
+                    throw RpcError(-38015, "frame gas exceeds simulation allowance");
                 const auto blob_gas = call.contains("blobVersionedHashes")
                                           ? call.at("blobVersionedHashes").size() * GAS_PER_BLOB
                                           : 0;

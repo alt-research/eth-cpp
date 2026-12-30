@@ -527,6 +527,10 @@ std::pair<Json, StateDiff> trace_bogota_item(Store &store, History &history, con
     if (environment && !environment->empty())
         args.update(*environment);
     if (!raw.empty()) {
+        // Synthetic frame calls use a wire transaction. Preserve the RPC
+        // blob fee, including the zero override for a free call.
+        if (environment && raw.front() == 6 && h.blob_base_fee)
+            args["blobBaseFee"] = qty(*h.blob_base_fee);
         block.txs.emplace_back(raw);
         args["index"] = 0;
     } else {

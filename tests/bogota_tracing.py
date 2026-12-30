@@ -1697,6 +1697,11 @@ def check_frame_simulation(rpc, tx):
         # transaction sees the nonce change made by the first one.
         underpriced = dict(tx, maxFee="0x1", nonce="0x1")
         simulate([underpriced], strict=strict, limit=50000, error=-38015)
+        for field in ("executionGas", "stateGas"):
+            huge = dict(tx["frames"][1], **{field: hex(2**64 - 1)})
+            reserved = dict(tx, frames=[tx["frames"][0], huge])
+            simulate([reserved], strict=strict, error=-38015)
+            simulate([dict(reserved, gas=hex(50000))], strict=strict, error=-32602)
         simulate([underpriced], strict=strict, error=-38012)
         simulate([dict(tx, nonce="0x1")], strict=strict, error=-38011)
         simulate([tx, dict(tx, nonce="0x0")], strict=strict, error=-38010)
@@ -1708,6 +1713,31 @@ def check_frame_simulation(rpc, tx):
                     dict(frames=[dict(tx["frames"][0], flags="0x8")]),
                     dict(blobVersionedHashes=tx["blobVersionedHashes"] * 7)]:
             simulate([dict(tx, **bad)], strict=strict, error=-32602)
+    assert rpc("eth_getTransactionCount", tx["from"], "latest") == "0x0"
+
+
+def check_frame_trace_inputs(rpc, tx):
+    # A wire-backed free frame disables both base fees for this call.
+    free = dict(tx, maxFee="0x0")
+    flags = ["trace", "stateDiff"]
+    plain = rpc("trace_call", free, flags)
+    assert len(plain["trace"]) == 3 and all("error" not in x for x in plain["trace"])
+    assert rpc("trace_callMany", [[free, flags]], "latest") == [plain]
+    excess = dict(free, blobVersionedHashes=tx["blobVersionedHashes"] * 7)
+    for method in ("eth_call", "eth_estimateGas", "eth_createAccessList", "debug_traceCall"):
+        rpc(method, excess, "latest", error=-32602)
+
+    # Warming a slot is insufficient to read it. The target consumes
+    # 3000 gas at entry, 3 for PUSH1 and 2100 for the cold SLOAD.
+    slot, value = "0x" + "00" * 31 + "05", "0x" + "11" * 32
+    cold = "0x" + "ab" * 20
+    state = {cold: dict(code="0x6005545000", state={slot: value})}
+    opts = dict(tracer="prestateTracer", stateOverrides=state)
+    verify, action = tx["frames"]
+    for gas, expected in ((5102, {}), (5103, {slot: value})):
+        call = dict(free, frames=[verify, dict(action, target=cold, executionGas=hex(gas))])
+        pre = rpc("debug_traceCall", call, "latest", opts)
+        assert pre[cold].get("storage", {}) == expected, pre
     assert rpc("eth_getTransactionCount", tx["from"], "latest") == "0x0"
 
 
@@ -1790,6 +1820,7 @@ def test_frame_vm(binary):
                 assert paid["calls"][0]["status"] == "0x1"
 
             check_frame_simulation(rpc, tx)
+            check_frame_trace_inputs(rpc, tx)
             check_frame_tips(rpc, tx)
 
             def trace(*actions):

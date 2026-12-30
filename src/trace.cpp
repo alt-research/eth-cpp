@@ -553,7 +553,9 @@ class Trace final : public Tracer {
         if (height < instr::traits[byte].stack_height_required ||
             instr::gas_costs[st.rev][byte] == instr::undefined)
             return;
-        if (byte == 0x54 || byte == 0x55) {
+        // Frame execution reads through AccessRecorder. A cold SLOAD can
+        // run out of gas after warming the slot but before reading it.
+        if ((byte == OP_SLOAD && !frame_tx) || byte == OP_SSTORE) {
             auto slot = intx::be::store<Bytes32>(*s);
             reads->note(ops.back().address, &slot);
         } else if (byte == 0x31 || byte == 0x3b || byte == 0x3c || byte == 0x3f) {

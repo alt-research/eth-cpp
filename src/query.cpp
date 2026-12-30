@@ -709,6 +709,10 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     const bool frame = rules.bogota && (call.contains("frames") || call.contains("maxFee") ||
                                         (call.contains("nonceKeys") && !call.at("nonceKeys").empty()) ||
                                         (call.contains("type") && u64(call.at("type")) == 6));
+    if (frame) {
+        if (const auto blobs = call.find("blobVersionedHashes"); blobs != call.end())
+            require(blobs->size() <= MAX_TX_BLOB_COUNT, "too many frame blobs");
+    }
     // A hint below the fork's base cost cannot fund any ordinary
     // transaction. Estimate from the normal allowance in that case.
     // Frame gas is a separate budget and remains binding.
