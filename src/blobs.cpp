@@ -148,6 +148,25 @@ void verify_sidecar(PoolTx &tx, const std::vector<Hash> &hashes, Revision rev) {
     }
     require(blobs.empty() && commitments.empty() && proofs.empty(), "extra sidecar elements");
 }
+#ifdef ETHCPP_BOGOTA
+// LEVM reports pool rejections as text. Before reporting a nonce gap,
+// recheck the admission prefix and proofs on this rejected request only.
+bool can_check_frame_nonce(const Invalid &, View raw, const Header &head) try {
+    auto info = frame_info(raw, &head, true);
+    const auto limit = uint64_t(head.gas_limit);
+    if (info.chain != head.chain_id || (info.gas > limit && !frame_fits_pool_gas(raw, limit)))
+        return false;
+    check_frame_peer_payload(raw, head.chain_id);
+    return true;
+} catch (const Invalid &) {
+    return false;
+}
+#else
+bool can_check_frame_nonce(const Invalid &e, View, const Header &) {
+    const auto *cause = dynamic_cast<const FrameValidationError *>(&e);
+    return cause && cause->reason == make_error_code(NONCE_TOO_HIGH);
+}
+#endif
 void append_proofs(Json &proofs, const BlobData &item) {
     for (size_t pos = 0; pos < item.proofs.size(); pos += proof_bytes)
         proofs.push_back(hex_data(View{item.proofs}.substr(pos, proof_bytes)));
@@ -352,6 +371,18 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
             require(sender.value_or(Record{}).info.balance >= max_fee,
                     "insufficient frame fee balance");
         } catch (const Invalid &e) {
+            // EIP-8141 checks the current sender nonce after authenticating
+            // the prefix. EIP-7966 reports a gap without admitting the frame.
+            if (mode == Admission::Immediate && tx.nonce && rules.bogota &&
+                !db.chain.legacy_queues && can_check_frame_nonce(e, tx.raw, head)) {
+                const auto sender = read_account(store, head.state_root, frame->sender);
+                const auto next = sender ? sender->info.nonce : 0;
+                if (tx.nonce > next) {
+                    require(hashes.size() <= rules.blob.max, "too many blobs");
+                    verify_sidecar(tx, hashes, head.rev);
+                    throw RpcError(6, "nonce gap", qty(next));
+                }
+            }
             if (!expected)
                 throw;
             // EIP-8141 peer handling: disconnect only on invalid payloads.

@@ -256,6 +256,32 @@ def integration(root, client):
         print("Signed frame execution, rollback, key rotation and delegation", block["hash"])
 
 
+def synchronous_frames(root, client):
+    sync = "eth_sendRawTransactionSync"
+    with start(root, client, genesis()) as rpc:
+        first, first_id = signed(0)
+        future, future_id = signed(1)
+        rpc(sync, future, 1, error=-32602)  # not activated
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        head = install(rpc, origin, attrs(1, []))["hash"]
+        # The proof bytes are omitted from the frame ID. An invalid proof
+        # sharing a future transaction's ID must still fail authentication.
+        bad, same = signed(1, bad=True)
+        assert same == future_id and bad != future
+        for raw in (bad, signed(1, chain=1)[0], signed(1, flags=1)[0]):
+            rpc(sync, raw, 1, error=-32602)
+        rpc("eth_sendRawTransaction", future, error=-32602)
+        assert rpc(sync, future, 1, error=6)["data"] == "0x0"
+        assert rpc("eth_getTransactionByHash", future_id) is None
+        assert rpc("txpool_status") == dict(pending="0x0", queued="0x0")
+        assert rpc(sync, first, 1, error=4)["data"] == first_id
+        block = install(rpc, head, attrs(2, []))
+        assert block["transactions"] == [first_id]
+        rpc(sync, first, 1, error=-32602)  # stale
+        assert rpc(sync, future, 1, error=4)["data"] == future_id
+        assert install(rpc, block["hash"], attrs(3, []))["transactions"] == [future_id]
+
+
 def pool_packet(sender, deadline=None):
     frames = []
     if deadline is not None:
@@ -658,6 +684,8 @@ if __name__ == "__main__":
     os.environ["ETHCPP_NATIVE_BOGOTA"] = "1"
     with tempfile.TemporaryDirectory() as path:
         integration(Path(path), args.binary)
+    with tempfile.TemporaryDirectory() as path:
+        synchronous_frames(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
         frame_reservations(Path(path), args.binary)
     with tempfile.TemporaryDirectory() as path:
