@@ -17,6 +17,74 @@ use std::{error::Error, slice};
 
 type Failure = Box<dyn Error>;
 
+// The Bogota pin narrows typed gas caps to u64 in both its JSON and
+// transaction structs. Keep wider caps outside those structs. The VM and
+// the unsigned wire envelope must both see the original quantities.
+type GasCaps = (U256, U256);
+
+fn simulation_call(mut input: Value) -> Result<(GenericTransaction, Option<GasCaps>), Failure> {
+    let mut caps = None;
+    // The C++ schema has already checked canonical quantities and tip <= cap.
+    if input
+        .get("maxFeePerGas")
+        .and_then(Value::as_str)
+        .is_some_and(|hex| hex.len() > 2 + 16)
+    {
+        let fields = input.as_object_mut().ok_or("expected call")?;
+        let cap = serde_json::from_value(fields.remove("maxFeePerGas").ok_or("missing cap")?)?;
+        let tip = fields
+            .remove("maxPriorityFeePerGas")
+            .map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default();
+        caps = Some((cap, tip));
+    }
+    let mut call: GenericTransaction = serde_json::from_value(input)?;
+    if call.is_frame() && caps.is_some() {
+        return Err("a frame transaction has no maxFeePerGas".into());
+    }
+    if !call.is_frame()
+        && (!call.blob_versioned_hashes.is_empty() || call.authorization_list.is_some())
+        && call.gas_price > U256::from(u64::MAX)
+    {
+        caps = Some((call.gas_price, call.gas_price));
+        call.gas_price = U256::zero();
+    }
+    Ok((call, caps))
+}
+
+fn simulation_wire(tx: &Transaction, caps: Option<GasCaps>) -> Result<Vec<u8>, Failure> {
+    use ethrex_rlp::{
+        decode::{decode_rlp_item, get_item_with_prefix},
+        structs::Encoder,
+    };
+    let raw = tx.encode_canonical_to_vec();
+    let Some((cap, tip)) = caps else {
+        return Ok(raw);
+    };
+    // Types 2, 3 and 4 share the chain ID, nonce, tip and cap prefix.
+    // Retain the original encoded suffix, including access and authorization lists.
+    let [kind @ 2..=4, body @ ..] = raw.as_slice() else {
+        return Err("unexpected transaction type for gas caps".into());
+    };
+    let (true, fields, []) = decode_rlp_item(body)? else {
+        return Err("invalid typed transaction envelope".into());
+    };
+    let (chain, fields) = get_item_with_prefix(fields)?;
+    let (nonce, fields) = get_item_with_prefix(fields)?;
+    let (_, fields) = get_item_with_prefix(fields)?;
+    let (_, suffix) = get_item_with_prefix(fields)?;
+    let mut encoded = vec![*kind];
+    Encoder::new(&mut encoded)
+        .encode_raw(chain)
+        .encode_raw(nonce)
+        .encode_field(&tip)
+        .encode_field(&cap)
+        .encode_raw(suffix)
+        .finish();
+    Ok(encoded)
+}
+
 impl Call {
     fn rpc_error(&self, code: i32, message: impl ToString) -> Failure {
         self.send(18, &code.to_be_bytes());
@@ -161,8 +229,8 @@ impl Call {
         let (mut regular, mut state, mut cumulative, mut blob_gas) = (0u64, 0u64, 0u64, 0u64);
         for (i, input) in calls.iter().enumerate() {
             vm.set_bal_index(u32::try_from(i + 1)?);
-            let call: GenericTransaction =
-                serde_json::from_value(input.clone()).map_err(|e| self.rpc_error(-32602, e))?;
+            let (call, caps) =
+                simulation_call(input.clone()).map_err(|e| self.rpc_error(-32602, e))?;
             if call.chain_id.is_some_and(|id| id != self.chain) {
                 return Err(self.rpc_error(-32000, "wrong chain id"));
             }
@@ -211,7 +279,10 @@ impl Call {
             // the block, check its fee cap before intrinsic gas and funds.
             // Relaxed free calls and EIP-8141 total budgets have separate rules.
             if !matches!(tx, Transaction::FrameTransaction(_)) {
-                let cap = tx.max_fee_per_gas().unwrap_or_else(|| tx.gas_price());
+                let cap = caps
+                    .map(|(cap, _)| cap)
+                    .or_else(|| tx.max_fee_per_gas())
+                    .unwrap_or_else(|| tx.gas_price());
                 if (validate || !cap.is_zero()) && cap < base_fee {
                     return Err(self.rpc_error(-38012, Invalid::InsufficientMaxFeePerGas));
                 }
@@ -237,13 +308,26 @@ impl Call {
                 }
                 vm.db.rpc_authorities = identities;
             }
+            vm.db.rpc_gas_caps = caps;
             let executed = vm.execute_tx_simulate(&tx, h, &mut cumulative, sender, &config);
             let authorities = std::mem::take(&mut vm.db.rpc_authorities);
             let mut report = match executed {
                 Ok(r) => r,
-                Err(SimulationTxError::Validation(err)) => {
+                Err(SimulationTxError::Validation(mut err)) => {
+                    // This diagnostic includes the unsigned transaction hash.
+                    if let Invalid::TxMaxGasLimitExceeded { tx_hash, .. } = &mut err
+                        && caps.is_some()
+                    {
+                        *tx_hash = ethrex_common::utils::keccak(&simulation_wire(&tx, caps)?);
+                    }
                     let code = match err {
                         Invalid::InsufficientAccountFunds => -38014,
+                        // No sender balance can cover gas * price above 2^256 - 1.
+                        Invalid::GasLimitPriceProductOverflow
+                            if !matches!(tx, Transaction::FrameTransaction(_)) =>
+                        {
+                            -38014
+                        }
                         Invalid::InsufficientMaxFeePerGas
                         | Invalid::InsufficientMaxFeePerBlobGas { .. } => -38012,
                         Invalid::IntrinsicGasTooLow | Invalid::IntrinsicGasBelowFloorGasCost => {
@@ -295,7 +379,7 @@ impl Call {
                     }
                 }
             }
-            self.send(15, &tx.encode_canonical_to_vec());
+            self.send(15, &simulation_wire(&tx, caps)?);
             self.send(12, &report.output);
             let mut result = json!({"maxUsedGas":format!("0x{:x}",report.gas_used)});
             if let TxResult::Revert(error) = report.result {

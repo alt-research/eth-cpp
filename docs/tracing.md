@@ -204,6 +204,13 @@ configurations can be empty objects or `null` to use defaults.
   execution fee cap before intrinsic gas and sender funds, as in
   [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state_transition.go#L609-L747).
   Free direct `eth_call` requests still observe a zero base fee.
+* For ordinary simulated transactions, both backends use the
+  [full 256-bit fee fields](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L281-L304)
+  in the transaction hash and sender balance check. A sender must cover
+  the gas limit times the fee cap, even if the effective price is lower.
+  A required balance above `2^256 - 1` gives `-38014`, as in
+  [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state_transition.go#L465-L495).
+  EIP-8141 frame transactions keep their separate total fee budget.
 * The shared RPC gas allowance decreases by each call's `gasUsed` after
   refunds, as in
   [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/simulate.go#L472-L481).

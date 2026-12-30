@@ -44,16 +44,19 @@ function(prepare_levm root output)
                 levm_patch("pub precompile_moves: Option<Arc<PrecompileMoves>>,"
                     [=[pub precompile_moves: Option<Arc<PrecompileMoves>>,
     pub rpc_blob_base_fee: Option<U256>,
+    pub rpc_gas_caps: Option<(U256, U256)>,
     pub rpc_authorities: Vec<Option<Address>>,
     pub rpc_frame_receipts: Option<Vec<Vec<(u8, u64, u64)>>>,]=])
                 levm_patch("            precompile_moves,"
                     [=[            precompile_moves,
             rpc_blob_base_fee: _,
+            rpc_gas_caps: _,
             rpc_authorities: _,
             rpc_frame_receipts: _,]=])
                 levm_patch("precompile_moves: None,"
                     [=[precompile_moves: None,
             rpc_blob_base_fee: None,
+            rpc_gas_caps: None,
             rpc_authorities: Vec::new(),
             rpc_frame_receipts: None,]=])
             elseif(name STREQUAL "backends/levm/tracing.rs")
@@ -266,6 +269,17 @@ impl VM<'_> {
                 # Only the private staged crate exposes these two functions.
                 levm_patch("pub(crate) fn call_from_generic(" "pub fn call_from_generic(")
                 levm_patch("\nfn vm_from_generic<'a>(" "\npub fn vm_from_generic<'a>(")
+                # This pin stores typed transaction caps as u64, but LEVM
+                # prices and validates transactions with U256. Install the
+                # full caps for just this simulated transaction, before
+                # constructing the VM. An overflowing base + tip exceeds cap.
+                levm_patch("env.trace_eth_transfers = trace_eth_transfers;"
+                    [=[env.trace_eth_transfers = trace_eth_transfers;
+        if let Some((cap, tip)) = db.rpc_gas_caps.take() {
+            env.tx_max_fee_per_gas = Some(cap);
+            env.tx_max_priority_fee_per_gas = Some(tip);
+            env.gas_price = env.base_fee_per_gas.checked_add(tip).map_or(cap, |price| price.min(cap));
+        }]=])
                 # eth_simulateV1 preserves BASEFEE even in free calls. In
                 # relaxed mode only zero-priced calls skip the base fee check.
                 # Keep eth_call and frame budget pricing separate.

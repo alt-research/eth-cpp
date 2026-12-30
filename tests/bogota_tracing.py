@@ -965,6 +965,67 @@ def test_simulation_refund(client):
                 rpc("eth_simulateV1", dict(blockStateCalls=[row], validation=strict), error=-38015)
 
 
+def test_simulated_wide_fees(rpc):
+    from blobs import data
+    from frame import rlp
+
+    # Observe the execution price, upfront debit and the previous call's tip.
+    code = "0x3a5f523331602052413160405260605ff3"
+    gas, base, rich = 0x50000, 7, (1 << 256) - 1
+    env = dict(time="0xc", baseFeePerGas=hex(base), feeRecipient=TO, blobBaseFee="0x1")
+    tx = {"from": SENDER, "to": LOG_CONTRACT, "gas": hex(gas)}
+    cap, tip = (1 << 200) + 3, (1 << 96) + 1
+    dynamic = dict(tx, maxFeePerGas=hex(cap), maxPriorityFeePerGas=hex(tip))
+    blob_hash = "0x01" + "12" * 31
+    blob = dict(tx, gasPrice=hex(cap), blobVersionedHashes=[blob_hash], maxFeePerBlobGas="0x2")
+    auth = dict(address=TO, nonce="0x0", chainId="0x0", authority="0x" + "c3" * 20)
+    delegation = dict(tx, gasPrice=hex(cap), authorizationList=[auth])
+    narrow = dict(tx, maxFeePerGas="0x9", maxPriorityFeePerGas="0x1")
+
+    def run(calls, strict, *, balance=rich, full=True, error=None):
+        state = {LOG_CONTRACT: dict(code=code), SENDER: dict(balance=hex(balance)), TO: dict(balance="0x0")}
+        row = dict(blockOverrides=env, stateOverrides=state, calls=calls)
+        plan = dict(blockStateCalls=[row], returnFullTransactions=full, validation=strict)
+        return rpc("eth_simulateV1", plan, "earliest", error=error)
+
+    for strict in (False, True):
+        calls = [dynamic, blob, delegation, narrow]
+        block, = run(calls, strict)
+        compact, = run(calls, strict, full=False)
+        txs = block["transactions"]
+        assert dict(block, transactions=[t["hash"] for t in txs]) == compact
+        balance, reward = rich, 0
+        for i, (kind, maximum, priority, extra) in enumerate([
+                (2, cap, tip, []), (3, cap, cap, [2, [data(blob_hash)]]),
+                (4, cap, cap, [[[0, data(TO), 0, 0, 1, 1]]]), (2, 9, 1, [])]):
+            raw = bytes([kind]) + rlp([31337, i, priority, maximum, gas, data(LOG_CONTRACT),
+                                      0, b"", [], *extra, 0, 0, 0])
+            assert txs[i]["hash"] == rpc("web3_sha3", "0x" + raw.hex())
+            assert txs[i]["maxFeePerGas"] == hex(maximum)
+            assert txs[i]["maxPriorityFeePerGas"] == hex(priority)
+            price = min(maximum, base + priority)
+            assert txs[i]["gasPrice"] == hex(price)
+            result = block["calls"][i]
+            if kind == 3:
+                balance -= 131072  # one blob at a base fee of 1
+            upfront = gas * price
+            assert result["status"] == "0x1"
+            assert result["returnData"] == "0x" + f"{price:064x}{balance - upfront:064x}{reward:064x}"
+            used = int(result["gasUsed"], 16)
+            balance -= used * price
+            reward += used * (price - base)
+
+        # Affordability uses the cap, even when GASPRICE is much smaller.
+        for maximum in ((1 << 64) - 1, 1 << 64, rich // gas):
+            paid = dict(tx, maxFeePerGas=hex(maximum), maxPriorityFeePerGas="0x1")
+            [funded] = run([paid], strict, balance=gas * maximum)
+            assert funded["transactions"][0]["maxFeePerGas"] == hex(maximum)
+            run([paid], strict, balance=gas * maximum - 1, error=-38014)
+        run([dict(dynamic, maxFeePerGas=hex(rich))], strict, error=-38014)
+        run([dict(tx, gasPrice=hex(rich))], strict, error=-38014)
+        run([dict(dynamic, maxFeePerGas=hex(rich + 1))], strict, error=-32602)
+
+
 def test_typed_gas_price(rpc):
     # The first call carries a blob hash. The second delegates to the same
     # code. Both return GASPRICE and the fee recipient's current balance.
@@ -1882,6 +1943,7 @@ if __name__ == "__main__":
             print("Bogota access-list convergence, fee defaults, reverted reads, refunds and bounds passed")
             test_simulated_gas_split(rpc)
             test_simulated_prices(rpc)
+            test_simulated_wide_fees(rpc)
             test_typed_gas_price(rpc)
             print("Bogota blob and delegation prices, tips and commitments passed")
             test_blob_overrides(rpc)
