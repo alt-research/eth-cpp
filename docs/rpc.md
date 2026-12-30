@@ -557,6 +557,16 @@ An insufficient fee budget returns `-38012`. A low or high sender nonce
 returns `-38010` or `-38011`, respectively, following the
 [simulation errors](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L223-L234).
 
+The [frame comparison](../tests/frame_compat.py) runs 2,673 requests against
+each of two disposable nodes. It compares successful JSON results and error
+codes across calls, simulations and traces. It also checks gas estimates,
+log order and unchanged account nonces. Diagnostic text can vary by VM.
+Pass a native build (`BOGOTA=OFF`) first and an LEVM build (`BOGOTA=ON`) second.
+
+```sh
+python3 tests/frame_compat.py build-native/eth-cpp build/eth-cpp
+```
+
 `eth_call` and `eth_estimateGas` accept `[transaction, block, stateOverrides, blockOverrides]`. For `eth_createAccessList` the last supported argument is `stateOverrides`. These optional positional arguments follow the [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L881) and [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs#L259) extensions. Pass `null` for an omitted argument before another override. The default block is `latest`.
 
 `eth_estimateGas` treats a `gas` value below the base cost of any ordinary
