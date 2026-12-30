@@ -788,6 +788,15 @@
       "source": "835cecfb5965fcc5be0f2ba2354de3e56dea6679",
       "binarySHA256": "52615ddd2e35f9b5684fdbd7bee323714ee2a43f81fc3e8b2a4c78087fb87624",
       "identicalOutcomes": 42
+    },
+    "macosDualRetest": {
+      "source": "0443cedb73c365daf9837f3d861f6679dc4ca30f",
+      "platform": "macOS arm64",
+      "binarySHA256": {
+        "native": "b1c11e6c0ede6c4137bd04358e8446f2a4dca3a66a3ca37c1b7ce1b95e848ccb",
+        "levm": "3679fd67c78fba8236bff914579cb72f97c52fe547586e3fc847eb628ab2ba14"
+      },
+      "identicalOutcomesPerBuild": 42
     }
   },
   "ethereumTests": {

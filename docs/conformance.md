@@ -183,7 +183,11 @@ All four Reth failures report an extra `blockTimestamp` in `eth_getLogs`. The [p
 
 The eth-rattle Engine target drives real HTTP clients with a [CLI translator](../tools/rattle_client.py). It selects the earlier Engine dialect and metrics prefix, and leaves RPC responses unchanged. Passing cases include peer catch-up, Snap range proofs, invalid ancestry, reorgs, subscriptions, inclusion lists, [synchronous transaction receipts](https://eips.ethereum.org/EIPS/eip-7966) and blob exchange.
 
-macOS reruns at `aa37269` and [835cecf](https://github.com/jiayaoqijia/eth-cpp/commit/835cecfb5965fcc5be0f2ba2354de3e56dea6679) repeated all 42 outcomes from `99888f3`. Four differences remain.
+macOS reruns at `aa37269` and [835cecf](https://github.com/jiayaoqijia/eth-cpp/commit/835cecfb5965fcc5be0f2ba2354de3e56dea6679) repeated all 42 outcomes from `99888f3`. The native and LEVM builds
+at [0443ced](https://github.com/jiayaoqijia/eth-cpp/commit/0443cedb73c365daf9837f3d861f6679dc4ca30f)
+again matched all 42 outcomes on macOS arm64, including the same
+four failures. See `ethRattleEngine.macosDualRetest` in the
+[results file](conformance.json) for the executable hashes.
 
 * `finds_other_nodes` expects every connected client name to start with `eth-rattle/`. The C++ peer advertises its own name.
 * `snap::gets_rid_of_old_states` expects unauthenticated pruning and checks eth-rattle's files. The C++ node requires explicit retention settings and an authenticated call. [Pruning tests](../tests/prune.py) inspect SQLite retention independently.
@@ -191,6 +195,14 @@ macOS reruns at `aa37269` and [835cecf](https://github.com/jiayaoqijia/eth-cpp/c
 * `trouble::starts_after_a_power_cut` tries to truncate eth-rattle's flat files. The C++ client uses SQLite. Its [live sync test](../tests/sync.py) covers interrupted imports, restarts and corrupted cached blocks.
 
 ## Client and legacy vectors
+
+Both macOS builds of the source later committed as `0443ced`
+reproduced the client vector table below. They matched
+12,653 of 12,721 expected results across 14 sources. All 68 differences
+were in the Erigon vectors. Both builds also reproduced the raw and
+typed tracer counts, 377 Besu debug results, 11 Besu builder results
+and all 11 Ethrex runner fixtures. Besu simulation remained at 8 of
+17 with default settings and 17 of 17 with a 150 million gas allowance.
 
 [Additional consensus checks](consensus-vectors.md) cover 16 Nethermind storage cases, one Engine reorg, two Erigon block access list fixtures and six EthereumJS mainnet envelopes with 1,589 signed transactions. The Amsterdam execution tests now agree on all storage resets and their resulting block access lists.
 
