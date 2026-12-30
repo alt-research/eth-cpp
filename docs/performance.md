@@ -836,6 +836,44 @@ in every pair. The median of the paired C++ to Geth elapsed time
 ratios was 1.004. The two independent elapsed medians alone would
 overstate the evidence for a speed advantage on this fixture.
 
+### Geth import retest at a807026
+
+Geth finished sooner in 23 of 24 paired disk imports, including all
+12 against the CPU-tuned build. C++ used less process CPU in 23 pairs.
+Fork choice took 58.09 ms in the tuned build and 12.34 ms in Geth.
+The [trial times](geth-persistent-import-a807026.json) cover all 600
+blocks and 612 transactions per trial, with a new database each time.
+
+| C++ NATIVE | Metric | C++ ms | Geth ms | Paired Geth / C++ time | C++ lower |
+| --- | --- | ---: | ---: | ---: | ---: |
+| OFF | Submission | 377.12 | 276.11 | 0.809× | 2/12 |
+| OFF | Fork choice | 92.77 | 13.51 | 0.147× | 0/12 |
+| OFF | Close | 14.45 | 6.86 | 0.414× | 4/12 |
+| OFF | Total CPU | 342.74 | 389.86 | 1.154× | 11/12 |
+| OFF | Total elapsed | 499.25 | 297.72 | 0.679× | 1/12 |
+| ON | Submission | 261.45 | 218.40 | 0.838× | 0/12 |
+| ON | Fork choice | 58.09 | 12.34 | 0.213× | 0/12 |
+| ON | Close | 5.67 | 3.47 | 0.593× | 0/12 |
+| ON | Total CPU | 292.30 | 357.97 | 1.228× | 12/12 |
+| ON | Total elapsed | 325.67 | 234.26 | 0.720× | 0/12 |
+
+Times are per-client medians. The ratio is the median of the 12
+individual Geth times divided by the corresponding C++ times.
+The two sessions ran separately on a shared M3 Pro, and Geth's times
+also varied. Compare within a session. The lower CPU time in C++
+includes time on all worker threads. Elapsed time also includes waits
+for storage and synchronization.
+
+The [C++ source](https://github.com/jiayaoqijia/eth-cpp/commit/a80702603ab69240135ae14bee807bc8c0b3bdbc)
+and import helpers were unchanged from 94dccdf. To reproduce each
+session, use the command above with `--pairs 12 --jobs 3`, Release
+mode, `-DBOGOTA=OFF` and the indicated `-DNATIVE` setting. Geth used
+Go 1.27.4 and `GOMAXPROCS=3`. Each session discarded one warmup pair
+and alternated order. The clients retained their different Engine
+interfaces and storage policies, including full SQLite WAL synchronization
+in C++. The harness checked all 600 canonical hashes, state and receipt
+roots, receipt counts and access to historical state after reopening.
+
 ### SQLite checkpoint frequency
 
 In [31 paired trials](checkpoint-benchmark.json) on macOS arm64, an
