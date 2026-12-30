@@ -369,6 +369,20 @@ void forkchoice_path_tests() {
     });
     auto tip = db.header(ids.back());
     db.choose(tip, ids[1024], ids[512]);
+    // Heights 1, 513 and 1025 share a cache slot. Each reply must
+    // release its borrowed header before another lookup replaces it.
+    auto encoded = [&](const Hash &id) { return db.header(id).encode(); };
+    const auto backward = encoded(ids[1025]) + encoded(ids[513]) + encoded(ids[1]);
+    require(db.peer_headers(ids[1025], 8, 511, true, 1 << 20) == backward,
+            "sparse header reply across collisions");
+    const auto start = encoded(ids[1023]);
+    require(db.peer_headers(ids[1023], 8, 0, false, 1 << 20) ==
+                start + encoded(ids[1024]) + encoded(ids[1025]),
+            "peer header ceiling");
+    require(db.peer_headers(ids[1023], 8, 0, false, start.size()) == start &&
+                db.peer_headers(ids[1023], 8, UINT64_MAX, true, 1 << 20) == start &&
+                db.peer_headers(ids[1023], 0, 0, false, 1 << 20).empty(),
+            "bounded peer header reply");
     require(db.tag("safe") == ids[1024] && db.tag("finalized") == ids[512], "path checkpoints");
     require(journal->next == 1025 && journal->rows.size() == 1025, "path event count");
     for (size_t n = 1; n < ids.size(); ++n) {
@@ -389,6 +403,11 @@ void forkchoice_path_tests() {
     require(rejected && db.tag("latest") == ids.back() && journal->next == 1025,
             "accepted checkpoint on detached branch");
     db.choose(next, alt, ids[512]);
+    require(db.peer_headers(ids[1023], 8, 0, false, 1 << 20) ==
+                start + encoded(alt) + encoded(child) &&
+                db.peer_headers(ids[1025], 8, 511, true, 1 << 20) == backward &&
+                db.peer_headers(ids[1024], 2, 0, false, 1 << 20) == encoded(ids[1024]),
+            "peer header reply tracks new head and retains exact displaced ancestors");
     require(db.canonical(1023) == ids[1023] && db.canonical(1024) == alt && db.canonical(1025) == child,
             "wrong forkchoice branch");
     require(journal->next == 1029 && journal->rows.size() == 1029 &&

@@ -823,6 +823,56 @@ Block Database::block(const Hash &id) {
         throw Missing("object unavailable in database");
     return b;
 }
+bytes Database::peer_headers(const Hash &start, uint64_t limit, uint64_t skip, bool reverse,
+                             size_t soft_limit) {
+    if (!limit || !has(start))
+        return {};
+    // The node lock pins one fork choice for this entire reply. Read its
+    // ceiling once. Each height still resolves through the current index.
+    const auto tip = require_header(tag("latest")).number;
+    auto at = [&](int64_t n) { return n < 0 || n > tip ? Hash{} : tag(height(n)); };
+    auto header = &require_header(start);
+    bool on_chain = at(header->number) == start;
+    // Geth requests 512 contiguous headers for the sync skeleton. For sparse
+    // queries, cap the total side-branch parent lookups as in GetAncestor.
+    unsigned side_budget = 100;
+    bytes out;
+    for (auto left = std::min<uint64_t>(limit, 1024); left; --left) {
+        out += header->encode();
+        const auto n = header->number;
+        if (left == 1 || out.size() >= soft_limit || skip >= uint64_t(reverse ? n : INT64_MAX - n))
+            break;
+        const auto target = n + (reverse ? -int64_t(skip + 1) : int64_t(skip + 1));
+
+        // A retained fork has no unique forward child. Follow and verify
+        // each reverse link until a canonical ancestor permits a sparse jump.
+        if (!on_chain) {
+            if (!reverse)
+                break;
+            do {
+                if (skip && !side_budget)
+                    return out;
+                // The next cache lookup can evict the borrowed header.
+                const auto number = header->number;
+                const auto parent = header->parent_hash;
+                header = lookup_header(parent);
+                if (!header || header->number != number - 1)
+                    return out;
+                if (skip) {
+                    --side_budget;
+                    on_chain = at(header->number) == header->hash;
+                }
+            } while (!on_chain && header->number > target);
+            if (header->number == target)
+                continue;
+        }
+        const auto hash = at(target);
+        if (hash == Hash{})
+            break;
+        header = &require_header(hash);
+    }
+    return out;
+}
 bytes Database::peer_body(const Hash &id) {
     // The block row must still exist and match every byte checked on the
     // original read. A hash alone would miss a replaced or damaged body.

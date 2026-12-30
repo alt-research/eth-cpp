@@ -156,6 +156,8 @@ class Database {
     std::optional<Header> find_header(const Hash &id);
     Header header(const Hash &id);
     Block block(const Hash &id);
+    bytes peer_headers(const Hash &start, uint64_t limit, uint64_t skip, bool reverse,
+                       size_t soft_limit);
     bytes peer_body(const Hash &id);
     bytes receipts(const Hash &id);
     // A rewrapped suffix for large split responses, or nullopt to use the row visitor.
