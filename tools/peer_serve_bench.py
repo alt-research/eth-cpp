@@ -280,7 +280,8 @@ def benchmark(args, root):
     payloads = [p['params'][0] for p in json.loads(load("newpayload.json"))]
     head = payloads[-1]['blockHash']
     env = dict(os.environ, GOMAXPROCS="2", GOPROXY="off")
-    flags = ['--testing', '--fixture-chain', chain, '--transport', args.helper,
+    relay = args.server_helper.resolve() if args.server_helper else args.helper
+    flags = ['--testing', '--fixture-chain', chain, '--transport', relay,
              '--p2p-port', '0', '--jobs', '2']
     with ExitStack() as stack:
         geth = stack.enter_context(subprocess.Popen([args.snappeer, 'serve', root], text=True, env=env,
@@ -310,10 +311,14 @@ def benchmark(args, root):
             order = first[::-1] if i % 2 else first
             results.append(run_trial(sockets, plan, cache, i, args.repetitions, order, args.interleave))
             print(f"Completed pair {i+1} of {args.pairs}", file=sys.stderr, flush=True)
+        binaries = {p.name: digest(p.read_bytes()) for p in (args.client, args.helper, args.snappeer)}
+        if args.server_helper:
+            # Different builds may have the same executable name.
+            key = relay.name if relay.name not in binaries else 'server/' + relay.name
+            binaries[key] = digest(relay.read_bytes())
         info = dict(geth=pin, head=head, state_root=tip['stateRoot'], fixture_sha256=digest(fixture),
                     status=peers['cpp'][1].hex(), warmup=warm, rounds=results, repetitions=args.repetitions,
-                    executables={p.name: digest(p.read_bytes())
-                                 for p in [args.client, args.helper, args.snappeer]},
+                    executables=binaries,
                     hashes={f'{n}/{i}': digest(b) for (n, i), b in cache.items()})
         if args.interleave:
             info["interleaved"] = True
@@ -394,6 +399,8 @@ if __name__ == '__main__':
     parser.add_argument("helper", type=Path)
     parser.add_argument("snappeer", type=Path)
     parser.add_argument("--geth", type=Path, default=ROOT / '.cache/refs/go-ethereum')
+    parser.add_argument("--server-helper", type=Path,
+                        help="alternate serving relay for C++ only, keeping the requester fixed")
     parser.add_argument("--pairs", type=int, default=14)
     parser.add_argument("--geth-first", action="store_true")
     parser.add_argument("--repetitions", type=int, choices=range(1, 4), default=3)

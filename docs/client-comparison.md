@@ -134,27 +134,29 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
-The [interleaved test](peer-rows-geth.json) used the changes from
-`f98c2bb` applied to `8f4b644`, the same 600-block fixture and one
-outstanding loopback request. We alternated providers, rotated the first
-workload and checked 2,184 replies per client. Rates below are items per
-second, except for the mixed row which uses decoded MiB/s. In [direct
-tests](peer-rows.md) against the previous C++ build, header throughput
-rose by 9.8% and body throughput by 2.5%. Geth led in both services.
-The middle half of the mixed ratios spans 0.897–1.189×. Receipts made
-up 92.8% of decoded bytes. [Earlier runs](peer-storage.md) used the same
-warm fixed-head setup.
+The [paired frame tests](peer-frames.md) isolated the transport
+changes from `242e2ec` on top of `50acb7d`. They increased C++ header
+throughput by 1.14% and body throughput by 0.81% over 48 pairs, at a
+cost of about 136 KiB of retained buffer capacity per active relay.
+
+In the [Geth comparison](peer-frames-geth.json) both clients served the
+same warm 600-block chain over loopback with one outstanding request.
+We alternated providers, rotated the first workload and verified 2,184
+replies per client. Geth led on headers and bodies. C++ led on storage
+and accounts. The middle half of mixed ratios spanned 0.912–1.128×.
+Rates are items per second, except for the mixed row in decoded MiB/s.
+See the [preceding test](peer-rows.md) for the earlier build.
 
 | Service | C++ | Geth | Paired speed | C++ wins |
 | --- | ---: | ---: | ---: | ---: |
-| ETH headers | 207,975 | 274,687 | 0.754× | 0/28 |
-| ETH bodies | 290,573 | 432,709 | 0.674× | 0/28 |
-| Snap block access lists | 149,308 | 164,495 | 0.898× | 1/28 |
-| Snap bytecodes | 101,345 | 148,196 | 0.728× | 0/28 |
-| Snap storage slots | 1,023,954 | 715,359 | 1.461× | 28/28 |
-| Snap accounts | 84,467 | 55,245 | 1.524× | 28/28 |
-| ETH receipts | 28,943 | 26,750 | 1.124× | 17/28 |
-| Mixed MiB/s | 306.81 | 304.21 | 1.029× | 16/28 |
+| ETH headers | 193,182 | 245,240 | 0.768× | 1/28 |
+| ETH bodies | 258,204 | 387,327 | 0.678× | 0/28 |
+| Snap block access lists | 137,011 | 149,391 | 0.922× | 1/28 |
+| Snap bytecodes | 102,707 | 136,425 | 0.734× | 2/28 |
+| Snap storage slots | 1,021,704 | 671,830 | 1.601× | 28/28 |
+| Snap accounts | 77,917 | 51,566 | 1.528× | 28/28 |
+| ETH receipts | 23,767 | 22,370 | 1.097× | 19/28 |
+| Mixed MiB/s | 281.36 | 261.35 | 1.026× | 17/28 |
 
 ## HTTP JSON-RPC
 

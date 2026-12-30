@@ -64,9 +64,6 @@ def report(name, samples, units):
 def audit():
     data = json.loads((DOCS / 'peer-rows.json').read_text())
     geth = json.loads((DOCS / 'peer-rows-geth.json').read_text())
-    ref = json.loads((DOCS / 'peer-serving.json').read_text())
-    for key in ('head', 'state_root', 'fixture_sha256', 'geth', 'status', 'hashes'):
-        require(geth[key] == ref[key], 'unexpected ' + key)
     wire, micro = data['direct'], data['in_process']
     require(wire['fixture_sha256'] == geth['fixture_sha256'] and micro['head'] == geth['head'],
             'different fixture')
@@ -94,6 +91,27 @@ def audit():
         q, wins = report('direct ' + name, pairs, 6000)
         require(wire['summary'][name] == dict(quartiles=q, wins=wins), 'direct summary mismatch')
 
+    audit_geth(geth)
+
+
+def audit_geth(geth, *, pinned_helpers=True):
+    ref = json.loads((DOCS / 'peer-serving.json').read_text())
+    for key in ('head', 'state_root', 'fixture_sha256', 'geth', 'status', 'hashes'):
+        require(geth[key] == ref[key], 'unexpected ' + key)
+    if pinned_helpers:
+        for key in ('eth-rlpx', 'snappeer'):
+            require(geth['executables'][key] == ref['executables'][key], 'different ' + key)
+    names = list(ref['per_trial'])
+    require(geth['columns_ns'] == names and geth['repetitions'] == 2, 'unexpected Geth workload')
+    for name in names:
+        for key, count in ref['per_trial'][name].items():
+            require(geth['per_trial'][name][key] * ref['repetitions'] == count * 2,
+                    'unexpected ' + name + ' ' + key)
+    for i, row in enumerate(geth['trials']):
+        session, trial = divmod(i, 14)
+        require(row['session'] == session and row['first'] == ('cpp', 'geth')[(session + trial) % 2]
+                and row['start'] == names[trial % len(names)], 'wrong Geth trial order')
+        require(all(len(row[c]) == len(names) for c in ('geth', 'cpp')), 'wrong timer count')
     require(geth['interleaved'] and len(geth['trials']) == 28 and len(geth['hashes']) == 39 and
             sum(case['exchanges'] for case in geth['per_trial'].values()) == 78 and
             sum(t['first'] == 'cpp' for t in geth['trials']) == 14, 'wrong Geth schedule')
@@ -106,7 +124,7 @@ def audit():
                 else geth['per_trial'][name]['reply_bytes'])
         q, wins = report('Geth / C++ ' + name, pairs, n)
         recorded = geth['summary'][name]
-        require(wins == recorded['cpp_wins'] and
+        require(wins == recorded['cpp_wins'] and len(recorded['paired_quartiles']) == 3 and
                 all(abs(a - b) < 1e-12 for a, b in zip(q, recorded['paired_quartiles'])),
                 'Geth summary mismatch')
         for client in ('cpp', 'geth'):

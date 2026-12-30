@@ -100,6 +100,7 @@ def wire(args):
     labels = ('before', 'after')
     clients = {k: getattr(args, k).resolve() for k in labels}
     helper = args.helper.resolve()
+    after_helper = args.after_helper.resolve() if args.after_helper else helper
     sessions = []
     for first in (labels, labels[::-1]):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
@@ -107,10 +108,12 @@ def wire(args):
             spec, chain = root / 'genesis.json', root / 'chain.rlp'
             spec.write_bytes(genesis)
             chain.write_bytes(fixture)
-            flags = ['--testing', '--fixture-chain', chain, '--transport', helper,
-                     '--p2p-port', '0', '--jobs', '2']
             sockets = {}
             for name in first:
+                # Vary the serving relay independently of the requester.
+                relay = helper if name == 'before' else after_helper
+                flags = ['--testing', '--fixture-chain', chain, '--transport', relay,
+                         '--p2p-port', '0', '--jobs', '2']
                 folder = root / name
                 folder.mkdir()
                 rpc = stack.enter_context(bench.g.start(folder, clients[name], spec, flags, keep_alive=True))
@@ -131,7 +134,7 @@ def wire(args):
             for (name, i), body in cache.items():
                 require(digest(body) == ref['hashes'][f'{name}/{i}'], f'{name} mismatch with Geth')
             rows = []
-            for i in range(14):
+            for i in range(args.pairs):
                 time.sleep(1.15)
                 order = first[::-1] if i % 2 else first
                 row = bench.run_trial(sockets, plan, cache, i, 10, order, args.interleave)
@@ -145,6 +148,8 @@ def wire(args):
         summary[name] = dict(quartiles=statistics.quantiles(ratios, method='inclusive'),
                              wins=sum(v > 1 for v in ratios))
     binaries = {k: digest(p.read_bytes()) for k, p in dict(clients, helper=helper).items()}
+    if args.after_helper:
+        binaries['after_helper'] = digest(after_helper.read_bytes())
     result = dict(fixture_sha256=digest(fixture), sha256=binaries, sessions=sessions, summary=summary)
     if args.interleave:
         result['interleaved'] = True
@@ -162,6 +167,9 @@ if __name__ == '__main__':
     for name in ('before', 'after', 'helper'):
         compare.add_argument(name, type=Path)
     compare.add_argument('--geth', type=Path, default=ROOT / '.cache/refs/go-ethereum')
+    compare.add_argument('--after-helper', type=Path,
+                         help='alternate serving relay for the after client only')
+    compare.add_argument('--pairs', type=int, default=14, help='even trial count per session')
     compare.add_argument('--interleave', action='store_true',
                          help='pair each request and reverse the first provider on every pass')
     compare.add_argument('--snap', action='store_true',
@@ -170,4 +178,5 @@ if __name__ == '__main__':
     if args.action == 'source':
         sys.stdout.write(source(args.base, args.linear, args.variant))
     else:
+        require(2 <= args.pairs <= 100 and args.pairs % 2 == 0, 'expected an even pair count')
         print(json.dumps(wire(args), indent=2))

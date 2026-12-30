@@ -2,6 +2,8 @@
 
 On a shared Apple M3 Pro, the updated C++ client served **9.8% more headers and 2.5% more bodies per second** than the previous C++ build in a paired ETH/72 loopback test. Geth still served both faster in all 28 pairs of a separate comparison.
 
+See the [subsequent frame measurements](peer-frames.md) for the effect of local transport changes.
+
 ## Loopback results
 
 The [direct observations](peer-rows.json) cover two sessions of 14 pairs with opposite server startup order. Each trial alternated providers on every query and reversed the first provider on each of ten passes. A pass requested five groups of 120 headers and five groups of 120 bodies. All 2,800 timed replies per build matched the Geth fixture, including the expected request IDs. Both sessions favored the change. The session medians were 1.080× and 1.113× for headers and 1.033× and 1.019× for bodies.
