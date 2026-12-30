@@ -354,6 +354,7 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
         tx.nonce = signed_tx.nonce;
         tx.fee_cap = signed_tx.max_gas_price;
         tx.tip_cap = signed_tx.max_priority_gas_price;
+        tx.blob_fee_cap = signed_tx.max_blob_gas_price;
         auto nonce = state.get_account(signed_tx.sender).value_or(StateView::Account{}).nonce;
         state.check();
         state_nonce = nonce;
@@ -417,8 +418,12 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
             // floor(old * bump / 100) without overflowing a 256-bit price.
             return now > old && now - old >= (old / 100) * bump + (old % 100) * bump / 100;
         };
+        // Pool policy doubles the minimum blob fee cap for type-3 replacements.
+        // Halve the new bid to avoid overflowing a 256-bit old bid.
+        const bool low_blob_fee = tx.raw.front() == 3 && replaced->raw.front() == 3 &&
+                                  (tx.blob_fee_cap >> 1) < replaced->blob_fee_cap;
         if (!raised(tx.fee_cap, replaced->fee_cap) || !raised(tx.tip_cap, replaced->tip_cap) ||
-            tx.blobs.empty() != replaced->blobs.empty())
+            tx.blobs.empty() != replaced->blobs.empty() || low_blob_fee)
             throw RpcError(-32000, "replacement transaction underpriced");
     }
     auto removed = replaced != pool.end() ? replaced->network().size() : 0;

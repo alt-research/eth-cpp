@@ -200,6 +200,17 @@ def check_sidecars(root, client, fixture, genesis, modern, raw, proofs):
         assert rpc("txpool_status")["pending"] == "0x0"
         assert rpc("eth_sendRawTransaction", signed["raw"]) == signed["tx"]["hash"]
         assert rpc("eth_getRawTransactionByHash", signed["tx"]["hash"]) == canonical["raw"]
+
+        # Both execution caps double. The signed blob cap must also reach
+        # twice the previous bid, independently of the sidecar format.
+        def bid(cap):
+            offer = dict(supplied, maxPriorityFeePerGas="0x2", maxFeePerGas=hex(4_000_000_000),
+                         maxFeePerBlobGas=hex(cap))
+            return rpc("eth_signTransaction", offer)
+
+        for cap in (1, 1000):
+            rpc("eth_sendRawTransaction", bid(cap)["raw"], error=-32000)
+        short, exact = bid(1999), bid(2000)
         # A non-blob successor is pending, but cannot stand alone in a list.
         rpc("eth_sendTransaction", dict(DYNAMIC, nonce="0x1"))
         assert rpc("txpool_status") == dict(pending="0x2", queued="0x0")
@@ -209,6 +220,12 @@ def check_sidecars(root, client, fixture, genesis, modern, raw, proofs):
         assert rpc("engine_getInclusionListV1") == []
         result = rpc("engine_getBlobsV2" if modern else "engine_getBlobsV1", hashes)
         assert result == [dict(blob=raw, proofs=proofs) if modern else dict(blob=raw, proof=proofs[0])]
+        # The journal restores the old bid before either submission path can replace it.
+        rpc("eth_sendRawTransactionSync", short["raw"], 50, error=-32000)
+        assert rpc("eth_getRawTransactionByHash", signed["tx"]["hash"]) == canonical["raw"]
+        assert rpc("eth_sendRawTransaction", exact["raw"]) == exact["tx"]["hash"]
+        assert rpc("eth_getTransactionByHash", signed["tx"]["hash"]) is None
+        assert rpc("txpool_status") == dict(pending="0x2", queued="0x0")
     print("Generated, signed and reloaded Geth-compatible sidecar v" + str(int(modern)))
 
 

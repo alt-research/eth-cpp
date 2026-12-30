@@ -143,7 +143,7 @@ struct PoolTx {
     bytes raw, wrapper;
     std::optional<Address> sender;
     uint64_t nonce = 0;
-    uint256 fee_cap{}, tip_cap{};
+    uint256 fee_cap{}, tip_cap{}, blob_fee_cap{};
     std::vector<BlobData> blobs;
     PoolOrigin origin = PoolOrigin::Local;
     std::chrono::system_clock::time_point admitted{};
