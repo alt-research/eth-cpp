@@ -72,6 +72,23 @@ python3 tools/check_replay.py build/eth-cpp mainnet-blocks.csv blocks/ old/ --jo
 
 The manifest has `number,hash,gas` columns. Files are named by decimal height followed by `.json` or `.json.gz`. A missing input, missing trie node, incorrect commitment or manifest mismatch fails the check.
 
+To reuse a running eth-rattle node on the same host, get a recent finalized
+height and its canonical hash from an independent source. Supply both to
+[the replay driver](tools/replay_rattle.py). Use the node's user RPC port.
+
+```sh
+python3 tools/replay_rattle.py build/eth-cpp --port 8545 --cache witnesses \
+    --end "$HEIGHT" --end-hash "$HASH" --count 10
+python3 tools/replay_rattle.py build/eth-cpp --offline --cache witnesses \
+    --end "$HEIGHT" --end-hash "$HASH" --count 10
+```
+
+The driver checks each block before caching it and follows the parent
+hash in its raw header. It issues one request at a time and rechecks
+existing files. The oldest block needs its parent's state on the source
+node unless its witness is already cached. This [mainnet check](docs/stateless.md#replaying-eth-rattle-witnesses)
+does not advance the history database.
+
 ## Continue mainnet execution
 
 Use the [history importer](docs/era1.md) for sequential execution from genesis.
