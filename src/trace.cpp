@@ -307,7 +307,7 @@ class Trace final : public Tracer {
         Address address;
         size_t index = SIZE_MAX;
         int opcode = -1, height = 0;
-        std::string key;
+        std::string key, stored;
     };
     struct Call {
         Json value;
@@ -441,13 +441,17 @@ class Trace final : public Tracer {
             return;
         auto &row = steps.at(last.index);
         row["gasCost"] = last.gas - left + last.returned;
-        if (!last.key.empty() && loaded) {
+        // Publish an SSTORE only after the VM accepted it. An exceptional
+        // child can return to a caller sharing the same storage context.
+        if (!last.key.empty() && (loaded || !last.stored.empty())) {
             auto &values = slots[last.address];
-            values[last.key] = hex_data(intx::be::store<Bytes32>(*loaded));
+            values[last.key] = last.stored.empty() ? hex_data(intx::be::store<Bytes32>(*loaded))
+                                                  : std::move(last.stored);
             charge(160 * values.size());
             row["storage"] = values;
         }
         last.key.clear();
+        last.stored.clear();
         last.returned = 0;
         if (byte_limit)
             log_bytes += row.dump().size();
@@ -664,15 +668,9 @@ class Trace final : public Tracer {
             if (st.gas_refund > 0)
                 row["refund"] = st.gas_refund;
             if (storage && (byte == 0x54 || byte == 0x55) && height >= (byte == 0x54 ? 1 : 2)) {
-                auto key = hex_data(intx::be::store<Bytes32>(*s));
-                if (byte == 0x54)
-                    op.key = key;
-                else {
-                    auto &values = slots[op.address];
-                    values[key] = hex_data(intx::be::store<Bytes32>(s[-1]));
-                    charge(160 * values.size());
-                    row["storage"] = values;
-                }
+                op.key = hex_data(intx::be::store<Bytes32>(*s));
+                if (byte == 0x55)
+                    op.stored = hex_data(intx::be::store<Bytes32>(s[-1]));
             }
             steps.push_back(std::move(row));
         });
@@ -693,10 +691,11 @@ class Trace final : public Tracer {
             if (ops.size() == 1)
                 root_gas_left = r.gas_left;
             if (!calls) {
+                if (r.status_code != EVMC_SUCCESS)
+                    last.key.clear();
                 settle(last, r.gas_left);
-                if (bogota && last.index != SIZE_MAX && r.status_code == EVMC_REVERT &&
-                    last.opcode == 0xfd)
-                    steps.at(last.index)["error"] = "RevertOpcode";
+                // REVERT completed. The frame reports its rollback independently
+                // of the opcode, which only gets an error on exceptional halt.
                 if (last.index != SIZE_MAX && r.status_code != EVMC_SUCCESS &&
                     r.status_code != EVMC_REVERT) {
                     auto &step = steps.at(last.index);

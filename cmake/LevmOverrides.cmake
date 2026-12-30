@@ -95,7 +95,38 @@ function(prepare_levm root output)
                 levm_patch("pub limit: usize," [=[pub limit: usize,
     #[serde(skip)]
     pub opcode_prices: Option<Arc<[u16]>>,]=])
+                # Scope Ethrex's copy-on-write storage snapshots by contract.
+                # Checkpoints save both the active map and committed snapshots.
+                configure_file(bogota/levm_struct_log.rs "${dest}/levm/src/levm_struct_log.rs" COPYONLY)
+                list(APPEND inputs "${dest}/levm/src/levm_struct_log.rs")
+                string(APPEND source [=[
+
+include!("levm_struct_log.rs");
+]=])
+                levm_patch("cumulative_storage: Option<Arc<BTreeMap<H256, H256>>>,"
+                    [=[cumulative_storage: Option<Arc<BTreeMap<H256, H256>>>,
+    rpc_slots: Option<Arc<RpcSlots>>,]=])
+                levm_patch("cumulative_storage: None," "cumulative_storage: None, rpc_slots: None,")
+                levm_patch("cumulative_storage: Some(Arc::default()),"
+                    "cumulative_storage: Some(Arc::default()), rpc_slots: None,")
+                levm_patch("cumulative_storage: self.cumulative_storage.as_ref().map(Arc::clone),"
+                    [=[cumulative_storage: self.cumulative_storage.as_ref().map(Arc::clone),
+            rpc_slots: self.rpc_slots.clone(),]=])
+                levm_patch("self.cumulative_storage = checkpoint.cumulative_storage;"
+                    [=[self.cumulative_storage = checkpoint.cumulative_storage;
+        self.rpc_slots = checkpoint.rpc_slots;]=])
             elseif(name STREQUAL "levm/src/vm.rs")
+                levm_patch("let storage_kv = self.read_storage_for_trace(opcode);"
+                    [=[let storage_kv = self.read_storage_for_trace(opcode);
+        if storage_kv.is_some() {
+            self.opcode_tracer.rpc_begin_storage(self.current_call_frame.to);
+        }]=])
+                levm_patch("let err_str = error.get().map(|e| e.to_string());"
+                    [=[if self.opcode_tracer.cfg.opcode_prices.is_none() {
+            self.opcode_tracer.rpc_finish_step(self.current_call_frame.to, gas_cost, error.get());
+            return;
+        }
+        let err_str = error.get().map(|e| e.to_string());]=])
                 # Keep RPC operands on the one pass, across child rollbacks
                 # and frame batches. Ordinary runs still use fast dispatch.
                 configure_file(bogota/levm_access_list.rs "${dest}/levm/src/levm_access_list.rs" COPYONLY)

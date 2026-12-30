@@ -399,6 +399,65 @@ def test_revert_reasons(rpc):
     assert tree["calls"][0]["revertReason"] == "division or modulo by zero"
 
 
+def test_opcode_faults(rpc):
+    # execution-apis opcode-tracer.yaml, StructLog gasCost/error/refund/storage.
+    def word(n):
+        return f"0x{n:064x}"
+
+    def trace(code, child="00", **options):
+        state = {
+            LOG_CONTRACT: dict(code="0x" + code, state={ZERO: word(17), word(2): word(34)}),
+            HASH_CONTRACT: dict(code="0x" + child, state={word(1): word(51)}),
+        }
+        call = {"from": SENDER, "to": LOG_CONTRACT, "gas": "0x80000"}
+        return rpc("debug_traceCall", call, "latest", dict(options, stateOverrides=state))
+
+    # Read slot zero, call the child with empty input/output, read slot two.
+    def nested(op, child, gas=0x8000, **options):
+        code = "5f54505f5f5f5f73" + HASH_CONTRACT[2:] + f"61{gas:04x}" + op + "5060025400"
+        result = trace(code, child, **options)
+        assert not result["failed"]
+        return result["structLogs"]
+
+    # STATICCALL reads a different contract. Its write-protected SSTORE
+    # fails without contributing a slot to either account's snapshot.
+    rows = nested("fa", "60015450602a60035500", disableStack=True)
+    assert all("stack" not in s for s in rows)
+    assert [s["storage"] for s in rows if "storage" in s] == [
+        {ZERO: word(17)}, {word(1): word(51)}, {ZERO: word(17), word(2): word(34)}]
+    fault, = [s for s in rows if "error" in s]
+    assert fault["op"] == "SSTORE" and fault["depth"] == 2 and fault["error"]
+    assert fault["gasCost"] == 0 and "storage" not in fault
+
+    # DELEGATECALL shares the parent's storage. A stipend-sized grant
+    # rejects the write, whereas a successful write changes later snapshots.
+    for gas, value in ((2300, 17), (0x8000, 42)):
+        rows = nested("f4", "602a5f5500", gas)
+        load, store, after = [s for s in rows if s["op"] in ("SLOAD", "SSTORE")]
+        assert load["storage"] == {ZERO: word(17)}
+        assert after["storage"] == {ZERO: word(value), word(2): word(34)}
+        if gas == 2300:
+            assert store["error"] and store["gasCost"] == 0 and "storage" not in store
+        else:
+            assert store["storage"] == {ZERO: word(42)} and "error" not in store
+        hidden = nested("f4", "602a5f5500", gas, disableStorage=True)
+        assert hidden == [{k: v for k, v in s.items() if k != "storage"} for s in rows]
+
+    # The refund from clearing an existing slot appears on the following step.
+    *_, clear, stop = trace("5f5f5500")["structLogs"]
+    assert "refund" not in clear and stop["refund"] > 0
+
+    # REVERT expands memory by one word, then rolls back. Only an actual
+    # memory-expansion failure should label the instruction as exceptional.
+    reverted = trace("60015ffd")
+    assert reverted["failed"] and reverted["returnValue"] == "0x00"
+    for rows in (reverted["structLogs"], nested("fa", "60015ffd")):
+        step, = [s for s in rows if s["op"] == "REVERT"]
+        assert step["gasCost"] == 3 and all("error" not in s for s in rows)
+    fault, = [s for s in nested("fa", "63ffffffff5ffd") if "error" in s]
+    assert fault["op"] == "REVERT" and fault["error"] and fault["gasCost"] == 0
+
+
 def test_step_limits(client):
     # Every signed transaction exceeds both capture limits. Reaching an
     # explicit prefix must not prevent the second transaction from executing.
@@ -2230,6 +2289,7 @@ if __name__ == "__main__":
             check_budgets(rpc, bogota=True)
             print("Bogota block, transaction, call, overrides and transaction index passed")
             test_revert_reasons(rpc)
+            test_opcode_faults(rpc)
             print("Bogota call, estimate, simulation and nested trace revert reasons passed")
             check_simulation_validation(rpc, bogota=True)
             print("Bogota simulation defaults, strict contract senders and validation errors passed")
