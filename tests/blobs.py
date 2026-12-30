@@ -8,10 +8,7 @@ import time
 
 from engine import ZERO, TO, fc, start, stateless_result
 from wallet import DEV_FILE, DYNAMIC
-
-
-def data(value):
-    return bytes.fromhex(value[2:])
+from peer_packets import data, encode, group
 
 
 def digest(value):
@@ -25,18 +22,6 @@ def compact(full):
     out["cellDigests"] = [digest(c) for c in full["cells"]]
     out["wrappers"] = [digest(full[v]) for v in ("v0", "v1")]
     return out
-
-
-def encode(payload, base=128):
-    size = len(payload)
-    if size < 56:
-        return bytes([base + size]) + payload
-    length = size.to_bytes((size.bit_length() + 7) // 8, "big")
-    return bytes([base + 55 + len(length)]) + length + payload
-
-
-def group(*items):
-    return encode(b"".join(items), 192)
 
 
 def check_parallel(root, client, fixture, genesis, wire):

@@ -4,53 +4,11 @@ from pathlib import Path
 import socket
 import sys
 import tempfile
-import time
 import zlib
 
 from engine import LOG_CALLS, SENDER, ZERO, TO, extended_genesis, fc, start
-from blobs import data, encode, group
+from peer_packets import await_value, data, encode, group, integer, receive, send, take
 from wallet import DEV_FILE, DYNAMIC, LEGACY
-
-
-def integer(n):
-    return encode(n.to_bytes((n.bit_length() + 7) // 8, "big")) if n == 0 or n >= 128 else bytes([n])
-
-
-def take(raw):
-    n = raw[0]
-    if n < 128:
-        return raw[:1], raw[:1], raw[1:]
-    size = n - (192 if n >= 192 else 128)
-    offset = 1
-    if size >= 56:
-        offset = size - 54
-        size = int.from_bytes(raw[1:offset], "big")
-    assert len(raw) >= offset + size
-    return raw[:offset + size], raw[offset:offset + size], raw[offset + size:]
-
-
-def receive(s, expected):
-    def full(n):
-        raw = b""
-        while len(raw) < n:
-            part = s.recv(n - len(raw))
-            assert part, "unexpected peer disconnect"
-            raw += part
-        return raw
-    header = full(5)
-    assert header[0] == expected, (header[0], expected)
-    return full(int.from_bytes(header[1:], "big"))
-
-
-def send(s, code, raw):
-    s.sendall(bytes([code]) + len(raw).to_bytes(4, "big") + raw)
-
-
-def await_value(getter, expected):
-    until = time.monotonic() + 7
-    while getter() != expected:
-        assert time.monotonic() < until, expected
-        time.sleep(0.025)
 
 
 @contextmanager

@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from ancestor import change
 from engine import SENDER, TO, ZERO, extended_genesis, fc, start
-from peers import data, encode, group, integer, send, take
+from peer_packets import code_rows, data, encode, group, integer, packet, send, take
 from wallet import DEV_FILE, DYNAMIC
 
 HEIGHT = 384
@@ -38,36 +38,11 @@ MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "
          "sparse-code", "short-code", "v1-code", "sparse-both")
 
 
-def packet(sock):
-    def full(n):
-        buf = bytearray()
-        while len(buf) < n:
-            part = sock.recv(n - len(buf))
-            if not part:
-                raise EOFError
-            buf.extend(part)
-        return bytes(buf)
-
-    head = full(5)
-    return head[0], full(int.from_bytes(head[1:], "big"))
-
-
 def omit_second(entries):
     first, _, rest = take(entries)
     _, _, rest = take(rest)
     assert rest, "expected a range with interior leaves"
     return group(first, rest)
-
-
-def code_rows(packet):
-    _, fields, _ = take(packet)
-    token, _, fields = take(fields)
-    _, entries, _ = take(fields)
-    rows = []
-    while entries:
-        row, _, entries = take(entries)
-        rows.append(row)
-    return token, rows
 
 
 def inject(code, response, mode):

@@ -10,15 +10,17 @@ import subprocess
 import sys
 import tempfile
 
-from engine import TO, ZERO, extended_genesis, fc, start
-from peers import await_value, data, encode, group, integer, node, receive, send, take
-from snap import code_rows, packet
+# Dedicated transports import this module once per dial. Load the RPC and
+# peer fixtures only in the parent process.
+from peer_packets import await_value, code_rows, data, encode, group, integer, packet, receive, send, take
 
 HEIGHT = 270
 SPLIT = 140
 
 
 def chain(root, client, genesis):
+    from engine import TO, ZERO
+
     spec, empty = root / "genesis", root / "empty"
     spec.write_text(json.dumps(genesis))
     empty.touch()
@@ -49,6 +51,9 @@ def chain(root, client, genesis):
 
 
 def check(folder, client, genesis, blocks, version, mode):
+    from engine import fc
+    from peers import node
+
     hashes, headers, bodies = blocks
     numbers = {encode(data(h)): n for n, h in hashes.items()}
 
@@ -165,7 +170,7 @@ def dedicated(root, head, header, body):
         send(peer, 0, receive(peer, 0))
         token, _, _ = take(take(receive(peer, 3))[1])
         update = group(integer(2 if mode == "reversed" else 1), integer(1),
-                       encode(data(ZERO if mode == "zero" else head)))
+                       encode(bytes(32) if mode == "zero" else data(head)))
         try:
             send(peer, 17, update)
             if mode == "valid":
@@ -195,10 +200,12 @@ def dedicated(root, head, header, body):
 
 
 def check_dedicated(root, client, genesis, blocks):
+    from engine import fc, start
+
     root.mkdir()
     hashes, headers, bodies = blocks
     transport, peers = root / "transport", root / "peers"
-    transport.write_text(f"""#!{sys.executable}
+    transport.write_text(f"""#!{sys.executable} -S
 import sys
 from pathlib import Path
 sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
@@ -226,7 +233,7 @@ def unavailable(root, mode):
     """A dedicated provider with no pivot state and partial body history."""
     assert sys.argv[2:] == (["--mux"] if mode == "full" else ["--mux-one"])
     provider = sys.argv[1].split("://")[1]
-    rows = json.loads((root / "chain.json").read_text())
+    rows = json.loads((root.parent / "chain.json").read_text())
     numbers = {encode(data(row[0])): n for n, row in enumerate(rows) if n}
     first, last = (SPLIT + 1, HEIGHT) if provider == "tip" else (0, SPLIT)
     high = last
@@ -292,21 +299,39 @@ def unavailable(root, mode):
                     send(peer, 6, group(token, group(*(data(rows[i][2]) for i in served))))
 
 
-def check_fallback(root, client, genesis, blocks, mode):
-    """Full execution must verify every body, even across a history cutoff."""
+def prepare_fallback(root, client, blocks):
+    # All modes use the same immutable chain and launchers. Invoke the
+    # launchers via case-local links to keep logs, locks and state separate.
     root.mkdir()
     hashes, headers, bodies = blocks
     rows = [None] + [[hashes[n], "0x" + headers[n].hex(), "0x" + bodies[n].hex()] for n in hashes]
     (root / "chain.json").write_text(json.dumps(rows))
-    transport, peers = root / "transport", root / "peers"
-    transport.write_text(f"""#!{sys.executable}
+    transport = root / "transport"
+    transport.write_text(f"""#!{sys.executable} -S
 import sys
 from pathlib import Path
 sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
 from body_ranges import unavailable
-unavailable(Path({str(root)!r}), {mode!r})
+case = Path(sys.argv[0]).parent
+unavailable(case, case.name)
 """)
     transport.chmod(0o700)
+    wrapper = root / "client"
+    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(client))} "$@" 2>"${{0%/*}}/errors"\n')
+    wrapper.chmod(0o700)
+
+
+def check_fallback(root, client, genesis, blocks, mode):
+    """Full execution must verify every body, even across a history cutoff."""
+    from engine import fc, start
+
+    root = root / mode
+    root.mkdir()
+    hashes, _, _ = blocks
+    transport, peers = root / "transport", root / "peers"
+    log, wrapper = root / "errors", root / "client"
+    transport.symlink_to("../transport")
+    wrapper.symlink_to("../client")
     seeds = ["tip", "old"]
     if mode in ("older", "full"):
         seeds.reverse()
@@ -315,9 +340,6 @@ unavailable(Path({str(root)!r}), {mode!r})
     elif mode == "solo":
         seeds.pop()
     peers.write_text("".join(f"enode://{name}\n" for name in seeds))
-    log, wrapper = root / "errors", root / "client"
-    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(client))} "$@" 2>{shlex.quote(str(log))}\n')
-    wrapper.chmod(0o700)
     flags = ["--connections", "1", "--transport", transport, "--peers", peers]
     if mode == "full":
         spec = root / "genesis.json"
@@ -366,6 +388,8 @@ unavailable(Path({str(root)!r}), {mode!r})
 
 
 if __name__ == "__main__":
+    from engine import extended_genesis
+
     client = Path(sys.argv[1]).resolve()
     spec = extended_genesis()
     spec["config"].update(pragueTime=0, osakaTime=0, bpo1Time=0, bpo2Time=0, amsterdamTime=0)
@@ -380,5 +404,6 @@ if __name__ == "__main__":
                               (72, "bridge"), (72, "limit"), (72, "fault"), (72, "rewind"),
                               (72, "older"), (72, "partial")):
             check(root / mode, client, spec, blocks, version, mode)
+        prepare_fallback(root / "fallback", client, blocks)
         for mode in ("tip", "older", "moving", "bad-body", "gap", "malformed", "solo", "lag", "full"):
-            check_fallback(root / ("fallback-" + mode), client, spec, blocks, mode)
+            check_fallback(root / "fallback", client, spec, blocks, mode)
