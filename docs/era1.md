@@ -551,7 +551,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next nineteen archives added 155,648 blocks. Each audit checked the stored
+The next twenty archives added 163,840 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -575,15 +575,17 @@ range against a fresh Era1 export, then walked the reopened state.
 | 323 | [2,654,207](mainnet-overlay-2654207.json) | 56,522 | 607 | 8,799 |
 | 324 | [2,662,399](mainnet-overlay-2662399.json) | 54,908 | 564 | 8,756 |
 | 325 | [2,670,591](mainnet-overlay-2670591.json) | 56,588 | 549 | 8,741 |
+| 326 | [2,678,783](mainnet-overlay-2678783.json) | 85,496 | 640 | 8,832 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
 partial tip at 2,576,127 before advancing. The overlay still depends on
 the portable checkpoint at 2,506,751.
 
-At block **2,670,591** the replay had checked 12,957,313 transactions
-and 219,707 ommers since genesis. The state walk counted 19,852,241
-accounts and 1,902,047 storage slots.
+Epoch 326 crossed Spurious Dragon at 2,675,000. At **2,678,783** the
+replay had checked 13,042,809 transactions and 220,347 ommers since
+genesis. The state walk counted 19,389,836 accounts and 1,905,255
+storage slots.
 
 ## Audit a stored mainnet range
 
@@ -604,6 +606,16 @@ and applicable withdrawal and block access list commitments. It also checks
 the links just outside a partial range. The state root check reads the
 root object only. Re-execute into a separate directory to check the full
 state transition again.
+
+The [eight-worker range benchmark](history-batches-2514943.json) covered
+blocks 2,506,752–2,514,943 on a fixed overlay. Increasing the batch limit
+from 32 to 128 blocks reduced worker startup overhead. Both builds retained
+the 16 MiB flush threshold. Across six alternating pairs after one warm-up
+pair, the candidate took 3.64–3.78 seconds versus 4.10–4.15 seconds,
+giving **1.108× median throughput**. Peak RSS rose from 357,824 to
+358,408 KiB. All 14 audits returned the same JSON, including the digest
+and 8,743 seals. This measures read-only range checks, excluding import
+and full state traversal.
 
 On success the command prints one JSON object. `parentHash` identifies the
 block preceding the range. `hash`, `stateRoot` and `totalDifficulty` refer
