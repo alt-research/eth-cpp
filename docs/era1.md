@@ -106,6 +106,11 @@ room for the last batch to exceed that threshold. The [checkpoint tests](benchma
 measure the additional disk usage and the effect on import time. Keep the
 data directory on a filesystem supporting SQLite locking.
 
+Read-only history connections ask SQLite to map up to 512 MiB of the
+file and use a 64 MiB page cache for unmapped reads. A build that disables
+mapping can still use the page cache. Each attached state source opens
+its own connection.
+
 For a faster bulk import, try `--commit-interval 512` on either
 `eth-cpp history --chain` or `tools/history_sync.py`. The interval limits
 the number of new blocks per SQLite transaction. It defaults to 128 and
@@ -273,6 +278,15 @@ at genesis and at the tip of the earlier range audit. Genesis had 8,893
 accounts. At block 1,442,559 the walker verified 181,063 accounts, 710,573
 storage slots and 21,328 code references. Each scan at that height read
 134,287,671 bytes of objects. Both builds share this C++ traversal.
+
+On the [compact checkpoint](mainnet-checkpoint.json) at this height,
+[four alternating pairs](history-state-read.json) measured a median
+of 6.895 seconds with SQLite defaults and 2.736 seconds with mapping
+and the larger page cache. The native build checked the same objects
+and left the file digest unchanged each time. The 2.52× speedup measures
+this read-only state walk on a shared Mac with a warm filesystem cache.
+The checkpoint fits inside the mapping limit. Larger databases, cold
+reads and block import require separate measurements.
 
 ## Continue from a compact checkpoint
 

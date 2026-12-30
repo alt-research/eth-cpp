@@ -1,0 +1,98 @@
+{
+  "dateUTC": "2026-12-30",
+  "platform": "Apple M3 Pro, macOS 27.2.1 arm64",
+  "builds": {
+    "old": {
+      "clientSource": "a8b6e5241c16f123d0cecbf5093613bfb6bbc9ed",
+      "embeddedRevision": "a94c710b",
+      "binarySHA256": "0d2284601220fa5882f5a4ee80032d54f18a07c0660aaabbb2d75186b76accd9"
+    },
+    "new": {
+      "clientSource": "dff5cacb58da6147b47f9afb680bd915dda20e7a",
+      "embeddedRevision": "a8b6e524",
+      "binarySHA256": "da8dd2625c6918cd64505f81cf86457c834259cc9776606fe001a7adf7ca32b7"
+    }
+  },
+  "method": [
+    "Both native Release binaries include their source edits before commit. The embedded revisions record the earlier Git heads.",
+    "Each process opens a fresh APFS clone of the same compact mainnet checkpoint. The host is shared and the filesystem cache is warm.",
+    "Monotonic elapsed time includes startup, state traversal and JSON output. Cloning and checking the file digest are outside the timer.",
+    "The first pair warms up both binaries. Four measured pairs alternate the order. Each traversal matched every reported field and left the SQLite file digest unchanged."
+  ],
+  "command": "eth-cpp history --genesis genesis.json --data CLONE --checkpoint-id 0x49379ff56d33e099fe25ce2477fbcebde7c7ace22f3ca2f8990aea75c84f7eae --audit-state latest",
+  "checkpointSHA256": "ae8024329122c9c262db544195a3f0a6b370208e7f90846453e9df4f310ac533",
+  "databaseBytes": 202342400,
+  "matchingAudit": {
+    "number": 1442559,
+    "hash": "0x7b35012c0478710eb9f08acbaf6502eee12848eb70168ea98d78144b9b98ca36",
+    "stateRoot": "0x4b22fcf61c48ba2a042300ebe6c2c8f7308801fa2bf47b8aaed31c9af3fdcf4a",
+    "accounts": 181063,
+    "storageSlots": 710573,
+    "accountNodes": 250241,
+    "storageNodes": 970787,
+    "codeReferences": 21328,
+    "objectBytes": 134287671
+  },
+  "pairs": [
+    {
+      "warmup": true,
+      "order": [
+        "old",
+        "new"
+      ],
+      "seconds": {
+        "old": 6.52858,
+        "new": 2.622329
+      }
+    },
+    {
+      "warmup": false,
+      "order": [
+        "new",
+        "old"
+      ],
+      "seconds": {
+        "new": 2.476373,
+        "old": 6.72631
+      }
+    },
+    {
+      "warmup": false,
+      "order": [
+        "old",
+        "new"
+      ],
+      "seconds": {
+        "old": 6.861654,
+        "new": 2.737677
+      }
+    },
+    {
+      "warmup": false,
+      "order": [
+        "new",
+        "old"
+      ],
+      "seconds": {
+        "new": 2.892115,
+        "old": 7.179984
+      }
+    },
+    {
+      "warmup": false,
+      "order": [
+        "old",
+        "new"
+      ],
+      "seconds": {
+        "old": 6.92834,
+        "new": 2.734728
+      }
+    }
+  ],
+  "medianSeconds": {
+    "old": 6.894997,
+    "new": 2.7362025
+  },
+  "medianRatioOldOverNew": 2.5199
+}
