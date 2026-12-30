@@ -773,19 +773,24 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
     // Walk the candidate branch only as far as the common canonical ancestor.
     const auto previous = header(tag("latest"));
     const auto old_final = header(tag("finalized"));
-    std::vector<Header> path;
+    // Store only hashes from head down to (but excluding) the common
+    // ancestor. Check every height before using its distance from the head.
+    std::vector<Hash> path;
     auto common = head;
     while (common.number > previous.number || tag(height(common.number)) != common.hash) {
         require(common.number > 0, "fork has no common genesis");
-        path.push_back(common);
+        const auto expected = common.number - 1;
+        path.push_back(common.hash);
         common = header(common.parent_hash);
+        if (common.number != expected)
+            throw Missing("nonconsecutive forkchoice headers");
     }
     auto ancestor = [&](const Hash &id) {
         require(has(id), "unknown forkchoice checkpoint");
         auto h = header(id);
         require(h.number <= head.number, "checkpoint ahead of head");
         auto candidate =
-            h.number <= common.number ? tag(height(h.number)) : path.at(head.number - h.number).hash;
+            h.number <= common.number ? tag(height(h.number)) : path.at(head.number - h.number);
         require(id == candidate, "checkpoint off branch");
         return h;
     };
@@ -840,13 +845,15 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
     else
         sql("BEGIN IMMEDIATE");
     try {
-        for (auto &h : path) {
-            mark(height(h.number), h.hash);
-            if (h.number < block_floor)
+        auto number = head.number;
+        for (const auto &id : path) {
+            const auto n = number--;
+            mark(height(n), id);
+            if (n < block_floor)
                 continue;
-            auto attached = block(h.hash);
+            auto attached = block(id);
             uint8_t location[36];
-            std::copy_n(h.hash.bytes, 32, location);
+            std::copy_n(id.bytes, 32, location);
             for (size_t i = 0; i < attached.txs.size(); ++i) {
                 intx::be::unsafe::store(location + 32, uint32_t(i));
                 put(key('t', transaction_id(attached.txs[i])), {location, sizeof(location)});
@@ -884,7 +891,7 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
         for (const auto &id : removed)
             journal->add({ChainEvent::Removed, id, {}});
         while (added)
-            journal->add({ChainEvent::Added, path[--added].hash, {}});
+            journal->add({ChainEvent::Added, path[--added], {}});
     }
     return detached;
 }

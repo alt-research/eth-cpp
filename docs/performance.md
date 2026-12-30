@@ -387,6 +387,48 @@ python3 tools/engine_bench.py "$current" "$previous" --rounds 5
 python3 tools/engine_bench.py "$current" "$previous" --keep-alive --rounds 9 --blocks 384
 ```
 
+### Attaching a long forkchoice branch
+
+The [canonical index writer](../src/database.cpp) keeps one hash per
+block while walking back to the common ancestor. It verifies each parent
+height before deriving positions from the new head. This follows the
+[contiguous update representation in Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/storage/store.rs#L166-L178).
+On arm64 the path entries shrink from a 928-byte header plus any owned
+buffers to a 32-byte hash. The writer still checks both checkpoints and
+commits the canonical indices and labels together before publishing events.
+
+The [benchmark](../tools/forkchoice_bench.cpp) writes empty synthetic
+blocks, closes and reopens the database, then attaches the whole branch.
+Only `Database::choose` is timed. Peak resident memory includes setup.
+After the update, the helper checks every height, both checkpoints and
+the order of up to 8,192 retained events. Use a new directory on each run.
+
+```sh
+cmake --build build --target forkchoice-bench
+build/forkchoice-bench .cache/branch-65536 65536
+```
+
+The [measurements](forkchoice-path.json) compare
+[87bd514](https://github.com/jiayaoqijia/eth-cpp/commit/87bd514d37b7ac240505eca2be5d1707f0194bb5)
+with that revision plus the compact path. Both use the same helper in
+native Release mode on a shared Apple M3 Pro. Each row shows independent
+medians over five pairs with alternating order.
+
+| Attached blocks | Peak RSS before / after | Elapsed before / after |
+| ---: | ---: | ---: |
+| 16,384 | 43.3 / 26.1 MiB | 179 / 178 ms |
+| 65,536 | 133.1 / 90.7 MiB | 959 / 1,088 ms |
+
+Peak memory fell in all ten pairs. Elapsed time improved in two of five
+shorter pairs and three of five longer pairs. The longer run had a higher
+median time with the compact path. SQLite integrity checks passed and
+the digest of all key-value rows matched within every pair.
+
+A separate replay from Orbit genesis through block 1,024 executed
+279,924 transactions with each build. Both audits matched the verified
+Orbit prefix at every height. The two databases had identical contents
+across all 1,302,761 key-value rows.
+
 ### Repeating forkchoice requests
 
 On arm64 macOS, the [retry benchmark](../tools/engine_bench.py) submitted

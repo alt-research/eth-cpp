@@ -1,0 +1,215 @@
+{
+  "source": "87bd514d37b7ac240505eca2be5d1707f0194bb5",
+  "dateUTC": "2026-12-30",
+  "host": "Apple M3 Pro, macOS 27.2.1 arm64, shared",
+  "build": "Apple Clang 21.0.0, Release, NATIVE=ON, BOGOTA=OFF, SQLite 3.54.0",
+  "benchmark": "forkchoice-bench",
+  "helperSourceSha256": "d4ad5a3a3530902f2c8771b43952fe5e2b36064dee3fcc6fa1aa85cf496b15fd",
+  "beforeDatabaseSourceSha256": "8ed69f0cbc6be5a9d6e5943af7d2a3292f0064fefdddc1d6002678005dd61316",
+  "afterDatabaseSourceSha256": "144d2685cd30faa4d001ef92f0aa8b4e132a4e70a51bb35dfe7063b34da219bc",
+  "databaseDigest": "SHA-256 of all kv rows in key order. Each key and each value starts with its own four-byte big-endian length.",
+  "timing": "Each pair alternates first position, starting with the baseline. One process per fresh database. Peak RSS is cumulative, in bytes. Timing covers Database::choose only.",
+  "helperSha256": {
+    "before": "ebd2df61ae2f40c266bb63e832e954a7523c2b559a4d509c26f2bacc99c4eebc",
+    "after": "557d00e2465fdab4fb874eb46e285df1b9d5f0e59891a7758060a26d5379e2ea"
+  },
+  "runs": [
+    {
+      "blocks": 1024,
+      "kv": 4104,
+      "digest": "f3dc86807266327cbb7d09ca5cf910f193ec42c6ba7dce2cd7b64558675904a0",
+      "hash": "0x54bad00e983a506088750cb12f224908c7bc94e42f123451e2d6f48849e982e3",
+      "events": 1024,
+      "headerSize": 928,
+      "hashSize": 32,
+      "samples": [
+        {
+          "before": {
+            "peakAfter": 7651328,
+            "peakBefore": 4833280,
+            "seconds": 0.007489542
+          },
+          "after": {
+            "peakAfter": 5767168,
+            "peakBefore": 4800512,
+            "seconds": 0.007116458
+          }
+        }
+      ]
+    },
+    {
+      "blocks": 16384,
+      "kv": 65544,
+      "digest": "d44e51e1de2ff3358830178168d06854c4f5febaf85f9df6be651409a3975528",
+      "hash": "0x3aaf89a9a81c0fc219cba0809d01054edb280cd1e24e4a960991107b784e1c13",
+      "events": 8192,
+      "headerSize": 928,
+      "hashSize": 32,
+      "samples": [
+        {
+          "before": {
+            "peakAfter": 45367296,
+            "peakBefore": 27410432,
+            "seconds": 0.150725541
+          },
+          "after": {
+            "peakAfter": 27426816,
+            "peakBefore": 27426816,
+            "seconds": 0.161676083
+          }
+        },
+        {
+          "after": {
+            "peakAfter": 27394048,
+            "peakBefore": 27394048,
+            "seconds": 0.213995667
+          },
+          "before": {
+            "peakAfter": 45301760,
+            "peakBefore": 27443200,
+            "seconds": 0.1849115
+          }
+        },
+        {
+          "before": {
+            "peakAfter": 45400064,
+            "peakBefore": 27443200,
+            "seconds": 0.140403542
+          },
+          "after": {
+            "peakAfter": 27394048,
+            "peakBefore": 27394048,
+            "seconds": 0.291762417
+          }
+        },
+        {
+          "after": {
+            "peakAfter": 27426816,
+            "peakBefore": 27426816,
+            "seconds": 0.178097458
+          },
+          "before": {
+            "peakAfter": 45432832,
+            "peakBefore": 27443200,
+            "seconds": 0.2641355
+          }
+        },
+        {
+          "before": {
+            "peakAfter": 45268992,
+            "peakBefore": 27443200,
+            "seconds": 0.179173542
+          },
+          "after": {
+            "peakAfter": 27377664,
+            "peakBefore": 27377664,
+            "seconds": 0.162356708
+          }
+        }
+      ]
+    },
+    {
+      "blocks": 65536,
+      "kv": 262152,
+      "digest": "4c1b5efd369e82710abc5b4079766de501361ff1777fcbdbfb732542674c81a9",
+      "hash": "0xfd8e76d8909189b0768ee9e2fc935d4afedc6f654642331b23caeee4192fdcb3",
+      "events": 8192,
+      "headerSize": 928,
+      "hashSize": 32,
+      "samples": [
+        {
+          "before": {
+            "peakAfter": 139345920,
+            "peakBefore": 95092736,
+            "seconds": 0.95920125
+          },
+          "after": {
+            "peakAfter": 95092736,
+            "peakBefore": 95092736,
+            "seconds": 0.909181
+          }
+        },
+        {
+          "after": {
+            "peakAfter": 95092736,
+            "peakBefore": 95092736,
+            "seconds": 0.763186333
+          },
+          "before": {
+            "peakAfter": 139542528,
+            "peakBefore": 95076352,
+            "seconds": 0.947802333
+          }
+        },
+        {
+          "before": {
+            "peakAfter": 139575296,
+            "peakBefore": 95076352,
+            "seconds": 1.340297917
+          },
+          "after": {
+            "peakAfter": 95092736,
+            "peakBefore": 95092736,
+            "seconds": 1.087857041
+          }
+        },
+        {
+          "after": {
+            "peakAfter": 95076352,
+            "peakBefore": 95076352,
+            "seconds": 1.400451459
+          },
+          "before": {
+            "peakAfter": 139542528,
+            "peakBefore": 95109120,
+            "seconds": 0.956748458
+          }
+        },
+        {
+          "before": {
+            "peakAfter": 139378688,
+            "peakBefore": 95109120,
+            "seconds": 0.987107834
+          },
+          "after": {
+            "peakAfter": 95010816,
+            "peakBefore": 95010816,
+            "seconds": 1.243637667
+          }
+        }
+      ]
+    }
+  ],
+  "orbitReplay": {
+    "jobs": 3,
+    "commitInterval": 64,
+    "matchingRowsSha256": "7c561c4492b8089900e612d2b32f9734a7d7c16a3c88a7f01017471f70245014",
+    "matchingKvCount": 1302761,
+    "matchingKvDigest": "ef79f8e045c106a587e696522bb403dfb0d501df13f3bb4d97df41a87b81a4c1",
+    "blocksAfterGenesis": 1024,
+    "chainId": 708091751,
+    "finalized": {
+      "hash": "0xee4ccaf492e975c97ea546150d273c925ef8cb81b95f5689a8a94f770cc8d170",
+      "number": "0x3c8",
+      "slotNumber": "0x418",
+      "stateRoot": "0x6793d0f3e6d1905f7dec6bc691633b6b59e0a0eb65a3fbab0bdb9a9510e4615a"
+    },
+    "gasUsed": 19121724220,
+    "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+    "keccak256OfOrderedBlockHashes": "0xec7105a706b0305aae4aab552445334b77707559ddfd5a3de9eb72255e55a382",
+    "latest": {
+      "hash": "0x8e1155c9f6c8f55ff001f277e5796d957d79222068200fb9d1b0070800cee1e8",
+      "number": "0x400",
+      "slotNumber": "0x452",
+      "stateRoot": "0xb1aedb87c7641493c591a25da2a6744df255252022b748273d8f3f21c6bc4816"
+    },
+    "safe": {
+      "hash": "0xa1812fc373a7bd46b7b1e9ea9c592f51b4cb6becdced3545cc5bb88fdaea3ef9",
+      "number": "0x3e1",
+      "slotNumber": "0x431",
+      "stateRoot": "0xe8c28e35d98f79e62aad317d88712e30733f61d41f142e28d22fa1f2c4bf6a19"
+    },
+    "sha256OfOrderedTransactionHashes": "0x8b17f3aa7d380ada2a002e03efab0038cc10155c30f42f4dd03c70231885731d",
+    "transactions": 279924
+  }
+}

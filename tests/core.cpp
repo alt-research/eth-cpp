@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "../src/filters.hpp"
 #include "../src/snap_batch.hpp"
 #include "../src/access_list.hpp"
 #include "interpreter.hpp"
@@ -263,6 +264,72 @@ void writeback_tests() {
             "code removal ignored");
     cleared.check();
 }
+void forkchoice_path_tests() {
+    // The database can attach a branch longer than the header cache in one
+    // forkchoice. A path stores the head first and publishes events oldest first.
+    Database db(":memory:");
+    auto journal = std::make_shared<EventLog>();
+    db.events = journal;
+    auto save = [&](int64_t number, const Hash &parent, uint8_t branch) {
+        Block block{};
+        auto &h = block.h;
+        h.number = number;
+        h.parent_hash = parent;
+        h.extra_data = {branch};
+        h.timestamp = 12 * number;
+        h.gas_limit = 30'000'000;
+        h.tx_root = h.receipt_root = h.state_root = EMPTY_MPT_HASH;
+        h.hash = digest(h.encode());
+        db.save(block, {}, {});
+        return h.hash;
+    };
+    std::vector<Hash> ids{save(0, {}, 0)};
+    db.import_group([&] {
+        for (int64_t n = 1; n <= 1025; ++n)
+            ids.push_back(save(n, ids.back(), 0));
+    });
+    auto tip = db.header(ids.back());
+    db.choose(tip, ids[1024], ids[512]);
+    require(db.tag("safe") == ids[1024] && db.tag("finalized") == ids[512], "path checkpoints");
+    require(journal->next == 1025 && journal->rows.size() == 1025, "path event count");
+    for (size_t n = 1; n < ids.size(); ++n) {
+        const auto &event = journal->rows[n - 1];
+        require(db.canonical(n) == ids[n] && event.kind == ChainEvent::Added && event.hash == ids[n],
+                "path order");
+    }
+
+    auto alt = save(1024, ids[1023], 1);
+    auto child = save(1025, alt, 1);
+    auto next = db.header(child);
+    bool rejected = false;
+    try {
+        db.choose(next, ids[1024], ids[512]);
+    } catch (const Invalid &) {
+        rejected = true;
+    }
+    require(rejected && db.tag("latest") == ids.back() && journal->next == 1025,
+            "accepted checkpoint on detached branch");
+    db.choose(next, alt, ids[512]);
+    require(db.canonical(1023) == ids[1023] && db.canonical(1024) == alt && db.canonical(1025) == child,
+            "wrong forkchoice branch");
+    require(journal->next == 1029 && journal->rows.size() == 1029 &&
+                journal->rows[1025].hash == ids[1025] && journal->rows[1026].hash == ids[1024] &&
+                journal->rows[1027].hash == alt && journal->rows[1028].hash == child,
+            "forkchoice reorg order");
+
+    // Corrupt ancestry must not shift a hash into the missing height.
+    auto broken = db.header(save(1027, child, 2));
+    rejected = false;
+    try {
+        db.choose(broken, alt, ids[512]);
+    } catch (const Missing &) {
+        rejected = true;
+    }
+    require(rejected && db.tag("latest") == child && db.canonical(1026) == Hash{} &&
+                db.canonical(1027) == Hash{} && journal->next == 1029,
+            "accepted nonconsecutive headers");
+}
+
 void prefetch_tests() {
     Database db(":memory:");
     Block block{};
@@ -974,6 +1041,7 @@ int main() try {
     eth::orbit_precompile_tests();
     eth::creation_storage_tests();
     eth::writeback_tests();
+    eth::forkchoice_path_tests();
     eth::prefetch_tests();
     eth::receipt_checkpoint_tests();
     eth::payload_root_tests();
