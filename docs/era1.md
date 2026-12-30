@@ -500,8 +500,8 @@ live sync or compare clients.
 
 ## Continue through the Merge
 
-Use `--ere-manifest FILE` to switch to locally stored ERE files starting
-at the first epoch listed. Keep the files beside the manifest. Each line
+Use `--ere-manifest FILE` to switch to ERE files starting at the first
+epoch listed. By default the driver reads them beside the manifest. Each line
 contains the last block number in decimal, its independently trusted full
 block hash, the file's SHA-256 digest and the filename. Use lowercase hex.
 For example, the pinned Nimbus sample at epoch zero has this entry.
@@ -509,6 +509,27 @@ For example, the pinned Nimbus sample at epoch zero has this entry.
 ```text
 8191 0xa6860fefa339c963e1bb622526cc8dd4344eedd2a9b969e74de5cccc445fbed4 0cb10df02385fbe3a54e8be1a7d983f7d5e3823a5888460a3f991f71a7962b2a mainnet-00000-a6860fef.ere
 ```
+
+To download one ERE at a time, save that line in `checkpoints.txt` and
+point `--ere-url` at the [pinned Nimbus test directory](https://github.com/status-im/nimbus-eth1/tree/3aff763823ae669b5f832daabe73abe4c985f773/tests/replay).
+
+```sh
+python3 tools/history_sync.py build/eth-cpp --data .cache/history/sample \
+    --through 8191 --ere-manifest checkpoints.txt --audit-from 1 \
+    --ere-url https://raw.githubusercontent.com/status-im/nimbus-eth1/3aff763823ae669b5f832daabe73abe4c985f773/tests/replay
+```
+
+The driver requires a local manifest even for remote files. It uses
+HTTPS for downloads and redirects, limits each download to 2 GiB and
+removes the temporary archive and RLP stream after each batch. A failed
+download or digest check stops that batch before execution. Omit
+`--ere-url` when using `--offline`.
+
+In a mainnet sample run, LEVM resumed the native import at block 128,
+then the native build resumed at 256. A separate import of Nethermind's Era1 sample
+matched at all 32 shared commit heights and across all 100,396 database
+key-value pairs. The audits checked 8,191 blocks, 1,410 ommers and 9,601
+seals. This early range contains no transactions and predates the Merge.
 
 For the transition from the Geth Era1 series, start the manifest at
 epoch 01896, which contains both PoW and PoS blocks. Supply consecutive

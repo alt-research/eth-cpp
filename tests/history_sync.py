@@ -1,7 +1,8 @@
 """Resume a mainnet import using pinned Nethermind and Nimbus samples, without HTTP."""
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 import fcntl
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
@@ -9,8 +10,10 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import history_sync
 from history_sync import TERMINAL, check_audit
 
 SAMPLES = Path(".cache/refs/nethermind/src/Nethermind/Nethermind.Era1.Test/testdata/mainnet")
@@ -38,6 +41,50 @@ def check_comparison(tmp):
         else:
             raise AssertionError(f"accepted inconsistent {name}")
     chain.unlink()
+
+
+def check_download(client, tmp, listing, tip):
+    # Intercept only curl. The manifest, converter, importer and audits
+    # all run against the original Nimbus archive.
+    db = tmp / "download"
+    url = "https://archive.example/mainnet"
+    flags = ["history_sync.py", client, "--data", str(db), "--min-free-gib", "0",
+             "--through", "130", "--audit-from", "1", "--ere-manifest", str(listing),
+             "--ere-url", url]
+    run = subprocess.run
+    downloads = []
+
+    def fetch(cmd, **kwargs):
+        if cmd[0] != "curl":
+            return run(cmd, **kwargs)
+        assert cmd[-1] == url + "/" + ERE.name
+        for flag in ("--proto", "--proto-redir"):
+            assert cmd[cmd.index(flag) + 1] == "=https"
+        path = Path(cmd[cmd.index("-o") + 1])
+        assert path.name == ERE.name and db.resolve() in path.parents
+        downloads.append(path)
+        if len(downloads) == 1:
+            path.write_bytes(b"damaged")
+        else:
+            shutil.copyfile(ERE, path)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    out = io.StringIO()
+    with patch.object(sys, "argv", flags), patch.object(subprocess, "run", fetch), redirect_stdout(out):
+        args = history_sync.parse_args()
+        try:
+            history_sync.sync(args)
+        except ValueError as exc:
+            assert "SHA-256 mismatch" in str(exc), exc
+        else:
+            raise AssertionError("accepted a damaged ERE download")
+        assert not (db / "chain.sqlite").exists()
+        assert len(downloads) == 1 and not downloads[0].exists()
+        history_sync.sync(args)
+    assert len(downloads) == 2 and not downloads[1].exists()
+    fresh = json.loads(out.getvalue())
+    assert fresh["audit"]["blocks"] == 130 and fresh["audit"]["hash"] == tip["hash"]
+    assert all(fresh[key] == tip[key] for key in ("number", "hash", "totalDifficulty", "stateRoot"))
 
 
 def check(client, tmp):
@@ -127,6 +174,11 @@ def check(client, tmp):
         sync(131, *flags, source=tmp, error=error)
     listing.write_text(row)
     sync(8192, *flags, error="does not cover")
+    for url in ("http://example.org", "https://", "https://example.org/path?name=",
+                "https://example.org/#fragment", "https://user@example.org", "https://example.org:0"):
+        sync(131, *flags, "--ere-url", url, error="expected an HTTPS directory")
+    sync(131, *flags, "--ere-url", "https://example.org", error="cannot be combined with --offline")
+    check_download(client, tmp, listing, tip)
     resumed, prior, extended = sync(133, *flags, "--batch-eras", "4", "--audit-from", "128", source=tmp)
     assert resumed["hash"] == tip["hash"] and resumed["number"] == 130
     assert extended["first"] == 131 and extended["number"] == 133 and extended["imported"] == 3

@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 import era1
 
@@ -30,7 +31,7 @@ class Checkpoint(NamedTuple):
 
 
 def ere_manifest(path, through):
-    """Local, operator-trusted ERE tail. Each file ends at its own checkpoint."""
+    """Local, operator-trusted manifest. Each file ends at its own checkpoint."""
     if path is None:
         return {}
     entries = {}
@@ -76,13 +77,26 @@ def file_sha256(path):
     return hasher.hexdigest()
 
 
-def verified_file(entry, folder, offline, timeout):
+def ere_url(value):
+    """Accept an HTTPS directory. Only the pinned manifest supplies filenames."""
+    url = urlsplit(value)
+    if (url.scheme != "https" or not url.hostname or url.username is not None
+            or url.port == 0 or "?" in value or "#" in value or "\\" in value
+            or any(ord(char) <= 32 or ord(char) == 127 for char in value)):
+        raise argparse.ArgumentTypeError("expected an HTTPS directory without credentials, query or fragment")
+    return value.rstrip("/") + "/"
+
+
+def verified_file(entry, folder, source, timeout):
     digest, name = entry
-    path = (offline or folder) / name
-    if not offline:
-        subprocess.run(["curl", "-q", "-fsSL", "--proto", "=https", "--retry", "3",
+    if isinstance(source, Path):
+        path = source / name
+    else:
+        path = folder / name
+        subprocess.run(["curl", "-q", "-fsSL", "--globoff", "--proto", "=https",
+                        "--proto-redir", "=https", "--retry", "3",
                         "--connect-timeout", "20", "--max-time", "600", "--max-filesize",
-                        str(2 * GIB), "-o", path, SOURCE + name], check=True, timeout=timeout())
+                        str(2 * GIB), "-o", path, source + name], check=True, timeout=timeout())
     if file_sha256(path) != digest:
         raise ValueError(f"SHA-256 mismatch in {name}")
     return path
@@ -179,14 +193,14 @@ def sync(args):
         while cursor < args.through:
             first = (cursor + 1) // SPAN
             anchor = []
-            source = args.offline
+            source = args.offline or SOURCE
             if cursor + 1 >= cutover:
                 # Keep each ERE's checkpoint independent, even for a partial
                 # import. The helper validates the whole file before publication.
                 entry = checkpoints[first]
                 end = min(args.through, entry.last)
                 files = [(entry.digest, entry.name)]
-                source = args.ere_manifest.parent
+                source = args.ere_url or args.ere_manifest.parent
                 anchor = ["--archive-head", f"{entry.last}:{entry.block_hash}"]
             else:
                 end = min(args.through, cutover - 1, (first + args.batch_eras) * SPAN - 1)
@@ -252,7 +266,9 @@ def parse_args():
     p.add_argument("--audit-from", type=int,
                    help="check stored blocks against archive RLP from this height through the target")
     p.add_argument("--offline", type=Path, help="read existing .era1 files from this directory only")
-    p.add_argument("--ere-manifest", type=Path, help="trusted LAST HASH SHA256 NAME list beside local ERE files")
+    p.add_argument("--ere-manifest", type=Path, help="trusted local LAST HASH SHA256 NAME list")
+    p.add_argument("--ere-url", type=ere_url,
+                   help="fetch each pinned ERE from this HTTPS directory instead of beside the manifest")
     p.add_argument("--batch-eras", type=int, default=1, help="combine up to 16 eras per import")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--commit-interval", type=int, help="maximum new blocks per durable commit (1..512)")
@@ -261,6 +277,8 @@ def parse_args():
                    help="check space before each stage and each durable block group")
     p.add_argument("--max-seconds", type=int, default=0, help="limit child processes, 0 for unlimited")
     args = p.parse_args()
+    if args.ere_url and (not args.ere_manifest or args.offline):
+        p.error("--ere-url requires --ere-manifest and cannot be combined with --offline")
     if args.checkpoint_id is not None and not re.fullmatch(r"0x[0-9a-f]{64}", args.checkpoint_id):
         p.error("invalid --checkpoint-id")
     if args.state_source and not args.checkpoint_id:
