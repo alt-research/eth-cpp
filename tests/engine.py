@@ -58,7 +58,9 @@ def extended_genesis():
 @contextmanager
 def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False):
     path = Path(__file__).with_name("genesis.json")
-    if genesis is not None:
+    if isinstance(genesis, Path):
+        path = genesis
+    elif genesis is not None:
         path = directory / "test-genesis.json"
         path.write_text(json.dumps(genesis))
     cmd = [client or sys.argv[1], "serve", "--genesis", str(path), "--data", str(directory), "--port", "0"]

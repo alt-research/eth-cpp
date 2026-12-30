@@ -70,7 +70,11 @@ The [separate ETH loopback check](wirex.md) exercises real RLPx
 connections on 160 selected paths per build. It includes every
 multi-target graph in both releases. The two Engine verdicts and
 latest valid hashes matched on all 160 paths. The upstream body
-coverage requirement failed on six paths across the two releases.
+coverage requirement failed on six paths across the two releases. A
+[broader Bogota run](wirex.md#bogota-eip-suites) agreed on all
+6,404 target verdicts per build using the original V5 requests and
+again using adapted V6 requests. Two paths missed body coverage in
+both modes. The selections overlap.
 
 ### Checking Engine responses
 
