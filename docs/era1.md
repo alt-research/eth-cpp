@@ -568,8 +568,7 @@ are copied. Keep the checkpoint read-only while using the overlay.
 An extended checkpoint needs a fresh portable export at its new tip.
 Neither an overlay nor a database with a different pin can supply the state.
 
-Each command below
-requires both the ID and the source directory. Choose a target above
+Each command below requires both the ID and the source directory. Choose a target above
 the current tip for `--through`.
 
 ```sh
@@ -595,6 +594,17 @@ before moving or extending the original archive, replace
 and save the new checkpoint ID. Overlays cannot be nested or served as
 full archives. You can query the retained range by supplying both the
 ID and the source directory. The overlay grows as blocks are imported.
+
+On Linux, [an overlay at 2,422,527](portable-overlay-2422655.json)
+started with a 2,940,928-byte database. The 788,049,920-byte portable
+checkpoint remained in place and its digest stayed unchanged. The client
+walked the base state through the overlay, executed another 128 blocks
+from Era1, reopened the database and checked the resulting state.
+The two 64-block commit reports and the full block audit matched the
+[independent import into a writable copy](history-pager-05e36bd.json).
+The overlay reached 230,539,264 bytes at 2,422,655. This saves the
+initial copy while still requiring the original checkpoint and space
+for all subsequent changes.
 
 On a shared Apple M3 Pro, [four paired replays](history-overlay.json)
 of mainnet blocks 1,442,560–1,443,071 took a median 36.68 seconds

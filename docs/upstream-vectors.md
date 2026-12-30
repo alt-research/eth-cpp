@@ -158,7 +158,10 @@ and PUSH0, the Prague deposit and withdrawal requests, the Osaka transition
 and the SDIV and SMOD workloads. The Prague, Osaka and signed division
 chains use the request contracts configured in their genesis files.
 The ten accepted payloads passed additional controls in each run. Changing
-one bit of the block hash returned `INVALID` with null latest valid hash.
+one bit of the block hash returned a rejection with null latest valid hash.
+The earlier client used `INVALID` for all ten. The current
+[controls](../tools/besu_engine.py) require `INVALID_BLOCK_HASH` on
+the two Paris V1 requests and `INVALID` on the other eight.
 The altered block was absent and the original parent, gas used, state
 and receipt roots were still readable. These checks add no fixture rows.
 

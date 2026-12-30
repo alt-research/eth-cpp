@@ -122,6 +122,12 @@ block. The client returns that same value for the rejected block, its
 descendants and subsequent forkchoice calls, following [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/catalyst/api.go#L1296-L1311).
 A valid proof-of-stake parent contributes its actual hash.
 
+For an incorrect payload block hash, [Paris V1](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#L176)
+returns `INVALID_BLOCK_HASH`. [Shanghai V2](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#L105-L113)
+and later methods return `INVALID`, including when V2 carries a Paris
+payload. Both responses have a null `latestValidHash`. A mismatched
+envelope leaves a previously stored valid block with that hash intact.
+
 [Cancun’s ordered blob hash check](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#L115-L119)
 applies to every V3 through V6 submission. If the supplied hashes differ
 from those in the transactions, the result is `INVALID` with a null
