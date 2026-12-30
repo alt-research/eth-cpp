@@ -121,6 +121,12 @@ A separate [full epoch 306 replay](history-full-2048.json) used four
 8,192 blocks, and the reopened state walk reproduced the
 [original account and storage counts](mainnet-overlay-2514943.json).
 
+In an [interruption test](history-interrupted-2048.json), the worker
+killed a disposable importer after the sixth 128-block commit. The
+reopened database ended at block 2,507,519. The driver rechecked all
+768 committed blocks, imported the remaining 1,280 in ten commits,
+and reproduced the uninterrupted audit through block 2,508,799.
+
 The driver keeps one era in memory, capped at
 128 MiB of RLP plus offsets. It only uses the output after the converter
 has completed all checks and exited successfully. Larger conversions use
@@ -531,7 +537,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next eleven archives added 90,112 blocks. Each audit checked the stored
+The next fourteen archives added 114,688 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -547,15 +553,18 @@ range against a fresh Era1 export, then walked the reopened state.
 | 315 | [2,588,671](mainnet-overlay-2588671.json) | 54,000 | 581 | 8,773 |
 | 316 | [2,596,863](mainnet-overlay-2596863.json) | 56,755 | 550 | 8,742 |
 | 317 | [2,605,055](mainnet-overlay-2605055.json) | 54,563 | 529 | 8,721 |
+| 318 | [2,613,247](mainnet-overlay-2613247.json) | 57,953 | 515 | 8,707 |
+| 319 | [2,621,439](mainnet-overlay-2621439.json) | 54,830 | 571 | 8,763 |
+| 320 | [2,629,631](mainnet-overlay-2629631.json) | 59,663 | 558 | 8,750 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
 partial tip at 2,576,127 before advancing. The overlay still depends on
 the portable checkpoint at 2,506,751.
 
-At block **2,605,055** the replay had checked 12,501,155 transactions
-and 215,267 ommers since genesis. The state walk counted 19,831,244
-accounts and 1,877,143 storage slots.
+At block **2,629,631** the replay had checked 12,673,601 transactions
+and 216,911 ommers since genesis. The state walk counted 19,839,623
+accounts and 1,886,759 storage slots.
 
 ## Audit a stored mainnet range
 

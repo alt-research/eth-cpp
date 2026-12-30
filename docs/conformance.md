@@ -6,6 +6,11 @@ On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed
 
 ## Execution specifications
 
+The native Linux build at [e10c516](https://github.com/alt-research/eth-cpp/commit/e10c5167fd19ee7b00592e05e108dc29908d73b6)
+passed all 24 CTest targets under AddressSanitizer and UndefinedBehaviorSanitizer
+in 221.89 seconds. This run covered the ETH/72 announcement changes and
+factory deployment. It predates the frame duplicate check.
+
 | Fixture format | [v21.0.3](https://github.com/ethereum/execution-specs/releases/tag/tests%40v21.0.3) | [Hegotá devnet 1](https://github.com/ethereum/execution-specs/releases/tag/tests-hegota-devnet%40v1.0.0) |
 | --- | ---: | ---: |
 | Transaction | 750 | 960 |
