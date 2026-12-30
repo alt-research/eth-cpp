@@ -93,7 +93,7 @@ Both comparisons used the [same driver](../tools/geth_import_bench.py)
 with three workers, 16 alternating pairs after warmup, portable Release
 builds and the native execution backend. After closing each database
 the driver checked the reopened chain and historical data. The
-[durability experiment](performance.md#sqlite-checkpoint-frequency)
+[durability experiment](performance.md#write-policy-and-import-time-at-53f8f62)
 describes how storage settings affect these timings.
 
 In the [early mainnet history test](benchmark-history.md#importing-blocks-172032180223),
@@ -171,6 +171,17 @@ because outputs differed. C++ returned 15,125 gas and Geth 15,285.
 Both executed at 15,125 and both rejected 15,124. Only the matching
 transfer estimate appears above.
 
+### Mixed batches
+
+The [batch test](rpc-batches.md) at `72489d6` sent the same mix of 19
+workloads and 357 request variants over one warm connection per client.
+With Geth's default cache, C++ led in all 20 pairs at each width. At
+4, 8, 16 and 32 calls per POST, C++ processed 1.190×, 1.181×, 1.182×
+and 1.207× as many calls per second of HTTP time as Geth. Both clients
+gained about 2.44× in throughput at width 32 compared with individual
+requests. Waiting for the full C++ response took 1.85 ms at that width
+versus 0.142 ms for one request. The contract estimate was again excluded.
+
 ## What remains unranked
 
 | Area | Evidence so far | Measurement still needed |
@@ -178,7 +189,7 @@ transfer estimate appears above.
 | Full sync, Snap and recovery | [Hive](hive.md#peer-sync) reached height 3,000 in all 11 full and nine Snap-mode pairings involving C++. Seven of nine transferred snapshots. The [Geth historical access list gap](geth-snap.md#diagnosing-historical-bal-gaps) remains reproducible on some runs. | Equivalent peer sets, initial state, checkpoints, verified live head, recovery and reorgs |
 | Mainnet history and devnets | [Mainnet archive work](era1.md), [peer imports](mainnet-sync.md) and [Orbit](orbit.md) include audit checks. | Sustained execution to mainnet head and matching state retention |
 | State and storage | [Larger writer cache](benchmark-history.md#writer-page-cache) saved time in C++ and raised RSS. | Peak RSS, disk writes, IOPS, growth, pruning, compaction and cold restart on comparable archives |
-| RPC and tracing | [Local traces](performance.md#bogota-frame-tracing), [upstream vectors](upstream-vectors.md) and [RPC checks](conformance.md) validate selected paths. | Concurrent load, cold historical queries, batch, WebSockets and trace throughput with matched outputs |
+| RPC and tracing | [Local traces](performance.md#bogota-frame-tracing), [upstream vectors](upstream-vectors.md) and [RPC checks](conformance.md) validate selected paths. | Concurrent load, cold historical queries, WebSockets and trace throughput with matched outputs |
 | Transactions, blobs and proposals | [Pool limits](txpool.md), [frame transactions](frames.md) and [Engine results](geth-engine.md) have different test scopes. | Loaded builders, pool churn, gossip, blob throughput, proposal value and missed deadlines |
 | Wider client set | [Hive interoperability](hive.md) includes Besu, Nethermind and Reth. Reth was full sync only. | No matched speed measurements here for those three clients. Erigon has only the transaction trie comparison. Ethrex and eth-rattle only have matched replay timings here. |
 

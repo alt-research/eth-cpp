@@ -1,0 +1,755 @@
+{
+  "cpp_source": "72489d63cbed364efedcb70dfd999a4a57febc0d",
+  "cpp_base": "40885db198cd5c2fca24dbec4fa2890769444736",
+  "cpp_source_and_test_diff": "1cb608821269c01aad22937dccc742f8372142f0253d5d85dff8196d69d1af06",
+  "host": "Apple M3 Pro, macOS 27.2.1 arm64, shared, no CPU affinity",
+  "cpp": "AppleClang 21 Release, NATIVE=OFF BOGOTA=OFF, sccache",
+  "tools_sha256": {
+    "tools/geth_batch_bench.py": "c3cff22548610a8b1889da9a53d6cf5a03c7861cea1e74e9c515e237e26b48b7",
+    "tools/geth_rpc_bench.py": "9ef81f3e0ef01bed163667b52d127c34e99fe93f06194ddde59a01d200b9124f"
+  },
+  "summary": {
+    "1": {
+      "median_us_per_call": {
+        "cpp": 182.00635279605265,
+        "geth": 563.7090970394737
+      },
+      "paired_geth_over_cpp": 3.127232389227309,
+      "cpp_wins": 20,
+      "pairs": 20,
+      "calls_per_client": 12160,
+      "posts_per_client": 12160
+    },
+    "4": {
+      "median_us_per_call": {
+        "cpp": 88.40591529605263,
+        "geth": 460.2659325657895
+      },
+      "paired_geth_over_cpp": 5.197394291937211,
+      "cpp_wins": 20,
+      "pairs": 20,
+      "calls_per_client": 12160,
+      "posts_per_client": 3040
+    },
+    "8": {
+      "median_us_per_call": {
+        "cpp": 70.977859375,
+        "geth": 442.1381200657895
+      },
+      "paired_geth_over_cpp": 6.218910435253343,
+      "cpp_wins": 20,
+      "pairs": 20,
+      "calls_per_client": 12160,
+      "posts_per_client": 1520
+    },
+    "16": {
+      "median_us_per_call": {
+        "cpp": 62.04464555921053,
+        "geth": 428.3447442434211
+      },
+      "paired_geth_over_cpp": 6.888357072461709,
+      "cpp_wins": 20,
+      "pairs": 20,
+      "calls_per_client": 12160,
+      "posts_per_client": 760
+    },
+    "32": {
+      "median_us_per_call": {
+        "cpp": 57.60197450657895,
+        "geth": 423.8995625
+      },
+      "paired_geth_over_cpp": 7.370802252649536,
+      "cpp_wins": 20,
+      "pairs": 20,
+      "calls_per_client": 12160,
+      "posts_per_client": 380
+    }
+  },
+  "runs": [
+    {
+      "clients": {
+        "cpp": {
+          "client": "eth-c++/0.1.0",
+          "engine": [
+            {
+              "code": "EC",
+              "commit": "0x40885db1",
+              "name": "eth-c++",
+              "version": "0.1.0"
+            }
+          ],
+          "sha256": "edb6a45562fe85aa6ed7b0ddff720daa12177bd42730b81889bb94f3a5e72f60"
+        },
+        "geth": {
+          "client": "Geth/v1.17.13-unstable-3c308e7c-20261227/darwin-arm64/go1.27.4",
+          "engine": [
+            {
+              "code": "GE",
+              "name": "go-ethereum",
+              "version": "1.17.13-unstable",
+              "commit": "0x3c308e7c"
+            }
+          ],
+          "sha256": "c1f4ac35e54c3dd680b737aec4d119843c81edd2d5c6c8da26a163cb580787c2"
+        }
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "state_root": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "geth_cache_mb": 64,
+      "blocks": 600,
+      "transactions": 612,
+      "system": "Darwin",
+      "machine": "arm64",
+      "python": "3.9.6",
+      "client_order": [
+        "cpp",
+        "geth"
+      ],
+      "expected_sha256": "0a4f724b038dd5b586f3e46fe2f2613d312ece75b765eea77dc097b03f06e0a8",
+      "excluded": {
+        "eth_estimateGas": {
+          "cpp": "0x3b15",
+          "geth": "0x3bb5"
+        }
+      },
+      "callenv_boundary": {
+        "minimum": "0x3b15",
+        "out_of_gas": "0x3b14"
+      },
+      "variants": {
+        "eth_chainId": 1,
+        "eth_blockNumber": 1,
+        "eth_getBalance": 48,
+        "eth_getTransactionCount": 48,
+        "eth_getCode": 21,
+        "eth_getStorageAt": 32,
+        "eth_getProof": 8,
+        "eth_getBlockByNumber": 32,
+        "eth_getBlockByNumber.full": 32,
+        "eth_getTransactionByHash": 32,
+        "eth_getTransactionReceipt": 32,
+        "eth_getBlockReceipts": 32,
+        "eth_getLogs.range": 1,
+        "eth_getLogs.selective": 32,
+        "eth_feeHistory": 1,
+        "eth_call": 1,
+        "eth_call.callme": 1,
+        "eth_estimateGas.transfer": 1,
+        "eth_createAccessList": 1
+      },
+      "distinct_requests": 357,
+      "calls_per_width": 608,
+      "rounds": [
+        {
+          "first": "cpp",
+          "request_sha256": "b5f019c06b90bb76d1174b56f3b19b598cad6b6e0c432f7053ee411f5c46789c",
+          "ns": {
+            "1": {
+              "cpp": 98970424,
+              "geth": 342901224
+            },
+            "4": {
+              "cpp": 55158583,
+              "geth": 291261713
+            },
+            "8": {
+              "cpp": 43421622,
+              "geth": 270964293
+            },
+            "16": {
+              "cpp": 38718754,
+              "geth": 266929252
+            },
+            "32": {
+              "cpp": 35977540,
+              "geth": 262358583
+            }
+          }
+        },
+        {
+          "first": "geth",
+          "request_sha256": "b0af0cca988f5ef6f6ffe3973c9ac319fcd778bdc63011fc645933fc33766976",
+          "ns": {
+            "4": {
+              "cpp": 56804868,
+              "geth": 291977808
+            },
+            "8": {
+              "cpp": 44040255,
+              "geth": 274657084
+            },
+            "16": {
+              "cpp": 37810163,
+              "geth": 263449501
+            },
+            "32": {
+              "cpp": 35258792,
+              "geth": 257191420
+            },
+            "1": {
+              "cpp": 107578626,
+              "geth": 342443457
+            }
+          }
+        },
+        {
+          "first": "cpp",
+          "request_sha256": "874c9f6c8e46558a0bb5021a655ff5dde2351f02dbe421638456946667880911",
+          "ns": {
+            "8": {
+              "cpp": 44052631,
+              "geth": 274318084
+            },
+            "16": {
+              "cpp": 38526463,
+              "geth": 264415166
+            },
+            "32": {
+              "cpp": 35305167,
+              "geth": 264847665
+            },
+            "1": {
+              "cpp": 110916248,
+              "geth": 351602227
+            },
+            "4": {
+              "cpp": 55299217,
+              "geth": 295401336
+            }
+          }
+        },
+        {
+          "first": "geth",
+          "request_sha256": "b0f2454e6172712990190d9c0fc878eb4388369fc0423a57deecb089e32e0281",
+          "ns": {
+            "16": {
+              "cpp": 37790623,
+              "geth": 264625585
+            },
+            "32": {
+              "cpp": 35052709,
+              "geth": 258033455
+            },
+            "1": {
+              "cpp": 110741868,
+              "geth": 349914418
+            },
+            "4": {
+              "cpp": 53284626,
+              "geth": 284905369
+            },
+            "8": {
+              "cpp": 43185421,
+              "geth": 268461540
+            }
+          }
+        },
+        {
+          "first": "cpp",
+          "request_sha256": "e1120df604e6ff2b45877b426ef2e24b9fad67ea993c6f73638f072e2ab74958",
+          "ns": {
+            "32": {
+              "cpp": 34335918,
+              "geth": 260543751
+            },
+            "1": {
+              "cpp": 112084125,
+              "geth": 346422798
+            },
+            "4": {
+              "cpp": 53417667,
+              "geth": 277411751
+            },
+            "8": {
+              "cpp": 43751211,
+              "geth": 272190960
+            },
+            "16": {
+              "cpp": 37343169,
+              "geth": 266537957
+            }
+          }
+        },
+        {
+          "first": "geth",
+          "request_sha256": "aab3e582196be97f9fe221f6e3283b87a827d1750bbfcc2af46b3d1fea85dd76",
+          "ns": {
+            "1": {
+              "cpp": 110556500,
+              "geth": 345801539
+            },
+            "4": {
+              "cpp": 53319748,
+              "geth": 279718709
+            },
+            "8": {
+              "cpp": 42956666,
+              "geth": 263499629
+            },
+            "16": {
+              "cpp": 37911919,
+              "geth": 260584039
+            },
+            "32": {
+              "cpp": 34632877,
+              "geth": 253037206
+            }
+          }
+        },
+        {
+          "first": "cpp",
+          "request_sha256": "2c594a093832a9ea393f63cf4da87ca05a2ff50964ea82d86ee1549272a811f3",
+          "ns": {
+            "4": {
+              "cpp": 53558949,
+              "geth": 277973376
+            },
+            "8": {
+              "cpp": 42809371,
+              "geth": 263363669
+            },
+            "16": {
+              "cpp": 37959585,
+              "geth": 255593916
+            },
+            "32": {
+              "cpp": 34481082,
+              "geth": 255816211
+            },
+            "1": {
+              "cpp": 100988410,
+              "geth": 327501542
+            }
+          }
+        },
+        {
+          "first": "geth",
+          "request_sha256": "e064fc66b4d82425485fe647c0831f2e7c238cb46a3958c12b2d52326edc3c74",
+          "ns": {
+            "8": {
+              "cpp": 42714961,
+              "geth": 266759455
+            },
+            "16": {
+              "cpp": 37176917,
+              "geth": 260283170
+            },
+            "32": {
+              "cpp": 35029709,
+              "geth": 257808246
+            },
+            "1": {
+              "cpp": 106472390,
+              "geth": 339892168
+            },
+            "4": {
+              "cpp": 54216381,
+              "geth": 279964665
+            }
+          }
+        },
+        {
+          "first": "cpp",
+          "request_sha256": "af418bf0944ef305c9b426305f73f514f26862fae599a20122eb7314e9c5e421",
+          "ns": {
+            "16": {
+              "cpp": 37260293,
+              "geth": 264042583
+            },
+            "32": {
+              "cpp": 34856623,
+              "geth": 260840335
+            },
+            "1": {
+              "cpp": 109850210,
+              "geth": 339601394
+            },
+            "4": {
+              "cpp": 54434795,
+              "geth": 278020828
+            },
+            "8": {
+              "cpp": 43107171,
+              "geth": 262211669
+            }
+          }
+        },
+        {
+          "first": "geth",
+          "request_sha256": "d8cf180260ac5583576273db3aebf2dc00b4525c2be1e84ef924ef8ab67a623b",
+          "ns": {
+            "32": {
+              "cpp": 34934000,
+              "geth": 248868373
+            },
+            "1": {
+              "cpp": 110676127,
+              "geth": 342569038
+            },
+            "4": {
+              "cpp": 53800958,
+              "geth": 280128876
+            },
+            "8": {
+              "cpp": 43141957,
+              "geth": 269324002
+            },
+            "16": {
+              "cpp": 37385252,
+              "geth": 256931415
+            }
+          }
+        }
+      ]
+    },
+    {
+      "clients": {
+        "geth": {
+          "client": "Geth/v1.17.13-unstable-3c308e7c-20261227/darwin-arm64/go1.27.4",
+          "engine": [
+            {
+              "code": "GE",
+              "name": "go-ethereum",
+              "version": "1.17.13-unstable",
+              "commit": "0x3c308e7c"
+            }
+          ],
+          "sha256": "c1f4ac35e54c3dd680b737aec4d119843c81edd2d5c6c8da26a163cb580787c2"
+        },
+        "cpp": {
+          "client": "eth-c++/0.1.0",
+          "engine": [
+            {
+              "code": "EC",
+              "commit": "0x40885db1",
+              "name": "eth-c++",
+              "version": "0.1.0"
+            }
+          ],
+          "sha256": "edb6a45562fe85aa6ed7b0ddff720daa12177bd42730b81889bb94f3a5e72f60"
+        }
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "state_root": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "geth_cache_mb": 64,
+      "blocks": 600,
+      "transactions": 612,
+      "system": "Darwin",
+      "machine": "arm64",
+      "python": "3.9.6",
+      "client_order": [
+        "geth",
+        "cpp"
+      ],
+      "expected_sha256": "0a4f724b038dd5b586f3e46fe2f2613d312ece75b765eea77dc097b03f06e0a8",
+      "excluded": {
+        "eth_estimateGas": {
+          "geth": "0x3bb5",
+          "cpp": "0x3b15"
+        }
+      },
+      "callenv_boundary": {
+        "minimum": "0x3b15",
+        "out_of_gas": "0x3b14"
+      },
+      "variants": {
+        "eth_chainId": 1,
+        "eth_blockNumber": 1,
+        "eth_getBalance": 48,
+        "eth_getTransactionCount": 48,
+        "eth_getCode": 21,
+        "eth_getStorageAt": 32,
+        "eth_getProof": 8,
+        "eth_getBlockByNumber": 32,
+        "eth_getBlockByNumber.full": 32,
+        "eth_getTransactionByHash": 32,
+        "eth_getTransactionReceipt": 32,
+        "eth_getBlockReceipts": 32,
+        "eth_getLogs.range": 1,
+        "eth_getLogs.selective": 32,
+        "eth_feeHistory": 1,
+        "eth_call": 1,
+        "eth_call.callme": 1,
+        "eth_estimateGas.transfer": 1,
+        "eth_createAccessList": 1
+      },
+      "distinct_requests": 357,
+      "calls_per_width": 608,
+      "rounds": [
+        {
+          "first": "geth",
+          "request_sha256": "b5f019c06b90bb76d1174b56f3b19b598cad6b6e0c432f7053ee411f5c46789c",
+          "ns": {
+            "1": {
+              "geth": 322755176,
+              "cpp": 91445918
+            },
+            "4": {
+              "geth": 273527919,
+              "cpp": 53907290
+            },
+            "8": {
+              "geth": 271178581,
+              "cpp": 44294081
+            },
+            "16": {
+              "geth": 257702124,
+              "cpp": 38026381
+            },
+            "32": {
+              "geth": 255032542,
+              "cpp": 35037086
+            }
+          }
+        },
+        {
+          "first": "cpp",
+          "request_sha256": "b0af0cca988f5ef6f6ffe3973c9ac319fcd778bdc63011fc645933fc33766976",
+          "ns": {
+            "4": {
+              "geth": 283494001,
+              "cpp": 53447502
+            },
+            "8": {
+              "geth": 268027254,
+              "cpp": 42759540
+            },
+            "16": {
+              "geth": 259985251,
+              "cpp": 37444168
+            },
+            "32": {
+              "geth": 263967751,
+              "cpp": 35062540
+            },
+            "1": {
+              "geth": 345313788,
+              "cpp": 110643598
+            }
+          }
+        },
+        {
+          "first": "geth",
+          "request_sha256": "874c9f6c8e46558a0bb5021a655ff5dde2351f02dbe421638456946667880911",
+          "ns": {
+            "8": {
+              "geth": 266435952,
+              "cpp": 42951749
+            },
+            "16": {
+              "geth": 255322380,
+              "cpp": 37205249
+            },
+            "32": {
+              "geth": 250606375,
+              "cpp": 35014292
+            },
+            "1": {
+              "geth": 343991221,
+              "cpp": 110982709
+            },
+            "4": {
+              "geth": 282275419,
+              "cpp": 53700635
+            }
+          }
+        },
+        {
+          "first": "cpp",
+          "request_sha256": "b0f2454e6172712990190d9c0fc878eb4388369fc0423a57deecb089e32e0281",
+          "ns": {
+            "16": {
+              "geth": 258295085,
+              "cpp": 37600290
+            },
+            "32": {
+              "geth": 257359168,
+              "cpp": 34689085
+            },
+            "1": {
+              "geth": 338097174,
+              "cpp": 110834907
+            },
+            "4": {
+              "geth": 285452844,
+              "cpp": 51507414
+            },
+            "8": {
+              "geth": 277594084,
+              "cpp": 45512876
+            }
+          }
+        },
+        {
+          "first": "geth",
+          "request_sha256": "e1120df604e6ff2b45877b426ef2e24b9fad67ea993c6f73638f072e2ab74958",
+          "ns": {
+            "32": {
+              "geth": 257653622,
+              "cpp": 35604375
+            },
+            "1": {
+              "geth": 340566318,
+              "cpp": 110025255
+            },
+            "4": {
+              "geth": 279121839,
+              "cpp": 54211074
+            },
+            "8": {
+              "geth": 265442829,
+              "cpp": 42641245
+            },
+            "16": {
+              "geth": 260193756,
+              "cpp": 37804253
+            }
+          }
+        },
+        {
+          "first": "cpp",
+          "request_sha256": "aab3e582196be97f9fe221f6e3283b87a827d1750bbfcc2af46b3d1fea85dd76",
+          "ns": {
+            "1": {
+              "geth": 347717344,
+              "cpp": 111211244
+            },
+            "4": {
+              "geth": 278987959,
+              "cpp": 53635748
+            },
+            "8": {
+              "geth": 270608164,
+              "cpp": 43542461
+            },
+            "16": {
+              "geth": 260827503,
+              "cpp": 37341877
+            },
+            "32": {
+              "geth": 259817959,
+              "cpp": 35292873
+            }
+          }
+        },
+        {
+          "first": "geth",
+          "request_sha256": "2c594a093832a9ea393f63cf4da87ca05a2ff50964ea82d86ee1549272a811f3",
+          "ns": {
+            "4": {
+              "geth": 274893124,
+              "cpp": 55272868
+            },
+            "8": {
+              "geth": 269178414,
+              "cpp": 42863669
+            },
+            "16": {
+              "geth": 260774580,
+              "cpp": 38398121
+            },
+            "32": {
+              "geth": 255845374,
+              "cpp": 34668165
+            },
+            "1": {
+              "geth": 342209991,
+              "cpp": 111967000
+            }
+          }
+        },
+        {
+          "first": "cpp",
+          "request_sha256": "e064fc66b4d82425485fe647c0831f2e7c238cb46a3958c12b2d52326edc3c74",
+          "ns": {
+            "8": {
+              "geth": 264709583,
+              "cpp": 43167120
+            },
+            "16": {
+              "geth": 258141462,
+              "cpp": 37941499
+            },
+            "32": {
+              "geth": 256549207,
+              "cpp": 34498584
+            },
+            "1": {
+              "geth": 338004750,
+              "cpp": 109955053
+            },
+            "4": {
+              "geth": 276899792,
+              "cpp": 53627838
+            }
+          }
+        },
+        {
+          "first": "geth",
+          "request_sha256": "af418bf0944ef305c9b426305f73f514f26862fae599a20122eb7314e9c5e421",
+          "ns": {
+            "16": {
+              "geth": 257414460,
+              "cpp": 37129626
+            },
+            "32": {
+              "geth": 259030292,
+              "cpp": 33952626
+            },
+            "1": {
+              "geth": 368621916,
+              "cpp": 116637162
+            },
+            "4": {
+              "geth": 277641041,
+              "cpp": 54448167
+            },
+            "8": {
+              "geth": 265240752,
+              "cpp": 43401124
+            }
+          }
+        },
+        {
+          "first": "cpp",
+          "request_sha256": "d8cf180260ac5583576273db3aebf2dc00b4525c2be1e84ef924ef8ab67a623b",
+          "ns": {
+            "32": {
+              "geth": 266824962,
+              "cpp": 35476457
+            },
+            "1": {
+              "geth": 357714593,
+              "cpp": 112732547
+            },
+            "4": {
+              "geth": 283915078,
+              "cpp": 53683590
+            },
+            "8": {
+              "geth": 272552496,
+              "cpp": 42842710
+            },
+            "16": {
+              "geth": 268390290,
+              "cpp": 37655666
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "start_utc": "2026-12-30T14:19:36Z",
+  "end_utc": "2026-12-30T14:20:22Z",
+  "geth_dumpconfig": {
+    "NetworkId": 3503995874084926,
+    "SyncMode": "full",
+    "DatabaseCache": 32,
+    "TrieCleanCache": 9,
+    "TrieDirtyCache": 16,
+    "SnapshotCache": 6,
+    "FilterLogCacheSize": 32
+  }
+}

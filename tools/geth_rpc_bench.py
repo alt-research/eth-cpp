@@ -318,7 +318,7 @@ def measure(args, nodes, plans):
                 workloads=summaries, round_mean_us=samples)
 
 
-def run(args, root):
+def run(args, root, measurement=measure):
     pin = reference_pins()["ethereum/go-ethereum"]
     version = subprocess.check_output([args.geth.resolve(), "version"], text=True)
     fields = dict(line.split(": ", 1) for line in version.splitlines() if ": " in line)
@@ -344,7 +344,7 @@ def run(args, root):
         # Allow post-import background work to progress before warming.
         time.sleep(2)
         plans = queries(state, txs)
-        report = measure(args, nodes, plans)
+        report = measurement(args, nodes, plans)
         for api in nodes.values():
             check("final height", api.call("eth_blockNumber"), head["number"])
         return dict(clients=clients, head=head["hash"], state_root=head["stateRoot"], geth=pin,
