@@ -1282,8 +1282,22 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         return proof(params, method == "eth_getMultiProof");
     if (method == "eth_fillTransaction")
         return fill_transaction(params);
-    if (method == "eth_getBlockAccessList" || method == "debug_getRawBlockAccessList")
-        return block_access_list(params, method == "debug_getRawBlockAccessList");
+    if (method == "eth_getBlockAccessListByBlockHash" ||
+        method == "eth_getBlockAccessListByBlockNumber") {
+        require(params.size() == 1 && params[0].is_string(), "expected one block hash or number");
+        // Reth's B256 and BlockNumberOrTag are disjoint. Restrict the form
+        // before the shared decoder checks hex, padding and tag spelling.
+        const auto width = str(params[0]).size();
+        if (method == "eth_getBlockAccessListByBlockHash")
+            require(width == 66, "expected 32-byte block hash");
+        else
+            require(width <= 18, "expected uint64 block number or tag");
+        return block_access_list(params, false);
+    }
+    if (method == "eth_getBlockAccessList")
+        return block_access_list(params, false);
+    if (method == "debug_getRawBlockAccessList" || method == "eth_getBlockAccessListRaw")
+        return block_access_list(params, true);
     if (method == "debug_getBadBlocks") {
         require(params.empty(), "no parameters expected");
         return db.bad_blocks();

@@ -536,6 +536,23 @@ For `eth_getBlockByNumber` and `eth_getBlockByHash`, pass a second boolean
 argument to select transaction hashes (`false`) or full transactions
 (`true`). Transaction and uncle indices are minimal 64-bit hex quantities.
 
+## Reth block access list methods
+
+The application and authenticated listeners also support three
+[Reth EIP-7928 extensions](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs#L446-L465).
+
+* `eth_getBlockAccessListByBlockHash` takes one 32-byte lowercase hex hash.
+* `eth_getBlockAccessListByBlockNumber` takes one minimal 64-bit hex quantity or tag.
+* `eth_getBlockAccessListRaw` takes the same block selector as `eth_getBlockAccessList`
+  and returns the verified RLP bytes as hex.
+
+The first two methods return the same decoded list as `eth_getBlockAccessList`
+and return `null` for a missing block. The number method also returns `null`
+for `pending`. The raw method follows `debug_getRawBlockAccessList` here,
+including `-32001` for unknown and pending blocks. All three methods require
+Amsterdam or later and use the same retention and replay checks as the
+standard method.
+
 ## Account and transaction lookups
 
 These read-only [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs) work on the Engine, application and mainnet archive listeners.

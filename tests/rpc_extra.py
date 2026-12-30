@@ -1247,8 +1247,10 @@ def check(directory):
             rpc(uncle, known, "0x10000000000000000", error=-32602)
         # Cancun blocks have no BAL. This differs from an unknown block and
         # from Amsterdam genesis (an empty RLP list).
-        for method in ("eth_getBlockAccessList", "debug_getRawBlockAccessList"):
+        for method in ("eth_getBlockAccessList", "debug_getRawBlockAccessList",
+                       "eth_getBlockAccessListByBlockNumber", "eth_getBlockAccessListRaw"):
             rpc(method, "latest", error=-32001)
+        rpc("eth_getBlockAccessListByBlockHash", origin, error=-32001)
         assert rpc("eth_getBlockAccessList", "pending") is None
         assert rpc("eth_getBlockAccessList", "0x42") is None
         rpc("debug_getRawBlockAccessList", "0x42", error=-32001)
@@ -1461,7 +1463,36 @@ def block_lookups(rpc, origin):
     print("Block number, hash, hydration and transaction index types passed")
 
 
+def reth_bal(rpc, origin, block, rows):
+    # Pinned Reth rpc-eth-api/src/core.rs accepts B256, BlockNumberOrTag
+    # and BlockId respectively. The raw path reports missing headers.
+    by_hash = "eth_getBlockAccessListByBlockHash"
+    by_number = "eth_getBlockAccessListByBlockNumber"
+    raw = "eth_getBlockAccessListRaw"
+    digest, encoded = block["blockHash"], block["blockAccessList"]
+    for method, arg in ((by_hash, origin), (by_number, "0x0"), (raw, origin)):
+        rpc(method, error=-32602)
+        rpc(method, arg, False, error=-32602)
+        rpc(method, None, error=-32602)
+    for arg in ("0x0", "latest", "pending", dict(blockHash=origin), origin[2:], "0x" + "gg" * 32):
+        rpc(by_hash, arg, error=-32602)
+    for arg in (digest, dict(blockNumber="0x0"), 0, "0x00", "0x10000000000000000", "unknown"):
+        rpc(by_number, arg, error=-32602)
+    assert rpc(by_hash, origin) == rpc(by_number, "earliest") == []
+    assert rpc(by_hash, ZERO) is None
+    for tag in ("0x1", "0xffffffffffffffff", "pending", "safe", "finalized"):
+        assert rpc(by_number, tag) is None
+    assert rpc(by_number, "latest") == [] and rpc(by_hash, digest) == rows
+    assert rpc(raw, dict(blockNumber="0x0")) == "0xc0"
+    assert rpc(raw, dict(blockHash=digest)) == encoded
+    rpc(raw, dict(blockHash=digest, requireCanonical=True), error=-32000)
+    rpc(raw, dict(blockHash=ZERO, requireCanonical=1), error=-32602)
+    for tag in ("pending", ZERO, "0x1"):
+        rpc(raw, tag, error=-32001)
+
+
 def check_bal_selectors(rpc, origin, block, rows):
+    reth_bal(rpc, origin, block, rows)
     invalid = invalid_selectors(origin)
     methods = [("eth_getBlockAccessList", [], rows),
                ("debug_getRawBlockAccessList", "0xc0", block["blockAccessList"])]
@@ -1495,6 +1526,9 @@ def check_bal_selectors(rpc, origin, block, rows):
     for method, _, expected in methods:
         for selector in (strict, "safe", "finalized", "latest", {"blockNumber": "0x1"}):
             assert rpc(method, selector) == expected
+    for tag in ("0x1", "latest", "safe", "finalized"):
+        assert rpc("eth_getBlockAccessListByBlockNumber", tag) == rows
+    assert rpc("eth_getBlockAccessListRaw", strict) == block["blockAccessList"]
     print("BAL selectors, pending, out-of-range numbers and canonicality passed")
 
 
@@ -1546,6 +1580,9 @@ def amsterdam(directory):
         with start(directory, genesis=g, keep_alive=True) as rpc:
             assert rpc("debug_getRawBlockAccessList", block["blockHash"]) == block["blockAccessList"]
             assert rpc("eth_getBlockAccessList", "latest") == rows
+            assert rpc("eth_getBlockAccessListByBlockNumber", "latest") == rows
+            assert rpc("eth_getBlockAccessListByBlockHash", block["blockHash"]) == rows
+            assert rpc("eth_getBlockAccessListRaw", "latest") == block["blockAccessList"]
             assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x1") == "0x" + "2a".zfill(64)
         with closing(sqlite3.connect(path)) as db:
             # Read-only recovery never writes back the reconstructed list.
@@ -1556,8 +1593,10 @@ def amsterdam(directory):
     with closing(sqlite3.connect(path)) as db, db:
         assert db.execute("UPDATE kv SET v=x'c0' WHERE k=?", (b"b" + block_id,)).rowcount == 1
     with start(directory, genesis=g, keep_alive=True) as rpc:
-        for method in ("eth_getBlockAccessList", "debug_getRawBlockAccessList"):
+        for method in ("eth_getBlockAccessList", "debug_getRawBlockAccessList",
+                       "eth_getBlockAccessListByBlockHash", "eth_getBlockAccessListRaw"):
             rpc(method, block["blockHash"], error=-32603)
+        rpc("eth_getBlockAccessListByBlockNumber", "latest", error=-32603)
     print("Missing and stale block access lists recovered without persisting execution writes")
 
 
