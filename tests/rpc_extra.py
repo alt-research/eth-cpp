@@ -1290,6 +1290,34 @@ def amsterdam(directory):
                 {"index": "0x1", "value": "0x" + "00" * 31 + "2a"}]}]
         check_bal_selectors(rpc, origin, block, rows)
 
+    # The block and parent state are retained. Lose only the local access list,
+    # first by dropping the row and then by substituting a stale empty list.
+    path = directory / "chain.sqlite"
+    block_id = bytes.fromhex(block["blockHash"][2:])
+    key = b"a" + block_id
+    for stale in (False, True):
+        with closing(sqlite3.connect(path)) as db, db:
+            if stale:
+                db.execute("INSERT INTO kv(k,v) VALUES(?,?)", (key, b"\xc0"))
+            else:
+                assert db.execute("DELETE FROM kv WHERE k=?", (key,)).rowcount == 1
+        with start(directory, genesis=g, keep_alive=True) as rpc:
+            assert rpc("debug_getRawBlockAccessList", block["blockHash"]) == block["blockAccessList"]
+            assert rpc("eth_getBlockAccessList", "latest") == rows
+            assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x1") == "0x" + "2a".zfill(64)
+        with closing(sqlite3.connect(path)) as db:
+            # Read-only recovery never writes back the reconstructed list.
+            stored = db.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
+            assert stored == ((b"\xc0",) if stale else None)
+
+    # A corrupt body cannot produce a verified result or a caller parameter error.
+    with closing(sqlite3.connect(path)) as db, db:
+        assert db.execute("UPDATE kv SET v=x'c0' WHERE k=?", (b"b" + block_id,)).rowcount == 1
+    with start(directory, genesis=g, keep_alive=True) as rpc:
+        for method in ("eth_getBlockAccessList", "debug_getRawBlockAccessList"):
+            rpc(method, block["blockHash"], error=-32603)
+    print("Missing and stale block access lists recovered without persisting execution writes")
+
 
 @contextmanager
 def websocket(address, expected=101, authority=None, extra="", close_reason=None):

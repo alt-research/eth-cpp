@@ -168,10 +168,30 @@ Json Node::block_access_list(const Json &params, bool raw) {
     if (header.rev < Revision::AMSTERDAM)
         throw RpcError(-32001, "Resource not found");
     auto encoded = db.access_list(id);
-    if (!encoded)
-        throw RpcError(4444, "Pruned history unavailable");
-    if (digest(*encoded) != header.bal)
-        throw Missing("incorrect stored block access list hash");
+    if (!encoded || digest(*encoded) != header.bal) {
+        // A snapshot can retain the header but omit the parent state or body.
+        // Never try replay across that boundary, even if trie nodes happen to survive.
+        if (header.number <= db.state_floor || !db.body_available(id) || !db.has(header.parent_hash)) {
+            if (encoded)
+                throw Missing("incorrect stored block access list hash");
+            throw RpcError(4444, "Pruned history unavailable");
+        }
+        // Recover a missing or stale index entry by validating just this block
+        // against its own parent. All execution writes stay in the local store.
+        try {
+            auto block = db.block(id);
+            auto parent = db.header(header.parent_hash);
+            require(block.h.hash == id && parent.hash == header.parent_hash,
+                    "incorrect stored block hash");
+            auto history = db.history(parent);
+            auto store = db.state();
+            encoded = execute(store, history, parent, block, db.chain, jobs).bal;
+            require(digest(*encoded) == header.bal, "incorrect rebuilt block access list hash");
+        } catch (const Invalid &e) {
+            // Report invalid stored data as an internal error.
+            throw Missing(e.what());
+        }
+    }
     if (raw)
         return hex_data(*encoded);
     return decoded_access_list(*encoded);
