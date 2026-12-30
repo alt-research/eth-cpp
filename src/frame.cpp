@@ -871,7 +871,7 @@ class Execution final : public FrameContext {
 };
 } // namespace
 
-void check_frame_peer_payload(View raw, uint64_t chain) {
+std::vector<Hash> check_frame_peer_payload(View raw, uint64_t chain) {
     // Recheck the state-independent rules even when the local head or pool
     // policy rejected the frame before reaching proof verification.
     auto tx = decode_frame(raw, nullptr);
@@ -882,6 +882,7 @@ void check_frame_peer_payload(View raw, uint64_t chain) {
         // Contract verifiers depend on state and are excluded by pool policy.
         check_protocol_proof(f);
     }
+    return std::move(tx.blobs);
 }
 
 #ifndef ETHCPP_BOGOTA

@@ -364,7 +364,7 @@ def fork_gas(root, client):
         print("ETH/71 EIP-2780 self-transfer at activation passed")
 
 
-def frame_relay(root, client, version, blob):
+def frame_relay(root, client, version, blob, *, elided=False):
     # EIP-8141 gives an exact payload its own network identity. The
     # transaction hash used by RPC omits the variable proof bytes.
     from bogota_tracing import install
@@ -374,7 +374,7 @@ def frame_relay(root, client, version, blob):
     spec = genesis()
     if blob:
         import hashlib
-        from cells import BLOB, FIXTURE
+        from cells import BLOB, FIXTURE, ODD
 
         sender = bytes([0x42]) * 20
         spec["alloc"]["0x" + sender.hex()] = dict(balance=hex(10**18), code="0x60035f5faa")
@@ -383,9 +383,10 @@ def frame_relay(root, client, version, blob):
         body = rlp([31337, [], 0, sender, [verify], [10**16, 10**9], [data(hashes[0])]])
         raw = "0x06" + body.hex()
         txid = "0x" + hashlib.shake_256(data(raw)).hexdigest(32)
-        wire = b"\x06" + group(body, b"\x01", group(encode(BLOB)),
-                                group(encode(data(FIXTURE["commitment"]))),
-                                group(*(encode(data(p)) for p in FIXTURE["proofs"])))
+        commitments = group(encode(data(FIXTURE["commitment"])))
+        proofs = group(*(encode(data(p)) for p in FIXTURE["proofs"]))
+        wire = b"\x06" + group(body, b"\x01", group(encode(BLOB)), commitments, proofs)
+        empty = b"\x06" + group(body, b"\x01", group(), commitments, proofs)
         other = "0x" + wire.hex()
     else:
         raw, txid = signed(0)
@@ -413,15 +414,51 @@ def frame_relay(root, client, version, blob):
         # Neither a different proof nor the entire blob wrapper is a key.
         send(first, 9, group(integer(3), group(encode(data(txid)), encode(data(wrong)))))
         assert receive(first, 10) == group(integer(3), group())
-        send(second, 8, announcement)
+        if elided:
+            # Model a provider that extends EIP-8070 to blob frames. Our
+            # ordinary outbound type-6 response still carries the full blob.
+            assert version == 72 and blob
+            send(second, 8, group(b"\x06", group(integer(len(empty))),
+                                  group(encode(data(key))), encode(ODD)))
+        else:
+            send(second, 8, announcement)
         request = receive(second, 9)
         token, _, asked = take(take(request)[1])
         assert asked == group(encode(data(key)))
         send(first, 9, request)
         reply = receive(first, 10)
         assert reply == group(token, group(encode(wire)))
+        if elided:
+            reply = group(token, group(encode(empty)))
         send(second, 10, reply)
+        if elided:
+            # The payload hash alone identifies GetCells and Cells. Split
+            # 64 odd columns into two real provider replies to force recovery.
+            send(first, 20, group(integer(4), group(encode(data(txid)), encode(data(wrong))),
+                                  encode(ODD)))
+            assert receive(first, 21) == group(integer(4), group(), group(), encode(ODD))
+            low, high = ODD[:8] + bytes(8), bytes(8) + ODD[8:]
+            for requested, offered, offset in ((ODD, low, 1), (high, high, 65)):
+                query = receive(second, 20)
+                cell_token, _, _ = take(take(query)[1])
+                ids = group(encode(data(key)))
+                assert query == group(cell_token, ids, encode(requested))
+                assert b("txpool_status")["pending"] == "0x0"
+                send(first, 20, group(cell_token, ids, encode(offered)))
+                response = receive(first, 21)
+                result, = a("engine_getBlobsV4", hashes, "0x" + offered.hex())
+                columns = [data(cell) for cell in result["blob_cells"]]
+                expected = FIXTURE["cellDigests"][offset:offset + 64:2]
+                assert [hashlib.sha256(cell).hexdigest() for cell in columns] == expected
+                flat = group(*(encode(cell) for cell in columns))
+                assert response == group(cell_token, ids, group(flat), encode(offered))
+                send(second, 21, response)
         assert receive(observer, 8) == announcement
+        if elided:
+            entry, = b("engine_getBlobsV2", hashes)
+            assert data(entry["blob"]) == BLOB and entry["proofs"] == FIXTURE["proofs"]
+            send(observer, 9, request)
+            assert receive(observer, 10) == group(token, group(encode(wire)))
         assert b("eth_getRawTransactionByHash", txid) == raw
         assert b("eth_getRawTransactionByHash", key) is None
 
@@ -434,7 +471,7 @@ def frame_relay(root, client, version, blob):
         assert b("eth_getTransactionReceipt", txid)["transactionHash"] == txid
         assert b("eth_getTransactionReceipt", key) is None
         assert b("txpool_status")["pending"] == "0x0"
-    print(f"ETH/{version} frame payload relay and RPC transaction ID passed, blob={blob}")
+    print(f"ETH/{version} frame payload relay and RPC transaction ID passed, blob={blob}, elided={elided}")
 
 
 def frame_peer_rejections(root, client):
@@ -626,3 +663,5 @@ if __name__ == "__main__":
     for version, blob in ((71, False), (72, True)):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             frame_relay(Path(d), sys.argv[1], version, blob)
+    with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        frame_relay(Path(d), sys.argv[1], 72, True, elided=True)

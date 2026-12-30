@@ -27,6 +27,16 @@ bool take_first_is_list(View raw) {
     return take(body).is_list;
 }
 
+// A shared ETH/72 mask can cover a mixture of transaction types. Only
+// the wrapper itself distinguishes an elided frame from a full sidecar.
+bool elided_frame(View raw) {
+    auto fields = single_list(raw.substr(1));
+    if (!take(fields).is_list)
+        return false;
+    take(fields); // version checked with the sidecar
+    return sublist(fields).empty();
+}
+
 // Hash the signed payload with its type and proofs. An EIP-7594 sidecar
 // is transport data and does not participate in the request key.
 Hash network_id(View raw) {
@@ -149,6 +159,12 @@ struct Announcement {
     uint64_t size;
     Hash id;
     wire::Custody cells;
+
+    bool may_need_cells() const {
+        // A frame with even one blob carries 128 proofs and a commitment.
+        // Keep small plain frames on the ordinary batched request path.
+        return kind == 3 || (kind == 6 && size >= 129 * 48 && cells.count());
+    }
 };
 constexpr size_t max_inbound = 25;
 struct InboundSlot {
@@ -424,7 +440,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                         continue;
                     // A single maximal blob transaction can fill a packet.
                     // Keep its envelope and cell request under one claim.
-                    const bool elided = peer.version >= 72 && a.kind == 3;
+                    const bool elided = peer.version >= 72 && a.may_need_cells();
                     if (elided && !requested.empty()) {
                         offers.push_front(a);
                         break;
@@ -447,7 +463,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
             if (!query.empty()) {
                 // Keep an unresponsive provider from blocking a complementary
                 // offer. The deadline spans the envelope and all cell replies.
-                const bool blob = peer.version >= 72 && requested.front().kind == 3;
+                const bool blob = peer.version >= 72 && requested.front().may_need_cells();
                 // Initialize KZG once, outside the node lock and before sending
                 // the request. A cold setup can otherwise consume the entire
                 // peer deadline before a second batch of cells is requested.
@@ -624,7 +640,10 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                 known.try_emplace(hash, kind);
                 std::lock_guard write(lock);
                 if (sync_target() == Hash{} && !tx_invalid.contains(hash)) {
-                    if (peer.version >= 72 && kind == 3) {
+                    if (peer.version >= 72 && (kind == 3 || (kind == 6 && elided_frame(raw)))) {
+                        require(code == 10 && requested.size() == 1 &&
+                                    requested.front().may_need_cells(),
+                                "unexpected elided sidecar");
                         cells.emplace(hash, raw, requested[index - 1].cells,
                                       db.header(db.tag("latest")), db.chain);
                         continue;

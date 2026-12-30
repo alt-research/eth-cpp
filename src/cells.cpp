@@ -1,5 +1,6 @@
 #include "cells.hpp"
 #include "peer.hpp"
+#include "frame.hpp"
 #include <bit>
 #include <openssl/sha.h>
 
@@ -34,14 +35,14 @@ Custody Custody::read(View &fields, bool allow_nil) {
 
 namespace {
 bool available(const PoolTx &tx) {
-    return tx.raw.front() == 3 && !tx.blobs.empty() && !tx.blobs.front().cells.empty();
+    return !tx.blobs.empty() && !tx.blobs.front().cells.empty();
 }
-bytes wrapper(View signed_tx, const bytes &blobs, View tail) {
+bytes wrapper(uint8_t kind, View signed_tx, const bytes &blobs, View tail) {
     bytes fields{signed_tx};
     fields += uint8_t{1}; // Osaka wrapper version
     fields += list(blobs);
     fields.append(tail);
-    return bytes{3} + list(fields);
+    return bytes{kind} + list(fields);
 }
 } // namespace
 
@@ -54,7 +55,7 @@ View pooled_envelope(const PoolTx &tx, unsigned version, bytes &scratch) {
     auto signed_tx = take(fields);
     take(fields); // version
     take(fields); // blobs
-    scratch = wrapper(signed_tx.raw, {}, fields);
+    scratch = wrapper(tx.raw.front(), signed_tx.raw, {}, fields);
     return scratch;
 }
 
@@ -66,7 +67,7 @@ bytes answer_cells(uint64_t request, View fields, const std::deque<PoolTx> &pool
         std::unordered_map<Hash, const PoolTx *> pending;
         for (auto &tx : pool)
             if (available(tx))
-                pending.emplace(tx.id, &tx);
+                pending.emplace(tx.network_id(), &tx);
         for (unsigned i = 0; i < 64 && !hashes.empty(); ++i) {
             Hash id;
             require(rlp::decode(hashes, id), "bad GetCells hash");
@@ -165,7 +166,7 @@ bool CellCache::merge(const Hash &id, const Custody &mask, std::vector<Columns> 
 
 CellDownload::CellDownload(Hash hash, View raw, Custody offered, const Header &head, const Chain &chain)
     : remaining(offered), envelope(raw), id(hash) {
-    require(head.rev >= Revision::OSAKA && raw.front() == 3 && remaining.count(),
+    require(head.rev >= Revision::OSAKA && (raw.front() == 3 || raw.front() == 6) && remaining.count(),
             "unavailable cell transaction");
     auto fields = single_list(raw.substr(1));
     auto body = take(fields);
@@ -174,12 +175,20 @@ CellDownload::CellDownload(Hash hash, View raw, Custody offered, const Header &h
                 sublist(fields).empty(),
             "expected elided blob wrapper");
     auto commitments = sublist(fields), proofs = sublist(fields);
-    auto tx = signed_transaction(bytes{3} + bytes{body.raw}, head.rev);
-    auto n = tx.blob_hashes.size();
-    require(fields.empty() && tx.chain_id == chain.id && n && n <= chain.at(head.timestamp).blob.max &&
+    auto payload = bytes{raw.front()} + bytes{body.raw};
+    std::vector<Hash> hashes;
+    if (raw.front() == 6)
+        hashes = check_frame_peer_payload(payload, chain.id);
+    else {
+        auto tx = signed_transaction(payload, head.rev);
+        require(tx.chain_id == chain.id, "wrong cell transaction chain");
+        hashes = std::move(tx.blob_hashes);
+    }
+    auto n = hashes.size();
+    require(fields.empty() && n && n <= chain.at(head.timestamp).blob.max &&
                 raw.size() + n * 131076 + 8 <= (4 << 20),
             "invalid cell transaction");
-    for (auto &hash : tx.blob_hashes) {
+    for (auto &hash : hashes) {
         auto commitment = take(commitments);
         require(!commitment.is_list && commitment.payload.size() == 48, "invalid cell commitment");
         Hash expected;
@@ -243,6 +252,6 @@ std::optional<bytes> CellDownload::accept(View fields, CellCache &cache, bool &m
     auto body = take(parts);
     take(parts);
     take(parts);
-    return wrapper(body.raw, blobs, parts);
+    return wrapper(envelope.front(), body.raw, blobs, parts);
 }
 } // namespace eth::wire
