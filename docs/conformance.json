@@ -2328,15 +2328,39 @@
         "transactions": 59263,
         "first": 2334720,
         "seconds": 1328.822
+      },
+      {
+        "alreadyPresent": 0,
+        "hash": "0xd3fadfd5353e0265d35348ab7fb952def65817385b821628000e8062fc9c7f7f",
+        "imported": 8192,
+        "number": 2351103,
+        "ommers": 673,
+        "stateRoot": "0x3cca4a3154418461410450dc657c93634d63bd1d1dabcbd49f04333c34829c58",
+        "totalDifficulty": "0x3a746bd8569100582",
+        "transactions": 56472,
+        "first": 2342912,
+        "seconds": 323.076
+      },
+      {
+        "alreadyPresent": 0,
+        "hash": "0x3fbf27c28254ba1728ec0dc012e04ca3f3068f344ad90ab999a1c8843f24c1f3",
+        "imported": 8192,
+        "number": 2359295,
+        "ommers": 910,
+        "stateRoot": "0x1452dc316e679f7f9182a1f5d2e2f7b59832ae0adced8512e509f00a1288a39d",
+        "totalDifficulty": "0x3b0a97d288491f2d8",
+        "transactions": 53978,
+        "first": 2351104,
+        "seconds": 184.723
       }
     ],
     "cumulative": {
-      "hash": "0xc70c3d0e0c0aec620154be63b494ec88bca86597724126c7b59d1f22559a59c7",
-      "number": 2342911,
-      "stateRoot": "0xe3cfc5a84fc59ba2683ef0c5fd48322aaa5a625e95c0f9f8f0ef9db445ffc794",
-      "totalDifficulty": "0x39dd77d568cf8c6f7",
-      "transactions": 10666220,
-      "ommers": 185635
+      "hash": "0x3fbf27c28254ba1728ec0dc012e04ca3f3068f344ad90ab999a1c8843f24c1f3",
+      "number": 2359295,
+      "stateRoot": "0x1452dc316e679f7f9182a1f5d2e2f7b59832ae0adced8512e509f00a1288a39d",
+      "totalDifficulty": "0x3b0a97d288491f2d8",
+      "transactions": 10776670,
+      "ommers": 187218
     }
   },
   "linuxReplayBuild8f61ab0": {

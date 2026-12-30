@@ -189,11 +189,11 @@ The [results file](conformance.json) records the reopened heads and
 range digests in `mainnetReopenedArchives`.
 
 The [Linux continuation](conformance.json) resumed from that same tip.
-It processed another 23,680 blocks, 166,989 transactions and 3,904 ommers
-across 3 Era1 batches. After each batch the driver reopened the database
+It processed another 40,064 blocks, 277,439 transactions and 5,487 ommers
+across 5 Era1 batches. After each batch the driver reopened the database
 and matched the height, hash, state root and total difficulty. The latest
-recorded checkpoint at **2,342,911** brings the totals to 10,666,220
-transactions and 185,635 ommers. These are pre-Merge mainnet blocks.
+recorded checkpoint at **2,359,295** brings the totals to 10,776,670
+transactions and 187,218 ommers. These are pre-Merge mainnet blocks.
 See `mainnetHistoryContinuation` for the client digest and each batch result.
 
 ## Audit a stored mainnet range
