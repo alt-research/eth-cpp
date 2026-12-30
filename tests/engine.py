@@ -308,9 +308,18 @@ def check_verified_reads(directory):
 def check_checkpoints(directory):
     # At startup the database has an internal genesis anchor. The consensus
     # client has yet to name a safe block or a finalized block.
+    from contextlib import closing
+    import sqlite3
+
     spec = extended_genesis()
     for fork in ("shanghaiTime", "cancunTime"):
         del spec["config"][fork]
+
+    def repeat(rpc, state, attrs=None):
+        first = rpc(method, state, attrs)
+        assert first["payloadStatus"]["status"] == "VALID"
+        assert rpc(method, state, attrs) == first
+        return first
 
     def labels(rpc, safe, finalized):
         for tag, expected in (("safe", safe), ("finalized", finalized)):
@@ -328,21 +337,43 @@ def check_checkpoints(directory):
         invalid = dict(fc(origin), safeBlockHash=origin, finalizedBlockHash="0x" + "aa" * 32)
         rpc(method, invalid, None, error=-38002)
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO)
-        choice = rpc(method, fc(origin), attrs)
+        choice = repeat(rpc, fc(origin), attrs)
         block = rpc("engine_getPayloadV1", choice["payloadId"])
         assert rpc("engine_newPayloadV1", block)["status"] == "VALID"
         head = block["blockHash"]
-        rpc(method, fc(head), None)
+        sibling = repeat(rpc, fc(origin), dict(attrs, timestamp="0xd"))
+        other = rpc("engine_getPayloadV1", sibling["payloadId"])
+        assert rpc("engine_newPayloadV1", other)["status"] == "VALID"
+        alternate = other["blockHash"]
+        assert alternate != head
+        repeat(rpc, fc(head))
         labels(rpc, None, None)
-        rpc(method, dict(fc(head), safeBlockHash=origin), None)
+        repeat(rpc, dict(fc(head), safeBlockHash=origin))
         labels(rpc, origin, None)
     with start(directory, genesis=spec) as rpc:
         labels(rpc, origin, None)
-        rpc(method, dict(fc(head, origin), safeBlockHash=head), None)
+        repeat(rpc, fc(head, origin))
+        labels(rpc, origin, origin)
+        repeat(rpc, dict(fc(head, origin), safeBlockHash=head))
         labels(rpc, head, origin)
+        rpc(method, dict(fc(head, origin), safeBlockHash=alternate), None, error=-38002)
+        repeat(rpc, dict(fc(alternate, origin), safeBlockHash=alternate))
+        labels(rpc, alternate, origin)
+        repeat(rpc, dict(fc(head, origin), safeBlockHash=head))
     with start(directory, genesis=spec) as rpc:
         labels(rpc, head, origin)
-        rpc(method, fc(head, head), None)
+        repeat(rpc, fc(head, head))
+        rpc(method, fc(alternate, origin), None, error=-38006)
+        labels(rpc, head, head)
+
+    # Retrying a durable choice after restart should not require a new write.
+    with closing(sqlite3.connect(directory / "chain.sqlite")) as db:
+        db.execute("""CREATE TRIGGER detect_retry BEFORE INSERT ON kv
+                      WHEN NEW.k=CAST('latest' AS BLOB)
+                      BEGIN SELECT RAISE(ABORT, 'redundant publication'); END""")
+    with start(directory, genesis=spec) as rpc:
+        repeat(rpc, fc(head, head))
+        rpc(method, fc(alternate, origin), None, error=-38006)
         labels(rpc, head, head)
 
 

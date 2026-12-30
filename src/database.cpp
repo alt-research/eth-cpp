@@ -712,6 +712,16 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
         throw RpcError(-38006, "Reorg crosses finalized checkpoint");
     // The CL may revise its labels on the same branch. Do not rewrite finalized history.
     require(a.number >= f.number, "inconsistent finality");
+    const bool safe_genesis = safe != Hash{} && a.number == 0;
+    const bool finalized_genesis = finalized != Hash{} && f.number == 0;
+    // Repeated Engine updates still validate every checkpoint above. Only
+    // skip publication if all requested labels, including explicit genesis
+    // markers, are already durable. No canonical path or events can change.
+    if (!historical_archive && path.empty() && sqlite3_get_autocommit(db) &&
+        previous.hash == head.hash && f.hash == old_final.hash && a.hash == tag("safe") &&
+        (!safe_genesis || tag("safe-genesis") == a.hash) &&
+        (!finalized_genesis || tag("finalized-genesis") == f.hash))
+        return {};
     // Save old branch identities before replacing the canonical index.
     // Listeners only see these changes after the forkchoice commit.
     auto journal = events.lock();
@@ -762,9 +772,9 @@ std::vector<bytes> Database::choose(const Header &head, const Hash &safe, const 
         mark("finalized", f.hash);
         // Distinguish an explicit genesis checkpoint from the startup
         // anchor. Keep the distinction atomic with the fork-choice labels.
-        if (safe != Hash{} && a.number == 0)
+        if (safe_genesis)
             mark("safe-genesis", a.hash);
-        if (finalized != Hash{} && f.number == 0)
+        if (finalized_genesis)
             mark("finalized-genesis", f.hash);
         if (!importing)
             sql("COMMIT");
