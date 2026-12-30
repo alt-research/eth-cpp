@@ -77,6 +77,9 @@ class Database {
     std::vector<Hash> *prune_arrivals = nullptr;
     sqlite3_stmt *query = nullptr, *write = nullptr, *upsert = nullptr;
     sqlite3_stmt *parent_range = nullptr;
+    sqlite3_stmt *begin_write = nullptr, *commit_write = nullptr, *head_labels = nullptr;
+    void transact(sqlite3_stmt *);
+    void mark_heads(const Hash &latest, const Hash &safe, const Hash &finalized);
     void sql(const char *);
     void check(int code);
     bytes object(const std::string &k);

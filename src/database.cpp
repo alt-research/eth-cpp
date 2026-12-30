@@ -189,19 +189,26 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
         check(sqlite3_prepare_v2(db, "SELECT v FROM kv WHERE k=?", -1, &query, nullptr));
         if (!read_only) {
             check(sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv VALUES(?,?)", -1, &write, nullptr));
+            check(sqlite3_prepare_v2(db, "BEGIN IMMEDIATE", -1, &begin_write, nullptr));
+            check(sqlite3_prepare_v2(db, "COMMIT", -1, &commit_write, nullptr));
             // In-place updates keep frequently changed labels on the same
             // pages. Older SQLite builds retain the replacement statement.
-            if (sqlite3_libversion_number() >= 3024000 && !sqlite3_compileoption_used("OMIT_UPSERT"))
+            if (sqlite3_libversion_number() >= 3024000 && !sqlite3_compileoption_used("OMIT_UPSERT")) {
                 check(sqlite3_prepare_v2(db,
                                          "INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE "
                                          "SET v=excluded.v WHERE v IS NOT excluded.v",
                                          -1, &upsert, nullptr));
+                check(sqlite3_prepare_v2(
+                    db,
+                    "INSERT INTO kv VALUES(?,?),(?,?),(?,?) "
+                    "ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE v IS NOT excluded.v",
+                    -1, &head_labels, nullptr));
+            }
         }
     } catch (...) {
         const bool busy = db && sqlite3_errcode(db) == SQLITE_BUSY;
-        sqlite3_finalize(query);
-        sqlite3_finalize(upsert);
-        sqlite3_finalize(write);
+        for (auto *stmt : {query, upsert, write, begin_write, commit_write, head_labels})
+            sqlite3_finalize(stmt);
         sqlite3_close(db);
         if (busy)
             throw InUse("another client uses this folder");
@@ -209,10 +216,8 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
     }
 }
 Database::~Database() {
-    sqlite3_finalize(parent_range);
-    sqlite3_finalize(query);
-    sqlite3_finalize(upsert);
-    sqlite3_finalize(write);
+    for (auto *stmt : {parent_range, query, upsert, write, begin_write, commit_write, head_labels})
+        sqlite3_finalize(stmt);
     sqlite3_close(db);
 }
 // Keep both the static key binding and the SQLite row alive through consume.
@@ -303,6 +308,34 @@ std::vector<JournalTx> Database::pending_txs() {
 }
 void Database::mark(const std::string &k, const Hash &h) {
     put(k, {h.bytes, 32}, upsert);
+}
+void Database::transact(sqlite3_stmt *command) {
+    if (!command)
+        throw Missing("read-only database");
+    ResetBindings reset{command};
+    const auto rc = sqlite3_step(command);
+    if (rc != SQLITE_DONE)
+        check(rc);
+}
+void Database::mark_heads(const Hash &latest, const Hash &safe, const Hash &finalized) {
+    if (!head_labels) {
+        mark("latest", latest);
+        mark("safe", safe);
+        mark("finalized", finalized);
+        return;
+    }
+    ResetBindings reset{head_labels};
+    // Keep the keys as raw bytes even on a database using UTF-16 for text.
+    auto bind = [&](int i, std::string_view key, const Hash &value) {
+        check(sqlite3_bind_blob(head_labels, i, key.data(), int(key.size()), SQLITE_STATIC));
+        check(sqlite3_bind_blob(head_labels, i + 1, value.bytes, 32, SQLITE_STATIC));
+    };
+    bind(1, "latest", latest);
+    bind(3, "safe", safe);
+    bind(5, "finalized", finalized);
+    const auto rc = sqlite3_step(head_labels);
+    if (rc != SQLITE_DONE)
+        check(rc);
 }
 Hash Database::tag(const std::string &name) {
     Hash result{};
@@ -861,10 +894,10 @@ Hash Database::canonical(int64_t n) {
 void Database::import_group(const std::function<void()> &write_blocks) {
     if (!write)
         throw Missing("read-only database");
-    sql("BEGIN IMMEDIATE");
+    transact(begin_write);
     try {
         write_blocks();
-        sql("COMMIT");
+        transact(commit_write);
     } catch (...) {
         // A historical lookup in this group can have cached a header that
         // will no longer exist after rollback.
@@ -1034,7 +1067,7 @@ Database::Choice Database::choose(const Header &head, const Hash &safe, const Ha
         require(!journal && common.hash == previous.hash && safe == Hash{} && finalized == Hash{},
                 "expected historical extension");
     else
-        sql("BEGIN IMMEDIATE");
+        transact(begin_write);
     try {
         auto number = head.number;
         for (const auto &id : path) {
@@ -1052,9 +1085,7 @@ Database::Choice Database::choose(const Header &head, const Hash &safe, const Ha
         }
         if (!previous.number && head.number)
             sql("DELETE FROM kv WHERE k=CAST('snap-path' AS BLOB)");
-        mark("latest", head.hash);
-        mark("safe", a.hash);
-        mark("finalized", f.hash);
+        mark_heads(head.hash, a.hash, f.hash);
         // Distinguish an explicit genesis checkpoint from the startup
         // anchor. Keep the distinction atomic with the fork-choice labels.
         if (safe_genesis)
@@ -1062,7 +1093,7 @@ Database::Choice Database::choose(const Header &head, const Hash &safe, const Ha
         if (finalized_genesis)
             mark("finalized-genesis", f.hash);
         if (!importing)
-            sql("COMMIT");
+            transact(commit_write);
     } catch (...) {
         if (!importing)
             sql("ROLLBACK");

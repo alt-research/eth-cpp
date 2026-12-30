@@ -545,7 +545,15 @@ def check_checkpoints(directory):
         labels(rpc, origin, None)
     with closing(sqlite3.connect(directory / "chain.sqlite")) as db:
         db.execute("DROP TRIGGER interrupt")
+        # Fail only the sibling's final label. The same connection must
+        # then accept a fresh set of bindings, including explicit genesis.
+        db.execute(f"""CREATE TRIGGER reject_sibling BEFORE INSERT ON kv
+                       WHEN NEW.k=CAST('finalized' AS BLOB) AND NEW.v=x'{alternate[2:]}'
+                       BEGIN SELECT RAISE(ABORT, 'sibling checkpoint'); END""")
     with start(directory, genesis=spec, keep_alive=True) as rpc:
+        labels(rpc, origin, None)
+        rpc(method, fc(alternate, alternate), None, error=-32603)
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == head
         labels(rpc, origin, None)
         repeat(rpc, fc(head, origin))
         labels(rpc, origin, origin)
@@ -555,6 +563,8 @@ def check_checkpoints(directory):
         repeat(rpc, dict(fc(alternate, origin), safeBlockHash=alternate))
         labels(rpc, alternate, origin)
         repeat(rpc, dict(fc(head, origin), safeBlockHash=head))
+    with closing(sqlite3.connect(directory / "chain.sqlite")) as db:
+        db.execute("DROP TRIGGER reject_sibling")
     with start(directory, genesis=spec, keep_alive=True) as rpc:
         labels(rpc, head, origin)
         repeat(rpc, fc(head, head))
