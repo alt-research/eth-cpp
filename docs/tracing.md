@@ -276,12 +276,19 @@ after state overrides. This follows
 [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasestimator/gasestimator.go#L77-L114)
 and [eth-rattle](https://github.com/jiayaoqijia/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/calls.rs#L370-L391).
 
-Both backends first execute at the allowed ceiling. For a transfer to an
-account without code, they can then verify the measured cost by executing
-at that exact limit. The client checks the recipient after overrides and
-keeps the binary search for contracts, precompiles and authorizations.
-Each trial starts from the same state. The result can differ from clients
-that stop searching within a percentage of their upper bound.
+Both backends first execute at the allowed ceiling. Each trial starts
+from the same state. For ordinary EVM estimates the first trial records
+peak gas before refunds and the lower bound from transaction validation.
+If that peak equals the lower bound, the client can verify it directly.
+For simple calls and deployments the estimator also tests one gas less
+before accepting a higher peak. This matters for storage refunds, which
+are applied after the operation incurs its gas cost.
+
+Above the lower bound, code that reads remaining gas, invokes other
+contracts or uses delegation keeps the binary search. The same applies to
+precompiles, paid calls and authorization lists. Bogota retains its separate
+transfer check for accounts without code. The result can differ from
+clients that stop within a percentage of their upper bound.
 
 For a signed EIP-8141 frame transaction the client executes once and
 returns the [declared reservation](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a519d10958c0822286b0fba4cd/crates/common/types/transaction.rs#L4490-L4508)

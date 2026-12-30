@@ -7,8 +7,8 @@
 namespace eth {
 struct SimulationHashes;
 inline thread_local const SimulationHashes *simulation_map = nullptr;
-// Bound to one simulated block or direct call. A direct call forwards the
-// original History to the host, while block simulation passes this wrapper.
+// Bound to one simulated block or direct call. Block simulation and ordinary
+// gas estimates pass this wrapper to the host to capture peak consumption.
 struct SimulationHashes final : evmone::state::BlockHashes {
     const BlockHashes &source;
     const SimulationHashes *previous;

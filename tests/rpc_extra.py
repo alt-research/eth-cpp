@@ -442,6 +442,37 @@ def pool_origins(directory):
     print("Pool admission, duplicates, rollback and older journal recovery passed")
 
 
+def exact_estimates(directory):
+    directory.mkdir()
+    genesis = extended_genesis()
+    genesis["config"].update(pragueTime=0)
+    with start(directory, genesis=genesis) as rpc:
+        def verify(tx, expected, output="0x", **account):
+            args = ["latest", {TO: account}] if account else []
+            gas = rpc("eth_estimateGas", tx, *args)
+            assert gas == hex(expected), (tx, gas, expected)
+            # Re-running the estimator with its own result as the ceiling
+            # must succeed. A smaller ceiling must fail even with refunds.
+            exact = dict(tx, gas=gas)
+            assert rpc("eth_estimateGas", exact, *args) == gas
+            assert rpc("eth_call", exact, *args) == output
+            for method in ("eth_call", "eth_estimateGas"):
+                rpc(method, dict(tx, gas=hex(expected - 1)), *args, error=-32000)
+
+        verify({}, 53000)
+        verify(dict(data="0x00"), 53006)
+        verify(dict(data="0x6001600c60003960016000f300"), 53398, "0x00")
+        # EIP-7623 raises the minimum even when execution immediately stops.
+        verify(dict(to=TO, data="0x" + "aa" * 128), 21000 + 128 * 40, code="0x00")
+        # Clearing a nonzero slot earns a refund only after executing SSTORE.
+        verify(dict(to=TO), 26006, code="0x600060005500", state={ZERO: "0x" + "00" * 31 + "01"})
+        # With ample gas this contract writes storage. At a smaller limit
+        # it stops after the conditional jump. Both paths can succeed.
+        verify(dict(to=TO, gas=hex(50000)), 21021, code="0x6140005a11600957005b600160005500")
+        assert rpc("eth_getCode", TO) == "0x"
+        assert rpc("eth_getStorageAt", TO, ZERO, "latest") == ZERO
+
+
 def overrides(directory):
     def word(n):
         return "0x" + format(n, "064x")
@@ -1000,6 +1031,7 @@ if __name__ == "__main__":
         log_reorg(Path(folder) / "log-reorg")
         pool_origins(Path(folder) / "origins")
         besu_pending(Path(folder) / "besu-pending")
+        exact_estimates(Path(folder) / "estimates")
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
         listener_ports(Path(folder) / "listener-ports")

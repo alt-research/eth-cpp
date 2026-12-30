@@ -6,12 +6,26 @@
 #include "orbit_evm.hpp"
 #include "frame.hpp"
 #include <test/state/precompiles.hpp>
+#include <evmone/delegation.hpp>
 #include <evmone/execution_state.hpp>
 #include <evmone/instructions_traits.hpp>
 #include <set>
 #include <simdjson.h>
 namespace eth {
 namespace {
+// A caller can choose a different execution path at a lower gas limit.
+// Keep the original search for code that observes gas or runs other code.
+// An opcode byte in PUSH data only causes a conservative fallback.
+bool direct_estimate(View code) {
+    if (is_code_delegated(code))
+        return false;
+    for (auto op : code)
+        if (op == OP_GAS || op == OP_CALL || op == OP_CALLCODE || op == OP_DELEGATECALL ||
+            op == OP_STATICCALL || op == OP_CREATE || op == OP_CREATE2)
+            return false;
+    return true;
+}
+
 Json nodes(const std::vector<bytes> &path) {
     auto out = Json::array();
     for (auto &raw : path)
@@ -732,13 +746,23 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
             result = flat_trace(h, {}, 0, result, trace->value("tracerConfig", Json::object()));
         return TraceBudget::finish(std::move(result));
     }
+    // Use the pre-refund peak recorded by the simulation host. A storage
+    // refund lowers the bill but cannot fund the operation that earns it.
+    const bool track_peak = estimate && !rules.bogota;
+    const BlockHashes *block_hashes = &history;
+    if (track_peak) {
+        if (!hashes)
+            hashes.emplace(history);
+        hashes->fee_context = nullptr;
+        block_hashes = &*hashes;
+    }
     auto run = [&](const StateView &view, TransactionProperties props) {
 #ifndef ETHCPP_BOGOTA
         if (rules.bogota)
             return bogota_transition(view, h, history, tx, interpreter(), props,
                                      !estimate && !access_list);
 #endif
-        return transition(view, h, history, tx, h.rev, vm, context, props);
+        return transition(view, h, *block_hashes, tx, h.rev, vm, context, props);
     };
     if (access_list) {
         AccessRecorder trace(state);
@@ -816,6 +840,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     // Every trial starts at the identical root. Never apply the resulting diff.
     bool needs_deployment = false;
     uint64_t measured = 0;
+    int64_t minimum = 0;
     auto trial = [&](int64_t gas, bool mandatory) -> std::optional<bytes> {
 #ifdef ETHCPP_BOGOTA
         if (rules.bogota)
@@ -831,11 +856,18 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 throw RpcError(-32000, e->message());
             return {};
         }
-        auto result = run(state, std::get<TransactionProperties>(check));
+        const auto &props = std::get<TransactionProperties>(check);
+        if (mandatory && track_peak) {
+            // The validator has already computed the fork's intrinsic cost,
+            // calldata floor and state gas reservation. Reuse the same bound.
+            auto intrinsic = gas - props.execution_gas_limit - props.state_gas_limit;
+            minimum = std::max(intrinsic, props.min_gas_cost);
+        }
+        auto result = run(state, props);
         state.check();
         history.check();
         if (result.status == EVMC_SUCCESS) {
-            measured = result.block_gas_used;
+            measured = track_peak ? hashes->peak : result.block_gas_used;
             if (!tx.to && (!estimate || h.rev == Revision::FRONTIER)) {
                 // Frontier can report success after unaffordable code deposit
                 // and leave the new account empty. Do not quote that lower
@@ -853,7 +885,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                 if (needs_deployment)
                     return {};
             }
-            return bytes{result.output};
+            return estimate ? bytes{} : bytes{result.output};
         }
         if (!mandatory)
             return {};
@@ -874,11 +906,33 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     }
 #endif
     int64_t lo = h.rev >= Revision::AMSTERDAM ? 11999 : 20999, hi = limit;
-    // A transfer to an account without code has no GAS-dependent branch
-    // or refund. Confirm the measured cost at that exact gas limit. This
-    // also handles Amsterdam's distinct self, value and new-account costs.
-    if (tx.to && tx.authorization_list.empty() && measured > uint64_t(lo) && measured <= limit &&
-        !is_precompile(h.rev, precompile_target(history, *tx.to)) && (!moves || moves->empty())) {
+    auto fixed_path = [&] {
+        // Prepaid fees can change the sender balance seen during execution.
+        if (tx.max_gas_price != 0 || !tx.authorization_list.empty())
+            return false;
+        if (!tx.to)
+            return direct_estimate(tx.data);
+        if (is_precompile(h.rev, precompile_target(history, *tx.to)))
+            return false;
+        const auto code = state.get_account_code(*tx.to);
+        state.check();
+        return direct_estimate(code);
+    };
+    // Peak consumption is only a hint. Verify the proposed limit and test
+    // its predecessor before stopping unless already at the protocol floor.
+    // If the predecessor succeeds, bisect below that proven upper bound.
+    if (track_peak && measured >= uint64_t(minimum) && measured <= limit &&
+        (measured == uint64_t(minimum) || fixed_path())) {
+        auto candidate = static_cast<int64_t>(measured);
+        if (candidate == hi || trial(candidate, false)) {
+            if (candidate == minimum || !trial(candidate - 1, false))
+                return qty(candidate);
+            hi = candidate - 1;
+        }
+    } else if (rules.bogota && tx.to && tx.authorization_list.empty() && measured > uint64_t(lo) &&
+               measured <= limit && !is_precompile(h.rev, precompile_target(history, *tx.to)) &&
+               (!moves || moves->empty())) {
+        // Keep the Bogota transfer shortcut independent of the EVM validator.
         auto recipient = state.get_account(*tx.to);
         state.check();
         const auto candidate = measured;
