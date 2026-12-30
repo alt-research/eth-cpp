@@ -495,6 +495,20 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
+The next four archives added 32,768 blocks. Each audit checked the stored
+range against a fresh Era1 export, then walked the reopened state.
+
+| Epoch | Last block and audit | Transactions | Ommers | Seals checked |
+| ---: | ---: | ---: | ---: | ---: |
+| 307 | [2,523,135](mainnet-overlay-2523135.json) | 59,784 | 549 | 8,741 |
+| 308 | [2,531,327](mainnet-overlay-2531327.json) | 57,669 | 512 | 8,704 |
+| 309 | [2,539,519](mainnet-overlay-2539519.json) | 55,727 | 628 | 8,820 |
+| 310 | [2,547,711](mainnet-overlay-2547711.json) | 63,219 | 531 | 8,723 |
+
+At block **2,547,711** the replay had checked 12,121,488 transactions
+and 211,387 ommers since genesis. The state walk counted 19,810,147
+accounts and 1,850,595 storage slots.
+
 ## Audit a stored mainnet range
 
 Stop the writer. The audit opens a read-only SQLite snapshot. Omit both
