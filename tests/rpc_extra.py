@@ -394,8 +394,9 @@ def storage_values(directory):
         for invalid, expected in [("0xzz", 'invalid hex in storage key: "0xzz"'),
                                   (too_long, f'{length_error}: "{too_long}"'),
                                   ("0x" + "0" * 4096, length_error)]:
-            err = rpc("eth_getProof", LOG_CONTRACT, ["0x", invalid], ZERO, error=-32602)
-            assert err["message"] == expected, err
+            for name, arg in (("eth_getProof", ["0x", invalid]), ("eth_getStorageAt", invalid)):
+                err = rpc(name, LOG_CONTRACT, arg, ZERO, error=-32602)
+                assert err["message"] == expected, err
         err = rpc("eth_getProof", LOG_CONTRACT, slots + ["0x"], ZERO, error=-32602)
         assert err["message"] == "too many storage keys requested (max 1024, got 1025)"
         rpc(method, {LOG_CONTRACT: slots[:512], TO: ["0x"] * 513}, error=-32005)

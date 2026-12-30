@@ -4,15 +4,27 @@
 namespace eth {
 // execution-apis bytesMax32 permits 0..64 hex digits, including leading
 // zeros and odd lengths. Keep the fast byte decoder for full-width keys.
-inline Bytes32 storage_slot(const Json &value) {
+inline Bytes32 storage_slot(const Json &value, bool describe_error = true) {
     const auto &s = str(value);
-    require(s.starts_with("0x") && s.size() <= 66, "invalid storage key");
-    if (s.size() == 66)
-        return field<Bytes32>(value);
-    // intx parses a zero-terminated string. All characters in the JSON
-    // value must participate in the slot lookup.
-    require(s.find('\0') == std::string::npos, "invalid storage key");
-    return s.size() == 2 ? Bytes32{} : intx::be::store<Bytes32>(quantity(value));
+    try {
+        require(s.starts_with("0x") && s.size() <= 66, "invalid storage key");
+        if (s.size() == 66)
+            return field<Bytes32>(value);
+        // intx parses a zero-terminated string. All characters in the JSON
+        // value must participate in the slot lookup.
+        require(s.find('\0') == std::string::npos, "invalid storage key");
+        return s.size() == 2 ? Bytes32{} : intx::be::store<Bytes32>(quantity(value));
+    } catch (const Invalid &) {
+        if (!describe_error)
+            throw;
+        // eth_getStorageAt and eth_getProof use the same geth diagnostic.
+        // Bound the echoed key so a large request cannot produce a large error.
+        std::string why = s.size() > 66 ? "storage key too long (want at most 32 bytes)"
+                                        : "invalid hex in storage key";
+        if (s.size() <= 130)
+            why += ": " + value.dump();
+        throw Invalid(why);
+    }
 }
 
 struct StorageRequest {
@@ -27,19 +39,7 @@ struct StorageRequest {
         for (const auto &key : keys) {
             if (kind == Kind::MultiProof)
                 require(str(key).size() == 66, "expected 32-byte storage key");
-            try {
-                slots.push_back(storage_slot(key));
-            } catch (const Invalid &) {
-                if (kind != Kind::Proof)
-                    throw;
-                // Match geth's diagnostic for short invalid keys without echoing
-                // an arbitrarily large request into the response.
-                std::string why = str(key).size() > 66 ? "storage key too long (want at most 32 bytes)"
-                                                       : "invalid hex in storage key";
-                if (str(key).size() <= 130)
-                    why += ": " + key.dump();
-                throw Invalid(why);
-            }
+            slots.push_back(storage_slot(key, kind == Kind::Proof));
         }
     }
 };
