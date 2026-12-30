@@ -1,0 +1,31 @@
+{
+  "observed": "2026-12-30T19:41:51.013716+00:00",
+  "genesis": "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6",
+  "finalized": {
+    "hash": "0x2cf2b53f702a9366879eae72e5e6e6f85f79fd38195bf80f792e3a87bd8aba62",
+    "number": "0x3c1f",
+    "slotNumber": "0x3e9f",
+    "stateRoot": "0x51fd8fa5abcf17514bf77deec8f937fcd13d24edc7ec8a41b1779897acd3511a"
+  },
+  "safe": {
+    "hash": "0x7b71030c6b83c4135d4fdb7a79d0ff05de8a02fbb5606ced5356082dbda3347e",
+    "number": "0x3c3e",
+    "slotNumber": "0x3ebe",
+    "stateRoot": "0xcac39ca8f16b7f08b2ef5362ad3234d0be00a3ae2f32f02ced22a7495e63263f"
+  },
+  "latest": {
+    "hash": "0x15c5b1f9662f5b43baeeeb10048e0be78bb36092100cd58e3fe5b302a8170905",
+    "number": "0x3c63",
+    "slotNumber": "0x3ee8",
+    "stateRoot": "0xab7df9bf1e068ef2a5c98978c534f005aa753a6721b527247998a273a43e9d02"
+  },
+  "rechecked": "2026-12-30T19:41:54.673082+00:00",
+  "blocksAfterGenesis": 15459,
+  "chainId": 708091751,
+  "gasUsed": 280860656235,
+  "keccak256OfOrderedBlockHashes": "0x830badc35b0075c254fd07e3b1849395e39b2f63e8d84bc08c731cfc18d2a2f7",
+  "sha256OfOrderedTransactionHashes": "0xfca551720c8ea0b6b9e2778c5e2bc72466fdd0197b455c77286bca37fb65cdbb",
+  "transactions": 4688717,
+  "matchingImportRowsSha256": "cd697d2acc74312cc5d0d890737b9894bf28bf4b824941751b101d0ecf45859d",
+  "rpcVerifiedThrough": 15459
+}

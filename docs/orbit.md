@@ -1,5 +1,23 @@
 # orb-devnet-1 execution and peer sync
 
+The [Dec. 30 continuation](orbit-continuation-81065d5.json) reached the
+live head at **15,459** at 19:41:54 UTC. The two execution databases
+agreed with the public RPC from genesis through that height, including
+all **4,688,717 transaction hashes in order** and 280,860,656,235 gas.
+The finalized block was 15,391. The head can still change.
+
+Both Linux builds at `81065d5` resumed from the previously checked
+databases at 13,870. The LEVM build fetched blocks from ETH/72 peers.
+The native build executed the same 1,589 new blocks from the local cache
+without peer access. Each executed 487,319 additional transactions.
+The [wrapper at a1e4237](https://github.com/alt-research/eth-cpp/blob/a1e4237/tools/orbit_sync.py)
+checked the finalized envelope before import and again after the head
+matched. Both independent audits preserved every prior row. The RPC
+comparison reused finalized responses through 13,797 and queried every
+later height. The report records the head at the time of the recheck.
+
+## Earlier run through 13,870
+
 The [recorded run](orbit-run.json) reached the live execution head at **block 13,870** on December 30, 2026 at 14:09:05 UTC. The node computed genesis from the allocation and executed all 13,870 descendants in order, including **4,201,398 transactions** and **252,083,158,576 block gas**. The beacon API confirmed the finalized execution block at 13,797. Head and safe blocks can reorganize. The report captures one instant on a moving chain.
 
 | Checkpoint | Execution block | Hash |
