@@ -249,6 +249,13 @@ matched the original state counts and root. The database digest stayed
 unchanged. The two portable builds used `81065d5` with only the read-only
 mapping change in the candidate. This measures state verification alone.
 
+With the same candidate and checkpoint, [16 readers versus eight](history-readers-2506751.json)
+gave **1.725× median throughput** across four alternating pairs after one
+warm-up pair. Both settings could use the same 16 CPUs. The 16-reader
+walks took 16.63–17.16 seconds, compared with 28.97–29.35 seconds for
+eight. All ten walks matched the expected root and counts. This measures
+how the audit scales with additional workers on that host.
+
 For a faster bulk import, try `--commit-interval 512` on either
 `eth-cpp history --chain` or `tools/history_sync.py`. The interval limits
 the number of new blocks per SQLite transaction. It defaults to 128 and
@@ -537,7 +544,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next fourteen archives added 114,688 blocks. Each audit checked the stored
+The next eighteen archives added 147,456 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -556,15 +563,19 @@ range against a fresh Era1 export, then walked the reopened state.
 | 318 | [2,613,247](mainnet-overlay-2613247.json) | 57,953 | 515 | 8,707 |
 | 319 | [2,621,439](mainnet-overlay-2621439.json) | 54,830 | 571 | 8,763 |
 | 320 | [2,629,631](mainnet-overlay-2629631.json) | 59,663 | 558 | 8,750 |
+| 321 | [2,637,823](mainnet-overlay-2637823.json) | 58,111 | 513 | 8,705 |
+| 322 | [2,646,015](mainnet-overlay-2646015.json) | 57,583 | 563 | 8,755 |
+| 323 | [2,654,207](mainnet-overlay-2654207.json) | 56,522 | 607 | 8,799 |
+| 324 | [2,662,399](mainnet-overlay-2662399.json) | 54,908 | 564 | 8,756 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
 partial tip at 2,576,127 before advancing. The overlay still depends on
 the portable checkpoint at 2,506,751.
 
-At block **2,629,631** the replay had checked 12,673,601 transactions
-and 216,911 ommers since genesis. The state walk counted 19,839,623
-accounts and 1,886,759 storage slots.
+At block **2,662,399** the replay had checked 12,900,725 transactions
+and 219,158 ommers since genesis. The state walk counted 19,849,382
+accounts and 1,898,807 storage slots.
 
 ## Audit a stored mainnet range
 
