@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [ba0aa2a](linux-ba0aa2a.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [ab6bcd8](linux-ab6bcd8.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -23,12 +23,12 @@ factory deployment. It predates the frame duplicate check.
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-After the duplicate frame fix, both [ba0aa2a builds](linux-ba0aa2a.json)
-repeated the [18c715b results](linux-18c715b.json). Each build
+After the state walk change, both [ab6bcd8 builds](linux-ab6bcd8.json)
+repeated the [ba0aa2a results](linux-ba0aa2a.json). Each build
 passed 24 CTest targets, 432,746 strict Engine reruns, 470 execution-apis
 cases, 26 Nimbus traces and 24 peer archive orderings. Each exchanged
 600 witnesses in each direction with Geth and matched all
-[620 retained mainnet witnesses](mainnet-retained-ba0aa2a.json).
+[620 retained mainnet witnesses](mainnet-retained-ab6bcd8.json).
 The separate witness at 21,304,397 still lacks a storage node. Besu
 comparisons still failed on 36, 23 and 12 of 81 responses respectively.
 

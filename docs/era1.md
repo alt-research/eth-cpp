@@ -263,6 +263,13 @@ it, a median throughput gain of 1.15%. Both portable builds used
 `ba0aa2a`, with the `ab6bcd8` change applied to the candidate.
 All ten walks, including the warm-up pair, returned identical results.
 
+On a [read-only overlay at 2,514,943](history-overlay-readers-2514943.json),
+16 workers took 20.71–20.92 seconds per state walk versus 37.35–37.61
+seconds with eight workers. Median throughput rose **1.800×** across four
+alternating pairs after warm-up. All ten walks returned the same counts
+and root. Peak reported RSS rose from 18.6 to 36.9 GiB. These figures
+include shared file mappings and can count the same page more than once.
+
 For a faster bulk import, try `--commit-interval 512` on either
 `eth-cpp history --chain` or `tools/history_sync.py`. The interval limits
 the number of new blocks per SQLite transaction. It defaults to 128 and
