@@ -361,6 +361,15 @@ def storage_values(directory):
         assert [word(int(p["value"], 16)) for p in proof] == values
         echoes = [word(n) if len(k) >= 65 else hex(n) for k, n in zip(keys, numbers)]
         assert [p["key"] for p in proof] == echoes
+        # Reversing the list puts the wide form of slot 1 before its short forms.
+        assert rpc("eth_getProof", LOG_CONTRACT, keys[::-1])["storageProof"] == proof[::-1]
+        targets = [[account, [ZERO] * 17] for account in (LOG_CONTRACT, HASH_CONTRACT, TO)]
+        multi = rpc("eth_getMultiProof", targets)
+        assert len(multi) == len(targets)
+        for result, (account, _), expected in zip(multi, targets, (42, 8, 0)):
+            item = rpc("eth_getProof", account, [ZERO])["storageProof"][0]
+            assert item["value"] == hex(expected)
+            assert result["storageProof"] == [item] * 17
         rpc("eth_getMultiProof", [[LOG_CONTRACT, ["0x1"]]], error=-32602)
 
         # Check the entire request before accessing even an unknown block.

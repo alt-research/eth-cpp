@@ -70,15 +70,30 @@ Json account_proof(Store &store, const Hash &root, const StorageRequest &request
                      {"codeHash", hex_data(record ? account.info.code_hash : Hash{})},
                      {"accountProof", nodes(path)},
                      {"storageProof", Json::array()}};
+    auto &proofs = response["storageProof"].get_ref<Json::array_t &>();
+    proofs.reserve(request.slots.size());
+    std::unordered_map<Bytes32, size_t> seen;
     for (size_t i = 0; i < request.slots.size(); ++i) {
-        path.clear();
         const auto &key = request.slots[i];
         const bool full = str(slots[i]).size() >= 65;
+        auto echo = [&] { return full ? hex_data(key) : qty(intx::be::load<uint256>(key)); };
+        // Like eth_getStorageValues, reuse work only within this account and state.
+        // Duplicate slot encodings can still require different key echoes.
+        if (request.slots.size() >= 16 && account.storage != EMPTY_MPT_HASH) {
+            const auto [it, first] = seen.try_emplace(key, i);
+            if (!first) {
+                proofs.push_back(proofs[it->second]);
+                if (full != (str(slots[it->second]).size() >= 65))
+                    proofs.back()["key"] = echo();
+                continue;
+            }
+        }
+        path.clear();
         auto value = read_slot(store, account.storage, key, &path);
-        response["storageProof"].push_back(
-            {{"key", full ? hex_data(key) : qty(intx::be::load<uint256>(key))},
-             {"value", qty(intx::be::load<uint256>(value))},
-             {"proof", nodes(path)}});
+        auto &entry = proofs.emplace_back();
+        entry["key"] = echo();
+        entry["value"] = qty(intx::be::load<uint256>(value));
+        entry["proof"] = nodes(path);
     }
     return response;
 }
