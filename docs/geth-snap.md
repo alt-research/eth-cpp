@@ -6,6 +6,7 @@ Run [the adapter](../tools/geth_snap.py) with a built C++ client, a clean Geth c
 python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum
 python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum --sparse
 python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum --sparse-code
+python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum --roll --sparse-code
 ```
 
 The adapter builds the RLPx helper and [Geth peer](../tools/geth/snappeer/main.go) with module downloads disabled. All chain data lives in temporary directories or memory. The nodes use loopback addresses, no discovery and no external peers. Independent Geth services run the pinned [ETH and Snap handlers](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/backend.go#L450-L462).
@@ -20,6 +21,12 @@ Geth advances to 600. On restart, the old base is outside the [128-block state r
 
 After a second restart with no peers, the adapter checks all 600 raw headers and blocks, 320 retained BALs, all 59 raw receipts from the executed tail and the pinned head state for 48 accounts and 1,814 slots. It also checks the state floor and that receipts at the pivot are unavailable.
 
+### Resuming across BAL windows
+
+With `--roll`, Geth initially serves head 132. The replica proves state at 36 and applies BALs through 68. At head 600 the adapter requires only the missing 468 BALs from 69 through 536. It compares all 500 lists to the full replay and rejects any repeated state query. The restart must expose the latest 256 pre-execution BALs from 281 through 536 and all 64 executed lists. The adapter checks that 280 is unavailable. Combining `--roll` and `--sparse` or `--sparse-code` moves the first two deliberately missing lists to 38 and 64.
+
+In a single-provider run, 15 extension replies totaled 191,799 decoded bytes. This small 48-account fixture costs more to advance than a new download of its recent state. The [larger state test](peers.md) shows the opposite tradeoff. Both use bounded windows, as in [Geth’s catch-up loop](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/syncv2.go#L871-L914).
+
 ### A second provider fills missing BALs
 
 The optional `--sparse` run starts another independent Geth provider. Both replay the same chain and must produce exactly the same canonical data. The test then removes seven BALs from the first provider’s temporary in-memory database to model incomplete retention. Geth’s unmodified [Snap/2 handler](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/handlers.go#L570-L602) emits the positional `0x80` entries. The adapter requires the alternate peer to receive exactly the two missing hashes at heights 282 and 308 before interruption and the five at 314, 341, 455, 523 and 536 after restart. It checks that only the original provider supplies range proofs and code.
@@ -28,7 +35,7 @@ The optional `--sparse` run starts another independent Geth provider. Both repla
 
 With `--sparse-code`, the adapter introduces the same seven BAL gaps and removes the deterministic deployer's code from the first provider's temporary database after its replay through 376. It verifies that the code was present and that [Geth's normal lookup](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/core/state/database_code.go#L131-L147) now misses. It restores the code before block 377. The second provider keeps all code.
 
-The [Geth handler](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/handlers.go#L348-L375) returns 17 of the 18 requested contracts, then an empty response to the single-hash retry. The adapter checks that the C++ client requests just this contract on the session that supplied BALs 282 and 308. It compares every bytecode and requested hash with the pinned state. The report identifies the omitted and recovered hash. The other two modes require all 18 contracts from the first provider. All modes require zero further state requests after the restart.
+The [Geth handler](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/handlers.go#L348-L375) returns 17 of the 18 requested contracts, then an empty response to the single-hash retry. The adapter checks that the C++ client requests just this contract on the session that supplied BALs 282 and 308. It compares every bytecode and requested hash with the pinned state. The report identifies the omitted and recovered hash. Runs without `--sparse-code` require all 18 contracts from the first provider. All modes require zero further state requests after the restart.
 
 ## C++ serves the Geth downloader
 

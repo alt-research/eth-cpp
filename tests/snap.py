@@ -519,12 +519,13 @@ def shifted_restart(source, root, client, genesis, options, enode, peers, head, 
     print("Snap/2 resumed with three interruptions, short BALs, local repair and two alternate branches")
 
 
-def bad_intermediate_root(source, root, client, genesis, options):
+def bad_intermediate_root(source, root, client, genesis, options, *,
+                          first=PIVOT - 1, height=HEIGHT, staged=None):
     # Alter one *intermediate* state commitment, rehashing its descendants
     # while leaving every access list and the final pivot root untouched.
     # A downloader checking just the BAL hashes and final root would accept.
     altered = []
-    for n in range(PIVOT - 1, HEIGHT + 1):
+    for n in range(first, height + 1):
         old = source("eth_getBlockByNumber", hex(n), False)["hash"]
         header = source("debug_getRawHeader", old)
         mutation = (0, "parentHash", altered[-1][1]) if altered else (3, "stateRoot", ZERO)
@@ -532,7 +533,10 @@ def bad_intermediate_root(source, root, client, genesis, options):
         altered.append((old, updated["blockHash"], header, "0x" + raw.hex()))
     (root / "branch").write_text(json.dumps(altered))
     case = root / "bad-state"
-    case.mkdir()
+    if staged is None:
+        case.mkdir()
+    else:
+        shutil.copytree(staged, case)
     log, wrapper = case / "errors", case / "capture"
     wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(client))} "$@" 2>{shlex.quote(str(log))}\n')
     wrapper.chmod(0o700)
@@ -740,7 +744,7 @@ def pivot_reorg(source, root, client, genesis, helper, peers, staged, trimmed, o
 
 
 def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, codes=False):
-    """Advance by 224 blocks after the source has stopped serving the base."""
+    """Advance across multiple BAL windows after the source stops serving the base."""
     genesis["config"]["amsterdamTime"] = 0
     folder = root / "replica"
     transcript = root / "ranges"
@@ -751,6 +755,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     (root / "track-code").touch()
     first, last = 128, 352
     base, initial, pivot = first - 96, first - 64, last - 64
+    limit = last if sparse or codes else base + 64 + 1024
     # Build the fixture once over stdio. The loopback provider imports the
     # original RLP and exposes only the selected head to Snap at each step.
     spec, chain = root / "genesis.json", root / "chain.rlp"
@@ -760,7 +765,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     def queue(method, *params):
         messages.append(json.dumps(dict(jsonrpc="2.0", id=len(messages), method=method, params=params)))
 
-    for n in range(1, last + 2):
+    for n in range(1, limit + 2):
         withdrawal = dict(index=hex(n), validatorIndex="0x1", address=TO, amount=hex(n))
         attrs = dict(timestamp=hex(12 * n), prevRandao=ZERO, suggestedFeeRecipient=TO,
                      withdrawals=[withdrawal], slotNumber=hex(n), parentBeaconBlockRoot=ZERO,
@@ -775,7 +780,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     answers = [json.loads(row)["result"] for row in replies]
     blocks, lists = {}, {}
     with chain.open("wb") as out:
-        for n in range(1, last + 2):
+        for n in range(1, limit + 2):
             block, blocks[n], raw, lists[n] = answers[4 * (n - 1):4 * n]
             assert blocks[n]["hash"] == block
             out.write(data(raw))
@@ -983,9 +988,17 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
         extra = sync(folder, last)
         extension(extra, initial + 1, pivot)
         assert not list((folder / "snap").glob("*/*"))
-        commitments = {blocks[i]["hash"]: blocks[i]["blockAccessListHash"] for i in range(base + 1, pivot + 1)}
-        wire = b"\n".join(json.dumps(r).encode() for r in original + extra if r["code"] != 4)
-        subprocess.run([oracle, blocks[base]["stateRoot"], json.dumps(commitments)], input=wire, check=True)
+
+        def verify(rows, begin, end):
+            # Pass the original proofs plus just this extension so the
+            # commitment argument stays below Linux's single-argument limit.
+            numbers = [*range(base + 1, initial + 1), *range(begin, end + 1)]
+            commitments = {blocks[i]["hash"]: blocks[i]["blockAccessListHash"] for i in numbers}
+            wire = b"\n".join(json.dumps(r).encode() for r in original + rows if r["code"] != 4)
+            subprocess.run([oracle, blocks[base]["stateRoot"], json.dumps(commitments)],
+                           input=wire, check=True, timeout=20)
+
+        verify(extra, initial + 1, pivot)
         with start(folder, client, genesis, keep_alive=True) as restarted:
             assert restarted("eth_getBlockByNumber", "latest", False) == blocks[last]
             for i in range(base + 1, pivot + 1):
@@ -999,15 +1012,58 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
         extension(sync(midway, cut, pause=True), initial + 1, cut - 64)
         extension(sync(midway, last), cut - 63, pivot)
 
+        # Keep exact request boundaries across two more interrupted
+        # downloads, including a one-entry suffix. Each restart must
+        # transfer only the new hashes even when the pivot moves again.
+        rolling = root / "rolling"
+        shutil.copytree(staged, rolling)
+        previous = initial
+        for height in (last + 1, last + 257, limit):
+            select_head(height)
+            rows = sync(rolling, height, pause=height != limit)
+            extension(rows, previous + 1, height - 64)
+            verify(rows, previous + 1, height - 64)
+            for row in rows:
+                hashes = code_rows(b64decode(row["request"]))[1]
+                values = code_rows(b64decode(row["response"]))[1]
+                assert values == [data(lists[i]) for i in range(previous + 1, previous + len(hashes) + 1)]
+                previous += len(hashes)
+            assert previous == height - 64
+        assert not list((rolling / "snap").glob("*/*"))
+        with start(rolling, client, genesis, keep_alive=True) as restarted:
+            assert restarted("eth_getBlockByNumber", "latest", False) == blocks[limit]
+            restarted("debug_getRawBlockAccessList", hex(previous - 256), error=4444)
+            for n in range(previous - 255, limit + 1):
+                assert restarted("debug_getRawBlockAccessList", hex(n)) == lists[n]
+
+        # Block 65 is just before the final retained 256 at pivot 321.
+        # Rehash all descendants with a false intermediate root there.
+        # The earlier verified state can never become canonical on failure.
+        forged = last + 33
+        select_head(forged)
+        provider("bad-state")
+        builder = root / "builder"
+        builder.mkdir()
+        with start(builder, client, genesis, ["--testing", "--fixture-chain", chain],
+                   keep_alive=True) as local:
+            bad_intermediate_root(local, root, client, genesis, options,
+                                  first=initial + 1, height=forged, staged=staged)
+
         # Incomplete or damaged proofs trigger an ordinary fresh BAL window.
         # No request may target the aged base or penalize a healthy peer.
         provider("repair")
-        for mode in ("bal", "code", "missing", "damaged", "limit"):
-            case = root / mode
+        cases = [(h, case) for h in (last, last + 1) for case in ("bal", "code", "missing", "damaged")]
+        for height, mode in [*cases, (last + 1, "branch"), (limit + 1, "limit")]:
+            case = root / f"{mode}-{height}"
             shutil.copytree(staged, case)
-            height = last
+            select_head(height)
             if mode == "missing":
                 next((case / "snap").glob("*/2-*")).unlink()
+            elif mode == "branch":
+                # A matching state root without a BAL request for this
+                # exact branch must never authorize rolling forward.
+                entry = next((case / "snap").glob("*/8-*"))
+                entry.rename(entry.with_name("8-" + ZERO))
             elif mode == "code":
                 # Drop an entire code packet while keeping the proofs.
                 entry = max((case / "snap").glob("*/4-*"), key=lambda p: p.stat().st_size)
@@ -1017,9 +1073,6 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
                 entry = next((case / "snap").glob("*/8-*" if mode == "bal" else "*/0-*"))
                 raw = entry.read_bytes()
                 entry.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
-            else:
-                height += 1
-                select_head(height)
             sessions = root / "repair-sessions"
             sessions.unlink(missing_ok=True)
             rows = sync(case, height)
@@ -1030,11 +1083,11 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
                 assert rows[0]["code"] == 4
                 _, envelope, _ = take(b64decode(rows[0]["response"]))
                 assert take(envelope)[2] == wanted
-                extension(rows[1:], initial + 1, pivot)
+                extension(rows[1:], initial + 1, height - 64)
                 continue
             if mode == "bal":
                 # A corrupt local BAL can be repaired by hash even for an expired base.
-                extension(rows, base + 1, pivot)
+                extension(rows, base + 1, height - 64)
                 continue
             extension([r for r in rows if r["code"] == 8], height - 95, height - 64)
             assert {r["code"] for r in rows} == {0, 2, 4, 8}
@@ -1044,7 +1097,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
                     _, _, fields = take(fields)
                     _, state, _ = take(fields)
                     assert state == data(blocks[height - 96]["stateRoot"])
-    print("Long Snap/2 restart, retained prefix, stale proof fallback and window limit passed")
+    print("Long Snap/2 restart, four windows, stale proof fallback and 1,024-list limit passed")
 
 
 def check(client, helper, oracle, root, wide=False, sparse=False, codes=False):

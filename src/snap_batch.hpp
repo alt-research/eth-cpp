@@ -4,6 +4,7 @@
 
 namespace eth::snap {
 inline constexpr size_t window_bytes = 32 << 20;
+inline constexpr size_t window_blocks = 256;
 
 // An honest peer can lack an older snapshot or a BAL in the requested
 // window. That is distinct from serving data that fails verification.
@@ -35,6 +36,31 @@ struct Batch {
         return reply;
     }
 };
+// Align windows to the target pivot so publication retains a full suffix.
+// A cached packet can cross a boundary after a pivot change. Verify the
+// entire packet first, then charge each entry to its own window.
+struct Windows {
+    size_t left;
+    size_t available = window_bytes;
+
+    size_t packet_budget(size_t count) const {
+        const auto until_boundary = (left - 1) % window_blocks + 1;
+        return count <= until_boundary ? available : window_bytes;
+    }
+    void consume(const Batch &batch) {
+        require(!batch.entries.empty() && batch.entries.size() <= left, "invalid BAL progress");
+        auto next = *this;
+        for (auto &entry : batch.entries) {
+            if (entry.size() > next.available)
+                throw Unavailable{};
+            next.available -= entry.size();
+            if (--next.left % window_blocks == 0)
+                next.available = window_bytes;
+        }
+        *this = next;
+    }
+};
+
 inline Batch read_batch(View reply, std::span<const Header> headers, size_t budget,
                         std::span<const size_t> indices = {}) {
     require(reply.size() <= wire::max_message, "oversized snapshot access lists");

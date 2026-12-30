@@ -425,7 +425,9 @@ class DownloadState {
     }
 
     static constexpr size_t batch_size = 32;
-    static constexpr size_t max_window = 256;
+    // Keep both stale-cache probing and the total amount of catch-up work
+    // bounded, independently of the one-window memory limit.
+    static constexpr size_t max_catch_up = 4 * snap::window_blocks;
     // A mixed window can start at the last pre-Amsterdam root.
     static size_t window_size(std::span<const Header> path) {
         size_t count = 0;
@@ -446,14 +448,15 @@ class DownloadState {
             return 0;
         // Bound the whole catch-up, including its original prefix. Aged
         // bases must pass replay_ranges before any network extension.
-        for (size_t gap = 1; gap < max_window && gap + 1 < path.size(); ++gap) {
+        for (size_t gap = 1; gap < max_catch_up && gap + 1 < path.size(); ++gap) {
             check();
             auto prior = path.first(path.size() - gap);
             auto old = window_size(prior);
-            if (!old || old + gap > max_window)
+            if (!old || old + gap > max_catch_up)
                 break;
             auto candidate = directory.parent_path() / hex_data(prior.back().state_root);
-            if (!has_accounts(candidate, prior[prior.size() - old - 1].state_root) ||
+            if (!fs::is_directory(candidate) ||
+                !has_accounts(candidate, prior[prior.size() - old - 1].state_root) ||
                 !fs::is_regular_file(cache_file(candidate, 8, bal_request(prior.last(old)))))
                 continue;
             directory = std::move(candidate);
@@ -510,18 +513,22 @@ class DownloadState {
         }
     }
 
-    std::vector<bytes> access_lists(std::span<const Header> headers, size_t prefix) {
+    template <class Apply>
+    std::vector<bytes> access_lists(std::span<const Header> headers, size_t prefix, Apply apply) {
         std::vector<bytes> result;
-        result.reserve(headers.size());
-        size_t budget = snap::window_bytes;
-        while (result.size() < headers.size()) {
-            auto remaining = headers.subspan(result.size());
+        result.reserve(std::min(headers.size(), snap::window_blocks));
+        snap::Windows windows{headers.size()};
+        while (windows.left) {
+            auto pos = headers.size() - windows.left;
+            auto remaining = headers.subspan(pos);
             // Keep the old request boundaries, including any short replies.
             // The extension shares the same byte budget and root checks.
-            if (result.size() < prefix)
-                remaining = remaining.first(prefix - result.size());
+            if (pos < prefix)
+                remaining = remaining.first(prefix - pos);
             else if (prefix)
                 remaining = extension_request(remaining.first(std::min(batch_size, remaining.size())));
+            auto budget = windows.packet_budget(remaining.size());
+            std::vector<bytes> entries;
             request(8, bal_request(remaining), [&](bytes &reply, bool cached) {
                 auto batch = read_batch(reply, remaining, budget);
                 if (batch.entries.empty())
@@ -535,10 +542,19 @@ class DownloadState {
                     // restarts, including a short prefix of that request.
                     reply = batch.packet();
                 }
-                budget -= batch.encoded_size;
-                for (auto &value : batch.entries)
-                    result.push_back(std::move(value));
+                windows.consume(batch);
+                entries = std::move(batch.entries);
             });
+            // Only a fully replayed base can reach this loop with multiple
+            // windows. Apply older entries outside the cache retry callback.
+            // A bad intermediate state root must abort the entire attempt.
+            for (auto &value : entries) {
+                if (headers.size() - pos > snap::window_blocks)
+                    apply(pos, value);
+                else
+                    result.push_back(std::move(value));
+                ++pos;
+            }
         }
         return result;
     }
@@ -571,18 +587,21 @@ class DownloadState {
                 }
                 fs::create_directories(directory);
                 auto window = path.last(count + 1);
-                auto lists = access_lists(window.subspan(1), prefix);
-                if (!replayed)
-                    ranges(window.front().state_root);
-                alternate.reset();
-                for (size_t i = 0; i < lists.size(); ++i) {
+                require(replayed || count <= snap::window_blocks, "missing rolling snapshot base");
+                auto apply = [&](size_t i, View list) {
                     check();
                     Store delta;
                     delta.load = load;
-                    advance(delta, window[i], window[i + 1], lists[i]);
+                    advance(delta, window[i], window[i + 1], list);
                     if (!delta.writes.empty())
                         persist(delta);
-                }
+                };
+                auto lists = access_lists(window.subspan(1), prefix, apply);
+                if (!replayed)
+                    ranges(window.front().state_root);
+                alternate.reset();
+                for (size_t i = 0; i < lists.size(); ++i)
+                    apply(count - lists.size() + i, lists[i]);
                 result.access_lists = std::move(lists);
                 return result;
             } catch (const Unavailable &) {

@@ -883,6 +883,23 @@ void snap_batch_tests() {
         }
     }
 
+    // The last 256 entries stay in the publishable window. A packet
+    // crossing from the prior window cannot borrow its remaining bytes.
+    snap::Windows windows{258, first.size()};
+    snap::Batch crossing{{first, list({}), list({})}, first.size() + 2};
+    require(windows.packet_budget(2) == first.size() && windows.packet_budget(3) == snap::window_bytes,
+            "wrong packet allowance at BAL window boundary");
+    try {
+        windows.consume(crossing);
+        throw Invalid("overran previous BAL window");
+    } catch (const snap::Unavailable &) {
+        require(windows.left == 258 && windows.available == first.size(), "partial BAL charge");
+    }
+    ++windows.available;
+    windows.consume(crossing);
+    require(windows.left == 255 && windows.available == snap::window_bytes - 1,
+            "wrong charges across BAL window boundary");
+
     size_t budget = snap::window_bytes;
     auto consume = [&](const bytes &value) {
         headers[0].bal = digest(value);

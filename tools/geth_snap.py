@@ -23,14 +23,14 @@ from engine import fc, start
 from peers import data, encode, group, send, take
 from snap import code_rows, packet
 
-FIRST, LAST, TAIL = 376, 600, 64
+FIRST, ROLL_FIRST, LAST, TAIL = 376, 132, 600, 64
 GETH_FIRST = 540
-INITIAL, PIVOT = FIRST - TAIL, LAST - TAIL
-BASE = INITIAL - 32
+PIVOT = LAST - TAIL
+RETAINED_BASE = PIVOT - 256
 # The deterministic deployer is present at genesis and remains outside
 # Geth's execution cache after the first import of this pinned corpus.
 DEPLOYER = "0x4e59b44847b379578588920ca78fbf26c0b4956c"
-GAPS = {FIRST: [282, 308], LAST: [314, 341, 455, 523, 536]}
+GAPS = {FIRST: [282, 308], ROLL_FIRST: [38, 64], LAST: [314, 341, 455, 523, 536]}
 
 
 def recording(root, url):
@@ -81,7 +81,7 @@ observe(Path({str(root)!r}), {str(helper)!r}, blocks={blocks!r})
     return transport
 
 
-def sync(client, helper, providers, root, genesis, payloads, codes, missing):
+def sync(client, helper, providers, root, genesis, payloads, codes, missing, initial_head):
     folder = root / "replica"
     folder.mkdir()
     transport = recorder(root, helper)
@@ -89,9 +89,9 @@ def sync(client, helper, providers, root, genesis, payloads, codes, missing):
     flags = ["--sync", "snap", "--transport", transport, "--peers", peers]
     reference = [None]
     reports = []
-    for height in (FIRST, LAST):
+    for height in (initial_head, LAST):
         holes = GAPS[height] if len(providers) > 1 else []
-        gap = missing if height == FIRST else None
+        gap = missing if height == initial_head else None
         urls = []
         for i, geth in enumerate(providers):
             command = dict(Height=height, Missing=[] if i else holes, MissingCode=None if i else gap)
@@ -103,21 +103,21 @@ def sync(client, helper, providers, root, genesis, payloads, codes, missing):
                 reference.extend(update["blocks"])
                 check("Geth height", len(reference) - 1, height)
             else:
-                start_index = 1 if height == FIRST else FIRST + 1
+                start_index = 1 if height == initial_head else initial_head + 1
                 check("second Geth replay", update["blocks"], reference[start_index:])
             check("Geth loopback", urlsplit(update["enode"]).hostname, "127.0.0.1")
             urls.append(update["enode"])
         peers.write_text("".join(url + "\n" for url in urls))
-        if height == FIRST:
+        if height == initial_head:
             (root / "interrupt").touch()
         with start(folder, client, genesis, flags, keep_alive=(height == LAST)) as call:
             reply = call("engine_forkchoiceUpdatedV4", fc(payloads[height]["blockHash"]), None)
             check("fork choice", reply["payloadStatus"]["status"], "SYNCING")
             stop = time.monotonic() + 45
             while True:
-                if height == FIRST and (root / "waiting").exists():
+                if height == initial_head and (root / "waiting").exists():
                     check("pre-publication head", call("eth_blockNumber"), "0x0")
-                    check("pre-publication pivot", call("debug_getRawHeader", hex(INITIAL)), None)
+                    check("pre-publication pivot", call("debug_getRawHeader", hex(initial_head - TAIL)), None)
                     (root / "interrupt").unlink()
                     break
                 if height == LAST and call("eth_blockNumber") == hex(height):
@@ -132,20 +132,22 @@ def sync(client, helper, providers, root, genesis, payloads, codes, missing):
                 raise ValueError("no request to alternate Snap/2 provider")
             frames = [(code, bytes.fromhex(raw)) for code, raw in map(json.loads, path.read_text().splitlines())]
             path.unlink()
-            reports.append(wire(frames, payloads, reference, height, holes, bool(i), codes, gap))
+            reports.append(wire(frames, payloads, reference, height, holes, bool(i), codes, gap,
+                                initial_head=initial_head))
     return folder, reference, reports
 
 
-def wire(frames, payloads, reference, height, holes, alternate, codes, gap, *, fresh_base=None):
+def wire(frames, payloads, reference, height, holes, alternate, codes, gap, *,
+         fresh_base=None, initial_head=FIRST):
     """Correlate actual requests, BAL bytes and base roots with the replay."""
     if len(frames) < 3 or len(frames) % 2 == 0:
         raise ValueError("incomplete Snap exchange")
     code, caps = frames[0]
     check("Snap/2 negotiated", (code, caps[1:]), (254, b"\x02"))
     counts = Counter()
-    first = height == FIRST or fresh_base is not None
-    base = BASE if fresh_base is None else fresh_base
-    begin = base + 1 if first else INITIAL + 1
+    first = height == initial_head or fresh_base is not None
+    base = initial_head - TAIL - 32 if fresh_base is None else fresh_base
+    begin = base + 1 if first else initial_head - TAIL + 1
     wanted = holes if alternate else range(begin, height - TAIL + 1)
     code_requests = []
     missing = encode(data(gap)) if gap else None
@@ -230,7 +232,9 @@ def check_replica(client, folder, genesis, reference, state, head):
             check(f"header {i}", call("debug_getRawHeader", tag), row["Header"])
             check(f"block {i}", call("debug_getRawBlock", tag), row["Block"])
             totals["blocks"] += 1
-            if i > BASE:
+            if i == RETAINED_BASE:
+                call("debug_getRawBlockAccessList", tag, error=4444)
+            if i > RETAINED_BASE:
                 check(f"BAL {i}", call("debug_getRawBlockAccessList", tag), row["BAL"])
                 totals["accessLists"] += 1
             if i > PIVOT:
@@ -327,7 +331,7 @@ def reverse(root, client, helper, geth, genesis, reference, payloads, env, delay
     return report
 
 
-def run(root, repo, pin, client, helper, geth, env, sparse, sparse_code, delay=None):
+def run(root, repo, pin, client, helper, geth, env, sparse, sparse_code, delay=None, roll=False):
     def load(name):
         return read_blob(repo, pin, SOURCE + "/" + name, text=False)
 
@@ -351,7 +355,8 @@ def run(root, repo, pin, client, helper, geth, env, sparse, sparse_code, delay=N
                 peer = subprocess.Popen([geth, "serve", root], text=True, env=env,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
                 providers.append(stack.enter_context(peer))
-            folder, ref, packets = sync(client, helper, providers, root, genesis, payloads, codes, missing)
+            folder, ref, packets = sync(client, helper, providers, root, genesis, payloads,
+                                        codes, missing, ROLL_FIRST if roll else FIRST)
             for server in providers:
                 server.stdin.close()
                 check("Geth provider exit", server.wait(timeout=10), 0)
@@ -403,11 +408,12 @@ def main():
     parser.add_argument("--sparse-code", action="store_true", help="also omit a contract on the first provider")
     parser.add_argument("--delay-eth-bal", type=int, metavar="HEIGHT",
                         help="diagnose late BALs by delaying the matching ETH request 50 ms")
+    parser.add_argument("--roll", action="store_true", help="advance across 500 BALs after restart")
     args = parser.parse_args()
     repo = args.geth.resolve()
     with binaries(repo) as (root, pin, helper, geth, env):
         print(json.dumps(run(root, repo, pin, args.client.resolve(), helper, geth, env,
-                             args.sparse, args.sparse_code, args.delay_eth_bal), indent=2))
+                             args.sparse, args.sparse_code, args.delay_eth_bal, args.roll), indent=2))
 
 
 if __name__ == "__main__":
