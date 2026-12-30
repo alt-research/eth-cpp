@@ -567,6 +567,27 @@ head took 0.025 s in aggregate for Geth and 0.196 s for C++. The C++
 process used less CPU time in all seven pairs (median 0.434 s versus
 0.566 s). These results cover 612 transactions on a synthetic chain.
 
+An [11-pair retest](geth-persistent-import.json) used
+[cd710de](https://github.com/jiayaoqijia/eth-cpp/commit/cd710def76193c0d29b9c9c1bb12e671de11a196)
+and [Geth 3c308e7](https://github.com/ethereum/go-ethereum/commit/3c308e7c515e72f6494fba4326a60fa1e440f7c5)
+on a shared Apple M3 Pro. Both ran with three workers. To repeat this
+run, build the C++ helper in Release mode with `-DNATIVE=ON -DBOGOTA=OFF`
+and use `--pairs 11 --jobs 3`. Each time below is the median for that
+client across the 600-block imports.
+
+| Measurement | C++ | Geth | Pairs with lower C++ time |
+| --- | ---: | ---: | ---: |
+| Payload submission | 371 ms | 469 ms | 9 of 11 |
+| Fork choice | 84 ms | 24 ms | 0 of 11 |
+| Close | 8 ms | 7 ms | 2 of 11 |
+| Total elapsed | 469 ms | 501 ms | 5 of 11 |
+| Total process CPU | 384 ms | 584 ms | 11 of 11 |
+
+C++ used less CPU in every pair. Geth completed fork choice faster
+in every pair. The median of the paired C++ to Geth elapsed time
+ratios was 1.004. The two independent elapsed medians alone would
+overstate the evidence for a speed advantage on this fixture.
+
 ### SQLite checkpoint frequency
 
 In [31 paired trials](checkpoint-benchmark.json) on macOS arm64, an
