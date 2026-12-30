@@ -20,10 +20,41 @@
 #include <ctime>
 #include <thread>
 #include <csignal>
+#include <signal.h>
+#include <stop_token>
 #include <condition_variable>
 
 namespace eth {
 namespace {
+// Only serve installs these handlers. Keep SIGTERM unblocked for spawned
+// peer transports. The handler only sets a guaranteed lock-free flag.
+std::atomic_flag stopping{};
+extern "C" void stop_serve(int) noexcept {
+    stopping.test_and_set(std::memory_order_relaxed);
+}
+
+struct ServeSignals {
+    struct sigaction interrupt{}, terminate{};
+    ServeSignals() {
+        stopping.clear();
+        struct sigaction action{};
+        action.sa_handler = stop_serve;
+        action.sa_flags = SA_RESTART;
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGINT, &action, &interrupt) != 0)
+            throw Missing("installing SIGINT handler");
+        if (sigaction(SIGTERM, &action, &terminate) != 0) {
+            sigaction(SIGINT, &interrupt, nullptr);
+            throw Missing("installing SIGTERM handler");
+        }
+    }
+    ~ServeSignals() {
+        sigaction(SIGTERM, &terminate, nullptr);
+        sigaction(SIGINT, &interrupt, nullptr);
+    }
+};
+
+// Both queues belong to one invocation of serve and stop together.
 class RpcQueue final : public httplib::TaskQueue {
     std::mutex mutex;
     std::condition_variable ready;
@@ -63,6 +94,9 @@ class RpcQueue final : public httplib::TaskQueue {
         return true;
     }
     void shutdown() override {
+        // An accept loop can also exit on an I/O error. Let pending receipt
+        // waits finish before joining the workers in either listener.
+        stopping.test_and_set();
         {
             std::lock_guard guard(mutex);
             stopped = true;
@@ -71,6 +105,51 @@ class RpcQueue final : public httplib::TaskQueue {
         workers.clear();
     }
 };
+// All requested ports are bound. Keep the listener threads inside this call
+// so that even startup failures unwind before any captured state is destroyed.
+int listen_http(httplib::Server &primary, httplib::Server *secondary,
+                std::condition_variable_any &ready, std::ostream &log, int port) {
+    std::atomic_bool finished{};
+    bool secondary_ok = !secondary;
+    std::jthread listener;
+    if (secondary)
+        listener = std::jthread([&](std::stop_token stop) {
+            std::stop_callback close(stop, [&] { secondary->stop(); });
+            try {
+                secondary_ok = secondary->listen_after_bind();
+            } catch (const std::exception &e) {
+                std::cerr << "RPC listener: " << e.what() << '\n';
+            }
+            finished = true;
+            stopping.test_and_set();
+        });
+    bool ok;
+    {
+        std::jthread watcher([&](std::stop_token stop) {
+            while (!stop.stop_requested()) {
+                // A stop between bind and listen would report a startup
+                // failure. Wait for each loop to start or finish first.
+                if (stopping.test() && primary.is_running() &&
+                    (!secondary || secondary->is_running() || finished)) {
+                    ready.notify_all();
+                    if (secondary)
+                        secondary->stop();
+                    primary.stop();
+                    return;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        });
+        log << "listening 127.0.0.1:" << port << std::endl;
+        ok = primary.listen_after_bind();
+    }
+    if (listener.joinable()) {
+        listener.request_stop();
+        listener.join();
+    }
+    return ok && secondary_ok ? 0 : 1;
+}
+
 bytes secret_file(const std::string &path, bool create) {
     if (create && (!std::filesystem::exists(path) || std::filesystem::file_size(path) == 0)) {
         bytes b(32, 0);
@@ -169,6 +248,8 @@ struct ReceiptWait {
             if (requested && requested <= max_ms)
                 ms = requested;
         }
+        if (stopping.test())
+            throw RpcError(-32000, "server shutting down");
         auto id = node.submit_immediate(data_of(params[0]));
         using namespace std::chrono;
         auto end = steady_clock::now() + milliseconds(ms);
@@ -179,6 +260,8 @@ struct ReceiptWait {
             auto now = steady_clock::now();
             if (now >= end)
                 throw RpcError(4, "transaction receipt timeout", hex_data(id));
+            if (stopping.test())
+                throw RpcError(-32000, "server shutting down", hex_data(id));
             // A background peer import can also advance the canonical head.
             ready.wait_until(lock, std::min(end, now + milliseconds(100)));
         }
@@ -624,6 +707,7 @@ int serve(int argc, char **argv) {
                 (peer_port < 0 && !gossip && peers.empty() && transport.empty()) ||
                 ((orbit || gossip || explicit_sync) && !peers.empty() && !transport.empty()),
             "peer mode requires --sync, --orbit or --gossip with --peers FILE and --transport PATH");
+    ServeSignals signals;
     std::unique_ptr<Node> instance;
     if (archive) {
         instance = std::make_unique<Node>(spec, data + "/chain.sqlite", jobs, checkpoint, source_dir);
@@ -792,7 +876,6 @@ int serve(int argc, char **argv) {
     std::atomic_uint sockets = 0;
     httplib::Server rpc;
     rpc.set_socket_options(listener_options);
-    std::jthread listener;
     if (public_port != -1) {
         // Reserve two workers for ordinary HTTP calls even when every
         // permitted WebSocket is open. Engine has a separate listener.
@@ -850,8 +933,7 @@ int serve(int argc, char **argv) {
         if (archive) {
             if (!rpc.bind_to_port("127.0.0.1", public_port))
                 throw Missing("RPC port unavailable");
-            std::cerr << "listening 127.0.0.1:" << public_port << std::endl;
-            return rpc.listen_after_bind() ? 0 : 1;
+            return listen_http(rpc, nullptr, ready, std::cerr, public_port);
         }
         rpc.set_websocket_max_message_length(8 * 1024 * 1024);
         rpc.set_websocket_max_missed_pongs(2);
@@ -865,6 +947,12 @@ int serve(int argc, char **argv) {
             FilterSet subscriptions;
             try {
                 while (ws.is_open()) {
+                    // httplib interrupts idle reads on stop. Also close between
+                    // messages if buffered frames keep arriving without a wait.
+                    if (stopping.test()) {
+                        ws.close(httplib::ws::CloseStatus::GoingAway, "server stopping");
+                        break;
+                    }
                     // Poll for cancellation between trace blocks without the
                     // full event-journal idle delay. Zero waits indefinitely.
                     ws.set_read_timeout(0, subscriptions.traces.empty() ? 50000 : 1000);
@@ -915,17 +1003,11 @@ int serve(int argc, char **argv) {
         if (port <= 0)
             throw Missing("cannot bind");
     }
-    if (public_port != -1)
-        listener = std::jthread([&] { rpc.listen_after_bind(); });
     std::jthread pruner, builder;
     if (!archive)
         builder = std::jthread([&](std::stop_token stop) { node.run_builder(lock, stop); });
     if (prune_interval)
         pruner = std::jthread([&](std::stop_token stop) { node.run_pruner(lock, ready, stop); });
-    std::cout << "listening 127.0.0.1:" << port << std::endl;
-    auto ok = server.listen_after_bind();
-    if (listener.joinable())
-        rpc.stop();
-    return ok ? 0 : 1;
+    return listen_http(server, public_port != -1 ? &rpc : nullptr, ready, std::cout, port);
 }
 } // namespace eth

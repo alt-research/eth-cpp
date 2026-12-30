@@ -36,6 +36,17 @@ The Engine port accepts authenticated JSON-RPC POST requests at `/`, with a 32 M
 
 The [peer service](../src/peers.cpp) negotiates ETH/69–72 and Snap/1–2. The application listener also offers HTTP filters, WebSockets, Prometheus metrics and limited diagnostics. See [peer sync and retention](peers.md) and [local RPC](rpc.md) for flags, trust boundaries and reproduction.
 
+To stop `serve`, send SIGINT or SIGTERM. The Engine and public listeners
+stop accepting connections. The same signals stop the read-only archive
+listener. The server drains its worker queues, joins background workers
+and closes the database before returning success. An active operation
+or a network timeout can delay shutdown.
+
+An interrupted `eth_sendRawTransactionSync` wait returns RPC error `-32000`
+with the submitted hash in `data`. Check that hash after restart. The
+cancellation ends the wait and leaves the accepted transaction in the
+pool unless it has already been processed or evicted.
+
 The table lists the main methods. See [tested subsets](conformance.md) for coverage.
 
 | Area | Implemented entry points |

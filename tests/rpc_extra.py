@@ -3,12 +3,14 @@ import base64
 import http.client
 import json
 import os
+import signal
 import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -1541,7 +1543,7 @@ def amsterdam(directory):
 
 
 @contextmanager
-def websocket(address, expected=101, authority=None, extra="", close_reason=None):
+def websocket(address, expected=101, authority=None, extra="", close_reason=None, close_code=1011):
     authority = authority or "127.0.0.1:" + str(address[1])
     with socket.create_connection(address, timeout=3) as connection:
         key = base64.b64encode(os.urandom(16)).decode()
@@ -1574,12 +1576,65 @@ def websocket(address, expected=101, authority=None, extra="", close_reason=None
             if close_reason is not None:
                 first, size = reader.read(2)
                 assert first == 0x88 and size <= 125
-                assert reader.read(size) == (1011).to_bytes(2, "big") + close_reason.encode()
-                connection.sendall(bytes([0x88, 0x82, 1, 2, 3, 4, 2, 241]))
+                code = close_code.to_bytes(2, "big")
+                assert reader.read(size) == code + close_reason.encode()
+                connection.sendall(bytes([0x88, 0x82, 1, 2, 3, 4, code[0] ^ 1, code[1] ^ 2]))
             elif expected == 101:
                 # Close with code 1000 and a four-byte mask.
                 connection.sendall(bytes([0x88, 0x82, 1, 2, 3, 4, 2, 234]))
                 assert reader.read(4) == bytes([0x88, 2, 3, 232])
+
+
+def graceful_shutdown(directory):
+    directory.mkdir()
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        address = reservation.getsockname()
+    extra = ("--rpc-port", str(address[1]), "--rpc-txsync-max-ms", "60000",
+             "--retain-states", "3", "--prune-interval", "3")
+    method = "eth_sendRawTransactionSync"
+
+    def public(raw):
+        body = dict(jsonrpc="2.0", id=1, method=method, params=[raw, 60000])
+        with closing(http.client.HTTPConnection(*address, timeout=5)) as conn:
+            conn.request("POST", "/", json.dumps(body), {"Content-Type": "application/json"})
+            reply = conn.getresponse()
+            assert reply.status == 200
+            return json.loads(reply.read())["error"]
+
+    genesis = extended_genesis()
+    with start(directory, genesis=genesis, extra=extra) as rpc, ThreadPoolExecutor(2) as pool:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        tip = submit(rpc, proposal(rpc, origin, 1))
+        set_head(rpc, tip)
+        other = LOG_CALLS[1][1]
+        hashes = [rpc("web3_sha3", raw) for raw in (RAW, other)]
+        with websocket(address, close_reason="server stopping", close_code=1001) as ws:
+            assert ws("eth_blockNumber")["result"] == "0x1"
+            waits = [pool.submit(rpc, method, RAW, 60000, error=-32000), pool.submit(public, other)]
+            until = time.monotonic() + 3
+            while rpc("txpool_status")["pending"] != "0x2":
+                assert time.monotonic() < until
+                time.sleep(.01)
+            assert not any(wait.done() for wait in waits)
+            rpc.process.terminate()
+        for wait, tx in zip(waits, hashes):
+            assert wait.result(timeout=3) == dict(code=-32000, message="server shutting down", data=tx)
+        assert rpc.process.wait(timeout=3) == 0
+
+    # Verify a clean close before SQLite has any opportunity to recover on reopen.
+    wal = directory / "chain.sqlite-wal"
+    assert not wal.exists() or wal.stat().st_size == 0
+    with start(directory, genesis=genesis, extra=extra) as rpc:
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == tip
+        assert [rpc("eth_getRawTransactionByHash", tx) for tx in hashes] == [RAW, other]
+        rpc.process.send_signal(signal.SIGINT)
+        assert rpc.process.wait(timeout=3) == 0
+    # Engine-only shutdown immediately after the listener announcement.
+    with start(directory, genesis=genesis) as rpc:
+        rpc.process.terminate()
+        assert rpc.process.wait(timeout=3) == 0
+    print("Clean Engine and RPC shutdown, receipt cancellation and durable restart passed")
 
 
 def websocket_checks(directory):
@@ -1875,6 +1930,7 @@ if __name__ == "__main__":
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
         listener_ports(Path(folder) / "listener-ports")
+        graceful_shutdown(Path(folder) / "shutdown")
         websocket_checks(Path(folder) / "ws")
         receipt_subscriptions(Path(folder) / "ws-receipts")
         trace_chain(Path(folder) / "trace-chain")

@@ -118,6 +118,7 @@ def start(directory, client=None, genesis=None, extra=(), *, keep_alive=False, k
             assert "result" in reply, reply
             return reply["result"]
 
+        call.process = proc
         call.post = post
         yield call
     finally:

@@ -6,6 +6,7 @@ import http.client
 import json
 from pathlib import Path
 import select
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -510,7 +511,7 @@ def archive(client, work):
         return response['result']
 
     @contextmanager
-    def listening(args):
+    def listening(args, shutdown=signal.SIGTERM):
         proc = subprocess.Popen(args, stderr=subprocess.PIPE, text=True)
         try:
             assert select.select([proc.stderr], [], [], 10)[0], 'archive startup timed out'
@@ -518,11 +519,12 @@ def archive(client, work):
             assert line == f'listening 127.0.0.1:{port}', line
             yield
         finally:
-            proc.terminate()
-            proc.wait(timeout=10)
+            proc.send_signal(shutdown)
+            status = proc.wait(timeout=10)
             proc.stderr.close()
+            assert status == 0, status
 
-    with listening(command):
+    with listening(command, signal.SIGINT):
         assert rpc('eth_chainId') == '0x1' and rpc('eth_blockNumber') == '0x82'
         assert rpc('eth_capabilities')['state']['oldestBlock'] == '0x0'
         assert rpc('eth_protocolVersion') == '0x47'
