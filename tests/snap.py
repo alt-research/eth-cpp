@@ -1046,6 +1046,20 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
         assert all(r["mode"] == modes[0] for r in rows if r not in retry)
         assert sum(r["code"] == 8 for r in rows) == 1
         assert (root / "account-bodies").exists() and not (root / "repair-sessions").exists()
+        # A damaged first page on restart must not discard the BAL window
+        # when another provider can still prove that same account range.
+        damaged = root / "account-first-repair"
+        shutil.copytree(case, damaged)
+        first_reply = take(take(b64decode(pages[0]["response"]))[1])[2]
+        page, = [p for p in (damaged / "snap").glob("*/0-*") if p.read_bytes() == first_reply]
+        page.write_bytes(b"\xff")
+        provider("no-state", "v1-code")
+        repairs = sync(damaged, first)
+        assert [(r["mode"], r["code"]) for r in repairs] == [("no-state", 0), ("v1-code", 0)]
+        assert all(account_fields(b64decode(r["request"])) == fields[0] for r in repairs)
+        with start(damaged, client, genesis, keep_alive=True) as restarted:
+            for n in range(base + 1, initial + 1):
+                assert restarted("debug_getRawBlockAccessList", hex(n)) == lists[n]
         provider("clean")
         assert not sync(case, first), "repaired account page was downloaded again"
         with start(case, client, genesis, keep_alive=True) as restarted:

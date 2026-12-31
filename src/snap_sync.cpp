@@ -448,9 +448,10 @@ class DownloadState {
             const uint64_t budget = verified < (1 << 20) ? first_page_bytes : page_bytes;
             auto fields = account_request(root, start, budget);
             Page page;
-            // A first-page miss still selects a different pivot or provider.
-            // Preserve a proven prefix by retrying just a declined continuation.
-            range_request(0, fields, start != Hash{}, [&](Store &out, View rows, View proof) {
+            // Preserve staged work if the first cached page fails its proof.
+            // A fresh first-page miss still selects another pivot or provider.
+            const bool repair = start != Hash{} || has_accounts(directory, root);
+            range_request(0, fields, repair, [&](Store &out, View rows, View proof) {
                 Page next;
                 more = next.read(out, root, start, true, rows, proof);
                 page = std::move(next);
