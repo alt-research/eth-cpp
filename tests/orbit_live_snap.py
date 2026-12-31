@@ -4,6 +4,7 @@ from contextlib import ExitStack, closing
 import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 import sys
 import tempfile
@@ -42,6 +43,42 @@ def inputs(path, advance):
     return snap, rows
 
 
+def staging_targets(snap, advance, step):
+    # Only these identities are needed to stage the replica. None of them
+    # substitutes for the two complete executions checked after download.
+    n = int(snap["latest"]["number"], 16)
+    initial = n - advance
+    if (snap["genesis"] != orbit.ANCHOR or not snap["rechecked"] or initial <= 96 or
+            not 0 < int(snap["finalized"]["number"], 16) <= int(snap["safe"]["number"], 16) <= initial):
+        raise ValueError("invalid provisional Orbit fork choice")
+    heights = [initial - 64, *range(initial, n, step), n]
+    blocks = orbit.batch([("eth_getBlockByNumber", [hex(i), False]) for i in heights])
+    targets = {}
+    for i, block in zip(heights, blocks, strict=True):
+        if int(block["number"], 16) != i:
+            raise ValueError("wrong provisional Orbit height")
+        targets[i] = (block["hash"], block["stateRoot"])
+    if targets[n] != (snap["latest"]["hash"], snap["latest"]["stateRoot"]):
+        raise ValueError("provisional Orbit head changed")
+    return targets
+
+
+def await_audit(directory, pending, targets, advance, deadline):
+    report = directory / "synced.json"
+    while time.monotonic() < deadline:
+        if report.is_file() and json.loads(report.read_bytes()).get("rechecked") == pending["rechecked"]:
+            snap, rows = inputs(directory, advance)
+            for key in ("observed", "rechecked", "genesis", "latest", "safe", "finalized"):
+                if snap[key] != pending[key]:
+                    raise ValueError(f"audited Orbit {key} changed during staging")
+            for i, identity in targets.items():
+                if identity != (rows[i][1], rows[i][4]):
+                    raise ValueError(f"audited Orbit block {i} changed during staging")
+            return snap, rows
+        time.sleep(0.5)
+    raise TimeoutError("no matching dual Orbit audit for provisional Snap target")
+
+
 def ensure_unpublished(call, height):
     # An old state root may have expired at the provider. A fresh pivot
     # download can then publish without ever extending the staged range.
@@ -77,11 +114,16 @@ def restored(pages):
 
 
 def check(args, directory, provider=None):
-    snap, rows = inputs(args.verified, args.advance)
+    if args.during_audit:
+        snap = json.loads(args.during_audit.read_bytes())
+        targets = staging_targets(snap, args.advance, args.restart_every)
+        n = int(snap["latest"]["number"], 16)
+    else:
+        snap, rows = inputs(args.verified, args.advance)
+        n = len(rows) - 1
     spec = args.genesis.read_bytes()
     assert hashlib.sha256(spec).hexdigest() == orbit.SPEC_SHA256
     genesis = json.loads(spec)
-    n = len(rows) - 1
     initial = n - args.advance
     interrupts = list(range(initial, n, args.restart_every)) if args.restart_every else []
     first_pivot = initial - 64
@@ -92,7 +134,8 @@ def check(args, directory, provider=None):
     deadline = time.monotonic() + args.timeout
 
     def choose(call, height):
-        choice = dict(headBlockHash=rows[height][1], safeBlockHash=snap["safe"]["hash"],
+        head = targets[height][0] if args.during_audit else rows[height][1]
+        choice = dict(headBlockHash=head, safeBlockHash=snap["safe"]["hash"],
                       finalizedBlockHash=snap["finalized"]["hash"])
         status = call("engine_forkchoiceUpdatedV5", choice, None)["payloadStatus"]
         assert status["status"] == "SYNCING", status
@@ -100,7 +143,10 @@ def check(args, directory, provider=None):
     # Stop the first download after state verification but before publication.
     # On later attempts wait for a new BAL packet in the original pivot cache.
     # A retry which silently downloads a fresh pivot must fail this test.
-    staged = directory / "snap" / rows[first_pivot][4]
+    root = targets[first_pivot][1] if args.during_audit else rows[first_pivot][4]
+    if not re.fullmatch(r"0x[0-9a-fA-F]{64}", root):
+        raise ValueError("invalid Orbit staging root")
+    staged = directory / "snap" / root
     damaged = {}
     repairs = []
     for height in interrupts:
@@ -160,6 +206,9 @@ def check(args, directory, provider=None):
     if provider is not None:
         provider.close()
 
+    if args.during_audit:
+        snap, rows = await_audit(args.verified, snap, targets, args.advance, deadline)
+
     # Restart offline. A full execution fallback or Snap/1 cannot satisfy
     # both the pivot floor and the pre-pivot block access list checks.
     with start(directory, args.client, genesis, ["--orbit"]) as call:
@@ -203,6 +252,7 @@ def check(args, directory, provider=None):
     tail = "\n".join(" ".join(row) for row in rows[pivot:]) + "\n"
     return dict(genesis=orbit.ANCHOR, initialTarget=initial, head=n, headHash=rows[n][1],
                 **({"provider": "loopback"} if provider is not None else {}),
+                **({"stagedDuringAudit": True} if args.during_audit else {}),
                 pivot=pivot, pivotStateRoot=rows[pivot][4], retainedAccessLists=pivot - first_list + 1,
                 interruptedTargets=interrupts,
                 executedBlocks=n - pivot, transactions=txs, gasUsed=gas,
@@ -222,6 +272,7 @@ if __name__ == "__main__":
     sources.add_argument("--peers", type=Path, default=Path(".cache/orbit-node/peers.txt"))
     sources.add_argument("--loopback", action="store_true",
                          help="serve the stopped full node's data directory as the only peer")
+    p.add_argument("--during-audit", type=Path, help="stage from orbit_sync.py --stage-snap FILE")
     p.add_argument("--transport", type=Path, default=Path("build/eth-rlpx"))
     p.add_argument("--advance", type=int, default=0, help="advance fork choice by N blocks mid-download")
     p.add_argument("--restart-every", type=int, default=0,
@@ -237,6 +288,8 @@ if __name__ == "__main__":
         p.error("--restart-every requires a step in 1..advance and at most 31 blocks of advancement")
     if args.repair_pages and not 0 < args.restart_every < args.advance:
         p.error("--repair-pages requires at least two staged interruptions")
+    if args.during_audit and (args.loopback or not args.restart_every):
+        p.error("--during-audit requires public peers and --restart-every")
     if not __debug__:
         p.error("this integration test requires Python assertions")
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as provider:

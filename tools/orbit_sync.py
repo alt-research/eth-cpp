@@ -5,10 +5,12 @@ from datetime import datetime, timezone
 import hashlib
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 import orbit
@@ -190,7 +192,6 @@ def verify_replay(args, snap, spec):
     """Replay the downloaded branch on a second client and check both canonical histories."""
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import redirect_stdout
-    import tempfile
     import compare_orbit
 
     replay = args.verify_data
@@ -272,6 +273,8 @@ def main():
     p.add_argument("--verify-with", type=Path, help="independent replay client, plus per-height RPC checks")
     p.add_argument("--verify-data", type=Path, help="separate replay database directory")
     p.add_argument("--rpc-cache", type=Path, help="reuse and save checked finalized RPC blocks")
+    p.add_argument("--stage-snap", type=Path,
+                   help="publish a provisional Snap target while the second execution runs")
     p.add_argument("--rounds", type=int, default=6, help="bounded catch-up attempts")
     args = p.parse_args()
     if not 1 <= args.audit_jobs <= 64:
@@ -284,6 +287,13 @@ def main():
         p.error("--verify-with and --verify-data must be set together")
     if args.rpc_cache and not args.verify_with:
         p.error("--rpc-cache requires --verify-with")
+    if args.stage_snap and not args.verify_with:
+        p.error("--stage-snap requires --verify-with")
+    if args.stage_snap and (args.stage_snap.exists() or args.stage_snap.is_symlink()):
+        p.error("--stage-snap needs a new path for each run")
+    if args.stage_snap and args.stage_snap.resolve() in (
+            args.data.resolve() / "synced.json", args.data.resolve() / "verified.rows"):
+        p.error("--stage-snap must be separate from the verified report")
     if args.verify_data:
         separate_databases(args.data, args.verify_data)
     spec = prepare(args)
@@ -307,6 +317,14 @@ def main():
             if not confirm_or_retry(snap["finalized"], attempt, args.rounds):
                 continue
             if args.verify_with:
+                if args.stage_snap:
+                    # Publish only the first target. A reorg invalidates that
+                    # replica even if a later replay succeeds.
+                    with tempfile.NamedTemporaryFile(dir=args.stage_snap.parent) as out:
+                        out.write(json.dumps(snap).encode())
+                        out.flush()
+                        os.link(out.name, args.stage_snap)
+                    args.stage_snap = None
                 if not verify_replay(args, snap, spec):
                     print(f"reorg at {number} during replay, refreshing fork choice", file=sys.stderr)
                     continue

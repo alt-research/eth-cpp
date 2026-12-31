@@ -7,6 +7,7 @@ import hashlib
 import json
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -74,6 +75,44 @@ class Comparison(unittest.TestCase):
             for bad in ("1 block1 1 21000\n", "1 block1 -1 21000 root1\n"):
                 with self.assertRaisesRegex(ValueError, "audit row at block 1"):
                     read(bad)
+
+    def test_concurrent_snap_requires_matching_audit(self):
+        from orbit_live_snap import staging_targets, await_audit
+
+        def block(i):
+            return dict(number=hex(i), hash=f"block{i}", stateRoot=f"root{i}")
+
+        pending = dict(observed="start", rechecked="target", genesis=orbit_sync.orbit.ANCHOR,
+                       latest=block(100), safe=block(90), finalized=block(80))
+        blocks = [block(i) for i in (33, 97, 99, 100)]
+        with patch.object(orbit_sync.orbit, "batch", return_value=blocks):
+            targets = staging_targets(pending, 3, 2)
+            self.assertEqual(list(targets), [33, 97, 99, 100])
+            blocks[-1]["hash"] = "reorg"
+            with self.assertRaisesRegex(ValueError, "head changed"):
+                staging_targets(pending, 3, 2)
+            blocks[0]["number"] = "0x20"
+            with self.assertRaisesRegex(ValueError, "height"):
+                staging_targets(pending, 3, 2)
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            raw = "".join(f"{i} block{i} 1 21000 root{i}\n" for i in range(1, 101)).encode()
+            (directory / "verified.rows").write_bytes(raw)
+            snap = dict(pending, chainId=708091751, blocksAfterGenesis=100, rpcVerifiedThrough=100,
+                        transactions=100, gasUsed=2100000, matchingImportRowsSha256=hashlib.sha256(raw).hexdigest())
+            report = directory / "synced.json"
+            report.write_text(json.dumps(dict(snap, rechecked="old")))
+            with patch("time.monotonic", side_effect=[0, 2]), patch("time.sleep"):
+                with self.assertRaises(TimeoutError):
+                    await_audit(directory, pending, targets, 3, 1)
+            report.write_text(json.dumps(snap))
+            self.assertEqual(await_audit(directory, pending, targets, 3, time.monotonic() + 5)[0], snap)
+            with self.assertRaisesRegex(ValueError, "safe changed"):
+                await_audit(directory, dict(pending, safe=block(89)), targets, 3, time.monotonic() + 5)
+            for i in targets:
+                for wrong in [("wrong", f"root{i}"), (f"block{i}", "wrong")]:
+                    with self.assertRaisesRegex(ValueError, f"block {i} changed"):
+                        await_audit(directory, pending, {**targets, i: wrong}, 3, time.monotonic() + 5)
 
     def test_live_snap_page_repair_controls(self):
         from orbit_live_snap import damage_pages, restored
@@ -388,6 +427,19 @@ class BeaconTest(unittest.TestCase):
                         replay.assert_not_called()
                         self.assertEqual(report.read_text(), "previous")
 
+    def test_snap_target_cannot_replace_audit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for path in (folder / "synced.json", folder / "verified.rows", folder / "existing"):
+                if path.name == "existing":
+                    path.write_text("prior target")
+                cmd = self.command(folder, 1) + ["--stage-snap", str(path)]
+                with patch.object(sys, "argv", cmd), patch.object(orbit_sync, "prepare") as prepare, \
+                        redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                    orbit_sync.main()
+                prepare.assert_not_called()
+            self.assertEqual(path.read_text(), "prior target")
+
     def test_refreshes_checkpoint_before_each_import(self):
         # A resumed run first sees optimistic finality. By the time the
         # confirmed fork choice is installed, latest has advanced again.
@@ -407,7 +459,8 @@ class BeaconTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            with patch.object(sys, "argv", self.command(folder, 3)), \
+            candidate = folder / "candidate"
+            with patch.object(sys, "argv", self.command(folder, 3) + ["--stage-snap", str(candidate)]), \
                     patch.object(orbit_sync, "prepare", return_value=folder / "genesis.json"), \
                     patch.object(orbit_sync, "snapshot", side_effect=choices), \
                     patch.object(orbit_sync, "check_beacon", side_effect=beacon), \
@@ -420,6 +473,7 @@ class BeaconTest(unittest.TestCase):
                                           ("sync", "first"), ("check", "second"),
                                           ("sync", "second"), ("check", "second")])
                 replay.assert_called_once()
+                self.assertEqual(json.loads(candidate.read_bytes()), replay.call_args.args[1])
                 self.assertEqual(replay.call_args.args[1]["latest"], new)
                 self.assertEqual(json.loads((folder / "synced.json").read_bytes())["latest"], new)
 

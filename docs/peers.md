@@ -250,6 +250,18 @@ python3 tests/orbit_live_snap.py build/eth-cpp --advance 4 \
     --transport build/eth-rlpx --peers .cache/orbit-node/peers.txt
 ```
 
+When the independent replay takes long enough for a peer to discard the
+original state root, add `--stage-snap /path/to/new-target.json` to the
+dual verification command. Once this file appears, run the public test
+concurrently with `--during-audit /path/to/new-target.json --advance 3
+--restart-every 2 --repair-pages`. Use a new file for each run. The first
+target is provisional. The replica can download and repair pages while
+the second execution runs, but the test requires a matching completed
+`synced.json` and `verified.rows` before offline checks. It compares all
+three fork choice labels and the hash and state root at each sampled
+height, including the first pivot and each interruption. A replay that
+switches targets cannot validate the earlier replica.
+
 Add `--restart-every 2` to test interrupted downloads with a four-block
 advance. The first node stops after staging verified state and starting
 the body download. Its replacement must stage additional lists in the
