@@ -21,6 +21,14 @@ archive revision string `c4d9624c` and the patch committed as `230249b`.
 These runs did not reproduce the intermittent Geth storage gap described
 below.
 
+The [repeat at 75eb094](geth-snap-75eb094.json) also passed all four
+modes. Geth stored all 565 access lists in each run. The Linux binary
+included the sparse cache retry fix and passed all 24 CTest targets.
+A separate `tests/snap.py --shared-storage` regression reconstructed a
+cached reply that omitted code already verified on an earlier page.
+Before the fix the replica requested that code again. After the fix it
+resumed from the same cache with zero additional Snap responses.
+
 ## Geth serves the C++ downloader
 
 Geth imports the original [devp2p test chain](https://github.com/ethereum/go-ethereum/tree/3c308e7c515e72f6494fba4326a60fa1e440f7c5/cmd/devp2p/internal/ethtest/testdata) through `BlockChain.InsertChain`. It computes receipts and block access lists (BALs) from execution. The adapter checks the canonical block RLP against the fixture and the executed BALs against the published Engine payloads.

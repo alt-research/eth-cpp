@@ -1,0 +1,383 @@
+{
+  "dateUTC": "2026-12-31",
+  "platform": "Linux x86-64",
+  "source": "75eb094",
+  "archiveRevision": "c4d9624c",
+  "clientSHA256": "055fd730042d65bd1ba9687956d8e39c48fdf871a39f1c8c0fb09e8a44e7c6f0",
+  "driver": "tools/geth_snap.py",
+  "runs": {
+    "default": {
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "stateRoot": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "replay": {
+        "blocks": 600,
+        "receipts": 612,
+        "accessLists": 565
+      },
+      "gethToCpp": {
+        "sessions": [
+          {
+            "eth": 71,
+            "snap": 2,
+            "firstBAL": 281,
+            "lastBAL": 312,
+            "responseBytes": 70717,
+            "responses": 4,
+            "largestBatch": 32,
+            "provedAccounts": 48,
+            "codes": 18,
+            "storageRanges": 12
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "firstBAL": 313,
+            "lastBAL": 536,
+            "responseBytes": 92224,
+            "responses": 7,
+            "largestBatch": 32
+          }
+        ],
+        "pivot": 536,
+        "reopened": {
+          "blocks": 600,
+          "accessLists": 320,
+          "executed": 64,
+          "receipts": 59,
+          "accounts": 48,
+          "slots": 1814
+        }
+      },
+      "cppToGeth": {
+        "accounts": 49,
+        "catchUp": 60,
+        "codes": 5,
+        "eth": 72,
+        "packets": {
+          "eth/0x00": 1,
+          "eth/0x04": 3,
+          "eth/0x06": 6,
+          "eth/0x10": 7,
+          "eth/0x13": 6,
+          "snap/0x01": 18,
+          "snap/0x03": 9,
+          "snap/0x05": 3,
+          "snap/0x09": 4
+        },
+        "pivot": 536,
+        "slots": 1622,
+        "snap": 2,
+        "balChecks": {
+          "snapReplies": 4,
+          "snapEntries": 60,
+          "ethReplies": 6,
+          "ethEntries": 565,
+          "ethUnique": 565,
+          "snapUnique": 60,
+          "storedBALs": 565
+        }
+      }
+    },
+    "sparse": {
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "stateRoot": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "replay": {
+        "blocks": 600,
+        "receipts": 612,
+        "accessLists": 565
+      },
+      "gethToCpp": {
+        "sessions": [
+          {
+            "eth": 71,
+            "snap": 2,
+            "firstBAL": 281,
+            "lastBAL": 312,
+            "responseBytes": 69915,
+            "responses": 4,
+            "largestBatch": 32,
+            "provedAccounts": 48,
+            "codes": 18,
+            "storageRanges": 12
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "filled": [
+              282,
+              308
+            ],
+            "responseBytes": 811,
+            "responses": 1,
+            "largestBatch": 2
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "firstBAL": 313,
+            "lastBAL": 536,
+            "responseBytes": 89980,
+            "responses": 7,
+            "largestBatch": 32
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "filled": [
+              314,
+              341,
+              455,
+              523,
+              536
+            ],
+            "responseBytes": 2270,
+            "responses": 3,
+            "largestBatch": 2
+          }
+        ],
+        "pivot": 536,
+        "reopened": {
+          "blocks": 600,
+          "accessLists": 320,
+          "executed": 64,
+          "receipts": 59,
+          "accounts": 48,
+          "slots": 1814
+        }
+      },
+      "cppToGeth": {
+        "accounts": 49,
+        "catchUp": 60,
+        "codes": 5,
+        "eth": 72,
+        "packets": {
+          "eth/0x00": 1,
+          "eth/0x04": 3,
+          "eth/0x06": 6,
+          "eth/0x10": 7,
+          "eth/0x13": 6,
+          "snap/0x01": 18,
+          "snap/0x03": 9,
+          "snap/0x05": 3,
+          "snap/0x09": 4
+        },
+        "pivot": 536,
+        "slots": 1622,
+        "snap": 2,
+        "balChecks": {
+          "snapReplies": 4,
+          "snapEntries": 60,
+          "ethReplies": 6,
+          "ethEntries": 565,
+          "ethUnique": 565,
+          "snapUnique": 60,
+          "storedBALs": 565
+        }
+      }
+    },
+    "sparse-code": {
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "stateRoot": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "replay": {
+        "blocks": 600,
+        "receipts": 612,
+        "accessLists": 565
+      },
+      "gethToCpp": {
+        "sessions": [
+          {
+            "eth": 71,
+            "snap": 2,
+            "firstBAL": 281,
+            "lastBAL": 312,
+            "responseBytes": 69847,
+            "responses": 5,
+            "largestBatch": 32,
+            "provedAccounts": 48,
+            "codes": 17,
+            "storageRanges": 12,
+            "omittedCodeHash": "0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989"
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "filled": [
+              282,
+              308
+            ],
+            "responseBytes": 887,
+            "responses": 2,
+            "largestBatch": 2,
+            "codes": 1,
+            "filledCodeHash": "0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989"
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "firstBAL": 313,
+            "lastBAL": 536,
+            "responseBytes": 89980,
+            "responses": 7,
+            "largestBatch": 32
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "filled": [
+              314,
+              341,
+              455,
+              523,
+              536
+            ],
+            "responseBytes": 2270,
+            "responses": 3,
+            "largestBatch": 2
+          }
+        ],
+        "pivot": 536,
+        "reopened": {
+          "blocks": 600,
+          "accessLists": 320,
+          "executed": 64,
+          "receipts": 59,
+          "accounts": 48,
+          "slots": 1814
+        }
+      },
+      "cppToGeth": {
+        "accounts": 49,
+        "catchUp": 60,
+        "codes": 5,
+        "eth": 72,
+        "packets": {
+          "eth/0x00": 1,
+          "eth/0x04": 3,
+          "eth/0x06": 6,
+          "eth/0x10": 7,
+          "eth/0x13": 6,
+          "snap/0x01": 18,
+          "snap/0x03": 9,
+          "snap/0x05": 3,
+          "snap/0x09": 4
+        },
+        "pivot": 536,
+        "slots": 1622,
+        "snap": 2,
+        "balChecks": {
+          "snapReplies": 4,
+          "snapEntries": 60,
+          "ethReplies": 6,
+          "ethEntries": 565,
+          "ethUnique": 565,
+          "snapUnique": 60,
+          "storedBALs": 565
+        }
+      }
+    },
+    "roll-sparse-code": {
+      "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "stateRoot": "0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c",
+      "replay": {
+        "blocks": 600,
+        "receipts": 612,
+        "accessLists": 565
+      },
+      "gethToCpp": {
+        "sessions": [
+          {
+            "eth": 71,
+            "snap": 2,
+            "firstBAL": 37,
+            "lastBAL": 68,
+            "responseBytes": 26982,
+            "responses": 5,
+            "largestBatch": 32,
+            "provedAccounts": 48,
+            "codes": 17,
+            "storageRanges": 11,
+            "omittedCodeHash": "0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989"
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "filled": [
+              38,
+              64
+            ],
+            "responseBytes": 843,
+            "responses": 2,
+            "largestBatch": 2,
+            "codes": 1,
+            "filledCodeHash": "0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989"
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "firstBAL": 69,
+            "lastBAL": 536,
+            "responseBytes": 189555,
+            "responses": 15,
+            "largestBatch": 32
+          },
+          {
+            "eth": 71,
+            "snap": 2,
+            "filled": [
+              314,
+              341,
+              455,
+              523,
+              536
+            ],
+            "responseBytes": 2277,
+            "responses": 4,
+            "largestBatch": 2
+          }
+        ],
+        "pivot": 536,
+        "reopened": {
+          "blocks": 600,
+          "accessLists": 320,
+          "executed": 64,
+          "receipts": 59,
+          "accounts": 48,
+          "slots": 1814
+        }
+      },
+      "cppToGeth": {
+        "accounts": 49,
+        "catchUp": 60,
+        "codes": 5,
+        "eth": 72,
+        "packets": {
+          "eth/0x00": 1,
+          "eth/0x04": 3,
+          "eth/0x06": 6,
+          "eth/0x10": 7,
+          "eth/0x13": 6,
+          "snap/0x01": 18,
+          "snap/0x03": 9,
+          "snap/0x05": 3,
+          "snap/0x09": 4
+        },
+        "pivot": 536,
+        "slots": 1622,
+        "snap": 2,
+        "balChecks": {
+          "snapReplies": 4,
+          "snapEntries": 60,
+          "ethReplies": 6,
+          "ethEntries": 565,
+          "ethUnique": 565,
+          "snapUnique": 60,
+          "storedBALs": 565
+        }
+      }
+    }
+  }
+}
