@@ -1443,6 +1443,14 @@ in the [layout experiment](sqlite-pages-172f9df.json). The summary arrays
 give baseline and candidate medians in seconds, median paired speedup and
 candidate wins, in that order.
 
+A separate [epoch 306 replay](history-envelopes-8519088.json) compared
+`8519088` and the encoding change at `6840fc0` on mainnet blocks
+2,506,752–2,514,943. Each build finished first twice in four timed pairs.
+The median paired ratio of 1.002× shows no clear advantage on this
+pre-typed-transaction workload. All ten runs, including warmups, matched
+the same 672,095 ordered database rows and the reopened archive audit
+with 59,312 transactions and 8,743 proof-of-work seals.
+
 ### SQLite page size on persistent storage
 
 [Thirty-six imports](sqlite-pages-172f9df.json) compared fresh SQLite
