@@ -1,6 +1,18 @@
 # orb-devnet-1 execution and peer sync
 
-On December 31, 2026, the [dual replay](orbit-continuation-2660671.json)
+On December 31, 2026, [both execution backends](orbit-continuation-17861.json)
+matched the live head at **17,861** at 03:45:25 UTC. They agreed with RPC
+on all **5,405,714 transaction hashes in order** and used 323,235,685,254 gas.
+The import rows through 17,680 matched the previous run byte for byte.
+At 04:00:26 UTC, the [finality check](orbit-finality-17861.json) matched
+block 17,861 by height and hash and confirmed its finalized beacon block
+at slot 18,521 with optimistic execution disabled. The head was then 17,936.
+
+The separate interrupted Snap/2 test stopped before node startup because
+the remote test directory lacked `tools/orbit.py`. The full replay reports
+above cover block execution and RPC checks only.
+
+The [earlier dual replay](orbit-continuation-2660671.json)
 matched the live execution head at **17,680** at 03:08:29 UTC. Both audits
 matched the RPC history from genesis through that block, including
 **5,351,245 transaction hashes in order** and 319,980,067,070 gas.
