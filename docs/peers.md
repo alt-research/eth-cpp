@@ -344,6 +344,26 @@ restart installed pivot 10,423 and executed 19,253
 transactions through 10,487. After an offline restart, all 99 access lists
 and 64 receipt lists matched the full database byte for byte.
 
+At [Orbit head 18,076](orbit-snap-loopback-18076.json), a Linux replica
+used a local peer serving the audited Orbit database. It stopped at targets
+18,073 and 18,075. After deliberate damage, both the account and storage
+pages recovered their original SHA-256 digests. It installed pivot 18,012,
+applied 35 pre-pivot access lists and executed 19,592 transactions in 64
+blocks. After both nodes stopped, the test compared 99 access lists and
+64 receipt lists byte for byte against the full database. The
+[public peer run](orbit.md) at this height still failed to reach the
+second interruption.
+
+Use a stopped full node with its verified report, rows and genesis in the
+same directory. The loopback test opens that node for serving, which can
+create its node key and JWT file. All page damage occurs in a temporary
+replica. The test closes the provider before offline checks.
+
+```sh
+python3 tests/orbit_live_snap.py build/eth-cpp --loopback \
+    --advance 3 --restart-every 2 --repair-pages
+```
+
 ## Reorgs below the Snap pivot
 
 The running peer sync service can recover a fork whose branch joins the canonical chain below the installed pivot. It requires complete post-Merge body history from genesis and no prior pruning. The branch must respect the previous finalized checkpoint.
@@ -396,6 +416,11 @@ The same test interrupts both a Snap/1 download and a Snap/2 direct fallback at 
 At head 353 on the 8,192-account allocation with 8,192 storage slots, the earlier native downloader fetched fresh state in 24 replies totaling 694,280 decoded Snap bytes. The rolling download used eight BAL replies totaling 45,054 bytes, a 93.51% reduction. This comparison excludes the initial download and transport overhead. Long extensions can cost more bandwidth than new proofs for a small state.
 
 The `--sparse-bal` test checks missing entries at the beginning, middle and end of a batch. It covers short alternate replies, a second partial provider, invalid packets, empty replies, a Snap/1 peer, connection limits, direct pivot fallback and local cache repair. It also checks a split storage trie after two empty replies and a corrupt page. A Snap/1 peer proves the missing suffix. Restart must recover all 32 BALs without a new state or BAL request. The [core tests](../tests/core.cpp) check the 10 MiB encoded cache packet and 32 MiB BAL window limits one byte below, at and one byte above each boundary.
+
+The `--sparse-bal` test also damages the first cached account page.
+If the primary declines the repair, a Snap/1 peer proves that same
+range. The replica then reopens and checks every access list in the
+original window. An expired root still requires locally available proofs.
 
 The `--shared-storage` test covers 128 proxy contracts with identical storage, one with a changed slot, and two accounts sharing an 8,192-slot trie. It checks the requested owners and continuation, then restarts and compares storage values for all 131 accounts and proofs for five of them.
 

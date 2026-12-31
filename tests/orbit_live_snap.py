@@ -1,6 +1,6 @@
 """Compare a fresh live Orbit Snap/2 node with two previously audited full executions."""
 import argparse
-from contextlib import closing
+from contextlib import ExitStack, closing
 import hashlib
 import json
 from pathlib import Path
@@ -76,7 +76,7 @@ def restored(pages):
         return False
 
 
-def check(args, directory):
+def check(args, directory, provider=None):
     snap, rows = inputs(args.verified, args.advance)
     spec = args.genesis.read_bytes()
     assert hashlib.sha256(spec).hexdigest() == orbit.SPEC_SHA256
@@ -155,6 +155,11 @@ def check(args, directory):
                               ("blocks", max(0, pivot - 256))):
             assert int(bounds[key]["oldestBlock"], 16) == expected, bounds
 
+    # Release the provider's exclusive SQLite lock before reading its
+    # receipts. The replica must now answer without any peer available.
+    if provider is not None:
+        provider.close()
+
     # Restart offline. A full execution fallback or Snap/1 cannot satisfy
     # both the pivot floor and the pre-pivot block access list checks.
     with start(directory, args.client, genesis, ["--orbit"]) as call:
@@ -197,6 +202,7 @@ def check(args, directory):
                 assert observed and observed == expected, (i, prefix)
     tail = "\n".join(" ".join(row) for row in rows[pivot:]) + "\n"
     return dict(genesis=orbit.ANCHOR, initialTarget=initial, head=n, headHash=rows[n][1],
+                **({"provider": "loopback"} if provider is not None else {}),
                 pivot=pivot, pivotStateRoot=rows[pivot][4], retainedAccessLists=pivot - first_list + 1,
                 interruptedTargets=interrupts,
                 executedBlocks=n - pivot, transactions=txs, gasUsed=gas,
@@ -212,7 +218,10 @@ if __name__ == "__main__":
     p.add_argument("--verified", type=Path, default=Path(".cache/orbit-node"))
     p.add_argument("--full-db", type=Path, default=Path(".cache/orbit-node/chain.sqlite"))
     p.add_argument("--genesis", type=Path, default=Path(".cache/orbit-node/genesis.json"))
-    p.add_argument("--peers", type=Path, default=Path(".cache/orbit-node/peers.txt"))
+    sources = p.add_mutually_exclusive_group()
+    sources.add_argument("--peers", type=Path, default=Path(".cache/orbit-node/peers.txt"))
+    sources.add_argument("--loopback", action="store_true",
+                         help="serve the stopped full node's data directory as the only peer")
     p.add_argument("--transport", type=Path, default=Path("build/eth-rlpx"))
     p.add_argument("--advance", type=int, default=0, help="advance fork choice by N blocks mid-download")
     p.add_argument("--restart-every", type=int, default=0,
@@ -230,5 +239,19 @@ if __name__ == "__main__":
         p.error("--repair-pages requires at least two staged interruptions")
     if not __debug__:
         p.error("this integration test requires Python assertions")
-    with tempfile.TemporaryDirectory() as tmp:
-        print(json.dumps(check(args, Path(tmp)), indent=2))
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as provider:
+        if args.loopback:
+            db = args.full_db.resolve(strict=True)
+            if db.name != "chain.sqlite" or not db.is_file():
+                p.error("--loopback requires a full node's chain.sqlite")
+            snap, _ = inputs(args.verified, args.advance)
+            if hashlib.sha256(args.genesis.read_bytes()).hexdigest() != orbit.SPEC_SHA256:
+                p.error("incorrect Orbit genesis")
+            flags = ["--orbit", "--p2p-port", "0", "--transport", args.transport, "--jobs", str(args.jobs)]
+            call = provider.enter_context(start(db.parent, args.client, args.genesis, flags))
+            assert call("eth_getBlockByNumber", "latest", False)["hash"] == snap["latest"]["hash"]
+            enode = call("admin_nodeInfo")["enode"]
+            assert "@127.0.0.1:" in enode
+            args.peers = Path(tmp) / "local-peer"
+            args.peers.write_text(enode + "\n")
+        print(json.dumps(check(args, Path(tmp), provider if args.loopback else None), indent=2))
