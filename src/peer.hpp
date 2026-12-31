@@ -65,6 +65,7 @@ struct SyncBlock {
 bytes serve_sync_block(uint8_t code, unsigned version, uint64_t id, View fields,
                        const Header &advertised, const SyncBlock *block);
 bytes sync_access_lists(View hashes, uint64_t limit, const Header &advertised, const SyncBlock *block);
+using PoolReply = std::function<bytes(uint8_t, View, unsigned, bytes &)>;
 
 // A separate, replaceable RLPx transport handles key management, Snappy,
 // encryption and the base protocol. It has no access to the database API.
@@ -73,6 +74,8 @@ class Transport {
     inline static std::mutex spawn_lock;
     int fd = -1;
     pid_t pid = -1;
+    Clock::time_point pool_window{};
+    size_t pool_requests = 0, pool_received = 0, pool_served = 0;
 
     void transfer(uint8_t *data, size_t size, bool sending, Clock::time_point until,
                   std::span<uint8_t> payload = {}) {
@@ -124,6 +127,7 @@ class Transport {
     }
 
   public:
+    PoolReply pool_reply;
     Transport(const std::string &binary, const std::string &node, int accepted = -1,
               unsigned max_snapshot = 2, bool local_node = false, unsigned max_eth = 72) {
         // In concurrent downloads no transport may inherit another session's pipes.
@@ -189,13 +193,12 @@ class Transport {
         while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
         }
     }
-    void send(uint8_t code, bytes data, View prefix = {}) {
+    void send(uint8_t code, bytes data, View prefix = {}, Clock::time_point until = Clock::now() + timeout) {
         // Coalesce the ETH envelope with the IPC header instead of shifting
         // a multi-MiB response. Two list lengths, request ID and split flag.
         constexpr size_t max_prefix = 4 + 4 + 9 + 1;
         require(prefix.size() <= max_prefix && data.size() <= max_message - prefix.size(),
                 "oversized outgoing peer packet");
-        auto until = Clock::now() + timeout;
         uint8_t frame[5 + max_prefix]{code};
         intx::be::unsafe::store(frame + 1, uint32_t(prefix.size() + data.size()));
         if (!prefix.empty())
@@ -245,6 +248,24 @@ class Transport {
             if (code == expected)
                 return data;
             require(expected != 0 && expected != negotiated, "expected peer handshake first");
+            if (pool_reply && (code == 9 || code == 20)) {
+                // Apply the live peer limits across successive download requests.
+                auto now = Clock::now();
+                if (now - pool_window > std::chrono::seconds(1)) {
+                    pool_window = now;
+                    pool_requests = pool_received = pool_served = 0;
+                }
+                pool_received += data.size();
+                require(++pool_requests <= 128 && pool_received <= (32u << 20), "peer packet rate");
+                bytes prefix;
+                auto result = pool_reply(code, data, version, prefix);
+                pool_served += prefix.size() + result.size();
+                require(pool_served <= (128u << 20), "peer response rate");
+                // The responder has released the node lock. Preserve the
+                // outstanding request's deadline across the entire write.
+                send(code + 1, std::move(result), prefix, until);
+                continue;
+            }
             switch (code) {
             case interrupted:
                 require(data.size() == 1 && !data[0], "invalid transport interruption");

@@ -95,6 +95,7 @@ struct Download {
     unsigned max_snapshot = 2;
     std::vector<std::string> header_misses{};
     std::shared_ptr<const wire::SyncBlock> advertised{};
+    wire::PoolReply pool_reply{};
     // One extra dial per configured endpoint for the whole mainnet
     // extension. Parallel workers and subsequent windows share the limit.
     struct Redials {
@@ -130,6 +131,7 @@ struct Download {
                                            max_snapshot, stop, std::function<bool(View)>{},
                                            uint64_t(tip->number));
         peer->sync_block = advertised;
+        peer->transport.pool_reply = pool_reply;
         return peer;
     }
     // BAL, code and storage gaps can be provider-specific. Keep the primary and
@@ -814,6 +816,7 @@ struct Download {
                 continue;
             Download repair{db, genesis, cache, binary, {}, 0, {}, db_lock, stop, forks, sessions};
             repair.max_snapshot = max_snapshot;
+            repair.pool_reply = pool_reply;
             for (auto i = start; i < peers.size(); ++i)
                 if (peers[i] != p.name)
                     repair.peers.push_back(peers[i]);
@@ -860,6 +863,7 @@ struct Download {
             worker.max_snapshot = max_snapshot;
             worker.snap_bootstrap = snap_bootstrap;
             worker.advertised = advertised;
+            worker.pool_reply = pool_reply;
             worker.redials = redials;
             for (auto i = first + t; i < peers.size(); i += workers)
                 worker.peers.push_back(peers[i]);
@@ -1180,6 +1184,16 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
     if (target == Hash{})
         return;
     Download dl{db, db.header(db.canonical(0)), cache, binary, {}, 0, {}, &lock, stop};
+    // Only live downloaders have a pool. Its contents can change between an
+    // envelope request and GetCells. Restrict workers to in-memory replies
+    // and return owned buffers before any socket I/O. All workers join here.
+    dl.pool_reply = [this, &lock, stop](uint8_t code, View data, unsigned version, bytes &prefix) {
+        require(code == 9 || (code == 20 && version >= 72), "unexpected sync pool request");
+        std::lock_guard read(lock);
+        if (stop.stop_requested())
+            throw Missing("sync stopped");
+        return serve_query(code, data, version, prefix);
+    };
     db.configuration(&dl.forks);
     const bool bootstrap = use_snap && !db.state_floor && !initialized();
     // A provider that requires a Snap/1-only Hello also needs it on

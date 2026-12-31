@@ -56,6 +56,13 @@ The RLPx helper reserves 18 ETH message codes for versions 69 and 70, 20 for ver
 
 Before Osaka, inbound and outbound node sessions cap ETH at version 71 so Cancun and Prague blob transactions can propagate with their original KZG proofs. The dedicated [mainnet archive downloader](mainnet-sync.md) can negotiate ETH/72 at any height because it does not relay pending transactions. The helper's `--eth71` modifier works with both `--mux` and `--mux-node` and leaves Snap/2 available. Rebuild the helper with the client when upgrading.
 
+During live sync, a dedicated connection can answer `GetPooledTransactions`
+and ETH/72 `GetCells` while waiting for its own response. The node reads
+the current pool for each request and releases the lock before sending.
+The original download deadline still applies. The [range regression](../tests/body_ranges.py)
+requests cells 0 and 127 before and after a fee replacement with the
+same header request outstanding. Offline archive connections have no pool.
+
 New node connections offer ETH/72 once the canonical head reaches Osaka. Existing ETH/71 sessions can still send complete Osaka wrappers. The wire version stays fixed for the life of a connection. If fork choice rewinds behind Osaka, an active ETH/72 gossip session disconnects and configured peers can reconnect using ETH/71.
 
 ## Body downloads across history ranges

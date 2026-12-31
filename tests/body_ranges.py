@@ -239,6 +239,22 @@ def check(folder, client, genesis, blocks, version, mode):
         print(f"ETH/{version} {mode} body requests {counts}", flush=True)
 
 
+def pending_probes(root, peer, token, missing):
+    offers, mask, cells = json.loads((root / "pool.json").read_text())
+    mask = encode(data(mask))
+    rows = group(group(*(encode(data(c)) for c in cells)))
+    ids = group(missing, *(encode(data(h)) for h, _ in offers))
+    for i, (tx_hash, elided) in enumerate(offers):
+        # Both directions may use the same ID while GetBlockHeaders is pending.
+        send(peer, 9, group(token, ids))
+        assert receive(peer, 10) == group(token, group(encode(data(elided))))
+        send(peer, 20, group(token, ids, mask))
+        assert receive(peer, 21) == group(token, group(encode(data(tx_hash))), rows, mask)
+        if not i:
+            (root / "probed").touch()
+            await_value(lambda: (root / "replaced").exists(), True)
+
+
 def dedicated(root, head, header, body):
     """Inject a range update on a dedicated downloader's outstanding header request."""
     mode = sys.argv[1].split("://")[1]
@@ -275,6 +291,7 @@ def dedicated(root, head, header, body):
                                       (group(missing * 1024, empty), group())):
                     send(peer, 0x24, group(integer(19), ids, integer(0)))
                     assert receive(peer, 0x25) == group(integer(19), expected)
+                pending_probes(root, peer, token, missing)
             send(peer, 4, group(token, group(header)))
             kind, request = packet(peer)
         except (EOFError, BrokenPipeError, ConnectionResetError):
@@ -297,7 +314,10 @@ def dedicated(root, head, header, body):
 
 
 def check_dedicated(root, client, genesis, blocks):
+    import hashlib
+    from cells import FIXTURE, wrapper
     from engine import fc, start
+    from wallet import DEV_FILE, DYNAMIC
 
     root.mkdir()
     hashes, headers, bodies = blocks
@@ -311,9 +331,31 @@ dedicated(Path({str(root)!r}), {hashes[1]!r}, {headers[1]!r}, {bodies[1]!r})
 """)
     transport.chmod(0o700)
     peers.write_text("enode://reversed\nenode://zero\nenode://valid\n")
-    flags = ["--sync", "snap", "--transport", transport, "--peers", peers]
+    wallet = root / "dev.wallet"
+    wallet.touch(mode=0o600)
+    wallet.write_text(DEV_FILE)
+    flags = ["--sync", "snap", "--transport", transport, "--peers", peers, "--wallet-key", wallet]
     with start(root, client, genesis, flags) as call:
+        # Two local bids for the same nonce. Only the incumbent should be
+        # retrievable, even when the session spans a pool replacement.
+        offers, submissions = [], []
+        for factor in (1, 2):
+            tx = dict(DYNAMIC, nonce="0x0", maxFeePerGas=hex(2_000_000_000 * factor),
+                      maxPriorityFeePerGas=hex(factor), maxFeePerBlobGas=hex(1000 * factor),
+                      blobVersionedHashes=[FIXTURE["blobHash"]])
+            signed = call("eth_signTransaction", tx)
+            offers.append((signed["tx"]["hash"], "0x" + wrapper(True, signed["raw"]).hex()))
+            submissions.append("0x" + wrapper(False, signed["raw"]).hex())
+        assert call("eth_sendRawTransaction", submissions[0]) == offers[0][0]
+        mask = "0x01" + "00" * 14 + "80"
+        entry, = call("engine_getBlobsV4", [FIXTURE["blobHash"]], mask)
+        cells = entry["blob_cells"]
+        assert [hashlib.sha256(data(c)).hexdigest() for c in cells] == FIXTURE["cellDigests"][::127]
+        (root / "pool.json").write_text(json.dumps([offers, mask, cells]))
         call("engine_forkchoiceUpdatedV4", fc(hashes[1]), None)
+        await_value(lambda: (root / "probed").exists(), True)
+        assert call("eth_sendRawTransaction", submissions[1]) == offers[1][0]
+        (root / "replaced").touch()
         try:
             await_value(lambda: (root / "closing").exists(), True)
             assert call("eth_blockNumber") == "0x1"
@@ -323,7 +365,7 @@ dedicated(Path({str(root)!r}), {hashes[1]!r}, {headers[1]!r}, {bodies[1]!r})
         await_value(lambda: not (root / "release").exists(), True)
         assert (root / "winner").read_text() == "valid"
         assert call("eth_getBlockByNumber", "latest", False)["hash"] == hashes[1]
-    print("Dedicated ETH/72 rejected reversed bounds and zero range head")
+    print("Dedicated ETH/72 checked range bounds and served pending blobs across replacement")
 
 
 def unavailable(root, mode):
