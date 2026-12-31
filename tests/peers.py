@@ -838,6 +838,37 @@ def large_body_transport(root, client):
         assert rpc.process.wait(timeout=5) == 0
 
 
+def storage_ranges(root, client, snap):
+    with node(root / f"storage-{snap}", client, 71, snap=snap) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        state = encode(data(rpc("eth_getBlockByNumber", "latest", False)["stateRoot"]))
+        contract = "0x" + "09" * 20  # Genesis slot zero contains 42.
+        empty, full, slot = (encode(data(rpc("web3_sha3", h))) for h in (SENDER, contract, ZERO))
+        absent = encode(bytes(32))
+        row = group(group(slot, integer(42)))
+
+        def check(reqid, owners, ranges, *, origin=b"", proof=(), budget=1 << 20):
+            request = group(integer(reqid), state, group(*owners), encode(origin), encode(b""), integer(budget))
+            send(peer, 0x22, request)
+            assert receive(peer, 0x23) == group(integer(reqid), group(*ranges), group(*proof)), (snap, reqid)
+
+        # A missing owner declines the entire batch. A known empty trie
+        # keeps its position so later ranges verify against the right root.
+        check(1, [full, absent], [])
+        check(2, [absent, full], [])
+        check(3, [empty], [group()])
+        check(4, [empty, full], [group(), row])
+        check(5, [full, empty], [row, group()])
+        proof = rpc("eth_getProof", contract, [ZERO], "latest")["storageProof"][0]
+        nodes = [encode(data(n)) for n in proof["proof"]]
+        assert nodes and proof["value"] == "0x2a"
+        # The soft cap still permits a first slot after an empty owner.
+        check(6, [empty, full], [group(), row], budget=0, proof=nodes)
+        # A cursor beyond the last slot gets an absence proof alone.
+        check(7, [full], [], origin=b"\xff" * 32, proof=nodes)
+
+
 def damaged_access_lists(root, client):
     import sqlite3
     from contextlib import closing
@@ -891,6 +922,8 @@ def stop_during_handshake(root, client):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
         damaged_access_lists(Path(d), sys.argv[1])
+        for snap in (1, 2):
+            storage_ranges(Path(d), sys.argv[1], snap)
     for version in (69, 70, 71, 72):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             check(Path(d), sys.argv[1], version)

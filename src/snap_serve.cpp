@@ -340,13 +340,15 @@ bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
             if (!storage)
                 return response({});
             Range range(store, *storage, origin, limit, budget - used, false, max_leaves - leaves);
-            if (!range.entries.empty())
+            // StorageRanges is positional. An empty trie occupies a list,
+            // whereas an empty suffix of a nonempty trie is proof-only.
+            if (!range.entries.empty() || *storage == EMPTY_MPT_HASH)
                 out += list(range.entries);
             if (range.partial)
                 return response(out, range.proof());
             used += range.size;
             leaves += range.count;
-            if (used >= budget || leaves == max_leaves)
+            if ((used != 0 && used >= budget) || leaves == max_leaves)
                 break;
             origin = {};
             limit = last_key();
