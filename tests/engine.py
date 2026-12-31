@@ -235,6 +235,8 @@ def check_request_contracts(folder):
             for bad in (None, {}, ["0x"], ["0x01"], expected[::-1], [expected[0]] * 2):
                 error = rpc(method, block, [], ZERO, bad, *suffix, error=-32602)
                 assert error["message"] == "Invalid execution requests params"
+                if bad is None:
+                    assert error["data"] == "Missing required json rpc parameter at index 3"
             error = rpc(method, dict(block, withdrawals=None), [], ZERO, expected, *suffix, error=-32602)
             assert error["message"] == "Invalid withdrawals"
         # A well-formed list with a different commitment is a payload failure.
@@ -514,7 +516,9 @@ def check_pending_forkchoice(directory):
         # A valid choice supersedes pending sync even if its build attributes fail.
         unknown = fc("0x" + "cd" * 32)
         assert rpc(method, unknown, None)["payloadStatus"]["status"] == "SYNCING"
-        rejected(fc(parent, parent), -38003, "Invalid payload attributes", attrs(12))
+        assert rpc(method, fc(parent, parent), attrs(12), error=-38003) == dict(
+            code=-38003, message="Invalid payload attributes",
+            data="Payload attributes timestamp 12 not greater than head block timestamp 12")
         assert head() == parent and rpc("eth_syncing") is False
 
 
@@ -845,7 +849,9 @@ def check_engine_transitions(directory):
                                         validationError=None)
         parent = fc(paris["blockHash"])
         attrs["timestamp"] = "0x18"
-        rpc(fcu2, parent, attrs, error=-38003)
+        for malformed in (attrs, dict(attrs, withdrawals=None)):
+            error = rpc(fcu2, parent, malformed, error=-38003)
+            assert error["data"] == "Withdrawals must not be null after Shanghai hardfork"
         attrs["withdrawals"] = []
         rpc(fcu3, parent, attrs, error=-38003)
         rpc(fcu3, parent, dict(attrs, parentBeaconBlockRoot=ZERO), error=-38005)
@@ -862,7 +868,7 @@ def check_engine_transitions(directory):
         shanghai = rpc(get2, pid)["executionPayload"]
         wid, proposal = witnessed_proposal(rpc, parent, attrs, 2, 2)
         assert pid != wid and proposal["executionPayload"] == shanghai
-        rpc(get3, pid, error=-38005)
+        assert rpc(get3, pid, error=-38005)["data"] == "CANCUN configured to start at timestamp: 36"
         error = rpc(new2, dict(shanghai, withdrawals=None, stateRoot=ZERO), error=-32602)
         assert error["message"] == "Invalid withdrawals"
         rpc(new2, dict(shanghai, gasUsed="0x00"), error=-32602)
@@ -895,7 +901,8 @@ def check_engine_transitions(directory):
         attrs["parentBeaconBlockRoot"] = ZERO
         rpc(fcu2, parent, attrs, error=-38003)
         pid = rpc(fcu3, parent, attrs)["payloadId"]
-        rpc(get2, pid, error=-38005)
+        assert rpc(get2, pid, error=-38005)["data"] == (
+            "block timestamp 36 is after the first unsupported milestone: CANCUN at timestamp 36")
         cancun = rpc(get3, pid)["executionPayload"]
         rpc(new2, cancun, error=-38005)
         rpc(new3, dict(cancun, receiptsRoot=ZERO[2:]), [], ZERO, error=-32602)

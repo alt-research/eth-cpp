@@ -1,5 +1,6 @@
 #include "bogota.hpp"
 #include "cells.hpp"
+#include "engine_error.hpp"
 #include "node.hpp"
 #include "filters.hpp"
 #include "frame.hpp"
@@ -860,9 +861,10 @@ Json Node::fetch_blobs(const Json &args, unsigned version) {
     wire::Custody indices;
     if (version == 4)
         indices = wire::Custody::from_json(args.at(1));
-    auto rev = db.header(db.tag("latest")).rev;
+    const auto head = db.header(db.tag("latest"));
+    auto rev = head.rev;
     if (version == 1 && (rev < Revision::CANCUN || rev >= Revision::OSAKA))
-        throw RpcError(-38005, "Unsupported fork");
+        throw unsupported_fork(db.chain, EngineMethod::GetBlobs, version, uint64_t(head.timestamp));
     if (version >= 2 && (rev < Revision::OSAKA || !wanted.is_null()))
         return nullptr;
     std::unordered_map<Hash, const BlobData *> items;

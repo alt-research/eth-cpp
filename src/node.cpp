@@ -3,6 +3,7 @@
 #include "bogota.hpp"
 #include "block_size.hpp"
 #include "cells.hpp"
+#include "engine_error.hpp"
 #include "inclusion.hpp"
 #include "payload_reader.hpp"
 #include "pool_rpc.hpp"
@@ -253,7 +254,8 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
     auto &j = params.at(0);
     if (version < 5 && (supplied(j, "slotNumber") || supplied(j, "blockAccessList")))
         throw RpcError(-32602, "Amsterdam fields require newPayloadV5");
-    auto rule = chain.at(payload_quantity(j.at("timestamp")));
+    const auto timestamp = payload_quantity(j.at("timestamp"));
+    auto rule = chain.at(timestamp);
     // Shanghai's V2 methods also carry the V1 structure before activation.
     if (version == 2 && rule.rev < R::SHANGHAI)
         version = 1;
@@ -278,6 +280,9 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
         for (const auto &withdrawal : *withdrawals)
             check_payload_fields(withdrawal, 4);
     }
+    if (version >= 4 && params.at(3).is_null())
+        throw RpcError(-32602, PayloadReader::invalid_requests,
+                       "Missing required json rpc parameter at index 3");
     if (version >= 4 && !params.at(3).is_array())
         throw RpcError(-32602, PayloadReader::invalid_requests);
     if (version != (rule.bogota ? 6u : payload_version(rule.rev)) &&
@@ -307,7 +312,7 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
                         read.data(item);
             }
         }
-        throw RpcError(-38005, "Unsupported fork");
+        throw unsupported_fork(chain, EngineMethod::NewPayload, version, timestamp);
     }
     return version;
 }
@@ -851,6 +856,9 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
     // an unsupported fork. Only a real Engine proposal uses wire encoding.
     h.prev_randao = read.field<Bytes32>(a.at("prevRandao"));
     h.coinbase = read.field<Address>(a.at("suggestedFeeRecipient"));
+    if (proposal && version >= 2 && rule.rev >= R::SHANGHAI && !supplied(a, "withdrawals"))
+        throw RpcError(-38003, "Invalid payload attributes",
+                       "Withdrawals must not be null after Shanghai hardfork");
     if (version >= 2)
         h.withdrawals = read.withdrawals(a.at("withdrawals"));
     if (version >= 3)
@@ -880,9 +888,14 @@ Json Node::build(const Header &p, const Json &a, unsigned version, bool with_wit
     // Geth's witness extension uses V4 through Bogota.
     if (version != (rule.bogota ? 5u : attributes_version(rule.rev)) &&
         !((legacy_engine || transactions || with_witness) && rule.bogota && version == 4))
-        throw RpcError(-38005, "Unsupported fork");
+        throw unsupported_fork(db.chain, EngineMethod::Attributes, version, t);
+    if (proposal && t <= uint64_t(p.timestamp))
+        throw RpcError(-38003, "Invalid payload attributes",
+                       "Payload attributes timestamp " + std::to_string(t) +
+                           " not greater than head block timestamp " +
+                           std::to_string(uint64_t(p.timestamp)));
     if (t <= uint64_t(p.timestamp))
-        throw RpcError(-38003, proposal ? "Invalid payload attributes" : "Invalid timestamp");
+        throw RpcError(-38003, "Invalid timestamp");
     h.rev = rule.rev;
     h.timestamp = std::bit_cast<int64_t>(t);
     h.chain_id = db.chain.id;
@@ -1386,7 +1399,8 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         for (auto &item : pending)
             if (id == item->id) {
                 if (v != item->version && !(v == 2 && item->version == 1))
-                    throw RpcError(-38005, "Unsupported fork");
+                    throw unsupported_fork(db.chain, EngineMethod::GetPayload, v,
+                                           uint64_t(item->initial.timestamp));
                 // Freeze under the builder lock. A refresh already executing
                 // rechecks expires under this same lock before publication.
                 item->expires = {};
