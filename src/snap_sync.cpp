@@ -339,20 +339,23 @@ class DownloadState {
                 return list(hashes) + rlp::encode(uint64_t{2 << 20});
             };
             auto known = [&](const Hash &id) { return complete.contains(id); };
-            if (std::any_of(pending.begin(), pending.end(), known)) {
-                if (std::all_of(pending.begin(), pending.end(), known))
-                    continue;
-                // An older cache may have grouped new and already verified
-                // hashes. Replay that packet before changing the request key.
-                if (!fs::is_regular_file(cache_file(directory, 4, packet(pending))))
-                    std::erase_if(pending, known);
-            }
-            // Only an empty reply declines every remaining hash. Switch
-            // just this batch, keeping the original session for ranges.
+            // Keep the primary session for ranges even when a spare
+            // provider supplies the missing part of a batch.
             bool use_spare = false;
             while (!pending.empty()) {
-                auto verify = [&](View fields, bool cached) { read_codes(fields, cached, pending); };
-                request_with_spare(4, packet(pending), use_spare, verify);
+                // A sparse reply from an older cache can leave only hashes
+                // verified on earlier pages. Recheck before each retry.
+                if (std::all_of(pending.begin(), pending.end(), known))
+                    break;
+                auto fields = packet(pending);
+                // Preserve the exact key of any cached mixed batch.
+                if (std::any_of(pending.begin(), pending.end(), known) &&
+                    !fs::is_regular_file(cache_file(directory, 4, fields))) {
+                    std::erase_if(pending, known);
+                    fields = packet(pending);
+                }
+                auto verify = [&](View reply, bool cached) { read_codes(reply, cached, pending); };
+                request_with_spare(4, fields, use_spare, verify);
             }
             // Never mark a partially satisfied batch as complete.
             for (auto i = offset; i < end; ++i) {

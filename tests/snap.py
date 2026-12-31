@@ -1021,6 +1021,42 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
         assert len(small) == len(unique) == 1 and not small[0][1] and not unique[0][1]
         assert len(large) >= 2 and not large[0][1]
         assert all(owner == large[0][0] and continuation for owner, continuation in large[1:])
+        # Older downloaders included repeated hashes in requests. Recreate
+        # one such cache key with a sparse response containing only the new
+        # codes. Every omitted hash was verified on an earlier account page.
+        legacy = root / "mixed-code-cache"
+        shutil.copytree(folder, legacy)
+
+        def key(hashes):
+            fields = group(*hashes) + integer(2 << 20)
+            return "4-" + source("web3_sha3", "0x" + fields.hex())
+
+        seen = set()
+        for row in rows:
+            if row["code"] == 0:
+                page = set()
+                for account in code_rows(b64decode(row["response"]))[1]:
+                    _, _, slim = take(take(account)[1])
+                    fields = take(slim)[1]
+                    if slim[0] < 192:
+                        fields = take(fields)[1]
+                    for _ in range(3):
+                        _, _, fields = take(fields)
+                    if fields != encode(b""):
+                        page.add(fields)
+            elif row["code"] == 4:
+                batch = code_rows(b64decode(row["request"]))[1]
+                assert batch == sorted(page - seen)
+                if proxy_hash in page & seen:
+                    cached, = (legacy / "snap").glob("*/" + key(batch))
+                    mixed = cached.with_name(key(sorted(page)))
+                    assert not mixed.exists()
+                    cached.rename(mixed)
+                    break
+                seen.update(batch)
+        else:
+            raise AssertionError("expected a mixed batch of previously seen and new contracts")
+        assert not sync(legacy, first), "sparse cache retried previously verified code"
         assert not sync(folder, first), "shared storage was downloaded again"
         with start(folder, client, genesis, keep_alive=True) as restarted:
             for addr in [proxies[0], proxies[-1], different, CONTRACT, twin]:
