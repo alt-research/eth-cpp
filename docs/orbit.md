@@ -126,6 +126,17 @@ entries. It requests up to 16 missing heights per batch and compares the
 responses in chain order. A cached block that disagrees with the audits
 fails the comparison.
 
+An offline comparison used captured Orbit responses from genesis through
+15,391. It set the reuse cutoff to 15,359 and left one gap at 8,192.
+Both versions read the same audit rows and returned the same digest.
+The RPC stub served saved responses and skipped network delays, so these
+counts measure request volume only.
+
+| Comparison | Heights requested | RPC batches |
+| --- | ---: | ---: |
+| Before [542b070](https://github.com/alt-research/eth-cpp/commit/542b0705f51d5f2125e4113e2162d7536b12e14d) | 7,200 | 450 |
+| Reuse finalized entries after a gap | 33 | 3 |
+
 To serve a local consensus driver after sync, use the same data directory. The server binds to loopback and generates `jwt.hex` there. An authenticated fork-choice update for a missing head returns `SYNCING` and queues peer retrieval. The client validates missing ancestors and applies the requested head only if that fork choice still stands.
 
 ```sh
