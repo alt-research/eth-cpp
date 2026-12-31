@@ -12,7 +12,7 @@ block building, CPU, memory, import, archive size, peer serving and all
   on a different VM. Both sides used one process per assigned CPU.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
   finished sooner in Geth in all eight pairs with normal write policies
-  on a synthetic 600-block chain at `8542946`. C++ used less CPU in all eight.
+  on a synthetic 600-block chain at `172f9df`. C++ used less CPU in all eight.
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
   latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
   favored C++ on 17. Full blocks and block receipts both improved.
@@ -24,8 +24,8 @@ block building, CPU, memory, import, archive size, peer serving and all
   Against Geth, C++ achieved 1.813× on the mixture, where receipts
   accounted for 92.8% of bytes.
 
-The import, HTTP and Engine results are historical runs on an Apple
-M3 Pro. They used the same Geth devp2p fixture as the Linux peer tests.
+The latest disk comparison ran on Linux. The historical HTTP and Engine
+runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tests.
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 

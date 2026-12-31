@@ -2,7 +2,7 @@
 
 **C++ led all 24 stateless replay pairs against Ethrex, eth-rattle and
 Geth at `4d40240`. Geth finished all eight persistent imports first
-with default write policies at `8542946`.** The fastest client
+with default write policies at `172f9df`.** The fastest client
 depends on the work being timed. These runs cover specific revisions and
 inputs. There is no measured winner for sustained mainnet sync.
 
@@ -121,6 +121,27 @@ Median peak RSS was 76.05 MiB for C++ and 229.62 MiB for Geth with a
 This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
+
+The [Linux retest at 172f9df](geth-disk-172f9df.json) compared the
+portable C++ importer with Geth `3c308e7` on the same GCP disk. Geth
+finished sooner in every default run. C++ used less process CPU in
+all 16 measured pairs across both write policies.
+
+| Write policy | C++ / Geth elapsed | C++ / Geth CPU | Paired speed | C++ elapsed wins |
+| --- | ---: | ---: | ---: | ---: |
+| Defaults | 2.011 / 0.858 s | 0.686 / 1.412 s | 0.423× | 0/8 |
+| Two added Geth WAL barriers per block | 2.060 / 2.635 s | 0.688 / 1.639 s | 1.281× | 8/8 |
+
+Each pair imported 600 synthetic blocks and 612 transactions into fresh
+databases using three workers on CPUs 8–10. The driver alternated order,
+discarded one warm-up pair per policy and checked all blocks after
+reopening. It used prebuilt helpers and pinned local inputs. C++ sources
+and headers matched `172f9df` with build metadata from `9e96d36`.
+
+SQLite used FULL synchronization throughout. The second row adds
+1,200 flushes to Geth. It measures the cost of those barriers
+and leaves differences in indexing and persistence semantics.
+This synthetic chain cannot establish a mainnet sync rate.
 
 The [Linux disk comparison at 8542946](geth-disk-8542946.json) used the
 same synthetic 600-block chain with 612 transactions on a shared GCP
