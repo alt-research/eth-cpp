@@ -1,0 +1,129 @@
+{
+  "dateUTC": "2026-12-31",
+  "source": "172f9dfab0e47696ec524a01df963dd5c2b1df73",
+  "prior": "mainnet-overlay-3022847.json",
+  "priorSHA256": "2809993888212988dfbfb7ef2ad2fca2e0c3e265a0e1fda66fee7cf6ef0e6a10",
+  "clientSHA256": "b583274909a977bafc973dcfdaeb6314f3ed7212be5f2d4ebe1e2fbdcb64311a",
+  "helperSHA256": "4e5aebc8fb80b8c8baacb31c29ba3e147e61e2908b5a55303450051924460315",
+  "baseExportSHA256": "390b7358e091dd9f8420c74a5e593efbc171a0b8c7925fb9dbde972d78f941bc",
+  "baseSHA256": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+  "initialOverlaySHA256": "4d055bd029b4ce4c88dcda9ce61af76e9c5c0a46d66dc1703c7e6fc3a4aa7581",
+  "driverRevision": "5da5217016d1f55583876d6940fbcf66ec7116c1",
+  "driverSHA256": "69a8979f6c26b4336eff29900e5a31acbf66b6945189ff7817db36f945ce6150",
+  "resumedFrom": 3006463,
+  "windowBlocks": 2048,
+  "commitInterval": 128,
+  "era1": "mainnet-00369-1f3be833.era1",
+  "sha256OfArchive": "e49f3b85041bc16ddf43279060c2e3c123ab2f441b309dc582f8b5ca3d46e89b",
+  "stateAuditJobs": 8,
+  "jobs": 8,
+  "commits": 64,
+  "ranges": [
+    {
+      "commits": 16,
+      "audit": {
+        "blocks": 2048,
+        "first": 3022848,
+        "hash": "0xcc4eeddf3fc4ec3130bf85a49f51094ce4513f42d821f69421cb785bd8ec08c5",
+        "number": 3024895,
+        "ommers": 138,
+        "parentHash": "0x4ab38bab002113b199ff7586a4404eeb874d6de8fad635ac71224cd67c42e2a7",
+        "seals": 2186,
+        "sha256OfBlocks": "0x0d085e40abb596deba51489d22cf94ee9d95e3fccf3b6a7b4766114d34548025",
+        "stateRoot": "0x1c27b8018ead36b59073f78c07c0f04f5206e0c10c30f7228c68c457c7317faa",
+        "totalDifficulty": "0x6a4d27194657a8f30",
+        "transactions": 14483
+      }
+    },
+    {
+      "commits": 16,
+      "audit": {
+        "blocks": 2048,
+        "first": 3024896,
+        "hash": "0xad2dfe7c061027bd361c703c993e005a23731364fe49680f9ee44d4865f5acfc",
+        "number": 3026943,
+        "ommers": 116,
+        "parentHash": "0xcc4eeddf3fc4ec3130bf85a49f51094ce4513f42d821f69421cb785bd8ec08c5",
+        "seals": 2164,
+        "sha256OfBlocks": "0x0005ff3cd60d46eff1ead32fea64a68c48600813014173a0c2dd41ab7c4f3158",
+        "stateRoot": "0x9809ddffe47335541ac95099e7b299d4bc313b28120047e4cf1f6e425b86d360",
+        "totalDifficulty": "0x6a7f4490a334a8c38",
+        "transactions": 14279
+      }
+    },
+    {
+      "commits": 16,
+      "audit": {
+        "blocks": 2048,
+        "first": 3026944,
+        "hash": "0xced8647c26ea8cebfe6eb8a633ae8f940aae9dd281bf32c88c631f098569b800",
+        "number": 3028991,
+        "ommers": 120,
+        "parentHash": "0xad2dfe7c061027bd361c703c993e005a23731364fe49680f9ee44d4865f5acfc",
+        "seals": 2168,
+        "sha256OfBlocks": "0x9c3498611e71f1dd0ba9f4ea6a4ff45d4155ec71c5729fbcb69a77e462860c29",
+        "stateRoot": "0xd019c6f0851efe19c4e6ffd4c9d239af9f0de722fdba3b120123c552ebecd5cf",
+        "totalDifficulty": "0x6ab13d66ff76de4e1",
+        "transactions": 16333
+      }
+    },
+    {
+      "commits": 16,
+      "audit": {
+        "blocks": 2048,
+        "first": 3028992,
+        "hash": "0x87703e081aa66060aa0c4880180a5a64fb04caf820597b9315107b08a4548738",
+        "number": 3031039,
+        "ommers": 134,
+        "parentHash": "0xced8647c26ea8cebfe6eb8a633ae8f940aae9dd281bf32c88c631f098569b800",
+        "seals": 2182,
+        "sha256OfBlocks": "0x0bb4094a31f58c22995cf2c84eaad59799e509d4757bc0efe8e62aa9d138051d",
+        "stateRoot": "0x549d593a569921d792772fae093590cf3461186cb6c404e85faaeacb926b1ee0",
+        "totalDifficulty": "0x6ae1c9fa1f8b9ab4d",
+        "transactions": 13461
+      }
+    }
+  ],
+  "audit": {
+    "blocks": 8192,
+    "first": 3022848,
+    "hash": "0x87703e081aa66060aa0c4880180a5a64fb04caf820597b9315107b08a4548738",
+    "number": 3031039,
+    "ommers": 508,
+    "parentHash": "0x4ab38bab002113b199ff7586a4404eeb874d6de8fad635ac71224cd67c42e2a7",
+    "seals": 8700,
+    "sha256OfBlocks": "0x4b807c1884a06acf0da665aa9d78005263b56510685eabc306abba3098283a0e",
+    "stateRoot": "0x549d593a569921d792772fae093590cf3461186cb6c404e85faaeacb926b1ee0",
+    "totalDifficulty": "0x6ae1c9fa1f8b9ab4d",
+    "transactions": 58556
+  },
+  "reopened": {
+    "checkpointId": "0x45c6cc82dfc45361d32dbc5e1f6d6a09e326a57c34af4b45a552b728c4c608a6",
+    "checkpointNumber": 3006463,
+    "hash": "0x87703e081aa66060aa0c4880180a5a64fb04caf820597b9315107b08a4548738",
+    "number": 3031039,
+    "stateRoot": "0x549d593a569921d792772fae093590cf3461186cb6c404e85faaeacb926b1ee0",
+    "totalDifficulty": "0x6ae1c9fa1f8b9ab4d",
+    "requiresStateSource": true
+  },
+  "cumulative": {
+    "number": 3031039,
+    "hash": "0x87703e081aa66060aa0c4880180a5a64fb04caf820597b9315107b08a4548738",
+    "stateRoot": "0x549d593a569921d792772fae093590cf3461186cb6c404e85faaeacb926b1ee0",
+    "totalDifficulty": "0x6ae1c9fa1f8b9ab4d",
+    "transactions": 15592610,
+    "ommers": 245878
+  },
+  "reopenedStateAudit": {
+    "accountNodes": 1261723,
+    "accounts": 916829,
+    "codeReferences": 160022,
+    "hash": "0x87703e081aa66060aa0c4880180a5a64fb04caf820597b9315107b08a4548738",
+    "number": 3031039,
+    "objectBytes": 535047341,
+    "stateRoot": "0x549d593a569921d792772fae093590cf3461186cb6c404e85faaeacb926b1ee0",
+    "storageNodes": 3034210,
+    "storageSlots": 2224469
+  },
+  "overlayBytes": 904990720
+}
