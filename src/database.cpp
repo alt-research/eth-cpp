@@ -3,6 +3,7 @@
 #include "receipt_range.hpp"
 #include "history.hpp"
 #include "pool_limits.hpp"
+#include <algorithm>
 #include <cstring>
 #include <exception>
 
@@ -1249,6 +1250,16 @@ Hash Database::transaction_block(const Hash &id, std::optional<size_t> *index) {
 }
 Database::Choice Database::choose(const Header &head, const Hash &safe, const Hash &finalized,
                                   bool ignore_finalized_ancestor) {
+    return apply_choice(head, safe, finalized, ignore_finalized_ancestor, {});
+}
+void Database::publish_history(std::span<const Block> imported) {
+    require(!imported.empty() && historical_archive && write && !sqlite3_get_autocommit(db),
+            "expected active history import");
+    apply_choice(imported.back().h, {}, {}, false, imported);
+}
+Database::Choice Database::apply_choice(const Header &head, const Hash &safe, const Hash &finalized,
+                                        bool ignore_finalized_ancestor,
+                                        std::span<const Block> imported) {
     // Walk the candidate branch only as far as the common canonical ancestor.
     struct Point {
         int64_t number;
@@ -1345,7 +1356,8 @@ Database::Choice Database::choose(const Header &head, const Hash &safe, const Ha
     // event listeners cannot observe an uncommitted change.
     const bool importing = historical_archive && write && !sqlite3_get_autocommit(db);
     if (importing)
-        require(!journal && common.hash == previous.hash && safe == Hash{} && finalized == Hash{},
+        require(!journal && common.hash == previous.hash && safe == Hash{} && finalized == Hash{} &&
+                    imported.size() == path.size(),
                 "expected historical extension");
     else
         transact(begin_write);
@@ -1357,6 +1369,21 @@ Database::Choice Database::choose(const Header &head, const Hash &safe, const Ha
             if (n < block_floor)
                 continue;
             auto attached = block(id);
+            if (importing) {
+                // block() authenticates the header and ommers. Compare the
+                // other two lists with the executed block before indexing.
+                const auto &expected = imported.back();
+                imported = imported.first(imported.size() - 1);
+                auto same_withdrawal = [](const Withdrawal &x, const Withdrawal &y) {
+                    return x.index == y.index && x.validator_index == y.validator_index &&
+                           x.recipient == y.recipient && x.amount_in_gwei == y.amount_in_gwei;
+                };
+                require(expected.h.number == n && expected.h.hash == id &&
+                            attached.txs == expected.txs &&
+                            std::ranges::equal(attached.h.withdrawals, expected.h.withdrawals,
+                                               same_withdrawal),
+                        "changed history block");
+            }
             uint8_t location[36];
             std::copy_n(id.bytes, 32, location);
             for (size_t i = 0; i < attached.txs.size(); ++i) {

@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 from frame import rlp
+from peer_packets import group
 
 
 def repack(client, work, genesis):
@@ -184,6 +185,27 @@ def test(client, work, legacy=False):
         assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == before
         db.execute('DROP TRIGGER abort_publish')
         db.commit()
+    # Publication visits block 3 before block 2. Preserve block 2's header
+    # and ommer list but replace its empty transaction list. The changed
+    # block still decodes under its original hash. Publication must compare
+    # the stored transaction list with the one executed before indexing it.
+    width = rows[1][0] - 0xf7
+    header = rows[1][1+width:-2]
+    assert group(header, rlp([]), rlp([])) == rows[1]
+    changed = group(header, rlp([[]]), rlp([]))
+    for mutation, error in ((f"UPDATE kv SET v=x'{changed.hex()}'", 'changed history block'),
+                            ('DELETE FROM kv', 'object unavailable in database')):
+        with closing(sqlite3.connect(database)) as db:
+            db.execute(f"""CREATE TRIGGER change_body AFTER INSERT ON kv
+                           WHEN NEW.k=CAST('n2' AS BLOB)
+                           BEGIN {mutation} WHERE k=CAST(x'62' || NEW.v AS BLOB); END""")
+            db.commit()
+        run(b''.join(rows[:3]), error, progress=commits)
+        assert not commits
+        with closing(sqlite3.connect(database)) as db:
+            assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == before
+            db.execute('DROP TRIGGER change_body')
+            db.commit()
     # Without the publication error the valid group persists. Its invalid
     # successor fails verification and is retried on the next invocation.
     run(invalid_next, 'Ethash seal', progress=commits)

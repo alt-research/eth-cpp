@@ -871,7 +871,7 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
                     throw Invalid("block " + std::to_string(b.h.number) + ": " + e.what());
                 }
             }
-            db.choose(head, {}, {});
+            db.publish_history(group);
         });
         if (progress) {
             // The lookahead thread can already be accumulating difficulty

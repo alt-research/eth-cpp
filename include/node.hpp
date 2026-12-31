@@ -222,6 +222,12 @@ class Database {
     };
     Choice choose(const Header &head, const Hash &safe, const Hash &finalized,
                   bool ignore_finalized_ancestor = false);
+    // Compare the persisted bodies with this transaction's executed blocks.
+    void publish_history(std::span<const Block> imported);
+
+  private:
+    Choice apply_choice(const Header &head, const Hash &safe, const Hash &finalized,
+                        bool ignore_finalized_ancestor, std::span<const Block> imported);
 };
 struct RpcError : std::runtime_error {
     int code;
