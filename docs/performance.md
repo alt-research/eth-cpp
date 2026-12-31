@@ -18,10 +18,10 @@ block building, CPU, memory, import, archive size, peer serving and all
   favored C++ on 17. Full blocks and block receipts both improved.
 * [Engine requests](geth-engine.md) took less time in C++ in 12/12 pairs
   for both two-call block imports and proposals with an empty pool.
-* [ETH/72 and Snap/2 serving](client-comparison.md#linux-at-b0a747a)
-  on Linux favored C++ on accounts, storage and receipts. Geth won
-  every header and body trial. The portable build achieved a paired
-  1.534× on the mixture, where receipts accounted for 92.8% of bytes.
+* [ETH/72 and Snap/2 serving](client-comparison.md#linux-with-the-header-cache)
+  on Linux favored C++ in all 28 header and body pairs. Geth won
+  every block access list trial. The portable build achieved a paired
+  1.723× on the mixture, where receipts accounted for 92.8% of bytes.
 
 The import, HTTP and Engine results are historical runs on an Apple
 M3 Pro. They used the same Geth devp2p fixture as the Linux peer tests.

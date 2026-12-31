@@ -214,6 +214,8 @@ unchanged JWT HTTP comparator still returned a failure in each mode.
 | Bound payload IDs | 58 / 81 | 66 / 81 |
 | Bound IDs and 60M gas target | 69 / 81 | 77 / 81 |
 
+The [native and LEVM builds at 785aeb4](linux-785aeb4.json) repeated the
+three match counts from b21d854 and the same four target mismatches.
 All ten altered-hash controls passed in each mode. Four differences
 remained with bound IDs and the same gas target.
 Two genesis lookups in Prague and Osaka supply `0x00` to
