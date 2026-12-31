@@ -11,6 +11,16 @@ python3 tools/geth_snap.py build/eth-cpp --geth .cache/refs/go-ethereum --roll -
 
 The adapter builds the RLPx helper and [Geth peer](../tools/geth/snappeer/main.go) with module downloads disabled. All chain data lives in temporary directories or memory. The nodes use loopback addresses, no discovery and no external peers. Independent Geth services run the pinned [ETH and Snap handlers](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/backend.go#L450-L462).
 
+On December 31, all four commands passed on Linux with the
+[bytecode reuse change](https://github.com/alt-research/eth-cpp/commit/230249b).
+The [four reports](geth-snap-230249b.json) record identical final block
+hashes and state roots. In each run the C++ replica reopened with 320
+access lists and Geth stored all 565. Both sparse-code runs recovered
+the missing contract from the second provider. The binary used the
+archive revision string `c4d9624c` and the patch committed as `230249b`.
+These runs did not reproduce the intermittent Geth storage gap described
+below.
+
 ## Geth serves the C++ downloader
 
 Geth imports the original [devp2p test chain](https://github.com/ethereum/go-ethereum/tree/3c308e7c515e72f6494fba4326a60fa1e440f7c5/cmd/devp2p/internal/ethtest/testdata) through `BlockChain.InsertChain`. It computes receipts and block access lists (BALs) from execution. The adapter checks the canonical block RLP against the fixture and the executed BALs against the published Engine payloads.
