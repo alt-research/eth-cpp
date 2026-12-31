@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from compare_orbit import compare, compare_rpc
+import orbit_finality
 import orbit_sync
 
 
@@ -338,6 +339,60 @@ class BeaconTest(unittest.TestCase):
                 replay.assert_called_once()
                 self.assertEqual(replay.call_args.args[1]["latest"], new)
                 self.assertEqual(json.loads((folder / "synced.json").read_bytes())["latest"], new)
+
+    def test_recorded_head_finality(self):
+        head = dict(number="0x10", slotNumber="0x21", hash="block", stateRoot="state")
+        report = dict(chainId=708091751, genesis=orbit_sync.orbit.ANCHOR, latest=head,
+                      blocksAfterGenesis=16, rpcVerifiedThrough=16)
+        raw = json.dumps(report).encode()
+        current = dict(finalized=head, safe=head, latest=dict(head, number="0x11"))
+        with patch.object(orbit_sync, "snapshot", return_value=current) as snapshot, \
+                patch.object(orbit_sync.orbit, "batch", return_value=[head, head]) as batch, \
+                patch.object(orbit_sync, "check_beacon") as beacon:
+            for bad in (dict(chainId=1), dict(genesis="other"), dict(rpcVerifiedThrough=15)):
+                with self.assertRaises(ValueError):
+                    orbit_finality.confirm(json.dumps(dict(report, **bad)).encode())
+            snapshot.assert_not_called()
+            result = orbit_finality.confirm(raw)
+            self.assertEqual(result["previousSHA256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(result["slot"], 33)
+            batch.assert_called_once_with([("eth_getBlockByNumber", ["0x10", False]),
+                                           ("eth_getBlockByHash", ["block", False])])
+            beacon.assert_called_once_with(head)
+            beacon.reset_mock()
+            for key in head:
+                wrong = dict(head, **{key: "other"})
+                for pair in ([wrong, head], [head, wrong], [wrong, wrong]):
+                    batch.return_value = pair
+                    with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                        orbit_finality.confirm(raw)
+            batch.return_value = [head, head]
+            snapshot.return_value = dict(current, finalized=dict(head, hash="other"))
+            with self.assertRaisesRegex(ValueError, "finalized tag"):
+                orbit_finality.confirm(raw)
+            beacon.assert_not_called()
+            snapshot.return_value = current
+            beacon.side_effect = orbit_sync.BeaconPending("optimistic")
+            with self.assertRaisesRegex(orbit_sync.BeaconPending, "optimistic"):
+                orbit_finality.confirm(raw)
+
+    def test_wait_for_original_head(self):
+        head = dict(number="0x10", slotNumber="0x21", hash="block", stateRoot="state")
+        raw = json.dumps(dict(chainId=708091751, genesis=orbit_sync.orbit.ANCHOR, latest=head,
+                              blocksAfterGenesis=16, rpcVerifiedThrough=16)).encode()
+        later = dict(finalized=head, safe=head, latest=head)
+        earlier = dict(later, finalized=dict(head, number="0xf"))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "synced.json"
+            path.write_bytes(raw)
+            with patch.object(sys, "argv", ["orbit_finality.py", str(path), "--attempts", "2"]), \
+                    patch.object(orbit_sync, "snapshot", side_effect=[earlier, later]), \
+                    patch.object(orbit_sync.orbit, "batch", return_value=[head, head]) as batch, \
+                    patch.object(orbit_sync, "check_beacon"), redirect_stdout(StringIO()) as out, \
+                    patch.object(orbit_finality.time, "sleep", side_effect=lambda _: path.write_bytes(b"{}")):
+                orbit_finality.main()
+                batch.assert_called_once()
+                self.assertEqual(json.loads(out.getvalue())["head"], head)
 
     def test_confirmed_checkpoint(self):
         checkpoint = dict(number="0x10", slotNumber="0x21", hash="block", stateRoot="state")

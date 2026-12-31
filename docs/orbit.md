@@ -1,5 +1,30 @@
 # orb-devnet-1 execution and peer sync
 
+On December 31, 2026, the [dual replay](orbit-continuation-2660671.json)
+matched the live execution head at **17,680** at 03:08:29 UTC. Both audits
+matched the RPC history from genesis through that block, including
+**5,351,245 transaction hashes in order** and 319,980,067,070 gas.
+The finalized height at the recheck was 17,614.
+
+Both [Linux builds](linux-2660671.json) resumed from copies of the verified
+databases at 15,459. The LEVM build fetched blocks over ETH/72. The native
+build replayed the cached branch offline. Each executed 2,221 more blocks
+and 662,528 more transactions. The two audits preserved the earlier rows
+byte for byte and produced the same new rows. The RPC comparison reused
+checked finalized responses and queried the remaining heights.
+
+To check whether a recorded head has since finalized, pass the saved
+dual replay report to [orbit_finality.py](../tools/orbit_finality.py).
+The command reads the report once, checks the block by hash and height
+and requires a finalized beacon envelope with optimistic execution disabled.
+It waits 30 seconds between attempts while finalization is pending.
+
+```sh
+python3 tools/orbit_finality.py docs/orbit-continuation-2660671.json --attempts 48
+```
+
+## Earlier run through 15,459
+
 The [Dec. 30 continuation](orbit-continuation-81065d5.json) reached the
 live head at **15,459** at 19:41:54 UTC. The two execution databases
 agreed with the public RPC from genesis through that height, including
