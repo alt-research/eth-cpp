@@ -216,8 +216,7 @@ def sync(args, *, slices=None, stderr=None):
     # Path("./client") loses its leading ./, which would make subprocess
     # search PATH instead of executing the supplied local binary.
     client = args.client.resolve(strict=True)
-    if args.window_blocks and slices is None:
-        slices = EraSlices()
+    cache = slices
     checkpoints = ere_manifest(args.ere_manifest, args.through)
     cutover = min(checkpoints) * SPAN if checkpoints else TERMINAL + 1
     interval = [] if args.commit_interval is None else ["--commit-interval", str(args.commit_interval)]
@@ -319,8 +318,18 @@ def sync(args, *, slices=None, stderr=None):
             else:
                 end = min(args.through, cutover - 1, (first + args.batch_eras) * SPAN - 1)
                 files = entries[first:end // SPAN + 1]
+            batch_end = end
             if args.window_blocks:
-                end = min(end, cursor + args.window_blocks)
+                end = min(batch_end, cursor + args.window_blocks)
+            # An interrupted import can need two slices even without a
+            # window limit. A single export should bypass the memory cache,
+            # especially when a full era would overflow it and restart.
+            local = args.offline and args.helper_dir and len(files) == 1
+            if local and cache is None and (end < batch_end or cursor < head < end):
+                cache = EraSlices()
+            current = cache
+            if end == batch_end:
+                cache = slices  # Retain only a caller-supplied cache across archives.
             space()
             start_time = time.monotonic()
             with tempfile.TemporaryDirectory(dir=work) as batch:
@@ -331,14 +340,15 @@ def sync(args, *, slices=None, stderr=None):
 
                 def export_range(begin, last):
                     chain = batch / "chain.rlp"
-                    if (slices is not None and args.offline and args.helper_dir
-                            and len(paths) == 1 and slices.write(
+                    if (local and current is not None and current.write(
                                 chain, begin, last, helper, args.helper_sha256, paths[0], files[0],
                                 remaining, stderr, checkpoints.get(first))):
                         return chain
                     export = era1.parse_args(["--chain", str(chain), "--start", str(begin), "--end",
                                               str(last), *anchor, *map(str, paths)])
                     era1.export(export, helper, timeout=remaining(), stderr=stderr)
+                    if local and args.window_blocks and file_sha256(paths[0]) != files[0][0]:
+                        raise ValueError("archive changed during conversion")
                     return chain
 
                 def audit_range(begin, last, chain, imported=None):

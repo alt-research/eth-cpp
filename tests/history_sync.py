@@ -307,9 +307,26 @@ def check(client, tmp):
     executable.chmod(0o600)
     copy, = sync(127, *options, "--audit-from", "1")
     assert copy["audit"] == first["audit"]
-    again, audited, extra = sync(130, *options, "--audit-from", "1")
+    # One ordinary offline batch straddles the durable tip. Authenticate
+    # the archive once for the retained prefix and the missing suffix.
+    def checked_batch(end, *extra_flags):
+        flags = [client, "--data", db, "--through", end, "--offline", SAMPLES,
+                 "--min-free-gib", 0, *options, "--audit-from", 1, *extra_flags]
+        args = history_sync.parse_args(list(map(str, flags)))
+        with redirect_stdout(io.StringIO()) as output:
+            history_sync.sync(args)
+        return [json.loads(line) for line in output.getvalue().splitlines()]
+
+    convert = history_sync.EraSlices.convert
+    with patch.object(history_sync.EraSlices, "convert", autospec=True, side_effect=convert) as calls:
+        again, audited, extra = checked_batch(130)
+        calls.assert_called_once()
     assert again["hash"] == first["hash"] and audited["audit"] == first["audit"]
     assert extra["hash"] == tip["hash"] and extra["audit"]["parentHash"] == first["hash"]
+    # A single unsplit window needs no cache, even with a tiny memory cap.
+    with patch.object(history_sync.EraSlices, "convert", side_effect=AssertionError("unused conversion")):
+        _, full = checked_batch(130, "--window-blocks", 8192)
+        assert full["audit"]["number"] == 130 and full["audit"]["hash"] == tip["hash"]
     check_slices(client, tmp, options, first, extra)
     check_slice_boundary(tmp, bundle, sha)
     db = tmp / "windows"

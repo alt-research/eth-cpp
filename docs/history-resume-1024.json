@@ -1,0 +1,72 @@
+{
+  "platform": "Linux x86-64",
+  "cpus": [
+    18,
+    19,
+    20,
+    21
+  ],
+  "clientSHA256": "fb25fa625fb44491630c469af60d9192f81e3a92eb4f3de1b59d575e67bbc5be",
+  "helperSHA256": "4e5aebc8fb80b8c8baacb31c29ba3e147e61e2908b5a55303450051924460315",
+  "baselineSHA256": "9a8ff727db5c2c0bb36540b75312827df5da51aa3f3a17279713419d251d4320",
+  "candidateSHA256": "c5c0c44a9afda650383d9f7fbec8fa7f4de30e1d47e2be42ef04925d845c5ade",
+  "benchmarkSHA256": "c06ff1f8e154b8a876032e7dd0cd37e41b26bcb5f88721115696e04632a7720f",
+  "seedDatabaseSHA256": "371c33f55592908cadb169b5d28beb0cdec3187a4e48639f6906f9c35bd8f19f",
+  "archiveSHA256": "9c3f42e0247d5503533f437ada2d44e7e9661170421c1b7844687c8dcfc0eb9b",
+  "jobs": 4,
+  "commitInterval": 128,
+  "conversions": {
+    "fresh": 2,
+    "reuse": 1
+  },
+  "prefix": {
+    "blocks": 512,
+    "first": 1,
+    "hash": "0x0384a05d9684ea4553b737504b69280bd8487763cc23151655ce5e7d68a0c2ca",
+    "number": 512,
+    "ommers": 147,
+    "parentHash": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
+    "seals": 659,
+    "sha256OfBlocks": "0xd73c5d075526a59d8e5be02bc9dc9c94f7dbad0f8abca54ee1d5311f1f788653",
+    "stateRoot": "0x1e8c7b411103149af0d3a182491769ce2c365a40e9bbb2e95dfaaddf698c1006",
+    "totalDifficulty": "0x90b801387c9",
+    "transactions": 0
+  },
+  "suffix": {
+    "blocks": 512,
+    "first": 513,
+    "hash": "0xb055593f14d994d333d4a7fbf6251c8fef00d24ca74e1355de90729ca9b6d7f5",
+    "number": 1024,
+    "ommers": 153,
+    "parentHash": "0x0384a05d9684ea4553b737504b69280bd8487763cc23151655ce5e7d68a0c2ca",
+    "seals": 665,
+    "sha256OfBlocks": "0x6d66071818e51c63bce0170c47f5abeee949891a2bc1395897ce89ea95962202",
+    "stateRoot": "0x7e2824db8768d21c6a674aace8f20fd38a78a2afbfe8b11412886b142424386e",
+    "totalDifficulty": "0x14a32f2c4144",
+    "transactions": 0
+  },
+  "warmupNs": {
+    "fresh": 7004918188,
+    "reuse": 5234376398
+  },
+  "pairsNs": [
+    {
+      "reuse": 5272891941,
+      "fresh": 6910093750
+    },
+    {
+      "fresh": 6511877216,
+      "reuse": 4941329521
+    },
+    {
+      "reuse": 5115469922,
+      "fresh": 6612331048
+    },
+    {
+      "fresh": 6133238065,
+      "reuse": 5209699252
+    }
+  ],
+  "medianPairedSpeedup": 1.301554341515763,
+  "wins": 4
+}

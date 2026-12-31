@@ -101,6 +101,20 @@ audit bounds after an interruption to check the retained prefix before
 adding blocks. Omitting `--audit-from` resumes at the durable head and
 skips range comparisons.
 
+When an offline batch straddles the stored head, the driver can reuse
+one conversion for the prefix audit and the new blocks even without
+`--window-blocks`. This requires one archive and a pinned helper.
+A batch needing only one export goes straight to the range exporter,
+avoiding an in-memory conversion that could exceed the cache limit.
+
+In a [Linux resume benchmark](history-resume-1024.json), each trial
+started from an identical database at block 512, audited blocks 1–512,
+then executed and audited 513–1,024 with four workers and 128-block
+commits. Reusing the conversion gave a **1.30× median paired speedup**.
+The four alternating
+pairs after warm-up took 6.13–6.91 seconds with two conversions and
+4.94–5.27 seconds with one. All prefix and suffix audit results matched.
+
 ### Reusing Ethash verification data
 
 With `--audit-from`, add `--audit-import` to have the importer close its
