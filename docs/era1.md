@@ -638,7 +638,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next 128 archives added 1,048,576 blocks. Each audit checked the stored
+The next 137 archives added 1,122,304 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -771,6 +771,15 @@ range against a fresh Era1 export, then walked the reopened state.
 | 432 | [3,547,135](mainnet-overlay-3547135.json) | 97,601 | 563 | 8,755 |
 | 433 | [3,555,327](mainnet-overlay-3555327.json) | 105,494 | 516 | 8,708 |
 | 434 | [3,563,519](mainnet-overlay-3563519.json) | 113,771 | 452 | 8,644 |
+| 435 | [3,571,711](mainnet-overlay-3571711.json) | 122,233 | 435 | 8,627 |
+| 436 | [3,579,903](mainnet-overlay-3579903.json) | 113,513 | 418 | 8,610 |
+| 437 | [3,588,095](mainnet-overlay-3588095.json) | 103,737 | 444 | 8,636 |
+| 438 | [3,596,287](mainnet-overlay-3596287.json) | 112,276 | 453 | 8,645 |
+| 439 | [3,604,479](mainnet-overlay-3604479.json) | 136,623 | 497 | 8,689 |
+| 440 | [3,612,671](mainnet-overlay-3612671.json) | 143,155 | 440 | 8,632 |
+| 441 | [3,620,863](mainnet-overlay-3620863.json) | 145,735 | 476 | 8,668 |
+| 442 | [3,629,055](mainnet-overlay-3629055.json) | 136,553 | 446 | 8,638 |
+| 443 | [3,637,247](mainnet-overlay-3637247.json) | 160,446 | 500 | 8,692 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -806,9 +815,9 @@ digest and repeated the state traversal before importing epoch 407.
 The new overlay uses temporary storage. The audit reports are saved
 separately so the verified range remains documented if the overlay is lost.
 
-Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,563,519** the
-replay had checked 21,479,188 transactions and 278,282 ommers since
-genesis. The state walk counted 1,440,103 accounts and 3,339,296
+Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,637,247** the
+replay had checked 22,653,459 transactions and 282,391 ommers since
+genesis. The state walk counted 1,587,786 accounts and 3,564,698
 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
