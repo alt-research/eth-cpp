@@ -199,6 +199,45 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Linux with verified block access lists
+
+In the December 31 [Linux run against Geth](peer-wire-bal-fe4ade2.json),
+C++ led on all seven median rates. Geth won six of the 28 bytecode
+pairs. These measurements cover one warm loopback peer and a fixed
+600-block chain on a shared VM. They do not predict live sync throughput.
+
+| Service | C++ | Geth | Paired ratio | C++ wins |
+| --- | ---: | ---: | ---: | ---: |
+| ETH headers | 152,506 | 122,290 | 1.234× | 28/28 |
+| ETH bodies | 211,427 | 163,798 | 1.288× | 28/28 |
+| Snap block access lists | 93,110 | 73,485 | 1.278× | 28/28 |
+| Snap bytecodes | 80,679 | 69,844 | 1.110× | 22/28 |
+| Snap storage slots | 583,916 | 277,686 | 2.071× | 28/28 |
+| Snap accounts | 43,369 | 19,088 | 2.242× | 28/28 |
+| ETH receipts | 12,800 | 6,752 | 1.940× | 28/28 |
+| Mixed MiB/s | 168.12 | 93.53 | 1.813× | 28/28 |
+
+The [driver](../tools/peer_serve_bench.py) compared portable C++ at
+`fe4ade2` plus the block access list cache with Geth `3c308e7`.
+It used two sessions of 14 interleaved pairs with opposite starting
+orders, two passes per pair and CPUs 8–15. All 39 response digests
+matched. Rates are items per second except for mixed throughput,
+where receipts account for 92.8% of bytes.
+
+A [separate comparison](peer-bal-pair-fe4ade2.json) isolated the cache.
+The new build served Snap/2 block access lists **1.485× faster** than
+the previous C++ build, with 28 wins and a middle half of 1.456–1.537×.
+Each provider answered 3,024 timed requests. Every pass covered the
+same 565 lists in 18 requests. The [paired driver](../tools/peer_body_cache_bench.py)
+used `wire --snap-access-lists --interleave` and checked the response
+bytes against the pinned Geth fixture.
+
+The exclusive SQLite writer retains up to 1,024 verified lists of at
+most 4 KiB each. A write invalidates prior matches. Open transactions,
+readers and overlays bypass the cache. The [tests](../tests/core.cpp)
+cover changed rows, rollback and repair. Large lists still follow the
+full validation path.
+
 ### Linux with the header cache
 
 On December 31, 2026, the portable build served headers and bodies

@@ -97,6 +97,20 @@ def wire(args):
         require(digest(expected) == ref['hashes'][f'headers/{i}'], 'header mismatch with Geth')
         origin = bench.group(*(bench.integer(n) for n in (start + 1, 120, 0, 0)))
         plan['headers'].append((3, origin, 120, expected))
+    repetitions = 10
+    if args.snap_access_lists:
+        raw = bench.g.read_blob(args.geth, ref['geth'], bench.g.SOURCE + '/newpayload.json', text=False)
+        blocks = [p['params'][0] for p in json.loads(raw)[1:]]
+        lists = [(bench.data(b['blockHash']), bench.data(b['blockAccessList']))
+                 for b in blocks if b.get('blockAccessList', '0x') != '0x']
+        require(len(lists) == 565, 'missing block access lists')
+        plan = {'access_lists': []}
+        for start in range(0, len(lists), 32):
+            batch = lists[start:start + 32]
+            hashes = bench.group(*(bench.encode(h) for h, _ in batch))
+            expected = bench.group(*(bal for _, bal in batch))
+            plan['access_lists'].append((0x28, hashes + bench.BUDGET, len(batch), expected))
+        repetitions = 6  # 18 requests per pass, under the 128-request rate limit.
     labels = ('before', 'after')
     clients = {k: getattr(args, k).resolve() for k in labels}
     helper = args.helper.resolve()
@@ -130,7 +144,8 @@ def wire(args):
                 queries = bench.state_workload(rpc, state, ref['state_root'])
                 services = ('bytecodes',) if args.snap_bytecodes else ('storage', 'accounts')
                 plan = {key: queries[key] for key in services}
-            expected = {k: ref['per_trial'][k]['reply_bytes'] * 10 // ref['repetitions'] for k in plan}
+            expected = {k: ref['per_trial'][k]['reply_bytes'] * repetitions // ref['repetitions']
+                        for k in plan}
             bench.run_trial(sockets, plan, cache, -1, 1, first)
             for (name, i), body in cache.items():
                 require(digest(body) == ref['hashes'][f'{name}/{i}'], f'{name} mismatch with Geth')
@@ -138,7 +153,7 @@ def wire(args):
             for i in range(args.pairs):
                 time.sleep(1.15)
                 order = first[::-1] if i % 2 else first
-                row = bench.run_trial(sockets, plan, cache, i, 10, order, args.interleave)
+                row = bench.run_trial(sockets, plan, cache, i, repetitions, order, args.interleave)
                 require(row['bytes'] == expected, 'wrong reply bytes')
                 rows.append(row)
             sessions.append(rows)
@@ -152,6 +167,8 @@ def wire(args):
     if args.after_helper:
         binaries['after_helper'] = digest(after_helper.read_bytes())
     result = dict(fixture_sha256=digest(fixture), sha256=binaries, sessions=sessions, summary=summary)
+    if args.snap_access_lists:
+        result.update(geth=ref['geth'], repetitions=repetitions, requests_per_pass=18, lists_per_pass=565)
     if args.interleave:
         result['interleaved'] = True
     return result
@@ -174,6 +191,8 @@ if __name__ == '__main__':
     compare.add_argument('--interleave', action='store_true',
                          help='pair each request and reverse the first provider on every pass')
     service = compare.add_mutually_exclusive_group()
+    service.add_argument('--snap-access-lists', action='store_true',
+                         help='compare Snap/2 block access lists against the pinned Geth output')
     service.add_argument('--snap', action='store_true',
                          help='compare Snap storage and account ranges in place of block bodies and headers')
     service.add_argument('--snap-bytecodes', action='store_true',

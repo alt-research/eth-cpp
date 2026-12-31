@@ -2175,6 +2175,13 @@ auto open_snap_test_db(const std::string &path, bool read_only) {
     return std::pair{std::move(db), handle};
 }
 
+int statement_runs(sqlite3 *handle) {
+    int total = 0;
+    for (auto *s = sqlite3_next_stmt(handle, nullptr); s; s = sqlite3_next_stmt(handle, s))
+        total += sqlite3_stmt_status(s, SQLITE_STMTSTATUS_RUN, 0);
+    return total;
+}
+
 void peer_height_cache_tests() {
     auto [connection, handle] = open_snap_test_db(":memory:", false);
     auto &db = *connection;
@@ -2193,16 +2200,11 @@ void peer_height_cache_tests() {
     }
     db.choose(b.h, {}, {});
     auto scan = [&] { return db.peer_headers(genesis, 8, 0, false, 1 << 20); };
-    auto runs = [&] {
-        int total = 0;
-        for (auto *s = sqlite3_next_stmt(handle, nullptr); s; s = sqlite3_next_stmt(handle, s))
-            total += sqlite3_stmt_status(s, SQLITE_STMTSTATUS_RUN, 0);
-        return total;
-    };
     require(scan() == expected, "cold peer height scan");
-    const auto warm = runs();
+    const auto warm = statement_runs(handle);
     // A warm scan still consults the latest label, but no height rows.
-    require(scan() == expected && runs() == warm + 1, "repeated canonical height lookups");
+    require(scan() == expected && statement_runs(handle) == warm + 1,
+            "repeated canonical height lookups");
     const char *remove = "DELETE FROM kv WHERE k=CAST('n7' AS BLOB)";
     require(sqlite3_exec(handle, "BEGIN", nullptr, nullptr, nullptr) == SQLITE_OK &&
                 sqlite3_exec(handle, remove, nullptr, nullptr, nullptr) == SQLITE_OK,
@@ -2214,6 +2216,59 @@ void peer_height_cache_tests() {
             "rollback did not restore canonical height");
     require(sqlite3_exec(handle, remove, nullptr, nullptr, nullptr) == SQLITE_OK && scan() == expected,
             "committed height removal was ignored");
+}
+
+void peer_access_list_cache_tests() {
+    auto [connection, handle] = open_snap_test_db(":memory:", false);
+    auto &db = *connection;
+    Block b{};
+    auto &h = b.h;
+    h.rev = Revision::AMSTERDAM;
+    h.timestamp = int64_t(*db.chain.amsterdam);
+    h.slot_number = h.blob_gas_used = h.excess_blob_gas = 0;
+    h.bal = EmptyListHash;
+    h.hash = digest(h.encode());
+    db.save(b, {}, {});
+    h.parent_hash = h.hash;
+    h.number = 1;
+    Result result;
+    result.bal = list(list(rlp::encode(Address{}) + bytes(5, 0xc0)));
+    h.bal = digest(result.bal);
+    h.hash = digest(h.encode());
+    db.save(b, result, {});
+
+    auto read = [&] { return db.peer_access_list(h.hash); };
+    const auto before = statement_runs(handle);
+    require(read() == result.bal, "cold peer BAL lookup");
+    const auto warm = statement_runs(handle);
+    require(warm > before && read() == result.bal && statement_runs(handle) == warm,
+            "repeated peer BAL lookup used SQLite");
+    // Even before the first write, an open transaction must bypass the cache.
+    db.import_group([&] {
+        const auto count = statement_runs(handle);
+        require(read() == result.bal && statement_runs(handle) > count, "cached BAL in transaction");
+    });
+    const auto damage = "UPDATE kv SET v=x'c0' WHERE length(k)=33 AND substr(k,1,1)=x'61'";
+    require(sqlite3_exec(handle, damage, nullptr, nullptr, nullptr) == SQLITE_OK &&
+                sqlite3_changes(handle) == 1 && !read(),
+            "cached BAL hid a changed row");
+    const auto rejected = statement_runs(handle);
+    require(!read() && statement_runs(handle) > rejected, "negative peer BAL lookup was cached");
+
+    // SQLite's total change count need not advance on rollback. A positive
+    // read inside the repair transaction must never become a reusable hit.
+    struct Abort {};
+    try {
+        db.import_group([&] {
+            db.save(b, result, {});
+            require(read() == result.bal, "missing uncommitted BAL repair");
+            throw Abort{};
+        });
+    } catch (const Abort &) {
+    }
+    require(!read(), "cached BAL repair survived rollback");
+    db.save(b, result, {});
+    require(read() == result.bal, "missing committed BAL repair");
 }
 
 void snap_bytecode_tests() {
@@ -2266,16 +2321,11 @@ void snap_bytecode_tests() {
     stage(batch);
     // At least two codes share a home slot. The second request should
     // serve both verified entries without executing another SQLite query.
-    const auto runs = [&] {
-        int total = 0;
-        for (auto *s = sqlite3_next_stmt(handle, nullptr); s; s = sqlite3_next_stmt(handle, s))
-            total += sqlite3_stmt_status(s, SQLITE_STMTSTATUS_RUN, 0);
-        return total;
-    };
-    const auto before = runs();
+    const auto before = statement_runs(handle);
     require(!collision.empty() && db.snap_bytecodes(collision, 1024) == pair, "Snap collision order");
-    const auto warm = runs();
-    require(warm > before && db.snap_bytecodes(collision, 1024) == pair && runs() == warm,
+    const auto warm = statement_runs(handle);
+    require(warm > before && db.snap_bytecodes(collision, 1024) == pair &&
+                statement_runs(handle) == warm,
             "colliding Snap codes evicted one another");
     for (int i = 0; i < 2; ++i)
         require(db.snap_bytecodes(keys, 1024) == expected, "Snap code cache collision");
@@ -2540,6 +2590,7 @@ int main() try {
     eth::parallel_trie_tests();
     eth::snapshot_staging_tests();
     eth::peer_height_cache_tests();
+    eth::peer_access_list_cache_tests();
     eth::snap_bytecode_tests();
     eth::snap_marker_tests();
     eth::snap_batch_tests();

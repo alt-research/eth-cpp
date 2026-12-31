@@ -1,0 +1,505 @@
+{
+  "fixture_sha256": "d76764fc09d9152b196fff1b6d8da668a10d3339bf20755bcde7e4806c7e8187",
+  "sha256": {
+    "before": "2f1129b4dd16ceeb8d0e618aa9a7ed651a621b9232e264c84348d44b03cc8ef9",
+    "after": "b63872faaef6a5bd236b180967217fb286ee5b772b7b9b1ccf3293b24c23d6c5",
+    "helper": "97e69d1d0f98e1c9e40e4d8cf1fdb9cb2bc387b89c3f186c30684dfc42451b03"
+  },
+  "sessions": [
+    [
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 56634203
+          },
+          "after": {
+            "access_lists": 36819896
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 36733741
+          },
+          "before": {
+            "access_lists": 54981342
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 56488851
+          },
+          "after": {
+            "access_lists": 37180030
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 37683721
+          },
+          "before": {
+            "access_lists": 55247909
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 55990604
+          },
+          "after": {
+            "access_lists": 35171675
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 39481033
+          },
+          "before": {
+            "access_lists": 57481564
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 58443520
+          },
+          "after": {
+            "access_lists": 40122907
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 42500013
+          },
+          "before": {
+            "access_lists": 59442625
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 54278781
+          },
+          "after": {
+            "access_lists": 35161799
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 35793206
+          },
+          "before": {
+            "access_lists": 52581434
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 51775897
+          },
+          "after": {
+            "access_lists": 34808361
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 36183925
+          },
+          "before": {
+            "access_lists": 52820596
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 54062974
+          },
+          "after": {
+            "access_lists": 37208521
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 37603735
+          },
+          "before": {
+            "access_lists": 53030238
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      }
+    ],
+    [
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 36773191
+          },
+          "before": {
+            "access_lists": 54507627
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 53480871
+          },
+          "after": {
+            "access_lists": 34812348
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 35265250
+          },
+          "before": {
+            "access_lists": 53560059
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 53527998
+          },
+          "after": {
+            "access_lists": 34816055
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 36171394
+          },
+          "before": {
+            "access_lists": 51992034
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 53614865
+          },
+          "after": {
+            "access_lists": 36858564
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 39189362
+          },
+          "before": {
+            "access_lists": 55963159
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 55354467
+          },
+          "after": {
+            "access_lists": 37677870
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 37249581
+          },
+          "before": {
+            "access_lists": 57749486
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 57091864
+          },
+          "after": {
+            "access_lists": 38045329
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 37879498
+          },
+          "before": {
+            "access_lists": 56628453
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 54040383
+          },
+          "after": {
+            "access_lists": 34733272
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "after",
+          "before"
+        ],
+        "ns": {
+          "after": {
+            "access_lists": 39488848
+          },
+          "before": {
+            "access_lists": 56837421
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      },
+      {
+        "order": [
+          "before",
+          "after"
+        ],
+        "ns": {
+          "before": {
+            "access_lists": 56793399
+          },
+          "after": {
+            "access_lists": 36643669
+          }
+        },
+        "bytes": {
+          "access_lists": 1391922
+        }
+      }
+    ]
+  ],
+  "summary": {
+    "access_lists": {
+      "quartiles": [
+        1.4555991272510271,
+        1.484860556393071,
+        1.5365590369477147
+      ],
+      "wins": 28
+    }
+  },
+  "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+  "repetitions": 6,
+  "requests_per_pass": 18,
+  "lists_per_pass": 565,
+  "interleaved": true
+}

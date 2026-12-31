@@ -382,6 +382,7 @@ Hash Database::tag(const std::string &name) {
 }
 Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash expected_genesis) {
     peer_bodies.reset();
+    peer_access_lists.reset();
     config = spec.at("config");
     if (historical) {
         auto cfg = spec.at("config");
@@ -1053,6 +1054,25 @@ std::optional<bytes> Database::access_list(const Hash &id) {
     return encoded;
 }
 std::optional<bytes> Database::peer_access_list(const Hash &id) {
+    // A write can replace or prune the list independently of its header.
+    // Explicit transactions may neither reuse nor publish a cached result.
+    const auto revision = peer_revision();
+    constexpr auto capacity = std::tuple_size_v<PeerAccessLists>;
+    auto index = std::hash<Hash>{}(id) % capacity;
+    if (revision >= 0 && peer_access_lists) {
+        // Each revision starts with a logically empty table. Stop at the
+        // first stale slot, or replace the home slot on probe overflow.
+        for (size_t offset = 0; offset < 8; ++offset) {
+            const auto probe = (index + offset) % capacity;
+            const auto &slot = (*peer_access_lists)[probe];
+            if (slot.checked_at != revision) {
+                index = probe;
+                break;
+            }
+            if (slot.id == id)
+                return slot.encoded;
+        }
+    }
     auto encoded = access_list(id);
     // A zero-length BLOB would omit a position. A stale list could make
     // the remote peer reject the whole reply. Never replay for a peer.
@@ -1061,6 +1081,12 @@ std::optional<bytes> Database::peer_access_list(const Hash &id) {
     const auto *h = lookup_header(id);
     if (!h || h->rev < Revision::AMSTERDAM || digest(*encoded) != h->bal)
         return std::nullopt;
+    // At most 4 MiB of retained BAL payloads. Larger lists still serve in full.
+    if (revision >= 0 && encoded->size() <= 4096) {
+        if (!peer_access_lists)
+            peer_access_lists = std::make_unique<PeerAccessLists>();
+        (*peer_access_lists)[index] = {id, *encoded, revision};
+    }
     return encoded;
 }
 static void check_senders(const Block &b, const std::optional<bytes> &data) {

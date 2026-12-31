@@ -47,8 +47,9 @@ struct JournalTx {
     PoolOrigin origin;
 };
 class Database {
-    // Cache only decoded, hash-verified objects. Canonical mappings and
-    // forkchoice labels must always be read from the current DB transaction.
+    // Cache only decoded, hash-verified headers. Read forkchoice labels
+    // from the current transaction. Peer queries can reuse height mappings
+    // only at the same exclusive writer revision.
     // Keep adjacent heights in separate slots. A colliding hash hint or a
     // competing header at the same height can only turn a hit into a miss.
     static constexpr size_t header_slots = 1024;
@@ -76,6 +77,13 @@ class Database {
     };
     using PeerBodies = std::array<std::unique_ptr<PeerBody>, 1024>;
     std::unique_ptr<PeerBodies> peer_bodies;
+    struct PeerAccessList {
+        Hash id;
+        bytes encoded;
+        sqlite3_int64 checked_at = -1;
+    };
+    using PeerAccessLists = std::array<PeerAccessList, 1024>;
+    std::unique_ptr<PeerAccessLists> peer_access_lists;
     struct BlockReply {
         Hash id;
         bytes block;
