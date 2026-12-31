@@ -1,0 +1,115 @@
+{
+  "warmupRows": 672095,
+  "warmupKVSHA256": "89495f988429873ac317915979ceed07f35edd110b105766931b5dbd0be0c52b",
+  "dateUTC": "2026-12-31",
+  "baseSource": "9e96d36df42441f65dbde16dadfdd9606721fa59",
+  "patchSHA256": "81f143dd5bd73d57fb8c293c570f39f703296b50588108cbb9ba12c604afc397",
+  "jobs": 8,
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "warmupPair": 0,
+  "checkpointSHA256": "02ecb3199cce2f3f18a8ab7e23fccf9b1bd404f50e4bc64b5513a1643ced258c",
+  "initialOverlaySHA256": "d9cb5bbb6e61518fce96fa51fca50f7aed9bc233f1f723ddfabe6d0f269e899a",
+  "commitInterval": 512,
+  "cacheMiB": 1024,
+  "baselineSHA256": "6b6ad1d866c7d5ae63685979b076a217bd61a480fde5550876105e8b58d580b5",
+  "candidateSHA256": "994516bdd10f341d16c2daad2f716b3128257358b49d1061f2f4c76df997b747",
+  "audit": {
+    "blocks": 8192,
+    "first": 2506752,
+    "hash": "0xa106ace27e29d586618c2ef530c2ff2da4340cf1263548866ac9df06325ae7cb",
+    "number": 2514943,
+    "ommers": 551,
+    "parentHash": "0x9489eab2e4119bea766afe9bf18e2874deb9562952e981ab1aa454e119d5db7e",
+    "seals": 8743,
+    "sha256OfBlocks": "0x68051bd40470ab3370ac20737fa7b02b7f16678c96506e211e1c5febdc148ec2",
+    "stateRoot": "0x3b96a6f36a3359b40a35710dac86dd595044a07421c3d78c66b6c8a114de02fe",
+    "totalDifficulty": "0x472d5688ce1e7191d",
+    "transactions": 59312
+  },
+  "runs": [
+    {
+      "pair": 0,
+      "variant": "baseline",
+      "seconds": 18.635848,
+      "peakRSSKiB": 2212892
+    },
+    {
+      "pair": 0,
+      "variant": "candidate",
+      "seconds": 18.056669,
+      "peakRSSKiB": 2215512
+    },
+    {
+      "pair": 1,
+      "variant": "candidate",
+      "seconds": 17.818729,
+      "peakRSSKiB": 2213556
+    },
+    {
+      "pair": 1,
+      "variant": "baseline",
+      "seconds": 18.211963,
+      "peakRSSKiB": 2211616
+    },
+    {
+      "pair": 2,
+      "variant": "baseline",
+      "seconds": 18.192467,
+      "peakRSSKiB": 2214796
+    },
+    {
+      "pair": 2,
+      "variant": "candidate",
+      "seconds": 17.433532,
+      "peakRSSKiB": 2216740
+    },
+    {
+      "pair": 3,
+      "variant": "candidate",
+      "seconds": 17.552665,
+      "peakRSSKiB": 2215752
+    },
+    {
+      "pair": 3,
+      "variant": "baseline",
+      "seconds": 17.943456,
+      "peakRSSKiB": 2212944
+    },
+    {
+      "pair": 4,
+      "variant": "baseline",
+      "seconds": 18.3381,
+      "peakRSSKiB": 2216816
+    },
+    {
+      "pair": 4,
+      "variant": "candidate",
+      "seconds": 17.580068,
+      "peakRSSKiB": 2216256
+    }
+  ],
+  "ratios": [
+    1.022068577394044,
+    1.043533060311588,
+    1.022263912630931,
+    1.0431188320773275
+  ],
+  "medianRatio": 1.0326913723541291
+}

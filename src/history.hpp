@@ -15,6 +15,21 @@ unsigned parse_history_cache_mib(std::string_view value);
 void verify_stored_roots(const Block &block, View encoded_receipts);
 // Only for a single, fully executed historical block before its durable write.
 void retain_block_state(Store &state, const Hash &root);
+// Prepared only from fully recovered transactions. No caller can supply
+// addresses, and a different fork, position or envelope requires recovery.
+class HistorySenders final {
+    struct Entry {
+        bytes envelope;
+        Address sender;
+    };
+    Revision revision;
+    std::vector<Entry> entries;
+
+  public:
+    explicit HistorySenders(const Block &);
+    Address recover(size_t index, View raw, Revision rev) const;
+    Result execute(Store &, History &, const Header &parent, Block &, const Chain &, unsigned jobs) const;
+};
 struct HistorySpace {
     std::string database;
     uint64_t min_free_gib = 0;

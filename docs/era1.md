@@ -606,6 +606,25 @@ replay had checked 13,750,451 transactions and 230,259 ommers since
 genesis. The state walk counted 804,789 accounts and 1,959,610
 storage slots.
 
+In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
+recovering senders during proof-of-work checks improved median paired
+throughput by 9.2% over commit `9e96d36` with 128-block commits. With one warm-up pair excluded,
+all four alternating pairs favored the change. Imports took 18.35–18.46
+seconds versus 19.96–20.17 seconds for blocks 2,506,752–2,514,943.
+The audit covered 59,312 transactions and 8,743 seals. The warm-up runs
+produced identical digests over 672,095 ordered key-value rows. This
+measurement covers one historical archive on the same machine.
+
+A [second run with 512-block commits](history-senders-512-9e96d36.json)
+exercised the boundary between prepared and ordinary transactions in
+every group. Median paired throughput rose 3.3% over the same baseline.
+All ten imports matched the audit and ordered key-value digest.
+
+During parallel PoW import, seal workers can recover senders for blocks
+with 1–47 transactions in the first 128 blocks and first 4 MiB of each
+group. Execution reuses a sender only for the same transaction bytes,
+index and fork. Failed recovery falls back to execution in block order.
+
 In a [separate replay of epoch 306](history-branch-2514943.json), deferring
 the copy of a trie child until its branch collapsed saved one allocation
 on multi-child branches with a hashed first child. Each run imported 8,192

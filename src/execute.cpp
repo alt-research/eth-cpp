@@ -2,6 +2,7 @@
 #include "block_size.hpp"
 #include "dao.hpp"
 #include "frame.hpp"
+#include "history.hpp"
 #include "interpreter.hpp"
 #include "orbit_evm.hpp"
 #include "pool_rpc.hpp"
@@ -182,10 +183,21 @@ Transaction signed_transaction(View raw, Revision rev) {
     tx.sender = sender(tx, raw, rev);
     return tx;
 }
+HistorySenders::HistorySenders(const Block &b) : revision(b.h.rev) {
+    entries.reserve(b.txs.size());
+    for (const auto &raw : b.txs)
+        entries.push_back({raw, signed_transaction(raw, revision).sender});
+}
+Address HistorySenders::recover(size_t index, View raw, Revision rev) const {
+    if (revision == rev && index < entries.size() && entries[index].envelope == raw)
+        return entries[index].sender;
+    return signed_transaction(raw, rev).sender;
+}
 enum class Execution { Import, Build, Pool };
 static Result execute_block(Store &store, History &history, const Header &parent, Block &block,
                             const Chain &c, unsigned jobs, Execution mode, StatelessRoots *computed,
-                            const EnginePayload *decoded = nullptr) {
+                            const EnginePayload *decoded = nullptr,
+                            const HistorySenders *prepared = nullptr) {
     const bool build = mode != Execution::Import;
     if (computed)
         require(!build && store.witness_only && !store.base && !store.load && !history.parent_of,
@@ -252,7 +264,7 @@ static Result execute_block(Store &store, History &history, const Header &parent
             decode(i);
         const auto &raw = block.txs[i];
         if (raw.front() != 6)
-            txs[i].sender = sender(txs[i], raw, h.rev);
+            txs[i].sender = prepared ? prepared->recover(i, raw, h.rev) : sender(txs[i], raw, h.rev);
     };
     const auto groups = overlap ? (txs.size() + stride - 1) / stride : 0;
     std::vector<std::promise<void>> ready(groups);
@@ -282,7 +294,7 @@ static Result execute_block(Store &store, History &history, const Header &parent
             verify_hash(withdrawal_root(h.withdrawals), h.withdrawal_root, "withdrawals root");
     }
     if (!overlap)
-        parallel_for(txs.size(), txs.size() < 12 ? 1 : jobs, recover);
+        parallel_for(txs.size(), prepared || txs.size() < 12 ? 1 : jobs, recover);
     if (block.expected_blobs && !overlap)
         require(blobs_match(), "blob versioned hashes");
     auto &[vm, context] = interpreter();
@@ -496,6 +508,12 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
                unsigned jobs, bool build) {
     return execute_block(store, history, parent, block, chain, jobs,
                          build ? Execution::Build : Execution::Import, nullptr);
+}
+
+Result HistorySenders::execute(Store &store, History &history, const Header &parent, Block &block,
+                               const Chain &chain, unsigned jobs) const {
+    return execute_block(store, history, parent, block, chain, jobs, Execution::Import, nullptr,
+                         nullptr, this);
 }
 
 Result execute_pool(Store &store, History &history, const Header &parent, Block &block,

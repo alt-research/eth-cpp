@@ -808,8 +808,13 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
     // The first read alone can consult the stored prefix. Subsequent reads
     // only consume the stream, using the preceding group's final header.
     const auto &chain = db.chain;
+    struct Batch {
+        std::vector<Block> blocks;
+        std::vector<std::optional<HistorySenders>> senders;
+    };
     auto read_group = [&](Header parent, bool prefix, unsigned seal_jobs) {
-        std::vector<Block> group;
+        Batch batch;
+        auto &group = batch.blocks;
         group.reserve(group_limit);
         const auto boundary = parent.number;
         size_t batch_size = 0;
@@ -836,23 +841,38 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
             parent = h;
             batch_size += raw.size();
             group.push_back(std::move(block));
+            // Bound each group's retained envelopes to 4 MiB and at most
+            // 128 * 47 senders, independent of the requested commit interval.
+            if (overlap && group.back().h.rev < Revision::PARIS && group.size() <= 128 &&
+                batch_size <= (4u << 20))
+                batch.senders.emplace_back();
         }
         parallel_for(group.size(), seal_jobs, [&](size_t i) {
             const auto &b = group[i];
             if (b.h.rev < Revision::PARIS)
                 validate_pow_seals(b);
+            // Larger blocks already pipeline recovery with EVM execution.
+            if (i < batch.senders.size() && !b.txs.empty() && b.txs.size() < 48) {
+                try {
+                    batch.senders[i].emplace(b);
+                } catch (const Invalid &) {
+                    // Leave the slot empty. Normal execution rechecks this
+                    // block in order, including any earlier validation error.
+                }
+            }
         });
-        return group;
+        return batch;
     };
-    auto group = read_group(head, true, jobs);
-    while (!group.empty()) {
+    auto batch = read_group(head, true, jobs);
+    while (!batch.blocks.empty()) {
+        auto &group = batch.blocks;
         // Stop between durable groups, before starting more asynchronous
         // work or opening a new write transaction. Earlier commits survive.
         space.check();
         // Overlap at most one batch of PoW checks with the current batch's
         // execution and durable write. Only the caller accesses SQLite. The
         // reader owns read_next/raw/previous/total/done until get() joins it.
-        std::future<std::vector<Block>> next;
+        std::future<Batch> next;
         auto exec_jobs = jobs;
         if (overlap && !done && group.back().h.rev < Revision::PARIS) {
             auto seal_jobs = jobs / 2;
@@ -862,13 +882,17 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
         db.import_group([&] {
             ImportCache verified;
             auto running = db.historical_difficulty(head);
-            for (auto &b : group) {
+            for (size_t i = 0; i < group.size(); ++i) {
+                auto &b = group[i];
                 try {
                     validate_uncles(db, b);
                     auto history = db.history(head);
                     auto state = db.state();
                     verified.attach(state);
-                    auto result = execute(state, history, head, b, chain, exec_jobs);
+                    auto result = i < batch.senders.size() && batch.senders[i]
+                                      ? batch.senders[i]->execute(state, history, head, b, chain,
+                                                                  exec_jobs)
+                                      : execute(state, history, head, b, chain, exec_jobs);
                     if (b.h.rev < Revision::BYZANTIUM && !b.txs.empty())
                         retain_block_state(state, b.h.state_root);
                     verified.stage_history(state, &b == &group.back());
@@ -902,9 +926,9 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
         if (committed)
             committed(group);
         if (next.valid())
-            group = next.get();
+            batch = next.get();
         else if (!done)
-            group = read_group(head, false, jobs);
+            batch = read_group(head, false, jobs);
         else
             break;
     }

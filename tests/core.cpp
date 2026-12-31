@@ -1978,6 +1978,41 @@ void hex_tests() {
         }
     }
 }
+void history_sender_tests() {
+    // The two EIP-155 LOG_CALLS in engine.py differ only in signature.
+    const auto fields = unhex("0xf86580847735940082ea6094") + bytes(20, 0x0c) + unhex("0x808082f4f6");
+    const auto first = fields + unhex(
+        "0xa05fd10d6cc67d6be307e59a9a780e6bbbf05f5636195bc2a9df227a47a6062518"
+        "a07736fd705ab24b5a096d812457cc1e31a47b6ce70f376a502a4b2c32f4350623");
+    const auto second = fields + unhex(
+        "0xa0d2ef0c11f42f49cd0e37178ac6a244cd87cf020f52f90d2e268e63c1f38be545"
+        "a0304b82b3094ffbde8e1b7862d1c07a4d569fd08d5632961149adab0fd49498d0");
+    Block block{};
+    block.h.rev = Revision::SPURIOUS_DRAGON;
+    block.txs = {first};
+    const HistorySenders senders(block);
+    require(hex_data(senders.recover(0, first, block.h.rev)) ==
+                "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf",
+            "wrong prepared sender");
+    block.txs.front() = second;
+    for (size_t i : {0, 1})
+        require(hex_data(senders.recover(i, block.txs.front(), block.h.rev)) ==
+                    "0x2b5ad5c4795c026514f8317c7a215e218dccd6cf",
+                "wrong sender after envelope or index change");
+    auto rejected = [&](View raw, Revision rev, const char *reason) {
+        try {
+            senders.recover(0, raw, rev);
+            throw Invalid("accepted invalid history signature");
+        } catch (const Invalid &e) {
+            require(std::string_view(e.what()) == reason, "wrong history sender rejection");
+        }
+    };
+    rejected(first, Revision::HOMESTEAD, "premature EIP-155 transaction");
+    auto damaged = first;
+    std::fill(damaged.end() - 32, damaged.end(), 0xff);
+    rejected(damaged, block.h.rev, "high s");
+}
+
 void import_cache_tests() {
     constexpr uint64_t entries = 42000;
     ImportCache group;
@@ -2584,6 +2619,7 @@ int main() try {
     eth::raw_trie_tests();
     eth::raw_neighbor_tests();
     eth::trie_tests();
+    eth::history_sender_tests();
     eth::import_cache_tests();
     eth::archive_write_tests();
     eth::block_state_tests();
