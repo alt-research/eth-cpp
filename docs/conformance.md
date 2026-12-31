@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-The native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [172f9df](linux-172f9df.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+The native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [2660671](linux-2660671.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -23,14 +23,17 @@ factory deployment. It predates the frame duplicate check.
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-On December 31, 2026 UTC, [both builds at 172f9df](linux-172f9df.json)
+On December 31, 2026 UTC, [both builds at 2660671](linux-2660671.json)
 passed all 24 CTest targets, 432,746 strict Engine reruns, 470 execution-apis
 cases, 26 Nimbus traces and 24 peer archive orderings. Each exchanged 600
 witnesses in each direction with Geth and matched all
-[620 retained mainnet witnesses](mainnet-retained-172f9df.json).
+[620 retained mainnet witnesses](mainnet-retained-2660671.json).
 A missing storage node still prevents verification of the separate witness
 at block 21,304,397. Of 81 Besu responses, 31 differed in literal comparisons,
 15 after binding payload IDs and four after also matching the gas target.
+
+The [prior Linux builds](linux-172f9df.json) produced the same counts, including
+the [mainnet witness results](mainnet-retained-172f9df.json).
 
 The [785aeb4 checks](linux-785aeb4.json) finished on December 31, 2026 UTC.
 Both reports carry the December 30 date from the start of the run. Each build
@@ -359,7 +362,7 @@ the two strict failures and all other Besu results unchanged.
 | [Besu](../tools/besu_tests.py) | 377 / 377 | Every debug-geth response on its supplied 41-block chain. 40 selector, 90 call, 47 flat call and 200 prestate traces |
 | Besu eth/simulateV1 | 8 / 17 | 17 / 17 with the call gas cap set to 150 million |
 | Besu testing_buildBlockV1 | 11 / 11 | Historical headers and seeded pool as described below |
-| [Besu Engine acceptance](upstream-vectors.md#besu-engine-acceptance) | 50 / 81 | [Both Linux builds](linux-172f9df.json) matched 66 / 81 binding opaque payload IDs and 77 / 81 with the same 60 million gas target. All ten altered-hash controls passed in each mode. |
+| [Besu Engine acceptance](upstream-vectors.md#besu-engine-acceptance) | 50 / 81 | [Both Linux builds](linux-2660671.json) matched 66 / 81 binding opaque payload IDs and 77 / 81 with the same 60 million gas target. All ten altered-hash controls passed in each mode. |
 | [Besu block access lists](upstream-vectors.md#besu-block-access-lists) | 19 / 22 | All 45 raw blocks and 11 list commitments matched. Two genesis lookups and one raw pending query differed. |
 | [Reth call batches](parity.md#reth-call-batches) | 4 / 4 | Default block, overrides, deployment and aggregate recording limit adapted from the Rust tests |
 | [Nimbus Parity RPC](parity.md) | 26 / 26 | Nine trace methods using the signed 60-block chain, with one opcode-level reference case |

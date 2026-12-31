@@ -1,0 +1,48 @@
+{
+  "dateUTC": "2026-12-31",
+  "platform": "Linux x86-64",
+  "client": "26606715233e9e9c0d9497c75af6dd64bfbce355",
+  "source": "ee5e89af87af2d35f2e61c16bd077180de972c59",
+  "manifest": "docs/mainnet-blocks.csv",
+  "manifestSHA256": "89b84eff2487b20aaf87d52a1e6fd31132636ba64691775d4d565a582939c151",
+  "driverSHA256": "ead5a185a7a4fd9f3b465911d2ffdd11ff71de1313856f6632f6e7aa07dbcff4",
+  "jobs": 3,
+  "files": 620,
+  "inputBytes": 4181732075,
+  "gas": 18900208822,
+  "byFork": {
+    "Paris": 3,
+    "Shanghai": 3,
+    "Cancun": 2,
+    "Prague": 3,
+    "Osaka": 3,
+    "BPO1": 3,
+    "BPO2": 603
+  },
+  "extra": {
+    "number": 21304397,
+    "witnessSHA256": "1e0eb2836796195a3a24e7252717a980936871a2a732e70bd34b3c06a2c8998a",
+    "missing": "0x3357826fdc7dd43e969f95464408d0e4ff148bcdffeeec4d992f8087753276ea",
+    "referencedBy": "0xf851808080a0e91d35bef22a36fe2bef51ed4d868aa1ce0f27e95983b988b213fe044c48ada78080808080a03357826fdc7dd43e969f95464408d0e4ff148bcdffeeec4d992f8087753276ea80808080808080"
+  },
+  "builds": {
+    "native": {
+      "clientSHA256": "3afe7687c5d5888d5a36881e1d890cd7e58c9d9b00ca705ab311ef119fd02cf8",
+      "manifestMatched": 620,
+      "manifestExit": 0,
+      "logSHA256": "9e6408bb749f52b8006136e0d75886644e1ae969c89a24f93d0000abfdb5930a",
+      "extraExit": 1,
+      "extraUnchecked": 1,
+      "extraLogSHA256": "f87dd043fc9da752152de258d521547bc0d4e2fa0436c499b5e399a7791e4f6c"
+    },
+    "levm": {
+      "clientSHA256": "882f725d79f5b38a4095958ac9f4f5096b8d9db759c14e062187973b388e23c4",
+      "manifestMatched": 620,
+      "manifestExit": 0,
+      "logSHA256": "db72082cf582c7ac0c63117f42e61844f161dd2bf5f4b4ef42b09e382a0d232e",
+      "extraExit": 1,
+      "extraUnchecked": 1,
+      "extraLogSHA256": "ffdb77af107edf9657406983febb7201bb7f6598e5a3dfcef46b7e00e61c2f55"
+    }
+  }
+}
