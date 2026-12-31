@@ -1,0 +1,252 @@
+{
+  "source": "b21d854fec3095039ebdfcad9e1fcba2e143ab7f",
+  "base": "acef30d158a70a13c04fae09a56bf4f69777157e",
+  "deltaSHA256": "39243e19684b9532a84aabc37e2129fcfefd64f8bd4700da762e91d9ba440c45",
+  "platform": "Linux x86-64",
+  "binarySHA256": "f13ac1dac8eaf6323d502701342510c20c383e426e991991167d54558421d50a",
+  "ctestPassed": 24,
+  "executionApisPassed": 470,
+  "besu": {
+    "literal": {
+      "summary": {
+        "besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+        "bind_payload_ids": false,
+        "suites": {
+          "paris": {
+            "genesis": 1,
+            "failed": 2,
+            "passed": 7,
+            "payload_controls": 1
+          },
+          "shanghai": {
+            "genesis": 1,
+            "failed": 5,
+            "passed": 9,
+            "payload_controls": 3
+          },
+          "cancun": {
+            "genesis": 1,
+            "passed": 9,
+            "failed": 3
+          },
+          "prague": {
+            "genesis": 1,
+            "failed": 9,
+            "passed": 9,
+            "payload_controls": 3
+          },
+          "osaka": {
+            "genesis": 1,
+            "failed": 12,
+            "passed": 14,
+            "payload_controls": 1
+          },
+          "signed-division": {
+            "genesis": 2,
+            "passed": 2,
+            "payload_controls": 2
+          }
+        },
+        "totals": {
+          "genesis": 7,
+          "failed": 31,
+          "passed": 50,
+          "payload_controls": 10
+        },
+        "transport": "jwt-http"
+      },
+      "exitCode": 1,
+      "failures": [
+        "01_prepare_payload.json .result.payloadId got 0xefe5842c4b1ab12b expected 0x00aa5881791baafa",
+        "02_get_payload.json .error extra Unknown payload",
+        "01_paris_prepare_payload.json .result.payloadId got 0x4635f86935df612c expected 0x00aa58bd4ec683fa",
+        "02_paris_getPayloadV1.json .error extra Unknown payload",
+        "06_shanghai_prepare_payload.json .result.payloadId got 0xb684b62c70843f9c expected 0x477b5894b4fbb46a",
+        "07_shanghai_prepare_payload_replay_different_withdrawals.json .result.payloadId got 0xba1ab901b947cc47 expected 0x477f5894b4fbb46a",
+        "08_shanghai_getPayloadV2.json .error extra Unknown payload",
+        "10_cancun_build_on_genesis.json .result.payloadId got 0xd5875364c5a34378 expected 0x3d626a5ef02c8dc6",
+        "11_cancun_tx_count.json .result.maxSize got 4096 expected -1",
+        "12_cancun_get_built_block.json .error extra Unknown payload",
+        "00_get_genesis_block_info.json .error extra leading zero in quantity",
+        "01_cancun_prepare_payload.json .result.payloadId got 0x430d58bbc1e25891 expected 0x7d7d1b09db42b610",
+        "02_cancun_getPayloadV3.json .error extra Unknown payload",
+        "05_prague_forkchoiceUpdatedV3.json .result.payloadId got 0x8fb429cac96332d2 expected 0x7d7d1b691f9f4120",
+        "06_prague_getPayloadV4.json .error extra Unknown payload",
+        "10_prague_forkchoiceUpdatedV3.json .result.payloadId got 0x54b8aaa279f21fa9 expected 0x7d7d1b5ec37b44d0",
+        "11_prague_getPayloadV4.json .error extra Unknown payload",
+        "15_prague_forkchoiceUpdatedV3.json .result.payloadId got 0x5f49f6512acc6fff expected 0x7d7d1b473c215d40",
+        "16_prague_getPayloadV4.json .error extra Unknown payload",
+        "01_get_genesis_block_info.json .error extra leading zero in quantity",
+        "03_prague_send_raw_blob-v1.json .error.code got -32602 expected -32603 expected list",
+        "06_prague_forkchoiceUpdatedV3.json .result.payloadId got 0xeaa6bdcad65605ae expected 0x7d7d1b63ade4c4f0",
+        "07_prague_getPayloadV4.json .error extra Unknown payload",
+        "08_prague_getPayloadV5.json .error.code got -38001 expected -38005 Unknown payload",
+        "09_prague_forkchoiceUpdatedV3.json .result.payloadId got 0x50b5aadb8204f9d6 expected 0x7d7d1b63ade4c4e0",
+        "10_osaka_getPayloadV4.json .error.code got -38001 expected -38005 Unknown payload",
+        "11_osaka_getPayloadV5.json .error extra Unknown payload",
+        "14_osaka_forkchoiceUpdatedV3.json .result.payloadId got 0xcbbeb46075db79d3 expected 0x7d7d1b7014afc8d0",
+        "19_osaka_forkchoiceUpdatedV3.json .result.payloadId got 0xcbbeb46075db79d3 expected 0x7d7d1b7014afc8d0",
+        "20_osaka_getPayloadV5.json .error extra Unknown payload",
+        "26_osaka_getPayloadV6.json .error.code got -38001 expected -38005 Unknown payload"
+      ]
+    },
+    "bound": {
+      "summary": {
+        "besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+        "bind_payload_ids": true,
+        "suites": {
+          "paris": {
+            "genesis": 1,
+            "passed": 8,
+            "gas_limit_hash_only": 1,
+            "failed": 1,
+            "payload_controls": 1
+          },
+          "shanghai": {
+            "genesis": 1,
+            "passed": 12,
+            "gas_limit_hash_only": 2,
+            "failed": 2,
+            "payload_controls": 3
+          },
+          "cancun": {
+            "genesis": 1,
+            "passed": 10,
+            "failed": 2,
+            "gas_limit_hash_only": 1
+          },
+          "prague": {
+            "genesis": 1,
+            "failed": 5,
+            "passed": 13,
+            "gas_limit_hash_only": 4,
+            "payload_controls": 3
+          },
+          "osaka": {
+            "genesis": 1,
+            "failed": 5,
+            "passed": 21,
+            "gas_limit_hash_only": 3,
+            "payload_controls": 1
+          },
+          "signed-division": {
+            "genesis": 2,
+            "passed": 2,
+            "payload_controls": 2
+          }
+        },
+        "totals": {
+          "genesis": 7,
+          "passed": 66,
+          "gas_limit_hash_only": 11,
+          "failed": 15,
+          "payload_controls": 10
+        },
+        "transport": "jwt-http"
+      },
+      "exitCode": 1,
+      "failures": [
+        "02_get_payload.json only gasLimit and blockHash differ",
+        "02_paris_getPayloadV1.json only gasLimit and blockHash differ",
+        "08_shanghai_getPayloadV2.json only gasLimit and blockHash differ",
+        "11_cancun_tx_count.json .result.maxSize got 4096 expected -1",
+        "12_cancun_get_built_block.json only gasLimit and blockHash differ",
+        "00_get_genesis_block_info.json .error extra leading zero in quantity",
+        "02_cancun_getPayloadV3.json only gasLimit and blockHash differ",
+        "06_prague_getPayloadV4.json only gasLimit and blockHash differ",
+        "11_prague_getPayloadV4.json only gasLimit and blockHash differ",
+        "16_prague_getPayloadV4.json only gasLimit and blockHash differ",
+        "01_get_genesis_block_info.json .error extra leading zero in quantity",
+        "03_prague_send_raw_blob-v1.json .error.code got -32602 expected -32603 expected list",
+        "07_prague_getPayloadV4.json only gasLimit and blockHash differ",
+        "11_osaka_getPayloadV5.json only gasLimit and blockHash differ",
+        "20_osaka_getPayloadV5.json only gasLimit and blockHash differ"
+      ]
+    },
+    "target": {
+      "summary": {
+        "besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+        "bind_payload_ids": true,
+        "suites": {
+          "paris": {
+            "genesis": 1,
+            "passed": 9,
+            "getPayloadV1": 1,
+            "payload_controls": 1
+          },
+          "shanghai": {
+            "genesis": 1,
+            "passed": 14,
+            "getPayloadV1": 1,
+            "getPayloadV2": 1,
+            "payload_controls": 3
+          },
+          "cancun": {
+            "genesis": 1,
+            "passed": 11,
+            "failed": 1,
+            "getPayloadV3": 1,
+            "type_3_txs": 3,
+            "blobs": 3,
+            "commitments": 3,
+            "proofs": 3
+          },
+          "prague": {
+            "genesis": 1,
+            "failed": 1,
+            "passed": 17,
+            "getPayloadV3": 1,
+            "blobs": 0,
+            "commitments": 0,
+            "proofs": 0,
+            "getPayloadV4": 3,
+            "legacy_txs": 2,
+            "payload_controls": 3
+          },
+          "osaka": {
+            "genesis": 1,
+            "failed": 2,
+            "passed": 24,
+            "getPayloadV4": 1,
+            "type_3_txs": 2,
+            "blobs": 2,
+            "commitments": 2,
+            "proofs": 129,
+            "getPayloadV5": 2,
+            "payload_controls": 1
+          },
+          "signed-division": {
+            "genesis": 2,
+            "passed": 2,
+            "payload_controls": 2
+          }
+        },
+        "totals": {
+          "genesis": 7,
+          "passed": 77,
+          "getPayloadV1": 2,
+          "payload_controls": 10,
+          "getPayloadV2": 1,
+          "failed": 4,
+          "getPayloadV3": 2,
+          "type_3_txs": 5,
+          "blobs": 5,
+          "commitments": 5,
+          "proofs": 132,
+          "getPayloadV4": 4,
+          "legacy_txs": 2,
+          "getPayloadV5": 2
+        },
+        "builder_gas_limit": 60000000,
+        "transport": "jwt-http"
+      },
+      "exitCode": 1,
+      "failures": [
+        "11_cancun_tx_count.json .result.maxSize got 4096 expected -1",
+        "00_get_genesis_block_info.json .error extra leading zero in quantity",
+        "01_get_genesis_block_info.json .error extra leading zero in quantity",
+        "03_prague_send_raw_blob-v1.json .error.code got -32602 expected -32603 expected list"
+      ]
+    }
+  }
+}

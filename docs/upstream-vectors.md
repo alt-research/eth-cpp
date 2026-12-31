@@ -202,9 +202,20 @@ blob bundle matched, including three blobs, three commitments and three
 proofs. Osaka case 20 included the blob transaction admitted after
 the first forkchoice call for that proposal.
 
-Eight errors matched the code and message. Besu also includes a diagnostic
-string in `error.data`. The client omits that optional field in line with
-the [Engine error definitions](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md#L85-L104).
+At [b21d854](besu-engine-b21d854.json), the portable Linux build returned
+the optional [Engine error data](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md#L85-L104)
+for invalid attributes, null requests and unsupported fork windows. All
+eight diagnostic differences disappeared with payload IDs bound. The
+unchanged JWT HTTP comparator still returned a failure in each mode.
+
+| Comparison | [acef30d](linux-acef30d.json) | [b21d854](besu-engine-b21d854.json) |
+| --- | ---: | ---: |
+| Literal | 45 / 81 | 50 / 81 |
+| Bound payload IDs | 58 / 81 | 66 / 81 |
+| Bound IDs and 60M gas target | 69 / 81 | 77 / 81 |
+
+All ten altered-hash controls passed in each mode. Four differences
+remained with bound IDs and the same gas target.
 Two genesis lookups in Prague and Osaka supply `0x00` to
 `eth_getBlockByNumber`. These fail because [quantities](rpc.md#engine-parameter-validation)
 cannot have leading zeros. The [historical comparison](conformance.json)

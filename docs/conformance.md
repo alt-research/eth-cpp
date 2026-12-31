@@ -348,7 +348,7 @@ the two strict failures and all other Besu results unchanged.
 | [Besu](../tools/besu_tests.py) | 377 / 377 | Every debug-geth response on its supplied 41-block chain. 40 selector, 90 call, 47 flat call and 200 prestate traces |
 | Besu eth/simulateV1 | 8 / 17 | 17 / 17 with the call gas cap set to 150 million |
 | Besu testing_buildBlockV1 | 11 / 11 | Historical headers and seeded pool as described below |
-| [Besu Engine acceptance](upstream-vectors.md#besu-engine-acceptance) | 45 / 81 | 58 / 81 binding opaque payload IDs. With the same 60 million gas target, 69 / 81 including all 11 successful payload builds. Both builds accepted all 10 valid submissions and rejected 10 altered hashes. |
+| [Besu Engine acceptance](upstream-vectors.md#besu-engine-acceptance) | 50 / 81 | [Portable Linux build](besu-engine-b21d854.json) matched 66 / 81 binding opaque payload IDs and 77 / 81 with the same 60 million gas target. All ten altered-hash controls passed in each mode. |
 | [Besu block access lists](upstream-vectors.md#besu-block-access-lists) | 19 / 22 | All 45 raw blocks and 11 list commitments matched. Two genesis lookups and one raw pending query differed. |
 | [Reth call batches](parity.md#reth-call-batches) | 4 / 4 | Default block, overrides, deployment and aggregate recording limit adapted from the Rust tests |
 | [Nimbus Parity RPC](parity.md) | 26 / 26 | Nine trace methods using the signed 60-block chain, with one opcode-level reference case |
