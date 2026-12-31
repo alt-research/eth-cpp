@@ -340,6 +340,21 @@ class Comparison(unittest.TestCase):
 
 
 class BeaconTest(unittest.TestCase):
+    def test_snapshot_rejects_conflicting_forkchoice_tags(self):
+        origin = dict(hash=orbit_sync.orbit.ANCHOR, number="0x0")
+        head = dict(hash="head", number="0x20", slotNumber="0x24", stateRoot="state")
+        chain = hex(708091751)
+        with patch.object(orbit_sync.orbit, "batch") as batch:
+            batch.return_value = [chain, origin, head, head, head]
+            self.assertEqual(orbit_sync.snapshot()["safe"], head)
+            for changed in (dict(hash="other"), dict(stateRoot="other"), dict(slotNumber="0x25"),
+                            dict(number="0x21")):
+                conflict = dict(head, **changed)
+                for pair in ([head, head, conflict], [head, conflict, conflict]):
+                    batch.return_value = [chain, origin, *pair]
+                    with self.subTest(tags=pair), self.assertRaisesRegex(ValueError, "forkchoice"):
+                        orbit_sync.snapshot()
+
     @staticmethod
     def command(folder, rounds):
         return ["orbit_sync.py", "peer", "--data", str(folder), "--rounds", str(rounds),

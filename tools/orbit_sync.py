@@ -61,10 +61,21 @@ def snapshot():
         raise ValueError("wrong chain ID or genesis")
     def summary(block):
         return {k: block[k] for k in ("number", "hash", "stateRoot", "slotNumber")}
-    if not int(final["number"], 16) <= int(safe["number"], 16) <= int(head["number"], 16):
+    checkpoints = [summary(block) for block in (final, safe, head)]
+    heights = [int(block["number"], 16) for block in checkpoints]
+    if heights != sorted(heights):
         raise ValueError("inconsistent forkchoice heights")
+    # Multiple tags can name the same block. Reject conflicting identities
+    # before passing the fork choice to either execution database.
+    by_height = {}
+    by_hash = {orbit.ANCHOR: 0}
+    for height, block in zip(heights, checkpoints):
+        if (by_height.setdefault(height, block) != block or
+                by_hash.setdefault(block["hash"], height) != height or
+                (height == 0 and block["hash"] != orbit.ANCHOR)):
+            raise ValueError("inconsistent forkchoice checkpoints")
     return dict(observed=datetime.now(timezone.utc).isoformat(), genesis=orbit.ANCHOR,
-                finalized=summary(final), safe=summary(safe), latest=summary(head))
+                finalized=checkpoints[0], safe=checkpoints[1], latest=checkpoints[2])
 
 
 class BeaconPending(ValueError):
