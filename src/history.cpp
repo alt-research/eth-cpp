@@ -468,6 +468,17 @@ Json audit_history(Database &db, const Header &tip, int64_t first, int64_t last,
     auto parent = db.header(db.canonical(first - 1));
     require(parent.number == first - 1, "wrong audit parent");
     auto total = db.historical_difficulty(parent);
+    // A common offset in the parent and range totals preserves every
+    // internal delta. Check the links on both sides of the range too.
+    // Even a portable checkpoint retains the parent of its pinned head.
+    if (parent.number) {
+        const auto before = db.header(db.canonical(parent.number - 1));
+        require(before.number == parent.number - 1 && before.hash == parent.parent_hash,
+                "wrong audit predecessor");
+        require(total >= uint64_t(parent.difficulty) &&
+                    total - uint64_t(parent.difficulty) == db.historical_difficulty(before),
+                "inconsistent audit parent difficulty");
+    }
     const auto anchor = parent.hash;
     uint64_t transactions = 0, ommers = 0, seals = 0;
     std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> sha{EVP_MD_CTX_new(), EVP_MD_CTX_free};
@@ -532,6 +543,9 @@ Json audit_history(Database &db, const Header &tip, int64_t first, int64_t last,
     if (last < tip.number) {
         const auto next = db.header(db.canonical(last + 1));
         require(next.number == last + 1 && next.parent_hash == parent.hash, "wrong audit successor");
+        const auto after = db.historical_difficulty(next);
+        require(after >= uint64_t(next.difficulty) && after - uint64_t(next.difficulty) == total,
+                "inconsistent audit successor difficulty");
     }
     Hash fingerprint;
     if (!EVP_DigestFinal_ex(sha.get(), fingerprint.bytes, nullptr))

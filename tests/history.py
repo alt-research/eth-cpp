@@ -454,6 +454,7 @@ def test(client, work, legacy=False):
         assert audit_state('latest', '--jobs', '4') == tip
         mid = table[b'n23']
         for key, value, error in [
+            (b'n21', table[b'n20'], 'wrong audit predecessor'),
             (b'n23', table[b'n22'], 'inconsistent canonical block'),
             (b'n24', table[b'n25'], 'wrong audit successor'),
             (b'r' + mid, b'\xc1\x80', 'stored receipts'),
@@ -465,6 +466,22 @@ def test(client, work, legacy=False):
             audit('--from', '23', '--through', '23', error=error)
             db.execute('UPDATE kv SET v=? WHERE k=?', (table[key], key))
             db.commit()
+        # Shift the entire audited range and its starting total by one.
+        # Include one more neighbor so only the opposite boundary detects it.
+        for heights, error in [
+            (range(22, 42), 'inconsistent audit parent difficulty'),
+            (range(21, 41), 'inconsistent audit successor difficulty'),
+        ]:
+            keys = [b'td0x' + table[f'n{n}'.encode()].hex().encode() for n in heights]
+            for key in keys:
+                shifted = (int.from_bytes(table[key], 'big') + 1).to_bytes(32, 'big')
+                assert db.execute('UPDATE kv SET v=? WHERE k=?', (shifted, key)).rowcount == 1
+            db.commit()
+            assert json.loads(subprocess.check_output(status)) == summary
+            audit('--from', '23', '--through', '40', '--jobs', '4', error=error)
+            db.executemany('UPDATE kv SET v=? WHERE k=?', [(table[k], k) for k in keys])
+            db.commit()
+        assert audit('--from', '23', '--through', '40', '--jobs', '4') == part
         assert db.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == expected
 
     if not legacy:

@@ -631,7 +631,9 @@ index against the stored block and header, the parent link, fork rules,
 total difficulty and Merge threshold. It verifies PoW seals and ommers,
 transaction locations, receipt and transaction roots, the state root node
 and applicable withdrawal and block access list commitments. It also checks
-the links just outside a partial range. The state root check reads the
+the parent links and total difficulty increments just outside a partial
+range. These checks detect a constant offset across an audited interval
+when either adjacent total remains correct. The state root check reads the
 root object only. Re-execute into a separate directory to check the full
 state transition again.
 
