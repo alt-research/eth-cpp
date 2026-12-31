@@ -638,7 +638,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next 101 archives added 827,392 blocks. Each audit checked the stored
+The next 106 archives added 868,352 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -744,6 +744,11 @@ range against a fresh Era1 export, then walked the reopened state.
 | 405 | [3,325,951](mainnet-overlay-3325951.json) | 89,542 | 471 | 8,663 |
 | 406 | [3,334,143](mainnet-overlay-3334143.json) | 89,382 | 479 | 8,671 |
 | 407 | [3,342,335](mainnet-overlay-3342335.json) | 91,012 | 490 | 8,682 |
+| 408 | [3,350,527](mainnet-overlay-3350527.json) | 112,957 | 548 | 8,740 |
+| 409 | [3,358,719](mainnet-overlay-3358719.json) | 108,487 | 565 | 8,757 |
+| 410 | [3,366,911](mainnet-overlay-3366911.json) | 150,219 | 571 | 8,763 |
+| 411 | [3,375,103](mainnet-overlay-3375103.json) | 129,381 | 634 | 8,826 |
+| 412 | [3,383,295](mainnet-overlay-3383295.json) | 118,990 | 500 | 8,692 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -779,9 +784,9 @@ digest and repeated the state traversal before importing epoch 407.
 The new overlay uses temporary storage. The audit reports are saved
 separately so the verified range remains documented if the overlay is lost.
 
-Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,342,335** the
-replay had checked 18,288,621 transactions and 264,457 ommers since
-genesis. The state walk counted 1,079,473 accounts and 2,757,506
+Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,383,295** the
+replay had checked 18,908,655 transactions and 267,275 ommers since
+genesis. The state walk counted 1,163,670 accounts and 2,880,138
 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
