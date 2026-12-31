@@ -46,6 +46,35 @@ class Comparison(unittest.TestCase):
     def test_matches(self):
         self.check(self.origin, self.one, self.two)
 
+    def test_live_snap_checks_audit_before_pivot(self):
+        from orbit_live_snap import inputs
+
+        def block(i):
+            return dict(number=hex(i), hash=f"block{i}", stateRoot=f"root{i}")
+
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            rows = [f"{i} block{i} 1 21000 root{i}\n" for i in range(1, 101)]
+            snapshot = dict(genesis=orbit_sync.orbit.ANCHOR, chainId=708091751,
+                            latest=block(100), safe=block(90), finalized=block(80),
+                            rpcVerifiedThrough=100, blocksAfterGenesis=100,
+                            transactions=100, gasUsed=2100000)
+
+            def read(first):
+                raw = (first + "".join(rows[1:])).encode("ascii")
+                (directory / "verified.rows").write_bytes(raw)
+                snapshot["matchingImportRowsSha256"] = hashlib.sha256(raw).hexdigest()
+                (directory / "synced.json").write_text(json.dumps(snapshot))
+                return inputs(directory, 3)
+
+            self.assertEqual(read(rows[0])[0], snapshot)
+            for bad in ("1 block1 2 21000 root1\n", "1 block1 1 21001 root1\n"):
+                with self.assertRaisesRegex(ValueError, "audit totals"):
+                    read(bad)
+            for bad in ("1 block1 1 21000\n", "1 block1 -1 21000 root1\n"):
+                with self.assertRaisesRegex(ValueError, "audit row at block 1"):
+                    read(bad)
+
     def test_live_snap_page_repair_controls(self):
         from orbit_live_snap import damage_pages, restored
 

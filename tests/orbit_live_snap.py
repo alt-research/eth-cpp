@@ -11,7 +11,10 @@ import time
 
 from engine import start
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+tools = Path(__file__).resolve().parents[1] / "tools"
+if not (tools / "orbit.py").is_file():
+    raise ImportError(f"live Snap comparison requires {tools / 'orbit.py'} alongside the tests")
+sys.path.insert(0, str(tools))
 import orbit
 
 
@@ -23,7 +26,15 @@ def inputs(path, advance):
     assert n == snap["rpcVerifiedThrough"] == snap["blocksAfterGenesis"]
     assert hashlib.sha256(raw).hexdigest() == snap["matchingImportRowsSha256"]
     rows = [None] + [line.split() for line in raw.decode("ascii").splitlines()]
-    assert len(rows) == n + 1 and all(int(rows[i][0]) == i for i in range(1, n + 1))
+    assert len(rows) == n + 1
+    transactions = gas = 0
+    for i, row in enumerate(rows[1:], 1):
+        if len(row) != 5 or row[0] != str(i) or not (row[2].isdigit() and row[3].isdigit()):
+            raise ValueError(f"invalid Orbit audit row at block {i}")
+        transactions += int(row[2])
+        gas += int(row[3])
+    if (transactions, gas) != (snap["transactions"], snap["gasUsed"]):
+        raise ValueError("Orbit audit totals differ from the recorded snapshot")
     final, safe = (int(snap[k]["number"], 16) for k in ("finalized", "safe"))
     assert n - advance > 96 and 0 < final <= safe <= n - advance
     for height, tag in ((n, "latest"), (safe, "safe"), (final, "finalized")):
