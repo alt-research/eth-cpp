@@ -1,0 +1,53 @@
+{
+  "dateUTC": "2026-12-31",
+  "source": "26606715233e9e9c0d9497c75af6dd64bfbce355",
+  "exporterSHA256": "3afe7687c5d5888d5a36881e1d890cd7e58c9d9b00ca705ab311ef119fd02cf8",
+  "prior": "mainnet-overlay-3661823.json",
+  "priorSHA256": "76609496eb1e6a7eb6d2b71c47408dffc4e5c6a57019f02a6613d5bac3b0828f",
+  "baseExportSHA256": "3e3a5f7b40d6082f1939b1300e0f5d1149ea93f34d1a946cc3cb0be7dc4f1b7b",
+  "checkpoint": {
+    "accountNodes": 2313321,
+    "accounts": 1652313,
+    "checkpointId": "0x6e24595931317cd3407ae99402ea8ac8d373e42049ca6a19ecd211fc322f4ee0",
+    "codeReferences": 234967,
+    "databaseBytes": 1235320832,
+    "hash": "0x3e259f330478dec5d3d5dfb2e9ba506d546189a6b4f125b0221736b58ce39469",
+    "number": 3661823,
+    "objectBytes": 858852221,
+    "stateRoot": "0xd8e8122cecac9410966644eb1c87486efd8f2695e8cb5dc51cbb2c720be4cd76",
+    "storageNodes": 4899329,
+    "storageSlots": 3616054,
+    "totalDifficulty": "0xd6b94b15d7813018b"
+  },
+  "databaseSHA256": "fbe97150fe12c4013708833c248eb3bd82d0cc28264230635708899d18a44207",
+  "reopened": {
+    "number": 3661823,
+    "hash": "0x3e259f330478dec5d3d5dfb2e9ba506d546189a6b4f125b0221736b58ce39469",
+    "stateRoot": "0xd8e8122cecac9410966644eb1c87486efd8f2695e8cb5dc51cbb2c720be4cd76",
+    "totalDifficulty": "0xd6b94b15d7813018b",
+    "checkpointId": "0x6e24595931317cd3407ae99402ea8ac8d373e42049ca6a19ecd211fc322f4ee0",
+    "checkpointNumber": 3661823
+  },
+  "reopenedStateAudit": {
+    "accountNodes": 2313321,
+    "accounts": 1652313,
+    "codeReferences": 234967,
+    "hash": "0x3e259f330478dec5d3d5dfb2e9ba506d546189a6b4f125b0221736b58ce39469",
+    "number": 3661823,
+    "objectBytes": 858852221,
+    "stateRoot": "0xd8e8122cecac9410966644eb1c87486efd8f2695e8cb5dc51cbb2c720be4cd76",
+    "storageNodes": 4899329,
+    "storageSlots": 3616054
+  },
+  "stateAuditJobs": 8,
+  "overlaySHA256": "47ca96908f8710936b2243081e6c328dc1a1d7702d1dac3333798266f7b7d41c",
+  "cumulative": {
+    "number": 3661823,
+    "hash": "0x3e259f330478dec5d3d5dfb2e9ba506d546189a6b4f125b0221736b58ce39469",
+    "stateRoot": "0xd8e8122cecac9410966644eb1c87486efd8f2695e8cb5dc51cbb2c720be4cd76",
+    "totalDifficulty": "0xd6b94b15d7813018b",
+    "transactions": 23113566,
+    "ommers": 283955
+  },
+  "storage": "tmpfs"
+}
