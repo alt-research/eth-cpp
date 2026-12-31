@@ -11,6 +11,11 @@ hashes in order** and 333,322,303,924 gas. The rows through 18,076 matched
 the previous run byte for byte. The finalized height at the head check
 was 18,346.
 
+At 05:54:58 UTC the [finality check](orbit-finality-18438.json) confirmed
+block **18,438** at beacon slot 19,099. The execution RPC returned the same
+block by height and hash, and the beacon API reported finalized execution
+with optimistic execution disabled. The live head had advanced to 18,506.
+
 The [public Snap/2 recovery test](orbit-snap-18438.json) passed at the
 same head. It started during the second execution so the peer could
 still serve the base state. The test interrupted the replica twice,
