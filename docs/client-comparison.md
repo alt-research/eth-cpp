@@ -199,6 +199,34 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Linux with the header cache
+
+On December 31, 2026, the portable build served headers and bodies
+faster than Geth in all 28 pairs. Geth served Snap block access lists
+faster in every pair. The mixed result mostly reflects receipts, which
+account for 92.8% of the response bytes.
+
+| Service | C++ | Geth | Paired ratio | C++ wins |
+| --- | ---: | ---: | ---: | ---: |
+| ETH headers | 134,599 | 118,433 | 1.149× | 28/28 |
+| ETH bodies | 201,020 | 160,206 | 1.269× | 28/28 |
+| Snap block access lists | 57,189 | 68,316 | 0.839× | 0/28 |
+| Snap bytecodes | 72,744 | 66,627 | 1.091× | 22/28 |
+| Snap storage slots | 577,198 | 285,151 | 2.037× | 28/28 |
+| Snap accounts | 40,538 | 18,324 | 2.212× | 28/28 |
+| ETH receipts | 12,382 | 6,387 | 1.955× | 28/28 |
+| Mixed MiB/s | 152.06 | 89.61 | 1.723× | 28/28 |
+
+The [raw timings and response hashes](peer-wire-header-revision.json)
+cover two 14-pair sessions with opposite starting orders on a shared
+GCP VM. The [driver](../tools/peer_serve_bench.py) interleaved providers
+on CPUs 8–15 with two repetitions per pair. Rates are items per second
+except for the mixed row. This measures one warm loopback peer on a
+600-block fixture. The C++ binary used `785aeb4` plus only the
+[header patch](peer-header-revision-785aeb4.json) from `a9ce654`.
+The [in-process test](peer-headers.md) isolates that patch. Other changes
+since `b0a747a` also affect this comparison.
+
 ### Linux peer serving at ebede0b
 
 The [first run](peer-snap-ebede0b.json) and [repeat](peer-snap-ebede0b-repeat.json)
@@ -379,34 +407,6 @@ The experimental binaries kept the baseline revision string
 source files in `b329710`. Its expanded regression tests ran separately.
 A control build used CPUs 24–25 during part of the capacity-only run,
 after the combined build finished. The VM was shared throughout.
-
-### Linux with the header cache
-
-On December 31, 2026, the portable build served headers and bodies
-faster than Geth in all 28 pairs. Geth served Snap block access lists
-faster in every pair. The mixed result mostly reflects receipts, which
-account for 92.8% of the response bytes.
-
-| Service | C++ | Geth | Paired ratio | C++ wins |
-| --- | ---: | ---: | ---: | ---: |
-| ETH headers | 134,599 | 118,433 | 1.149× | 28/28 |
-| ETH bodies | 201,020 | 160,206 | 1.269× | 28/28 |
-| Snap block access lists | 57,189 | 68,316 | 0.839× | 0/28 |
-| Snap bytecodes | 72,744 | 66,627 | 1.091× | 22/28 |
-| Snap storage slots | 577,198 | 285,151 | 2.037× | 28/28 |
-| Snap accounts | 40,538 | 18,324 | 2.212× | 28/28 |
-| ETH receipts | 12,382 | 6,387 | 1.955× | 28/28 |
-| Mixed MiB/s | 152.06 | 89.61 | 1.723× | 28/28 |
-
-The [raw timings and response hashes](peer-wire-header-revision.json)
-cover two 14-pair sessions with opposite starting orders on a shared
-GCP VM. The [driver](../tools/peer_serve_bench.py) interleaved providers
-on CPUs 8–15 with two repetitions per pair. Rates are items per second
-except for the mixed row. This measures one warm loopback peer on a
-600-block fixture. The C++ binary used `785aeb4` plus only the
-[header patch](peer-header-revision-785aeb4.json) from `a9ce654`.
-The [in-process test](peer-headers.md) isolates that patch. Other changes
-since `b0a747a` also affect this comparison.
 
 ### Linux at b0a747a
 
