@@ -218,6 +218,16 @@ This bounded bootstrap still walks headers back to a known anchor. Public mainne
 
 ## Live Orbit Snap/2
 
+At [Orbit head 18,438](orbit-snap-18438.json), a Linux replica recovered
+two damaged pages from public peers. The test stopped the download at
+18,435, truncated a cached account page and a storage page, then stopped
+it again at 18,437. Each repaired packet matched its original SHA-256.
+The replica installed pivot 18,374 with 35 pre-pivot access lists and
+executed 18,631 transactions in the final 64 blocks. After an offline
+restart, all 99 retained access lists and 64 receipt lists matched the
+full execution database byte for byte. The [dual replay](orbit.md)
+independently checked the sampled fork choice and the full chain.
+
 The [moving-head run](orbit-snap.json) started with a fresh database and
 an empty block cache. An Orbit peer negotiated ETH/72 and Snap/2. The
 test sent a fork-choice target at 8,156. Once the headers were linked,

@@ -117,7 +117,7 @@ cmake --build build -j 6
 python3 tools/orbit_sync.py build/eth-cpp --jobs 6 --audit > imports.txt
 ```
 
-The helper pins the chain and fork choice, downloads blocks over RLPx, executes from genesis, checks the resulting head against the public RPC and verifies the finalized block against the beacon API. Rerun to catch up. The [December 31 dual replay](docs/orbit-continuation-18076.json) verified **18,076 blocks and 5,469,376 transactions** after genesis. See [the Orbit guide](docs/orbit.md) for serving, optional discv4 discovery, cache verification, native replay and fork coverage.
+The helper pins the chain and fork choice, downloads blocks over RLPx, executes from genesis, checks the resulting head against the public RPC and verifies the finalized block against the beacon API. Rerun to catch up. The [December 31 dual replay](docs/orbit-continuation-18438.json) verified **18,438 blocks and 5,576,936 transactions** after genesis. A separate [public Snap/2 recovery test](docs/orbit-snap-18438.json) restored both damaged pages and reached the same head. See [the Orbit guide](docs/orbit.md) for serving, optional discv4 discovery, cache verification, native replay and fork coverage.
 
 ## Reproduce conformance results
 

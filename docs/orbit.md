@@ -1,6 +1,25 @@
 # orb-devnet-1 execution and peer sync
 
-On December 31, 2026, [both execution backends](orbit-continuation-18076.json)
+On December 31, 2026, the [dual replay](orbit-continuation-18438.json)
+matched the live head at **18,438** at 05:40:54 UTC. Both Linux builds
+resumed from copies of the verified databases at 15,459 and executed
+2,979 more blocks each. They reused the cached blocks through 18,076.
+The LEVM build fetched the new suffix from public peers and the native
+build executed the same branch offline. The two canonical audits agreed
+with RPC from genesis through 18,438, including **5,576,936 transaction
+hashes in order** and 333,322,303,924 gas. The rows through 18,076 matched
+the previous run byte for byte. The finalized height at the head check
+was 18,346.
+
+The [public Snap/2 recovery test](orbit-snap-18438.json) passed at the
+same head. It started during the second execution so the peer could
+still serve the base state. The test interrupted the replica twice,
+damaged one account page and one storage page, and verified that both
+repairs reproduced their original SHA-256 digests. It required a matching
+completed dual audit before checking the replica offline. See the
+[peer test](peers.md#live-orbit-snap2) for the access list and receipt checks.
+
+Earlier that day, [both execution backends](orbit-continuation-18076.json)
 matched the live head at **18,076** at 04:28:37 UTC. Every block matched
 RPC, including **5,469,376 transaction hashes in order**. Execution used
 326,955,479,112 gas. The rows through 17,861 matched the previous run
