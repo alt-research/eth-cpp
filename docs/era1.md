@@ -638,7 +638,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next 113 archives added 925,696 blocks. Each audit checked the stored
+The next 117 archives added 958,464 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -756,6 +756,10 @@ range against a fresh Era1 export, then walked the reopened state.
 | 417 | [3,424,255](mainnet-overlay-3424255.json) | 111,279 | 475 | 8,667 |
 | 418 | [3,432,447](mainnet-overlay-3432447.json) | 126,523 | 454 | 8,646 |
 | 419 | [3,440,639](mainnet-overlay-3440639.json) | 116,760 | 461 | 8,653 |
+| 420 | [3,448,831](mainnet-overlay-3448831.json) | 137,523 | 505 | 8,697 |
+| 421 | [3,457,023](mainnet-overlay-3457023.json) | 132,374 | 493 | 8,685 |
+| 422 | [3,465,215](mainnet-overlay-3465215.json) | 116,438 | 492 | 8,684 |
+| 423 | [3,473,407](mainnet-overlay-3473407.json) | 138,957 | 487 | 8,679 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -791,9 +795,9 @@ digest and repeated the state traversal before importing epoch 407.
 The new overlay uses temporary storage. The audit reports are saved
 separately so the verified range remains documented if the overlay is lost.
 
-Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,440,639** the
-replay had checked 19,719,404 transactions and 270,729 ommers since
-genesis. The state walk counted 1,253,481 accounts and 2,996,282
+Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,473,407** the
+replay had checked 20,244,696 transactions and 272,706 ommers since
+genesis. The state walk counted 1,318,337 accounts and 3,083,734
 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
