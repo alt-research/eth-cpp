@@ -222,6 +222,35 @@ def queued(root):
         tip = build(rpc, block_hash(middle), attrs(3, []))
         siblings = [build(rpc, block_hash(parent), attrs(i, [])) for i in range(3, 131)]
 
+    # Abort the first unsatisfied outcome, leaving the parent committed and
+    # both descendants queued. Allow later replacements, even stale ones.
+    recovery = root / "recovery"
+    recovery.mkdir()
+    with start(recovery, genesis=genesis()) as rpc:
+        assert rpc("eth_blockNumber") == "0x0"
+    with closing(sqlite3.connect(recovery / "chain.sqlite")) as db:
+        db.executescript("""
+            CREATE TRIGGER fail_initial BEFORE INSERT ON kv
+            WHEN length(NEW.k)=33 AND substr(NEW.k,1,1)=x'69' AND NEW.v=x'00'
+              AND NOT EXISTS (SELECT 1 FROM kv WHERE k=NEW.k)
+            BEGIN SELECT RAISE(ABORT, 'first unsatisfied import'); END;
+        """)
+    with start(recovery, genesis=genesis(), keep_alive=True) as rpc:
+        for block, listed in ((middle, [HASH_CALL]), (tip, [])):
+            status = payload(rpc, block, listed)
+            assert status["status"] == "SYNCING" and status["inclusionListSatisfied"] is None
+        rpc("engine_newPayloadV6", parent["executionPayload"], [], ZERO,
+            parent["executionRequests"], [], error=-32603)
+        assert rpc("eth_getBlockByHash", block_hash(parent), False) is not None
+        assert rpc("eth_getBlockByHash", block_hash(middle), False) is None
+        answer = payload(rpc, middle, [])
+        assert answer["status"] == "VALID" and answer["inclusionListSatisfied"] is True
+        tip_status = rpc("engine_forkchoiceUpdatedV5", fc(block_hash(tip)), None)["payloadStatus"]
+        assert tip_status["status"] == "VALID" and tip_status["inclusionListSatisfied"] is True
+        assert rpc("engine_forkchoiceUpdatedV5", fc(block_hash(middle)), None)["payloadStatus"] == answer
+    with start(recovery, genesis=genesis()) as rpc:
+        assert rpc("engine_forkchoiceUpdatedV5", fc(block_hash(middle)), None)["payloadStatus"] == answer
+
     # The 129th submission connects the selected chain in either arrival order.
     # A further sibling must not displace the head or its buffered parent.
     for first, second in ((middle, tip), (tip, middle)):

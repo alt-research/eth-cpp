@@ -390,6 +390,14 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
     auto result = process_payload(*decoded, listed, raw_witness, access_list);
     if (listed && result.at("status") != "VALID")
         result["inclusionListSatisfied"] = nullptr;
+    auto discard_waiting = [&](const Hash &hash) {
+        for (auto it = waiting.begin(); it != waiting.end(); ++it)
+            if (it->header().hash == hash) {
+                waiting_bytes -= it->size;
+                waiting.erase(it);
+                break;
+            }
+    };
     if (result.at("status") == "SYNCING") {
         const auto &b = decoded->block();
         constexpr size_t cap = 32 * 1024 * 1024;
@@ -398,12 +406,7 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
             for (auto &raw : *listed)
                 size += raw.size() + sizeof(bytes);
         if (size <= cap) {
-            for (auto it = waiting.begin(); it != waiting.end(); ++it)
-                if (it->header().hash == b.h.hash) {
-                    waiting_bytes -= it->size;
-                    waiting.erase(it);
-                    break;
-                }
+            discard_waiting(b.h.hash);
             constexpr size_t limit = 128;
             const auto full = [&] { return waiting.size() >= limit || waiting_bytes + size > cap; };
             if (full()) {
@@ -446,8 +449,14 @@ Json Node::submit(const Json &params, unsigned version, std::string *raw_witness
             waiting.push_back({std::move(decoded), std::move(listed), size});
             waiting_bytes += size;
         }
-    } else
+    } else {
+        // A failed queued save can leave an older list behind after the
+        // parent committed. Only a successful V6 retry supersedes that list.
+        // Replaying it now would overwrite the result reported to the CL.
+        if (listed && result.at("status") == "VALID" && !waiting.empty())
+            discard_waiting(decoded->block().h.hash);
         resume_payloads();
+    }
     return result;
 }
 

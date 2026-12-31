@@ -120,6 +120,13 @@ At a Cancun timestamp a missing state root, malformed withdrawal or extra
 argument returns `-32602`. A well-formed older payload returns `-38005`,
 even when its base fee exceeds this execution backend's range.
 
+If a queued Bogota payload fails to save after its parent commits,
+a successful `engine_newPayloadV6` retry replaces the queued inclusion
+list for that block. The client then processes waiting descendants.
+The [recovery test](../tests/inclusion.py) checks that
+`engine_forkchoiceUpdatedV5` reports the retry's inclusion result
+both immediately and after restart.
+
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
 From V3 through V6 the [field check](../src/node.cpp) rejects unexpected
