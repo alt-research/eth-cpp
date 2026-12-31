@@ -24,9 +24,11 @@ bytes envelope(const Json &tx) {
                            rlp::encode_tuple(u64(f.at("executionGas")), u64(f.at("stateGas"))) +
                            rlp::encode(quantity(f.at("value"))) + rlp::encode(data_of(f.at("data"))));
         }
-        if (tx.contains("blobVersionedHashes"))
+        if (tx.contains("blobVersionedHashes")) {
+            require(tx.at("blobVersionedHashes").is_array(), "invalid blob hash list");
             for (auto &hash : tx.at("blobVersionedHashes"))
                 blobs += rlp::encode(field<Hash>(hash));
+        }
         auto raw =
             list(rlp::encode(u64(tx.at("chainId"))) + list({}) + rlp::encode(u64(tx.at("nonce"))) +
                  rlp::encode(field<Address>(tx.at("from"))) + list(frames) +
@@ -71,12 +73,14 @@ bytes envelope(const Json &tx) {
     }
     if (type == 3) {
         number("maxFeePerBlobGas");
+        require(tx.at("blobVersionedHashes").is_array(), "invalid blob hash list");
         bytes hashes;
         for (auto &hash : tx.at("blobVersionedHashes"))
             hashes += rlp::encode(field<Hash>(hash));
         body += list(hashes);
     }
     if (type == 4) {
+        require(tx.at("authorizationList").is_array(), "invalid authorization list");
         bytes auths;
         for (auto &a : tx.at("authorizationList"))
             auths += rlp::encode_tuple(quantity(a.at("chainId")), field<Address>(a.at("address")),
@@ -84,6 +88,8 @@ bytes envelope(const Json &tx) {
                                        quantity(a.at("s")));
         body += list(auths);
     }
+    if (type && tx.contains("yParity") && tx.contains("v"))
+        require(quantity(tx.at("yParity")) == quantity(tx.at("v")), "conflicting signature parity");
     number(type && tx.contains("yParity") ? "yParity" : "v");
     number("r");
     number("s");
@@ -102,6 +108,7 @@ Block rpc_block(const Json &j, const Chain &chain) {
             "bad RPC block body");
     for (auto &tx : j.at("transactions")) {
         require(field<Hash>(tx.at("blockHash")) == b.h.hash &&
+                    u64(tx.at("blockNumber")) == b.h.number &&
                     u64(tx.at("transactionIndex")) == b.txs.size(),
                 "wrong transaction position");
         b.txs.push_back(envelope(tx));

@@ -317,6 +317,31 @@ fell from 12.012 s to 4.195 s after creating the smaller files. The first
 run that built them took 19.182 s. These timings exclude EVM execution,
 database audits and live RPC latency.
 
+## Replay full RPC transactions
+
+The [RPC capture tool](../tools/orbit.py) can replay a finalized prefix
+without the peer database. Use a separate directory for full transactions.
+
+```sh
+python3 tools/orbit.py build/eth-cpp --cache .cache/orbit-full --to 10
+python3 tests/orbit.py build/eth-cpp --cache .cache/orbit-full
+```
+
+The [replay code](../src/orbit.cpp) checks each transaction's block number,
+block hash and index before reconstructing the signed bytes. The transaction
+hash alone cannot detect a wrong block number or a conflicting deprecated
+`v` field alongside `yParity`. Blob hashes and authorizations must use
+JSON arrays. The [offline test](../tests/orbit.py) compares one and six
+execution workers and checks that changing these fields stops the replay
+at the affected block.
+
+On December 31, the native build and the LEVM build at `2660671` produced
+identical output rows from genesis through block 201 on the same RPC
+capture. This covered 21,159 transactions of types 0 through 4 and
+3,549,966,846 gas. The SHA-256 of the 202 lines was
+`801a694d02eef7aebdc229c0a4b818ec00813fb7f579dac697ee5a31ae4edbfc`.
+The capture contained no type-6 transactions.
+
 ## Fork coverage and limits
 
 The [Orbit configuration](https://notes.ethereum.org/@ethpandaops/orb-devnet-1) activates Bogota at genesis. The implementation targets the [Hegotá devnet 1 rules](https://notes.ethereum.org/@ethpandaops/hegota-devnet-1) and [execution tests v1.0.0](https://github.com/ethereum/execution-specs/releases/tag/tests-hegota-devnet%40v1.0.0). Use the `fixtures_hegota-devnet.tar.gz` asset, SHA-256 `f463fc01d9b76d38de35dab0b23e88bbe6d153947b07b301d1d036c98207aadf`. The runner checks counts and fails on skipped tests.

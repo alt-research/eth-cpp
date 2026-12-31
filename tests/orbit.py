@@ -47,6 +47,17 @@ def main():
         reject("stateRoot", "0x" + "ff" * 32, "header hash mismatch")
         reject("input", "0xdeadbeef", "signed transaction hash mismatch", True)
         reject("from", "0x" + "00" * 20, "recovered sender mismatch", True)
+        reject("blockNumber", "0x9", "wrong transaction position", True)
+        # Block ten ends in a blob transaction. These malformed RPC fields
+        # can leave the signed envelope unchanged if silently ignored.
+        last = json.loads(blocks[-1].read_bytes())["transactions"][-1]
+        assert last["type"] == "0x3" and last["blobVersionedHashes"]
+        parity = last.get("yParity", last.get("v"))
+        reject("v", hex(1 - int(parity, 16)), "conflicting signature parity", True, yParity=parity)
+        mapped = {f"{i:04}": h for i, h in enumerate(last["blobVersionedHashes"])}
+        reject("blobVersionedHashes", mapped, "invalid blob hash list", True)
+        reject("blobVersionedHashes", {}, "invalid blob hash list", True, type="0x6", frames=[])
+        reject("authorizationList", {}, "invalid authorization list", True, type="0x4")
         reject("type", "0x7f", "unsupported Orbit transaction type", True)
         reject("accessList", {}, "invalid transaction access list", True)
         reject("accessList", [{"address": "0x" + "01" * 20, "storageKeys": None}],
@@ -67,7 +78,7 @@ def main():
         errors = {"use --orbit to verify the Orbit allocation", "Bogota requires -DBOGOTA=ON"}
         if node.returncode != 2 or node.stderr.strip() not in errors:
             raise RuntimeError(("expected Orbit guard", node.returncode, node.stderr))
-    print("Orbit serial/parallel comparison and eleven rejection checks passed")
+    print("Orbit serial/parallel comparison and sixteen rejection checks passed")
 
 
 if __name__ == "__main__":
