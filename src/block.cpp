@@ -253,8 +253,8 @@ uint64_t payload_quantity(const Json &j, bool fee) {
     require(n.has_value(), "quantity exceeds uint64");
     return *n;
 }
-void PayloadReader::check_v3_fields(const Json &j) {
-    // The caller has already checked the timestamp, blob parameters and arrays.
+void PayloadReader::check_common_fields(const Json &j) {
+    // The caller checks the timestamp, transaction array and version-specific fields.
     // Do not narrow numbers to backend limits, decode transactions or compare
     // commitments on a fork where this payload version cannot execute.
     const PayloadReader read{true};
@@ -268,7 +268,8 @@ void PayloadReader::check_v3_fields(const Json &j) {
     read.data(j.at("extraData"));
     for (const auto &tx : j.at("transactions"))
         read.data(tx);
-    read.withdrawals(j.at("withdrawals"));
+    if (auto it = j.find("withdrawals"); it != j.end() && !it->is_null())
+        read.withdrawals(*it);
 }
 std::vector<Requests> PayloadReader::execution_requests(const Json &items) const {
     require(items.is_array(), "requests array");

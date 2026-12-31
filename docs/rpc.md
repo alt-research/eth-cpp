@@ -113,6 +113,13 @@ it and its higher nonces stay in the pool. The builder can still include
 transactions from other senders. The [proposal tests](../tests/inclusion.py)
 cover all three limits, including a fee change between parent and child.
 
+The V1 and V2 `newPayload` methods validate the single payload argument
+before reporting an unsupported fork, following the
+[Ethrex V2 handler](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L149-L174).
+At a Cancun timestamp a missing state root, malformed withdrawal or extra
+argument returns `-32602`. A well-formed older payload returns `-38005`,
+even when its base fee exceeds this execution backend's range.
+
 For [Cancun `engine_newPayloadV3`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3), a malformed envelope takes precedence over an unsupported timestamp. For instance, a missing state root or malformed withdrawal returns `-32602` even before activation. A well-encoded payload outside Cancun returns `-38005` without executing its transactions.
 
 From V3 through V6 the [field check](../src/node.cpp) rejects unexpected

@@ -905,6 +905,22 @@ def check_engine_transitions(directory):
             "block timestamp 36 is after the first unsupported milestone: CANCUN at timestamp 36")
         cancun = rpc(get3, pid)["executionPayload"]
         rpc(new2, cancun, error=-38005)
+        # V1/V2 parse one payload before reporting an unsupported fork.
+        # A valid wire quantity can exceed this backend's execution range.
+        for method, old in ((new1, paris), (new2, shanghai)):
+            late = dict(old, timestamp=cancun["timestamp"])
+            rpc(method, late, error=-38005)
+            rpc(method, dict(late, baseFeePerGas=hex(2**255), gasLimit=hex(2**63)), error=-38005)
+            rpc(method, late, None, error=-32602)
+            for changes in (dict(blockHash=ZERO[2:]), dict(gasUsed="0x00"),
+                            dict(transactions=["0xzz"]), dict(baseFeePerGas=hex(2**256))):
+                rpc(method, dict(late, **changes), error=-32602)
+            missing = dict(late)
+            del missing["stateRoot"]
+            rpc(method, missing, error=-32602)
+        for changes in (dict(withdrawals=[None]), dict(blobGasUsed=0), dict(excessBlobGas="0x00")):
+            rpc(new2, dict(cancun, **changes), error=-32602)
+        rpc("engine_newPayloadWithWitnessV2", dict(cancun, withdrawals=False), error=-32602)
         rpc(new3, dict(cancun, receiptsRoot=ZERO[2:]), [], ZERO, error=-32602)
         rpc(new3, cancun, ["0x01"], ZERO, error=-32602)
         rpc(new3, cancun, [], None, error=-32602)

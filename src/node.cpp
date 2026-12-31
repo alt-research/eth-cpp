@@ -290,14 +290,23 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
         // Check the wire shape before reporting an unsupported fork. Keep
         // the normal path single-pass. The Amsterdam fork check precedes
         // the BAL presence and RLP checks, as in Ethrex's V5 handler.
-        if (version >= 3) {
-            const PayloadReader read{true};
+        const PayloadReader read{true};
+        if (version < 3) {
+            // Ethrex parses the single argument before its V2 Cancun gate.
+            // Both Shanghai and Cancun shapes may reach that gate, but
+            // supplied quantities must still be valid wire encodings.
+            require(params.size() == 1, "invalid payload parameters");
+            for (auto key : {"blobGasUsed", "excessBlobGas"})
+                if (supplied(j, key))
+                    read.number(j.at(key));
+            PayloadReader::check_common_fields(j);
+        } else {
             read.field<Hash>(params.at(2));
             read.number(j.at("blobGasUsed"));
             read.number(j.at("excessBlobGas"));
             for (const auto &hash : params.at(1))
                 read.field<Hash>(hash);
-            PayloadReader::check_v3_fields(j);
+            PayloadReader::check_common_fields(j);
             if (version >= 4)
                 read.execution_requests(params.at(3));
             if (version >= 5) {
