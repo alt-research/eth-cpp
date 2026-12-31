@@ -187,6 +187,13 @@ A [Snap bytecode reply](https://github.com/ethereum/network-specs/blob/42ceb27d7
 
 For [Snap/1 trie node requests](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/archive/snap.1.md#L384-L393), a missing storage owner discards the whole reply, including nodes collected earlier in the request. A known account with an empty storage trie retains its position. The inbound test covers both orders of a mixed request over RLPx.
 
+For both account and storage tries, an empty byte string and compact
+`0x00` identify the root, as in
+[Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/common/trie/trie.rs#L1680-L1686)
+and [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/trie/encoding.go#L82-L88).
+An empty path set remains invalid. Both root encodings count toward the
+same lookup and byte limits.
+
 Snap/2 uses messages `0x08` and `0x09` for BALs. A truncated prefix continues with a request for the remaining hashes. The [Snap specification](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md#L367-L405) assigns `0x80` to a missing entry at that position. The empty list `0xc0` is a real BAL with its own commitment.
 
 When a peer lacks some BALs, the client keeps the verified entries and asks another configured Snap/2 peer only for the missing hashes. The original session still serves ranges. BAL, code, account and storage requests share one spare connection within `--connections` and can try up to three more endpoints in total per snapshot attempt. A short reply can continue on the same peer. A hash declined with `0x80` passes to the next candidate. See [Geth’s handling of missing entries](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/syncv2.go#L1173-L1214).

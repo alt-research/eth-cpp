@@ -147,7 +147,13 @@ class Range {
 // GetTrieNodes uses compact paths to nodes, not paths to account values.
 // A path ending inside an extension doesn't address a separate node.
 bytes node_at(Store &s, const Hash &root, View encoded) {
-    if (root == EMPTY_MPT_HASH || encoded.empty() || encoded.size() > 33 || encoded.front() >= 0x40)
+    if (root == EMPTY_MPT_HASH)
+        return {};
+    // Geth and Ethrex both accept an empty byte string as the root path
+    // alongside compact 0x00. An empty path set is still invalid.
+    if (encoded.empty())
+        return s.get(root);
+    if (encoded.size() > 33 || encoded.front() >= 0x40)
         return {};
     auto path = nibbles(encoded);
     View rest = View(path).substr((path.front() & 1) ? 1 : 2);

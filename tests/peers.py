@@ -915,9 +915,19 @@ def storage_ranges(root, client, snap):
         check(3, [empty], [group()])
         check(4, [empty, full], [group(), row])
         check(5, [full, empty], [row, group()])
-        proof = rpc("eth_getProof", contract, [ZERO], "latest")["storageProof"][0]
+        witness = rpc("eth_getProof", contract, [ZERO], "latest")
+        proof = witness["storageProof"][0]
         nodes = [encode(data(n)) for n in proof["proof"]]
         assert nodes and proof["value"] == "0x2a"
+        if snap == 1:
+            # Both root path forms resolve to the first proof node.
+            # An empty storage trie still occupies its own empty position.
+            account_root = encode(data(witness["accountProof"][0]))
+            blank = encode(b"")
+            paths = group(group(blank), group(b"\x00"), group(full, blank, b"\x00"), group(empty, blank))
+            send(peer, 0x26, group(integer(13), state, paths, integer(1 << 20)))
+            expected = group(account_root, account_root, nodes[0], nodes[0], blank)
+            assert receive(peer, 0x27) == group(integer(13), expected)
         # The soft cap still permits a first slot after an empty owner.
         # Crossing it on the final leaf needs no proof.
         check(6, [empty, full], [group(), row], budget=0)

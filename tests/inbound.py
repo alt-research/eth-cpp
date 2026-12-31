@@ -56,6 +56,9 @@ def trie_nodes(parent, query, alloc, state, root_node):
     empty = group(encode(data(query("web3_sha3", address))), b"\x00")
     check(21, [empty, known], [b"", root_node])
     check(22, [known], [root_node], 256)
+    blank = group(encode(b""))
+    check(23, [blank, known, empty], [root_node, root_node, b""])
+    check(24, [blank, known], [root_node], 1)
 
 
 def branch_sync(client, helper):
