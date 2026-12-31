@@ -6,6 +6,12 @@ matched the RPC history from genesis through that block, including
 **5,351,245 transaction hashes in order** and 319,980,067,070 gas.
 The finalized height at the recheck was 17,614.
 
+At 03:27:30 UTC a [follow-up check](orbit-finality-17680.json) confirmed
+that **17,680 had finalized**. Both RPC lookups matched the recorded block,
+and the beacon envelope at slot 18,337 matched its height, hash and state
+root with optimistic execution disabled. The network head had advanced
+to 17,774. The replay covers the earlier head.
+
 Both [Linux builds](linux-2660671.json) resumed from copies of the verified
 databases at 15,459. The LEVM build fetched blocks over ETH/72. The native
 build replayed the cached branch offline. Each executed 2,221 more blocks
