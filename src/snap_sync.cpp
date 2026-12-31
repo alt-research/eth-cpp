@@ -195,7 +195,7 @@ using snap::Unavailable;
 class DownloadState {
     wire::Peer &peer;
     const NextSnapPeer &next_peer;
-    // BALs, bytecodes and storage ranges share one spare session and dial budget.
+    // BALs, bytecodes and range repairs share one spare session and dial budget.
     std::unique_ptr<wire::Peer> alternate;
     Hash root{};
     fs::path directory;
@@ -298,7 +298,7 @@ class DownloadState {
         objects.code_writes.merge(staged.code_writes);
         pending.swap(missing);
     }
-    // A peer may have the account page but lack some of its dependencies.
+    // A peer may lose the pivot between pages or lack a page's dependencies.
     // Keep the primary session and retry only the declined request. The
     // alternates share a bounded dial budget with BAL recovery.
     template <class Verify>
@@ -311,8 +311,8 @@ class DownloadState {
             } catch (const Invalid &err) {
                 if (!use_spare)
                     throw;
-                std::cerr << "switching " << (code == 4 ? "bytecode" : "storage") << " peer ("
-                          << err.what() << ")\n";
+                const char *kind = code == 0 ? "account" : code == 2 ? "storage" : "bytecode";
+                std::cerr << "switching " << kind << " peer (" << err.what() << ")\n";
             }
             if (use_spare)
                 alternate.reset();
@@ -341,7 +341,8 @@ class DownloadState {
             }
         }
     }
-    template <class Read> void range_request(uint8_t code, const bytes &fields, Read read) {
+    template <class Read>
+    void range_request(uint8_t code, const bytes &fields, bool allow_spare, Read read) {
         bool use_spare = false;
         auto verify = [&](View payload, bool cached) {
             auto rows = sublist(payload);
@@ -361,7 +362,7 @@ class DownloadState {
                 objects.writes.merge(staged.writes);
         };
         // A missing local page at an expired root must never go to the wire.
-        if (code == 2 && !only_cached_ranges)
+        if (allow_spare && !only_cached_ranges)
             request_with_spare(code, fields, use_spare, verify);
         else
             request(code, fields, verify);
@@ -405,7 +406,7 @@ class DownloadState {
                 i = end;
                 continue;
             }
-            range_request(2, packet(owners), [&](Store &out, View ranges, View proof) {
+            range_request(2, packet(owners), true, [&](Store &out, View ranges, View proof) {
                 require(!ranges.empty(), "missing storage ranges");
                 size_t next = 0;
                 auto origin = start;
@@ -447,7 +448,9 @@ class DownloadState {
             const uint64_t budget = verified < (1 << 20) ? first_page_bytes : page_bytes;
             auto fields = account_request(root, start, budget);
             Page page;
-            range_request(0, fields, [&](Store &out, View rows, View proof) {
+            // A first-page miss still selects a different pivot or provider.
+            // Preserve a proven prefix by retrying just a declined continuation.
+            range_request(0, fields, start != Hash{}, [&](Store &out, View rows, View proof) {
                 Page next;
                 more = next.read(out, root, start, true, rows, proof);
                 page = std::move(next);

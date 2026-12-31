@@ -35,7 +35,15 @@ FAULTS = ("wrong-bal", "shifted-bal", "wrapped-bal", "extra-bal", "gap", "proof"
           "code-order", "code-duplicate", "code-placeholder", "storage")
 MODES = (*FAULTS, "clean", "legacy", "missing", "old-root", "before", "cross", "bad-state",
          "snap-one", "no-state", "no-code", "sibling", "split", "repair", "sparse-bal", "empty-bal",
-         "sparse-code", "short-code", "v1-code", "sparse-both", "split-storage", "empty-storage")
+         "sparse-code", "short-code", "v1-code", "sparse-both", "split-storage", "empty-storage",
+         "split-accounts")
+
+
+def account_fields(request):
+    _, _, fields = take(take(request)[1])  # skip request ID
+    _, state, rest = take(fields)
+    _, origin, _ = take(rest)
+    return state, origin, fields
 
 
 def storage_fields(request):
@@ -145,6 +153,7 @@ def proxy(directory, helper):
     parent, child = socket.socketpair()
     pending = {}
     retry_codes = None
+    declined_account = False
     checked_codes = directory / f"{mode}-codes"
     bodies = 0
     # A short reply makes the number of interrupted sessions independent
@@ -185,6 +194,8 @@ def proxy(directory, helper):
                         if code == 5 and (directory / "interrupt").exists():
                             bodies += 1
                             if bodies == (1 if limit == 0 else 2):
+                                if mode == "split-accounts":
+                                    (directory / "account-bodies").touch()
                                 (directory / "waiting").touch()
                                 node.recv(1)
                                 return
@@ -218,6 +229,10 @@ def proxy(directory, helper):
                             action = "clean"
                         if mode == "split-storage" and kind == 2 and any(storage_fields(request)[1]):
                             action = "empty-storage"
+                        if mode == "split-accounts" and kind == 0 and not declined_account:
+                            if any(account_fields(request)[1]):
+                                declined_account = True
+                                action = "no-state"
                         changed = inject(kind, raw, action)
                         if kind == 4 and mode in ("legacy", "cross") and not checked_codes.exists():
                             _, hashes = code_rows(request)
@@ -1007,6 +1022,37 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
                 assert restarted("eth_getProof", *params) == source("eth_getProof", *params)
         print("Shared storage roots, a distinct slot value, split trie and restart passed")
 
+    def check_accounts():
+        # The primary loses only its second account page. One spare declines
+        # it, one corrupts the boundary proof and Snap/1 proves the same page.
+        modes = ["split-accounts", "no-state", "proof", "v1-code"]
+        provider(*modes, "repair")
+        case = root / "account-repair"
+        case.mkdir()
+        rows = sync(case, first, pause=True)
+        pages = [r for r in rows if r["code"] == 0]
+        retry = pages[1:5]
+        assert [r["mode"] for r in retry] == modes
+        assert [r["invalid"] for r in retry] == [False, False, True, False]
+        for r in retry[:2]:
+            token, _, _ = take(take(b64decode(r["request"]))[1])
+            assert b64decode(r["response"]) == group(token, group(), group())
+        # Every retry must keep the same root, cursor, end key and budget.
+        fields = [account_fields(b64decode(r["request"])) for r in pages]
+        assert len(set(fields[1:5])) == 1
+        assert all(state == data(blocks[base]["stateRoot"]) for state, _, _ in fields)
+        origins = [origin for _, origin, _ in fields[:1] + fields[4:]]
+        assert len(origins) > 2 and origins[0] == bytes(32) and origins == sorted(set(origins))
+        assert all(r["mode"] == modes[0] for r in rows if r not in retry)
+        assert sum(r["code"] == 8 for r in rows) == 1
+        assert (root / "account-bodies").exists() and not (root / "repair-sessions").exists()
+        provider("clean")
+        assert not sync(case, first), "repaired account page was downloaded again"
+        with start(case, client, genesis, keep_alive=True) as restarted:
+            for n in range(base + 1, initial + 1):
+                assert restarted("debug_getRawBlockAccessList", hex(n)) == lists[n]
+        print("Snap/1 proved a declined Snap/2 account continuation and restart reused the full base")
+
     def check_storage():
         # The primary supplies the first page but declines the continuation.
         # Retry only that suffix. One alternate also lacks it, the next omits
@@ -1033,6 +1079,7 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
         print("Snap/2 storage continuation repaired by Snap/1 and replayed from cache")
 
     def check_sparse():
+        check_accounts()
         check_storage()
         whole = list(range(base + 1, initial + 1))
         gaps = [whole[i] for i in (0, 12, 31)]
