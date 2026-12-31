@@ -638,7 +638,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next 140 archives added 1,146,880 blocks. Each audit checked the stored
+The next 143 archives added 1,171,456 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -783,6 +783,9 @@ range against a fresh Era1 export, then walked the reopened state.
 | 444 | [3,645,439](mainnet-overlay-3645439.json) | 150,434 | 552 | 8,744 |
 | 445 | [3,653,631](mainnet-overlay-3653631.json) | 167,475 | 471 | 8,663 |
 | 446 | [3,661,823](mainnet-overlay-3661823.json) | 142,198 | 541 | 8,733 |
+| 447 | [3,670,015](mainnet-overlay-3670015.json) | 152,274 | 506 | 8,698 |
+| 448 | [3,678,207](mainnet-overlay-3678207.json) | 169,428 | 518 | 8,710 |
+| 449 | [3,686,399](mainnet-overlay-3686399.json) | 156,323 | 541 | 8,733 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -823,10 +826,16 @@ After epoch 446 the importer exported a [standalone checkpoint at
 reopened with the same block hash, total difficulty and state root.
 A second walk matched all 1,652,313 accounts and 3,616,054 storage slots.
 The copy on persistent storage matched the export's SHA-256 digest.
+Before continuing at epoch 447, the importer checked all 40 archive
+digests and linked audit reports from epochs 407 through 446. It
+rechecked the last 8,192 blocks against a fresh export and repeated the
+state walk on the restored copy. The temporary overlay for those 40
+epochs was then retired. Reconstructing its historical states requires
+replaying the retained archives from the earlier checkpoint.
 
-Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,661,823** the
-replay had checked 23,113,566 transactions and 283,955 ommers since
-genesis. The state walk counted 1,652,313 accounts and 3,616,054
+Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,686,399** the
+replay had checked 23,591,591 transactions and 285,520 ommers since
+genesis. The state walk counted 1,735,860 accounts and 3,729,116
 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
