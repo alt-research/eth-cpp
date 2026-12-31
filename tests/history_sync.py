@@ -334,6 +334,16 @@ def check(client, tmp):
     assert again["resumed"] and retained == dict(imported=0, audit=prefix["audit"])
     assert suffix["audit"]["parentHash"] == prefix["hash"] and suffix["audit"]["number"] == 127
     assert end["audit"] == extra["audit"]
+    # A crash after the last durable commit may leave no audit report.
+    # A replay at the same target still checks every range, without writes.
+    progress = []
+    complete, left, right = sync(130, *windows, "--audit-import", progress=progress)
+    assert not progress and complete["resumed"] and complete["hash"] == tip["hash"]
+    assert left == dict(imported=0, audit=first["audit"])
+    assert right == dict(imported=0, audit=extra["audit"])
+    with closing(sqlite3.connect(db / "chain.sqlite")) as conn, conn:
+        conn.execute("UPDATE kv SET v=(SELECT v FROM kv WHERE k=?) WHERE k=?", (b"n22", b"n23"))
+    sync(130, *windows, "--audit-import", error="inconsistent canonical block")
     db = tmp / "interrupted-window"
     seed, = sync(125, *windows)
     with closing(sqlite3.connect(db / "chain.sqlite")) as conn, conn:
