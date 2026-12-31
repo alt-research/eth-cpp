@@ -446,6 +446,19 @@ original window. An expired root still requires locally available proofs.
 
 The `--shared-storage` test covers 128 proxy contracts with identical storage, one with a changed slot, and two accounts sharing an 8,192-slot trie. It checks the requested owners and continuation, then restarts and compares storage values for all 131 accounts and proofs for five of them.
 
+Within one account traversal, the downloader remembers up to 4,096 code
+hashes from fully verified batches. It can reuse the code across pages
+even after the corresponding writes reach the database. A mixed batch
+from an older cache still uses its original key so the node can verify
+the staged reply offline.
+
+On the Linux `--shared-storage` fixture, this reduced requested code
+hashes from 146 to 134, one per distinct hash. The total response count
+stayed at 27 and response bytes fell from 719,814 to 719,770. The fixture
+uses short contracts, so the byte savings are small. A replica interrupted
+on the earlier build resumed on the new build without requesting any
+additional Snap packets.
+
 The `--sparse-code` test checks short replies, duplicates, reordering, placeholders and an incorrect final contract. It repairs code during replay of an expired base using a Snap/1 peer and then fills BAL gaps with a Snap/2 peer. The [Geth adapter](geth-snap.md) also supports two-provider runs with `--sparse` and `--sparse-code`.
 
 On macOS arm64 the first restart took seven Snap replies totaling 44,849 decoded RLP bytes on each backend. The earlier native downloader needed 24 replies totaling 694,280 bytes to reach the same pivot root. That is a 93.54% reduction in Snap response bytes in this loopback fixture. The count excludes the initial download, ETH messages, compression and transport overhead. With a missing storage page or damaged account proof, both updated clients fetched fresh state and received 694,280 bytes. When only the largest cached bytecode reply was deleted, the updated native client requested the matching hashes and seven batches of BALs, totaling 44,931 bytes. The previous native build fetched 694,280 bytes in the same case.

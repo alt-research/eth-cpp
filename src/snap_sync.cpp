@@ -323,21 +323,42 @@ class DownloadState {
             use_spare = true;
         }
     }
-    void programs(std::vector<Hash> &codes) {
+    void programs(std::vector<Hash> &codes, std::unordered_set<Hash> &complete) {
         std::sort(codes.begin(), codes.end());
         codes.erase(std::unique(codes.begin(), codes.end()), codes.end());
         for (size_t offset = 0; offset < codes.size(); offset += 256) {
             const auto end = std::min(offset + 256, codes.size());
             std::vector<Hash> pending(codes.begin() + offset, codes.begin() + end);
+            // A contract's code is immutable by hash. Reuse verified dependencies
+            // across account pages, including after flushing the object batch.
+            auto packet = [](const std::vector<Hash> &ids) {
+                bytes hashes;
+                hashes.reserve(33 * ids.size());
+                for (const auto &id : ids)
+                    hashes += rlp::encode(id);
+                return list(hashes) + rlp::encode(uint64_t{2 << 20});
+            };
+            auto known = [&](const Hash &id) { return complete.contains(id); };
+            if (std::any_of(pending.begin(), pending.end(), known)) {
+                if (std::all_of(pending.begin(), pending.end(), known))
+                    continue;
+                // An older cache may have grouped new and already verified
+                // hashes. Replay that packet before changing the request key.
+                if (!fs::is_regular_file(cache_file(directory, 4, packet(pending))))
+                    std::erase_if(pending, known);
+            }
             // Only an empty reply declines every remaining hash. Switch
             // just this batch, keeping the original session for ranges.
             bool use_spare = false;
             while (!pending.empty()) {
-                bytes hashes;
-                for (const auto &id : pending)
-                    hashes += rlp::encode(id);
                 auto verify = [&](View fields, bool cached) { read_codes(fields, cached, pending); };
-                request_with_spare(4, list(hashes) + rlp::encode(uint64_t{2 << 20}), use_spare, verify);
+                request_with_spare(4, packet(pending), use_spare, verify);
+            }
+            // Never mark a partially satisfied batch as complete.
+            for (auto i = offset; i < end; ++i) {
+                if (complete.size() >= 4096)
+                    complete.clear();
+                complete.insert(codes[i]);
             }
         }
     }
@@ -438,7 +459,7 @@ class DownloadState {
         }
     }
     void accounts() {
-        std::unordered_set<Hash> complete;
+        std::unordered_set<Hash> complete, verified_codes;
         Hash start{};
         bool more;
         // Start with small checkpoints on a new peer. Grow the range as
@@ -457,7 +478,7 @@ class DownloadState {
                 page = std::move(next);
                 verified += rows.size();
             });
-            programs(page.codes);
+            programs(page.codes, verified_codes);
             storage(page.storage, complete);
             if (objects.writes.size() >= 16384)
                 flush();

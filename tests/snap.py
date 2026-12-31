@@ -992,6 +992,15 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
     def check_shared():
         provider("clean")
         rows = sync(folder, first, pause=True)
+        # Shared proxy code occurs on several distinct account pages.
+        # The dependency should be requested only once, even across flushes.
+        assert sum(r["code"] == 0 for r in rows) > 1
+        requested = [h for r in rows if r["code"] == 4
+                     for h in code_rows(b64decode(r["request"]))[1]]
+        proxy_hash = encode(data(source("web3_sha3", "0x600100")))
+        print(f"Requested {len(requested)} code hashes, {len(set(requested))} distinct", flush=True)
+        assert requested.count(proxy_hash) == 1, "shared proxy code downloaded again"
+        assert len(requested) == len(set(requested)), "repeated code hash across account pages"
         lookups = []
         for row in rows:
             if row["code"] != 2:
@@ -1014,6 +1023,8 @@ def long_resume(client, helper, oracle, root, genesis, wrapper, sparse=False, co
         assert all(owner == large[0][0] and continuation for owner, continuation in large[1:])
         assert not sync(folder, first), "shared storage was downloaded again"
         with start(folder, client, genesis, keep_alive=True) as restarted:
+            for addr in [proxies[0], proxies[-1], different, CONTRACT, twin]:
+                assert restarted("eth_getCode", addr, hex(initial)) == genesis["alloc"][addr]["code"]
             for addr in [*proxies, different, CONTRACT, twin]:
                 expected = genesis["alloc"][addr]["storage"]["0x3f"]
                 assert int(restarted("eth_getStorageAt", addr, "0x3f", hex(initial)), 16) == int(expected, 16)
