@@ -56,20 +56,26 @@ bytes list_prefix(size_t size) {
     return rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(size);
 }
 
-// Ethrex may announce the size of a stored full bundle but serve an
-// elided ETH/72 wrapper. Account for both RLP list prefixes exactly.
-bool full_blob_size(View raw, uint64_t announced) {
+// ETH/72 peers can compute their announcement from stored blob metadata.
+// Accept only the exact alternate sizes for an elided v1 envelope.
+bool alternate_blob_size(View raw, uint64_t announced) {
     auto fields = single_list(raw.substr(1));
     const auto size = fields.size();
+    const auto body = take(fields);
+    const auto sidecar = fields.size();
     uint64_t version;
-    if (!take(fields).is_list || !rlp::decode(fields, version) || version != 1 ||
-        !sublist(fields).empty())
+    if (!body.is_list || !rlp::decode(fields, version) || version != 1 || !sublist(fields).empty())
         return false;
     // Each commitment is 48 bytes with a one-byte RLP prefix. CellDownload
     // verifies these against the signed blob hashes before requesting cells.
     const auto commitments = sublist(fields);
     if (commitments.empty() || commitments.size() % 49)
         return false;
+    // Geth's BlobTxForPool.txSizeWithoutBlob counts the outer list prefix
+    // using only the sidecar fields. The signed body can widen that prefix.
+    if (1 + body.raw.size() + list_prefix(sidecar).size() + sidecar == announced)
+        return true;
+    // Ethrex may announce a full bundle before eliding the blob list.
     const auto blobs = commitments.size() / 49 * (131072 + 4);
     const auto payload = size - 1 + list_prefix(blobs).size() + blobs;
     return 1 + list_prefix(payload).size() + payload == announced;
@@ -731,7 +737,7 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                     if (index >= requested.size() || requested[index].kind != kind ||
                         (requested[index].size != raw.size() &&
                          !(peer.version == 72 && kind == 3 &&
-                           full_blob_size(raw, requested[index].size)))) {
+                           alternate_blob_size(raw, requested[index].size)))) {
                         stream.disconnect(2);
                         throw Invalid("unannounced pooled transaction");
                     }

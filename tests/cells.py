@@ -41,9 +41,9 @@ def announcement(size, mask, tx_hash=HASH):
     return group(b"\x03", group(integer(size)), group(tx_hash), encode(mask))
 
 
-def packet(request, mask, cells):
+def packet(request, mask, cells, tx_hash=HASH):
     flat = group(*(encode(cell) for cell in cells))
-    return group(integer(request), group(HASH), group(flat), encode(mask))
+    return group(integer(request), group(tx_hash), group(flat), encode(mask))
 
 
 @contextmanager
@@ -306,6 +306,47 @@ def download(root, client, cells, case, *, slow_split=False):
             assert rpc("engine_getBlobsV2", [FIXTURE["blobHash"]]) is None
 
 
+def geth_sizes(root, client, cells):
+    with node(root / "geth-sizes", client, 72, genesis=genesis(), wallet=True,
+              count=4, keep_alive=True) as (rpc, peers):
+        for peer in peers:
+            send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x4")
+        tx = dict(DYNAMIC, nonce="0x0", gas=hex(1_000_000), data="0x" + "00" * 60_000,
+                  maxFeePerBlobGas="0x3e8", blobVersionedHashes=[FIXTURE["blobHash"]])
+        signed = rpc("eth_signTransaction", tx)
+        key = encode(data(signed["tx"]["hash"]))
+        large = wrapper(True, signed["raw"])
+        # Mirror Geth's BlobTxForPool.txSizeWithoutBlob. The network wrapper
+        # crosses the 64 KiB RLP boundary while the sidecar alone does not.
+        sidecar = group(b"\x01", group(), group(encode(data(FIXTURE["commitment"]))),
+                        group(*(encode(data(p)) for p in FIXTURE["proofs"])))
+        estimate = len(data(signed["raw"])) + len(sidecar)
+        assert len(sidecar) < 65536 < len(large) == estimate + 1
+
+        def deliver(peer, tx_hash, body, size):
+            send(peer, 8, announcement(size, FULL, tx_hash))
+            assert receive(peer, 9) == group(integer(1), group(tx_hash))
+            send(peer, 10, group(integer(1), group(encode(body))))
+
+        # No generic one-byte tolerance and no rounding of the Geth estimate.
+        small = wrapper(True)
+        for peer, (tx_hash, body, size) in zip(peers, (
+                (HASH, small, len(small) - 1), (key, large, estimate - 1), (key, large, len(large) + 1))):
+            deliver(peer, tx_hash, body, size)
+            assert receive(peer, 253) == b"\x02"
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        assert rpc("txpool_status")["pending"] == "0x0"
+        peer = peers[-1]
+        deliver(peer, key, large, estimate)
+        assert receive(peer, 20) == group(integer(2), group(key), encode(FULL))
+        send(peer, 21, packet(2, FULL, cells, key))
+        await_value(lambda: rpc("txpool_status")["pending"], "0x1")
+        got, = rpc("engine_getBlobsV2", [FIXTURE["blobHash"]])
+        assert data(got["blob"]) == BLOB and got["proofs"] == FIXTURE["proofs"]
+    print("ETH/72 accepted Geth's exact blob size estimate and rejected three false sizes")
+
+
 def complementary(root, client, cells, geth):
     first, last = ODD[:8] + bytes(8), bytes(8) + ODD[8:]
     body = wrapper(True)
@@ -522,6 +563,7 @@ if __name__ == "__main__":
         fork_boundary(root / "fork", args.client)
         limited_blobs(root, args.client)
         cells = provider(root, args.client, args.geth)
+        geth_sizes(root, args.client, cells)
         for case in ("ethrex", "under", "over", "other-hash", "full", "partial", "split",
                      "omitted", "zero", "zero-extra", "zero-missing",
                      "proof", "extra", "short", "parity",
