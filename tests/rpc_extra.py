@@ -1288,10 +1288,13 @@ def check(directory):
         rpc("eth_sendRawTransaction", RAW)
         by_sender = "eth_getTransactionBySenderAndNonce"
         assert rpc(by_sender, SENDER, "0x0") == rpc("eth_getTransactionByHash", txid)
+        assert rpc(by_sender, SENDER[:12] + SENDER[12:].upper(), "0x0")["hash"] == txid
         assert rpc(by_sender, SENDER, "0x1") is None
         assert rpc(by_sender, TO, "0x0") is None
         rpc(by_sender, SENDER, error=-32602)
-        rpc(by_sender, SENDER, "0x10000000000000000", error=-32602)
+        rpc(by_sender, SENDER[2:], "0x0", error=-32602)
+        for nonce in (0, "0", "0x", "0x00", "0x10000000000000000"):
+            rpc(by_sender, SENDER, nonce, error=-32602)
         assert rpc("debug_getRawTransactions", "latest") == []
         assert rpc("debug_getRawTransactions", ZERO) == []
         rpc("debug_getRawTransactions", error=-32602)

@@ -1583,7 +1583,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
     }
     if (method == "eth_getTransactionBySenderAndNonce") {
         require(params.size() == 2, "expected sender and nonce");
-        return sender_transaction(field<Address>(params.at(0)), u64(params.at(1)));
+        return sender_transaction(state_address(params[0]), rpc_index(params[1]));
     }
     if (method == "eth_getTransactionReceipt" || method == "eth_getTransactionByHash" ||
         method == "eth_getRawTransactionByHash") {
