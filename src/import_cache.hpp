@@ -32,11 +32,11 @@ class ImportCache {
     void attach(Store &state) const { state.base = &verified; }
 
     // Only the archive writer calls this, inside a single import_group.
-    // Stage large state changes until the next large batch or the final
+    // Stage state changes until the next large batch or the final
     // block. Subsequent execution reads these objects through Store::base.
     void stage_history(Store &state, bool last) {
         constexpr size_t budget = 128u << 20;
-        if (verified.writes.empty() && (last || state.writes.size() < 1024))
+        if (verified.writes.empty() && (last || state.writes.size() < 32))
             return;
         bool flush = last;
         if (!flush) {

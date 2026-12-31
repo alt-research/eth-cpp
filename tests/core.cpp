@@ -2043,7 +2043,7 @@ void import_cache_tests() {
     next_group.attach(fresh);
     require(fresh.base->known.empty(), "import cache crossed a transaction boundary");
 }
-void archive_write_tests() {
+void archive_write_batch(uint64_t count) {
     Database db(":memory:");
     db.historical_archive = true;
     const bytes code{0xc0, 1}, later{0xc1, 2};
@@ -2053,13 +2053,15 @@ void archive_write_tests() {
         db.import_group([&] {
             ImportCache group;
             Store small;
+            for (uint64_t i = 0; i < 30; ++i)
+                small.save(rlp::encode(i));
             small.save_code(code);
             group.stage_history(small, false);
             require(small.writes.contains(key) && small.code_writes.contains(key),
                     "small batch should be saved immediately");
             Store first;
             group.attach(first);
-            for (uint64_t i = 0; i < 4096; ++i)
+            for (uint64_t i = 0; i < count; ++i)
                 first.save(rlp::encode(i));
             first.save_code(code);
             Block block{};
@@ -2082,7 +2084,7 @@ void archive_write_tests() {
             require(last.get(other) == later, "lost later code");
             last.save_code(code);
             group.stage_history(last, true);
-            require(last.writes.size() == 4098 && last.code_writes.size() == 2 &&
+            require(last.writes.size() == count + 2 && last.code_writes.size() == 2 &&
                         last.base->writes.empty() && last.base->code_writes.empty(),
                     "archive write batch not drained");
             block.h.parent_hash = block.h.hash;
@@ -2102,10 +2104,14 @@ void archive_write_tests() {
     attempt(false);
     require(db.bytecode(key) == code && db.bytecode(other) == later, "missing archive code markers");
     auto fresh = db.state();
-    for (uint64_t i = 0; i < 4096; ++i) {
+    for (uint64_t i = 0; i < count; ++i) {
         auto value = rlp::encode(i);
         require(fresh.get(digest(value)) == value, "missing staged archive object");
     }
+}
+void archive_write_tests() {
+    archive_write_batch(31); // One code marker plus 31 objects reaches the staging threshold.
+    archive_write_batch(4096);
 }
 void block_state_tests() {
     Store s;

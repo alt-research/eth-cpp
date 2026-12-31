@@ -306,7 +306,7 @@ peak RSS increased by 87 MiB.
 | Bytes passed to write calls | 3,003,155,783 | 1,051,030,807 |
 | Write calls | 1,038,257 | 559,626 |
 
-During archive import, a block with at least 1,024 new objects can start
+In that build, a block with at least 1,024 new objects could start
 a batch. Later blocks read staged objects by content hash. The writer
 drains the batch at the end of the same database transaction or when the
 estimated storage charge would exceed 128 MiB. This accounting limit
@@ -334,6 +334,24 @@ followed by the key and value. The machine was shared and timings varied
 across experiments. The 65% decrease in bytes passed to write calls includes
 standard streams. Physical write counters were zero on tmpfs. The effect
 on persistent storage and sustained sync remains unmeasured.
+
+### Starting an archive batch earlier
+
+The importer now begins staging at 32 new objects so ordinary blocks can
+share a sorted write. The 128 MiB accounting limit and transaction
+boundaries stay the same. A Linux comparison against `1df4c86` used
+blocks 2,506,752–2,514,943, eight workers and a 1,024 MiB SQLite cache
+on a persistent volume. Each run began with a fresh overlay on the same
+checkpoint. Results exclude one warm-up pair per interval.
+
+| Blocks per commit | Pairs finishing sooner | Median paired throughput gain |
+| --- | ---: | ---: |
+| [128](history-staging-1df4c86.json) | 4 of 4 | 1.64% |
+| [512](history-staging-512-1df4c86.json) | 4 of 4 | 2.47% |
+
+All 20 imports matched the reopened tip, the audit of 59,312 transactions
+and 8,743 seals, and the digest of 672,095 ordered key-value rows.
+These results cover one historical archive on a shared machine.
 
 ### Changing the commit interval on disk
 
