@@ -397,6 +397,36 @@ def check(client, tmp):
     assert prior["imported"] == 0 and prior["audit"]["blocks"] == 3
     assert prior["audit"]["parentHash"] == first["hash"] and prior["audit"]["hash"] == tip["hash"]
     assert extended["audit"]["parentHash"] == tip["hash"]
+    # Offline ERE windows still authenticate the complete archive, including
+    # the suffix beyond --through. A different trusted head invalidates a hit.
+    db = tmp / "ere-windows"
+    initial, final = sync(130, *flags, *windows, "--audit-import", source=tmp)
+    assert initial["audit"] == first["audit"] and final["audit"] == extra["audit"]
+    cache = history_sync.EraSlices()
+    args = history_sync.parse_args(list(map(str, [client, "--data", db, "--through", 130,
+        "--offline", tmp, "--min-free-gib", 0, *flags, *windows])))
+    with patch.object(cache, "convert", wraps=cache.convert) as convert:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            history_sync.sync(args, slices=cache)
+        resumed, left, right = map(json.loads, out.getvalue().splitlines())
+        assert resumed["hash"] == tip["hash"] and convert.call_count == 1
+        assert left == dict(imported=0, audit=first["audit"])
+        assert right == dict(imported=0, audit=extra["audit"])
+        listing.write_text(row.replace(head, head[:-1] + "5"))
+        try:
+            with redirect_stdout(io.StringIO()):
+                history_sync.sync(args, slices=cache)
+        except subprocess.CalledProcessError as exc:
+            assert "-archive-head" in exc.cmd and convert.call_count == 2
+        else:
+            raise AssertionError("reused an ERE under a different trusted head")
+        finally:
+            listing.write_text(row)
+    cache.limit = 1
+    with redirect_stdout(io.StringIO()) as out:
+        history_sync.sync(args, slices=cache)
+    assert cache.raw is None and list(map(json.loads, out.getvalue().splitlines())) == [resumed, left, right]
     db = tmp / "ere-db"
     (fresh,) = sync(130, *flags, source=tmp)
     for key in ("number", "hash", "totalDifficulty", "stateRoot"):

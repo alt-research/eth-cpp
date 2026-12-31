@@ -93,7 +93,7 @@ python3 tools/history_sync.py "$CLIENT" --data "$DB" --offline "$ARCHIVES" \
     --audit-from 1 --window-blocks 256 --commit-interval 128 --min-free-gib 20
 ```
 
-`--window-blocks` limits each Era1 import and reopen. The commit interval
+`--window-blocks` limits each offline Era1 or ERE import and reopen. The commit interval
 controls durability within that window. Each window checks the pinned
 source bytes again. With `--audit-from`, the driver also compares stored
 blocks against that slice of the verified conversion. Repeat the same
@@ -186,8 +186,18 @@ and reproduced the uninterrupted audit through block 2,508,799.
 The driver keeps one era in memory, capped at
 128 MiB of RLP plus offsets. It only uses the output after the converter
 has completed all checks and exited successfully. Larger conversions use
-the ordinary range exporter. The cache expires at process exit and never
-applies to ERE files.
+the ordinary range exporter. The cache expires at process exit. For ERE,
+the converter checks the trusted final height and hash before the first
+window can be used. Changing either value invalidates the cached conversion,
+even when the input file and the requested range stay the same.
+
+On [Nimbus's first mainnet ERE](ere-windows-8191.json), reusing the checked
+conversion across eight windows cut conversion time from 17.59–18.85
+seconds to 4.60–4.97 seconds. Median paired speedup was **3.79×** over
+four alternating pairs after a warm-up pair. Both paths rechecked the
+archive digest for each window and ran a separate full conversion to
+compare the concatenated RLP for blocks 1–8,191. The timings exclude
+block execution and database writes.
 
 On a Linux worker the [epoch 301 conversion benchmark](era-slices-2473983.json)
 used the same pinned Geth helper and the existing archive for blocks

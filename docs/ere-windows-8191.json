@@ -1,0 +1,43 @@
+{
+  "platform": "Linux x86-64",
+  "cpus": [
+    20,
+    21
+  ],
+  "archive": "mainnet-00000-a6860fef.ere",
+  "archiveSHA256": "0cb10df02385fbe3a54e8be1a7d983f7d5e3823a5888460a3f991f71a7962b2a",
+  "head": "0xa6860fefa339c963e1bb622526cc8dd4344eedd2a9b969e74de5cccc445fbed4",
+  "driverSHA256": "9a8ff727db5c2c0bb36540b75312827df5da51aa3f3a17279713419d251d4320",
+  "helperSHA256": "4e5aebc8fb80b8c8baacb31c29ba3e147e61e2908b5a55303450051924460315",
+  "benchmarkSHA256": "be0a856e180bed04292cc8e023b58c37f4e8de5af89c0e7898fe9188881b5862",
+  "first": 1,
+  "last": 8191,
+  "windowBlocks": 1024,
+  "windows": 8,
+  "independentClosingExport": true,
+  "rawBlocksSHA256": "38b412694d5cd8aac11101ce87003fc575781a684f08ea80227d940651eb5a81",
+  "warmupNs": {
+    "fresh": 17127269750,
+    "reuse": 4952105177
+  },
+  "pairsNs": [
+    {
+      "reuse": 4883116710,
+      "fresh": 18248517233
+    },
+    {
+      "fresh": 17585007362,
+      "reuse": 4628505464
+    },
+    {
+      "reuse": 4596791756,
+      "fresh": 17780760525
+    },
+    {
+      "fresh": 18852396535,
+      "reuse": 4973885283
+    }
+  ],
+  "medianPairedSpeedup": 3.7947799169890706,
+  "wins": 4
+}

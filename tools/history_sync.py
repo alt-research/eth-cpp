@@ -124,7 +124,7 @@ def check_audit(audit, chain, first, last, parent, tip, imported):
 
 
 class EraSlices:
-    """One verified PoW era for sequential offline calls in the same process."""
+    """One verified Era1 or anchored ERE for sequential offline calls."""
     limit = 128 << 20
 
     def __init__(self):
@@ -151,10 +151,13 @@ class EraSlices:
             raise ValueError("trailing bytes in verified Era1 stream")
         return offsets
 
-    def convert(self, helper, path, first, last, remaining, stderr):
+    def convert(self, helper, path, first, last, remaining, stderr, checkpoint=None):
         # Do not stage a whole era on the history volume. Retain no output
         # until the helper has verified the final accumulator and exited.
-        command = [helper, "-start", str(first), "-end", str(last), path]
+        command = [helper, "-start", str(first), "-end", str(last)]
+        if checkpoint is not None:
+            command.extend(["-archive-head", f"{checkpoint.last}:{checkpoint.block_hash}"])
+        command.append(path)
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr) as proc, \
                 ThreadPoolExecutor(1) as pool:
             try:
@@ -170,21 +173,23 @@ class EraSlices:
                     proc.kill()
                 raise
 
-    def write(self, dest, begin, end, helper, helper_sha, path, entry, remaining, stderr):
+    def write(self, dest, begin, end, helper, helper_sha, path, entry, remaining, stderr, checkpoint=None):
         epoch = begin // SPAN
         first, last = max(1, epoch * SPAN), min(TERMINAL, (epoch + 1) * SPAN - 1)
+        if checkpoint is not None:
+            last = checkpoint.last
         if not first <= begin <= end <= last:
             return False
         # The caller checked the pinned manifest, private executable copy
         # and current source bytes again before every use, including hits.
-        key = (entry, helper_sha, first, last)
+        key = (entry, helper_sha, first, last, checkpoint)
         reused = self.key == key
         if not reused:
             self.key = self.raw = self.offsets = None
-            raw = self.convert(helper, path, first, last, remaining, stderr)
+            raw = self.convert(helper, path, first, last, remaining, stderr, checkpoint)
             if raw is not None:
                 if file_sha256(path) != entry[0]:
-                    raise ValueError("Era1 archive changed during conversion")
+                    raise ValueError("archive changed during conversion")
                 self.offsets = self.index(raw, last - first + 1)
                 self.raw = raw
                 self.fingerprint = hashlib.sha256(raw).hexdigest()
@@ -199,7 +204,8 @@ class EraSlices:
         if file_sha256(dest) != digest:
             raise ValueError("Era1 window differs from verified conversion")
         if stderr is not None:
-            stderr.write((f"Era1 {entry[1]} sha256={entry[0]} helper={helper_sha} "
+            kind = "ERE" if checkpoint is not None else "Era1"
+            stderr.write((f"{kind} {entry[1]} sha256={entry[0]} helper={helper_sha} "
                           f"RLP={self.fingerprint} range={begin}-{end} sha256={digest} "
                           f"reused={reused}\n").encode())
             stderr.flush()
@@ -312,9 +318,9 @@ def sync(args, *, slices=None, stderr=None):
                 anchor = ["--archive-head", f"{entry.last}:{entry.block_hash}"]
             else:
                 end = min(args.through, cutover - 1, (first + args.batch_eras) * SPAN - 1)
-                if args.window_blocks:
-                    end = min(end, cursor + args.window_blocks)
                 files = entries[first:end // SPAN + 1]
+            if args.window_blocks:
+                end = min(end, cursor + args.window_blocks)
             space()
             start_time = time.monotonic()
             with tempfile.TemporaryDirectory(dir=work) as batch:
@@ -325,10 +331,10 @@ def sync(args, *, slices=None, stderr=None):
 
                 def export_range(begin, last):
                     chain = batch / "chain.rlp"
-                    if (slices is not None and args.offline and args.helper_dir and not anchor
+                    if (slices is not None and args.offline and args.helper_dir
                             and len(paths) == 1 and slices.write(
                                 chain, begin, last, helper, args.helper_sha256, paths[0], files[0],
-                                remaining, stderr)):
+                                remaining, stderr, checkpoints.get(first))):
                         return chain
                     export = era1.parse_args(["--chain", str(chain), "--start", str(begin), "--end",
                                               str(last), *anchor, *map(str, paths)])
@@ -394,7 +400,7 @@ def parse_args(argv=None):
                    help="fetch each pinned ERE from this HTTPS directory instead of beside the manifest")
     p.add_argument("--batch-eras", type=int, default=1, help="combine up to 16 eras per import")
     p.add_argument("--window-blocks", type=int,
-                   help="reopen after at most this many offline Era1 blocks, reusing a verified conversion")
+                   help="reopen after at most this many offline Era1 or ERE blocks, reusing a verified conversion")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--commit-interval", type=int, help="maximum new blocks per durable commit (1..512)")
     p.add_argument("--cache-mib", type=int, help="SQLite writer page cache target in MiB (1..16384, default 64)")
