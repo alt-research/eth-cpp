@@ -87,6 +87,9 @@ bytes answer_cells(uint64_t request, View fields, const std::deque<PoolTx> &pool
                         flat += rlp::encode(bytes{View(blob.cells).substr(j * 2048, 2048)});
             ids += rlp::encode(id);
             groups += list(flat);
+            // Ethrex rejects repeated transaction hashes in Cells. Drop the
+            // served entry from this request's index, preserving first-seen order.
+            pending.erase(it);
         }
     }
     return list(rlp::encode(request) + list(ids) + list(groups) + mask.encode());

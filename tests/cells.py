@@ -232,6 +232,19 @@ def provider(root, client, geth):
         pair = encode(cells[0]) + encode(cells[-1])
         assert receive(sock, 21) == group(integer(4), group(second, HASH),
                                           group(group(pair * 2), group(pair)), encode(mask))
+        # Return one group per distinct transaction in first-seen order,
+        # even with a missing hash. Keep both blobs of the second transaction.
+        repeated = group(second, encode(bytes(32)), second, HASH, second, HASH)
+        send(sock, 20, group(integer(5), repeated, encode(mask)))
+        assert receive(sock, 21) == group(integer(5), group(second, HASH),
+                                          group(group(pair * 2), group(pair)), encode(mask))
+        # Duplicates do not exhaust the byte budget before the 64th hash.
+        all_cells = b"".join(encode(cell) for cell in cells)
+        send(sock, 20, group(integer(6), group(HASH * 63, second), encode(FULL)))
+        assert receive(sock, 21) == group(integer(6), group(HASH, second),
+                                          group(group(all_cells), group(all_cells * 2)), encode(FULL))
+        send(sock, 20, group(integer(7), group(HASH * 64, second), encode(mask)))
+        assert receive(sock, 21) == packet(7, mask, [cells[0], cells[-1]])
         if geth:
             oracle = Path(__file__).resolve().parents[1] / "tools/geth/cells/main.go"
             transcript = json.dumps([b64encode(x).decode() for x in (announce, answer, request, response)])
