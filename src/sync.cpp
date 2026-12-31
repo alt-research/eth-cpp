@@ -1749,8 +1749,11 @@ int sync_chain(int argc, char **argv) {
             require(digest(take(fields).raw) == h.hash, "cached block hash");
             return true;
         };
-        return import_mainnet_blocks(db, head, read, jobs, interval, jobs > 1, progress, space,
-                                     [&](const auto &group) { files.publish(group); });
+        const auto result = import_mainnet_blocks(
+            db, head, read, jobs, interval, jobs > 1, progress, space,
+            [&](const auto &group) { files.publish(group); });
+        std::cout << result.dump() << '\n';
+        return 0;
     }
     auto genesis = db.start(config, true);
     require(genesis.hash == orbit_genesis, "orb-devnet-1 genesis allocation mismatch");

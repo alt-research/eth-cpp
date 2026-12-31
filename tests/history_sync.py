@@ -327,6 +327,13 @@ def check(client, tmp):
     assert left == dict(imported=0, audit=first["audit"])
     assert right == dict(imported=0, audit=extra["audit"])
     # Simulate a durable commit just short of the first reopen boundary.
+    db = tmp / "combined-window"
+    sync(130, *options, "--audit-import", error="requires --audit-from")
+    prefix, = sync(125, *windows, "--audit-import")
+    again, retained, suffix, end = sync(130, *windows, "--audit-import")
+    assert again["resumed"] and retained == dict(imported=0, audit=prefix["audit"])
+    assert suffix["audit"]["parentHash"] == prefix["hash"] and suffix["audit"]["number"] == 127
+    assert end["audit"] == extra["audit"]
     db = tmp / "interrupted-window"
     seed, = sync(125, *windows)
     with closing(sqlite3.connect(db / "chain.sqlite")) as conn, conn:

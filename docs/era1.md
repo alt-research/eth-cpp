@@ -101,6 +101,40 @@ audit bounds after an interruption to check the retained prefix before
 adding blocks. Omitting `--audit-from` resumes at the durable head and
 skips range comparisons.
 
+### Reusing Ethash verification data
+
+With `--audit-from`, add `--audit-import` to have the importer close its
+writer and state source, reopen both read-only and audit the new blocks
+before it exits. This reuses the immutable Ethash epoch cache. The audit
+still verifies every seal and reconstructs the canonical block stream.
+The driver independently reopens the tip in another process and compares
+the audit digest against the input RLP. It checks any committed prefix
+from a previous run before importing the next range.
+
+For a direct `history --chain FILE --audit-import` call, the nested
+`audit` covers only the newly imported suffix. A file containing only
+already stored blocks fails with `no new blocks to audit`. Use `--audit`
+to verify existing data. If the audit fails, durable commits remain in
+the database. Repeat the original driver command with the same audit
+bounds to check those commits.
+
+On Linux, [four alternating pairs](history-audit-import-6b2d377.json)
+compared the two audit modes on blocks 2,506,752–2,508,799 with the
+same executable and eight workers. Reopening in the import process
+took 8.64–8.70 seconds versus 9.68–9.74 seconds with a separate audit
+process, a **1.12×** median paired speedup. Each import used 16 durable
+commits. All ten trials including warmups matched the same 2,197 seals,
+13,715 transactions, closing audit and digest of 176,764 ordered rows.
+
+A [full epoch 306 check](history-full-audit-6b2d377.json) combined
+`--window-blocks 8192` with `--audit-import`. Execution and the window
+checks took 23.97 seconds in this single run. A separate closing audit,
+fresh export and state walk reproduced the earlier epoch results.
+Both audit-mode experiments used the source at `6b2d377` with the
+history changes identified by the patch digest in the reports.
+
+### Import window measurements
+
 On Linux, reopening every **1,024 blocks** instead of every 256 improved
 median throughput by **2.28×** across [four alternating pairs](history-windows-2508799.json).
 The same client replayed blocks 2,506,752–2,508,799 on fresh overlays,
@@ -573,7 +607,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next 46 archives added 376,832 blocks. Each audit checked the stored
+The next 47 archives added 385,024 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -624,6 +658,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 350 | [2,875,391](mainnet-overlay-2875391.json) | 50,675 | 535 | 8,727 |
 | 351 | [2,883,583](mainnet-overlay-2883583.json) | 50,153 | 475 | 8,667 |
 | 352 | [2,891,775](mainnet-overlay-2891775.json) | 58,229 | 497 | 8,689 |
+| 353 | [2,899,967](mainnet-overlay-2899967.json) | 60,121 | 518 | 8,710 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -632,9 +667,9 @@ the portable checkpoint at 2,506,751. Beginning at epoch 351, the
 replay reopened after 2,048 blocks instead of 1,024. It still committed
 every 128 blocks and audited each complete era independently.
 
-Epoch 326 crossed Spurious Dragon at 2,675,000. At **2,891,775** the
-replay had checked 14,559,468 transactions and 237,418 ommers since
-genesis. The state walk counted 855,042 accounts and 2,113,863
+Epoch 326 crossed Spurious Dragon at 2,675,000. At **2,899,967** the
+replay had checked 14,619,589 transactions and 237,936 ommers since
+genesis. The state walk counted 858,550 accounts and 2,121,849
 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),

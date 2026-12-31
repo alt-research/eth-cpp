@@ -38,7 +38,7 @@ struct HistorySpace {
 // Both file and peer imports use the same canonical, seal-checked state transition.
 // A commit observer runs after publication, possibly alongside the next read.
 // It cannot roll back a committed group.
-int import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
+Json import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
                           unsigned jobs, size_t group_limit, bool overlap, bool progress,
                           const HistorySpace &space,
                           const std::function<void(const std::vector<Block> &)> &committed = {});

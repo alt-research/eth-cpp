@@ -291,6 +291,22 @@ def test(client, work, legacy=False):
         audit(*args, error='invalid history audit bound')
     audit('--through', '131', error='invalid history audit range')
     audit('--from', '2', '--through', '1', error='invalid history audit range')
+    audit('--audit-import', error='requires --chain')
+    run(rows[0], 'duplicate --audit-import', data=bad, extra=('--audit-import',) * 2)
+    combined = work / 'combined'
+    run(b''.join(rows[:22]), data=combined)
+    replay = run(b''.join(rows[:40]), data=combined, extra=('--audit-import', '--commit-interval', '7'))
+    assert replay['alreadyPresent'] == 22 and replay['imported'] == 18 and replay['audit'] == part
+    run(rows[39], 'no new blocks to audit', data=combined, extra=('--audit-import',))
+    # Change a receipt on disk during publication. A second read must fail
+    # even though the block group itself committed successfully.
+    with closing(sqlite3.connect(combined / "chain.sqlite")) as conn, conn:
+        conn.execute("""CREATE TRIGGER change_receipt AFTER INSERT ON kv
+                        WHEN NEW.k=CAST('n41' AS BLOB)
+                        BEGIN UPDATE kv SET v=x'c180' WHERE k=CAST(x'72' || NEW.v AS BLOB); END""")
+    progress = []
+    run(rows[40], 'stored receipts', data=combined, extra=('--audit-import',), progress=progress)
+    assert len(progress) == 1 and progress[0]['number'] == 41
     audit('--status', error='usage')
     audit('--chain', segment, error='usage')
     audit('--commit-interval', '1', error='requires --chain')

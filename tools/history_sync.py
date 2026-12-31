@@ -219,6 +219,8 @@ def sync(args, *, slices=None, stderr=None):
         interval.extend(["--cache-mib", str(args.cache_mib)])
     if args.min_free_gib:
         interval.extend(["--min-free-gib", str(args.min_free_gib)])
+    if args.audit_import:
+        interval.append("--audit-import")
     if args.progress:
         interval.append("--progress")
     deadline = time.monotonic() + args.max_seconds if args.max_seconds else None
@@ -361,7 +363,10 @@ def sync(args, *, slices=None, stderr=None):
                 if any(status[k] != result[k] for k in ("number", "hash", "stateRoot", "totalDifficulty")):
                     raise ValueError(f"reopened archive disagrees at {end}")
                 if args.audit_from is not None:
-                    result["audit"] = audit_range(head + 1, end, chain, result)
+                    if args.audit_import:
+                        check_audit(result["audit"], chain, head + 1, end, parent, status, result)
+                    else:
+                        result["audit"] = audit_range(head + 1, end, chain, result)
                     parent = result["hash"]
                 print(json.dumps(dict(result, first=head + 1, seconds=round(time.monotonic() - start_time, 3))),
                       flush=True)
@@ -379,6 +384,8 @@ def parse_args(argv=None):
     source.add_argument("--helper-dir", type=Path, help="directory from era1.py --build-helper")
     p.add_argument("--helper-sha256", help="trusted converter digest from the build host")
     p.add_argument("--through", type=int, required=True, help="last block to verify, inclusive")
+    p.add_argument("--audit-import", action="store_true",
+                   help="reopen and audit new blocks in the import process (requires --audit-from)")
     p.add_argument("--audit-from", type=int,
                    help="check stored blocks against archive RLP from this height through the target")
     p.add_argument("--offline", type=Path, help="read existing .era1 files from this directory only")
@@ -408,6 +415,8 @@ def parse_args(argv=None):
         p.error("--state-source requires --checkpoint-id")
     if args.through < 1 or (args.through > TERMINAL and not args.ere_manifest):
         p.error(f"--through must be positive and needs --ere-manifest above {TERMINAL}")
+    if args.audit_import and args.audit_from is None:
+        p.error("--audit-import requires --audit-from")
     if args.audit_from is not None and not 1 <= args.audit_from <= args.through:
         p.error("--audit-from must be in 1..--through")
     if not 1 <= args.batch_eras <= 16 or not 1 <= args.jobs <= 64:

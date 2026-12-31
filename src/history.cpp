@@ -609,6 +609,7 @@ int import_history(int argc, char **argv) {
     unsigned jobs = 1;
     std::optional<unsigned> commit_interval, cache_mib;
     std::optional<uint64_t> min_free_gib;
+    bool audit_import = false;
     bool status = false, audit = false, progress = false, state_audit = false, overlay = false;
     std::optional<int64_t> first, last, state_height;
     for (int i = 2; i < argc; ++i) {
@@ -616,6 +617,11 @@ int import_history(int argc, char **argv) {
         if (opt == "--progress") {
             require(!progress, "duplicate --progress");
             progress = true;
+            continue;
+        }
+        if (opt == "--audit-import") {
+            require(!audit_import, "duplicate --audit-import");
+            audit_import = true;
             continue;
         }
         if (opt == "--audit") {
@@ -697,6 +703,7 @@ int import_history(int argc, char **argv) {
     require(!path.empty() || !cache_mib, "--cache-mib requires --chain");
     require(!path.empty() || checkpoint || !min_free_gib,
             "--min-free-gib requires --chain, --export-checkpoint or --export-overlay");
+    require(!path.empty() || !audit_import, "--audit-import requires --chain");
     require(!path.empty() || !progress, "--progress requires --chain");
     require(audit || (!first && !last), "audit bounds require --audit");
     require(source_dir.empty() || base, "--state-source requires --checkpoint-id");
@@ -710,7 +717,7 @@ int import_history(int argc, char **argv) {
         "--export-checkpoint DIR [--jobs N] [--min-free-gib N] | "
         "--export-overlay DIR [--min-free-gib N] | "
         "--chain FILE [--jobs N] [--commit-interval N] [--cache-mib N] [--min-free-gib N] "
-        "[--progress])");
+        "[--progress] [--audit-import])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
     auto source = open_history_source(source_dir, dir + "/chain.sqlite", spec, base);
@@ -756,14 +763,36 @@ int import_history(int argc, char **argv) {
     std::filesystem::create_directories(dir);
     const HistorySpace space{dir + "/chain.sqlite", min_free_gib.value_or(0)};
     space.check();
-    Database db(space.database, false, Database::Layout::History);
-    auto head = open_mainnet_sync(db, spec, base, source.get());
-    if (cache_mib)
-        db.set_history_cache(*cache_mib);
-    const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
-    return import_mainnet_blocks(
-        db, head, [&](bytes &raw) { return read_block(in, raw); }, jobs, commit_interval.value_or(128),
-        overlap, progress, space);
+    Json result;
+    int64_t previous;
+    {
+        Database db(space.database, false, Database::Layout::History);
+        auto head = open_mainnet_sync(db, spec, base, source.get());
+        previous = head.number;
+        if (cache_mib)
+            db.set_history_cache(*cache_mib);
+        const bool overlap = jobs > 1 && std::filesystem::is_regular_file(path);
+        result = import_mainnet_blocks(
+            db, head, [&](bytes &raw) { return read_block(in, raw); }, jobs,
+            commit_interval.value_or(128), overlap, progress, space);
+    }
+    if (audit_import) {
+        // Reopen both stores without the writer's caches. Only the immutable
+        // Ethash contexts survive for the independent seal checks.
+        require(result.at("imported") != 0, "no new blocks to audit");
+        source.reset();
+        source = open_history_source(source_dir, space.database, spec, base);
+        Database reader(space.database, true);
+        const auto tip = checked_archive(reader, spec, base, source.get());
+        require(tip.number == result.at("number") && hex_data(tip.hash) == str(result.at("hash")),
+                "reopened history tip changed");
+        auto checked = audit_history(reader, tip, previous + 1, tip.number, jobs);
+        for (auto key : {"hash", "stateRoot", "totalDifficulty", "transactions", "ommers"})
+            require(checked.at(key) == result.at(key), "reopened history audit mismatch");
+        result["audit"] = std::move(checked);
+    }
+    std::cout << result.dump() << '\n';
+    return 0;
 }
 
 void retain_block_state(Store &state, const Hash &root) {
@@ -792,7 +821,7 @@ void retain_block_state(Store &state, const Hash &root) {
     });
 }
 
-int import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
+Json import_mainnet_blocks(Database &db, Header head, const std::function<bool(bytes &)> &read_next,
                           unsigned jobs, size_t group_limit, bool overlap, bool progress,
                           const HistorySpace &space,
                           const std::function<void(const std::vector<Block> &)> &committed) {
@@ -940,7 +969,6 @@ int import_mainnet_blocks(Database &db, Header head, const std::function<bool(by
             break;
     }
     require(imported || existing, "empty history");
-    std::cout << report(total).dump() << '\n';
-    return 0;
+    return report(total);
 }
 } // namespace eth
