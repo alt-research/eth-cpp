@@ -1420,6 +1420,39 @@ of 0.9995× and 1.0060×. The small improvement in fork choice leaves
 most of the [persistent import gap](client-comparison.md#persistent-import-cpu-and-disk)
 open.
 
+### SQLite page size on persistent storage
+
+[Thirty-six imports](sqlite-pages-172f9df.json) compared fresh SQLite
+databases on the same GCP Linux disk. Each imported the 600-block Geth
+chain using three workers on CPUs 8–10. After warming up each layout,
+the [driver](../tools/sqlite_pages_bench.py) rotated the four layouts
+through each position and repeated the rotations in reverse order.
+Each row summarizes eight measured runs.
+
+| Page size | Median elapsed | Median CPU | Database bytes | Paired speed vs 4 KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 1 KiB | 1.840 s | 0.792 s | 17,386,496 | 1.116× |
+| 2 KiB | 1.804 s | 0.716 s | 16,654,336 | 1.133× |
+| 4 KiB | 2.046 s | 0.676 s | 16,273,408 | 1.000× |
+| 8 KiB | 2.279 s | 0.668 s | 16,154,624 | 0.897× |
+
+The 2 KiB layout finished sooner than 4 KiB in all eight rounds,
+at the cost of more CPU and disk space. The client keeps its existing
+page-size default. The experiment preserved FULL synchronization and
+the existing checkpoint policy, so changing the page size also changed
+the amount of data represented by the checkpoint page count.
+
+The portable build used the sources at `172f9df` plus the Engine V2
+body access-list check and the optional benchmark page-size argument.
+After reopening, all 36 databases passed block and receipt checks,
+SQLite integrity checks and a comparison of all 16,961 key-value rows
+in key order. Setup and verification were outside the timer.
+
+```sh
+cmake --build build --target geth-import-bench
+python3 tools/sqlite_pages_bench.py build/geth-import-bench --work-dir .
+```
+
 ### SQLite checkpoint frequency
 
 In [31 paired trials](checkpoint-benchmark.json) on macOS arm64, an

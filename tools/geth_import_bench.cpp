@@ -25,7 +25,7 @@ struct Timer {
 
 int main(int argc, char **argv) try {
     using namespace eth;
-    require(argc == 5, "expected genesis, payloads, fresh directory and workers");
+    require(argc == 5 || argc == 6, "expected genesis, payloads, fresh directory, workers and optional page size");
     const auto spec = Json::parse(std::ifstream(argv[1]));
     const auto messages = Json::parse(std::ifstream(argv[2]));
     require(messages.is_array() && messages.size() > 1, "missing payloads");
@@ -33,7 +33,21 @@ int main(int argc, char **argv) try {
     const std::filesystem::path dir(argv[3]);
     require(workers > 0 && workers <= 64 && std::filesystem::create_directory(dir),
             "expected 1..64 workers and a new database directory");
-    auto open = [&] { return std::make_unique<Node>((dir / "chain.sqlite").string(), spec, workers); };
+    const auto file = (dir / "chain.sqlite").string();
+    if (argc == 6) {
+        // Materialize the empty database before the node switches to WAL.
+        const std::string page(argv[5]);
+        require(page == "1024" || page == "2048" || page == "4096" || page == "8192",
+                "invalid SQLite page size");
+        sqlite3 *raw = nullptr;
+        auto rc = sqlite3_open(file.c_str(), &raw);
+        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+        require(rc == SQLITE_OK, "cannot initialize benchmark database");
+        auto sql = "PRAGMA page_size=" + page + "; VACUUM;";
+        require(sqlite3_exec(db.get(), sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK,
+                "cannot set benchmark page size");
+    }
+    auto open = [&] { return std::make_unique<Node>(file, spec, workers); };
     auto node = open();
     Timer submit, choose, close, total;
     total.run([&] {
