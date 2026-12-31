@@ -1350,7 +1350,15 @@ def check(directory):
         assert rpc("web3_sha3", rpc("debug_getRawHeader", block["blockHash"])) == block["blockHash"]
         assert (directory / "bad" / f"0000000001-1-{digest}.txt").read_text().startswith(
             f"block 1 {digest}\nafter {origin}\n")
+    # Even if the local index has a stray list, a Cancun payload body
+    # must have a null blockAccessList (Amsterdam Engine API, both V2 methods).
+    with closing(sqlite3.connect(directory / "chain.sqlite")) as db, db:
+        key = b"a" + bytes.fromhex(block["blockHash"][2:])
+        db.execute("INSERT INTO kv(k,v) VALUES(?,?)", (key, b"\xc0"))
     with start(directory) as rpc:
+        body = dict(transactions=block["transactions"], withdrawals=block["withdrawals"], blockAccessList=None)
+        assert rpc("engine_getPayloadBodiesByHashV2", [block["blockHash"]]) == [body]
+        assert rpc("engine_getPayloadBodiesByRangeV2", "0x1", "0x1") == [body]
         assert rpc(by_sender, SENDER, "0x0") == mined
         [entry] = rpc("debug_getBadBlocks")
         assert entry["hash"] == digest and entry["block"]["stateRoot"] == bad["stateRoot"]
@@ -1568,6 +1576,10 @@ def amsterdam(directory):
             {"key": "0x" + "00" * 31 + "01", "changes": [
                 {"index": "0x1", "value": "0x" + "00" * 31 + "2a"}]}]
         check_bal_selectors(rpc, origin, block, rows)
+        body = dict(transactions=block["transactions"], withdrawals=block["withdrawals"])
+        complete = dict(body, blockAccessList=block["blockAccessList"])
+        assert rpc("engine_getPayloadBodiesByHashV2", [block["blockHash"]]) == [complete]
+        assert rpc("engine_getPayloadBodiesByRangeV2", "0x1", "0x1") == [complete]
 
     # The block and parent state are retained. Lose only the local access list,
     # first by dropping the row and then by substituting a stale empty list.
@@ -1581,6 +1593,12 @@ def amsterdam(directory):
             else:
                 assert db.execute("DELETE FROM kv WHERE k=?", (key,)).rowcount == 1
         with start(directory, genesis=g, keep_alive=True) as rpc:
+            # V2 preserves order, duplicates and body data without exposing
+            # the missing or stale BAL. Debug can still re-execute it.
+            partial = dict(body, blockAccessList=None)
+            ids = [block["blockHash"], ZERO, block["blockHash"]]
+            assert rpc("engine_getPayloadBodiesByHashV2", ids) == [partial, None, partial]
+            assert rpc("engine_getPayloadBodiesByRangeV2", "0x1", "0x2") == [partial]
             assert rpc("debug_getRawBlockAccessList", block["blockHash"]) == block["blockAccessList"]
             assert rpc("eth_getBlockAccessList", "latest") == rows
             assert rpc("eth_getBlockAccessListByBlockNumber", "latest") == rows

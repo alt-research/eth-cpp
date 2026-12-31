@@ -1145,7 +1145,9 @@ Json Node::bodies(const Json &params, bool range, unsigned version) {
         Json body = {{"transactions", transactions(b, true)},
                      {"withdrawals", b.h.rev >= R::SHANGHAI ? withdrawals(b.h) : Json(nullptr)}};
         if (version == 2) {
-            auto bal = db.access_list(hash);
+            // Like Ethrex's bal_for_block, only serve a stored list matching
+            // the header commitment. Keep the body when the list is unavailable.
+            auto bal = db.peer_access_list(hash);
             body["blockAccessList"] = bal ? Json(hex_data(*bal)) : Json(nullptr);
         }
         out.push_back(std::move(body));

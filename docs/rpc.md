@@ -48,6 +48,12 @@ apply, including the requirement to pass positional parameters in an array.
 
 The authenticated listener checks forkchoice hashes, payload attributes and payload body requests against the Engine [DATA and QUANTITY formats](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md). For example, a 32-byte hash needs its `0x` prefix, and the quantity zero is `"0x0"`.
 
+The [Amsterdam V2 payload body methods](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_getpayloadbodiesbyhashv2)
+check each stored block access list against its header before returning
+it. Both hash and range requests preserve the body with a null
+`blockAccessList` for pre-Amsterdam blocks and for missing or mismatched
+lists. An unavailable body still returns a null entry.
+
 [`engine_getClientVersionV1`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/identification.md#clientversionv1)
 accepts any two ASCII letters as the client code, including mixed-case
 and unregistered codes. As in the [Ethrex tests](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/test/tests/rpc/client_version_tests.rs#L111-L163),
