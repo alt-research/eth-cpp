@@ -102,6 +102,15 @@ at `fa93abd`, a cache copied from a previous tree supplied 31 of 96 C/C++
 requests. Repeating in place transferred no changed files, issued zero
 compiler requests and passed the five selected CTest targets.
 
+After a header change, the helper checks Ninja's dependency records for
+tracked C and C++ sources. On Linux with sccache 0.7.7, Ninja once listed
+zero dependencies for a cached object that used `node.hpp`. The old object
+survived a change to the database layout and 18 tests failed. Recompiling
+that source restored the core test. The helper now touches the affected
+source in the remote workspace when it sees a zero count. A Linux check
+with a deliberately missing dependency file rebuilt after a header edit,
+returned the updated value and did no work on the next unchanged build.
+
 For a custom toolchain, prepend remote search paths and reuse previously verified FetchContent source trees. Quote remote home paths so the remote machine expands `~`. The helper passes arguments directly to CMake.
 
 ```sh

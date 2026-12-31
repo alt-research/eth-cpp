@@ -20,6 +20,7 @@ def remote():
     import json
     import os
     from pathlib import Path
+    import re
     import socket
     import subprocess
     import sys
@@ -60,26 +61,39 @@ def remote():
                 break
             parent.rmdir()
     changed = 0
+    updated = previous - files
     for name in files:
         dest = src / name
         data = archive.read(name)
         if not dest.is_file() or dest.read_bytes() != data:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
+            updated.add(name)
             changed += 1
         mode = 0o755 if archive.getinfo(name).external_attr >> 16 & 0o111 else 0o644
         if dest.stat().st_mode & 0o777 != mode:
             dest.chmod(mode)
+    for key, paths in (("PATH", args["bin_dir"]), ("LD_LIBRARY_PATH", args["lib_dir"])):
+        if paths:
+            prefix = [os.path.expanduser(p) for p in paths]
+            os.environ[key] = os.pathsep.join(prefix + ([os.environ[key]] if os.getenv(key) else []))
+    # Older sccache releases can restore an object without its depfile.
+    # Ninja then records zero dependencies and ignores later header edits.
+    # Invalidate only the affected tracked sources in this private copy.
+    if (build / ".ninja_deps").exists() and any(
+            Path(name).suffix in {".h", ".hpp", ".inc", ".inl", ".tpp"} for name in updated):
+        deps = subprocess.check_output(["ninja", "-t", "deps"], cwd=build, text=True)
+        for line in deps.splitlines():
+            match = re.fullmatch(r"CMakeFiles/[^/]+\.dir/(.+\.(?:cpp|cc|c))\.o: #deps 0, .*", line)
+            if match and match[1] in files:
+                print(f"Refreshing {match[1]} after missing Ninja dependencies", flush=True)
+                (src / match[1]).touch()
     lock.seek(0)
     json.dump(sorted(files), lock)
     lock.truncate()
     lock.flush()
     print(f"{root}  {changed} updated, {len(previous - files)} removed", flush=True)
 
-    for key, paths in (("PATH", args["bin_dir"]), ("LD_LIBRARY_PATH", args["lib_dir"])):
-        if paths:
-            prefix = [os.path.expanduser(p) for p in paths]
-            os.environ[key] = os.pathsep.join(prefix + ([os.environ[key]] if os.getenv(key) else []))
     if args["sccache_mib"]:
         # Keep the compiler cache alongside the stable source and build paths.
         # Use a private server for the duration of this workspace's lock.
