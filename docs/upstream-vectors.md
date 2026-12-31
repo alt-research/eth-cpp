@@ -214,7 +214,7 @@ unchanged JWT HTTP comparator still returned a failure in each mode.
 | Bound payload IDs | 58 / 81 | 66 / 81 |
 | Bound IDs and 60M gas target | 69 / 81 | 77 / 81 |
 
-The [native and LEVM builds at 785aeb4](linux-785aeb4.json) repeated the
+The [native and LEVM builds at 172f9df](linux-172f9df.json) repeated the
 three match counts from b21d854 and the same four target mismatches.
 All ten altered-hash controls passed in each mode. Four differences
 remained with bound IDs and the same gas target.
@@ -234,7 +234,7 @@ Both Linux builds passed these checks. The
 matched all seven local transactions and zero remote transactions.
 The client reported its 4,096-entry limit and Besu's layered pool
 reported `-1`. Together with the eleven gas limit differences, these
-account for all 23 failures with payload IDs bound.
+account for all 15 failures with payload IDs bound at `172f9df`.
 
 ### Matching Besu's builder gas limit
 
@@ -247,14 +247,16 @@ uses the same target. To repeat the diagnostic with that builder setting, run
 python3 tools/besu_engine.py build/eth-cpp --builder-gas-limit 60000000 --bind-payload-ids
 ```
 
-Both builds matched **69 of the same 81 responses**. All eleven successful
+At `2171f97`, both builds matched 69 of the 81 responses. All eleven successful
 `getPayload` results matched in full, including the block hashes, JSON
 types, transaction bytes and any envelope, execution requests and blob
 bundle. There were two V1 results, one V2, two V3, four V4 and two V5.
 They contained two legacy and five type-3 transactions, five blobs, five
 commitments and 132 proofs. The ten altered-hash controls still passed.
-The command exits nonzero for the remaining twelve differences in error
-details, genesis lookups, the blob rejection code and the pool size limit.
+Eight error detail differences were resolved at `b21d854`. With the same
+gas target, [both builds at 172f9df](linux-172f9df.json) matched **77 of 81**.
+The command still exits nonzero for the two genesis lookups, the blob
+rejection code and the pool size limit.
 
 ## Besu pending transactions
 
