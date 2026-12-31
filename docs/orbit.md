@@ -121,6 +121,10 @@ descendant, even if the append-only import log includes replaced blocks.
 Check its SHA-256 against `matchingImportRowsSha256` in `synced.json`.
 The report records the head observation time and `rpcVerifiedThrough`.
 Only finalized heights are eligible for reuse in the RPC cache.
+If a finalized entry is missing, the comparison still checks later cached
+entries. It requests up to 16 missing heights per batch and compares the
+responses in chain order. A cached block that disagrees with the audits
+fails the comparison.
 
 To serve a local consensus driver after sync, use the same data directory. The server binds to loopback and generates `jwt.hex` there. An authenticated fork-choice update for a missing head returns `SYNCING` and queues peer retrieval. The client validates missing ancestors and applies the requested head only if that fork choice still stands.
 

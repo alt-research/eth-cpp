@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from compare_orbit import compare, compare_rpc
+from compare_orbit import compare, compare_rpc, rpc_blocks
 import orbit_finality
 import orbit_sync
 
@@ -145,6 +145,45 @@ class Comparison(unittest.TestCase):
             (cache / "checked-headers/000001.json").write_text(json.dumps(dict(self.one, hash="bad")))
             with self.assertRaisesRegex(ValueError, "RPC mismatch at height 1"):
                 run()
+
+    def test_sparse_finalized_cache(self):
+        snapshot = dict(self.snapshot, chainId=708091751)
+        with tempfile.TemporaryDirectory() as folder, patch.object(orbit_sync.orbit, "ANCHOR", "genesis"), \
+                patch.object(orbit_sync.orbit, "batch") as batch, redirect_stdout(StringIO()):
+            cache = Path(folder)
+            checked = cache / "checked-headers"
+            checked.mkdir()
+            # Missing genesis must not invalidate later finalized captures.
+            # A cached entry beyond finality is never eligible.
+            one = checked / "000001.json"
+            one.write_text(json.dumps(self.one))
+            (checked / "000002.json").write_text("stale")
+            batch.return_value = [self.origin, self.two]
+            compare_rpc(snapshot, StringIO(self.rows), StringIO(self.rows), cache, True)
+            batch.assert_called_once_with([("eth_getBlockByNumber", [n, False]) for n in ("0x0", "0x2")])
+            genesis = checked / "000000.json"
+            self.assertEqual(json.loads(genesis.read_bytes()), self.origin)
+            genesis.unlink()
+            one.write_text(json.dumps(dict(self.one, parentHash="wrong")))
+            with self.assertRaisesRegex(ValueError, "RPC mismatch at height 1"):
+                compare_rpc(snapshot, StringIO(self.rows), StringIO(self.rows), cache, True)
+            self.assertFalse(genesis.exists())
+
+    def test_sparse_rpc_batch_boundaries(self):
+        snapshot = dict(self.snapshot, chainId=708091751, blocksAfterGenesis=289,
+                        finalized=dict(number=hex(272)))
+        with tempfile.TemporaryDirectory() as folder, patch.object(orbit_sync.orbit, "ANCHOR", "genesis"), \
+                patch.object(orbit_sync.orbit, "batch") as batch, patch("compare_orbit.time.sleep") as wait:
+            cache = Path(folder)
+            checked = cache / "checked-headers"
+            checked.mkdir()
+            for height in range(273):
+                if height != 256:
+                    (checked / f"{height:06d}.json").write_text(json.dumps(height))
+            batch.side_effect = lambda calls: [int(params[0], 16) for _, params in calls]
+            self.assertEqual(list(rpc_blocks(snapshot, cache)), list(range(290)))
+            self.assertEqual([len(c.args[0]) for c in batch.call_args_list], [16, 2])
+            wait.assert_called_once_with(0.35)
 
     def test_compact_checked_transactions(self):
         tx = "0x" + "17" * 32

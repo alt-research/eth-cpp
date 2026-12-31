@@ -16,38 +16,50 @@ def rpc_blocks(snapshot, cache=None, staging=None):
         raise ValueError("snapshot belongs to a different network")
     total = snapshot["blocksAfterGenesis"]
     finalized = int(snapshot["finalized"]["number"], 16)
-    height = 0
-    if cache:
-        while height <= finalized:
-            path = cache / "checked-headers" / f"{height:06d}.json"
-            if path.is_file():
-                yield json.loads(path.read_bytes())
+    queried = False
+    start = 0
+    while start <= total:
+        # Bound the lookahead by paths, not block bodies. Cache hits don't
+        # consume one of the 16 RPC slots, even across a gap.
+        cached, missing = {}, []
+        end = start
+        while end <= total and len(missing) < 16 and len(cached) < 256:
+            if cache and end <= finalized:
+                for folder in ("checked-headers", "blocks"):
+                    path = cache / folder / f"{end:06d}.json"
+                    if path.is_file():
+                        cached[end] = path
+                        break
+            if end not in cached:
+                missing.append(end)
+            end += 1
+        fetched = {}
+        if missing:
+            if queried:
+                time.sleep(0.35)
+            calls = [("eth_getBlockByNumber", [hex(n), False]) for n in missing]
+            fetched = dict(zip(missing, orbit.batch(calls), strict=True))
+            queried = True
+        for height in range(start, end):
+            if height not in cached:
+                block = fetched[height]
+                if staging and height <= finalized:
+                    (staging / f"{height:06d}.json").write_text(json.dumps(block, separators=(",", ":")))
             else:
-                path = cache / "blocks" / path.name
-                if not path.is_file():
-                    break
+                path = cached[height]
                 block = json.loads(path.read_bytes())
                 # Only compact full captures when both local audits supply
                 # the ordered digest. The staged files stay private until
                 # every RPC transaction hash has been checked against it.
-                if (staging and "sha256OfOrderedTransactionHashes" in snapshot and
+                if (staging and path.parent.name == "blocks" and "sha256OfOrderedTransactionHashes" in snapshot and
                         isinstance(block, dict) and isinstance(block.get("transactions"), list) and
                         (height or not block["transactions"])):
                     hashes = [tx.get("hash") if isinstance(tx, dict) else tx
                               for tx in block["transactions"]]
                     compact = dict(block, transactions=hashes)
                     (staging / path.name).write_text(json.dumps(compact, separators=(",", ":")))
-                yield block
-            height += 1
-    for start in range(height, total + 1, 16):
-        end = min(total + 1, start + 16)
-        calls = [("eth_getBlockByNumber", [hex(n), False]) for n in range(start, end)]
-        for n, block in enumerate(orbit.batch(calls), start):
-            if staging and n <= finalized:
-                (staging / f"{n:06d}.json").write_text(json.dumps(block, separators=(",", ":")))
             yield block
-        if end <= total:
-            time.sleep(0.35)
+        start = end
 
 
 class RpcMismatch(ValueError):
