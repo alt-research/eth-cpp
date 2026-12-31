@@ -309,14 +309,37 @@ def check(client, tmp):
     assert copy["audit"] == first["audit"]
     # One ordinary offline batch straddles the durable tip. Authenticate
     # the archive once for the retained prefix and the missing suffix.
-    def checked_batch(end, *extra_flags):
-        flags = [client, "--data", db, "--through", end, "--offline", SAMPLES,
+    def checked_batch(end, *extra_flags, source=SAMPLES):
+        flags = [client, "--data", db, "--through", end, "--offline", source,
                  "--min-free-gib", 0, *options, "--audit-from", 1, *extra_flags]
         args = history_sync.parse_args(list(map(str, flags)))
         with redirect_stdout(io.StringIO()) as output:
             history_sync.sync(args)
         return [json.loads(line) for line in output.getvalue().splitlines()]
 
+    # Force the split resume down the streaming fallback. A change during
+    # the second export must stop the import before block 128 is committed.
+    changing = tmp / "changing"
+    changing.mkdir()
+    sample = changing / bad.name
+    shutil.copyfile(SAMPLES / sample.name, sample)
+    export = history_sync.era1.export
+
+    def change_suffix(args, *pos, **kwargs):
+        result = export(args, *pos, **kwargs)
+        if args.start == 128:
+            with sample.open("ab") as out:
+                out.write(b"x")
+        return result
+
+    with patch.object(history_sync.EraSlices, "limit", 1), \
+            patch.object(history_sync.era1, "export", change_suffix):
+        try:
+            checked_batch(130, source=changing)
+        except ValueError as exc:
+            assert "archive changed during conversion" in str(exc), exc
+        else:
+            raise AssertionError("accepted changed archive during split resume")
     convert = history_sync.EraSlices.convert
     with patch.object(history_sync.EraSlices, "convert", autospec=True, side_effect=convert) as calls:
         again, audited, extra = checked_batch(130)

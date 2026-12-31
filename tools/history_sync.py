@@ -347,7 +347,10 @@ def sync(args, *, slices=None, stderr=None):
                     export = era1.parse_args(["--chain", str(chain), "--start", str(begin), "--end",
                                               str(last), *anchor, *map(str, paths)])
                     era1.export(export, helper, timeout=remaining(), stderr=stderr)
-                    if local and args.window_blocks and file_sha256(paths[0]) != files[0][0]:
+                    # A split resume can overflow the slice cache even
+                    # without explicit windows. Recheck each fallback read.
+                    if (local and (current is not None or args.window_blocks)
+                            and file_sha256(paths[0]) != files[0][0]):
                         raise ValueError("archive changed during conversion")
                     return chain
 
