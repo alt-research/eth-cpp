@@ -1,0 +1,178 @@
+{
+  "dateUTC": "2026-12-31",
+  "source": "172f9dfab0e47696ec524a01df963dd5c2b1df73",
+  "platform": "Linux x86-64",
+  "pins": {
+    "ethereum/execution-apis": "074c220c6a19b89f5c75642c23a44e036c35a60c",
+    "ethereum/go-ethereum": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+    "besu-eth/besu": "7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4",
+    "NethermindEth/nethermind": "c53abeaf17c18e16d3fcb19d8d1a3ebc3d5fa878",
+    "status-im/nimbus-eth1": "3aff763823ae669b5f832daabe73abe4c985f773"
+  },
+  "fixtureHead": "0x52bccfc9c4d4874b1898c0fbd0ae3b598a0edc7b94d9b796857dbbe1093c32e0",
+  "sortedCaseNamesSHA256": "55c95c2bcd1b8a7d4b3830579114125d7c1c22d04491cbe14ca82efa1782f33a",
+  "testFilesSHA256": {
+    "api.tar": "73b202d3043febc2ed0b3eafde86d21b2d8719767c272b1288ada5bc294d2498",
+    "check": "24abc31d599f254f7b73f6461383df96e6b54083973968025578c2bc8c2b1e25",
+    "refs-openrpc.json": "eea1c4ace5dfdaaa7112a7ee6af825b80be0db17c7813d96db8f721df2cb577f",
+    "rlpx": "97e69d1d0f98e1c9e40e4d8cf1fdb9cb2bc387b89c3f186c30684dfc42451b03",
+    "bogota_tracing.py": "eecd403301551e2679f718546181374a291296a14bbdb2ede2fe62361bb6237a",
+    "frame.py": "56b09d6244a440a619749b7b55aeb4105a522b7f0fd86209dc07ba46be4504e2",
+    "wallet.py": "4634396c86708a6221bd9ee39331369d331703dc494b2699887561cffc50385f",
+    "core.cpp": "21069854c2174b20f90bdffb82c5f75f170b4fb2f17e5c0d97d86bcc20a21a0a",
+    "engine.py": "0b572f233aba3638cbbf70ce2fa4e74579c4d899d647c55aa369a84821135d86",
+    "tracing.py": "68480e7b65517e2d09748d22080292e6f87d60598df0cbb2b54e41787f51b0a3",
+    "trace_vectors.cpp": "57e6a06d51a50f8b81a5ce28cd2989f99d8b8a2ebcf1f511bdad9bcb98aed344",
+    "body_ranges.py": "376248b16f1bb4574b1309f4b606bf93bd139688a2d696cfa8248efe8e962f7a",
+    "history.py": "59d40767de9f15338d8ed0dfe67a50ad815305c71461cda8bfef6147b95e0644"
+  },
+  "releaseCache": {
+    "hits": 211,
+    "misses": 162
+  },
+  "builds": {
+    "native": {
+      "NATIVE": true,
+      "BOGOTA": false,
+      "clientSHA256": "b583274909a977bafc973dcfdaeb6314f3ed7212be5f2d4ebe1e2fbdcb64311a",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "bd85f19221e68bc29fc72e93687abd7fbbdc94004ee88388c94fa9259f325594",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "343492cf3b7160545ec07d2840bd4cf9ea276143924d8e78c78b305612165272",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "d15ae6af9d3c6a101b34f419da6a15796aa78106db48da75b24b82044fee69f2",
+        "witness": "d08183ed1300b92f55ff706bf87400383f204eaed364210564f3f8fd5ead13ad",
+        "literal": "577dfd597ecdba4dd94387197471648736acadcbd76d493c29c783aa7db5ccda",
+        "bound": "13bcab7e75096c33368d4e8300ab114a854c711147f1b4ba57be5f077b973bf4",
+        "target": "875594bb390aac1c59f42a4bc1148d98584a7431b99aa80abfd04789b58a65d6",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 50,
+          "failed": 31,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 66,
+          "failed": 15,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 77,
+          "failed": 4,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      },
+      "offlineRattleWitnessesPassed": 10,
+      "offlineRattleSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+      "elVectorsSHA256": "d38faebe1497fa4ec93d4caa60f8207da058cf53ab9a9a282b9763651065859d"
+    },
+    "levm": {
+      "NATIVE": true,
+      "BOGOTA": true,
+      "clientSHA256": "bc9548f748f23c859997b8ee9a909862a4bfe0cfaeb7c6e78e1ce90edd4011be",
+      "ctestsPassed": 24,
+      "logSHA256": {
+        "ctest": "e1078ababf1e1bf5129ca31947ebdaab943406aa4afb5e1c8bf8c60ea8da7169",
+        "history": "8da703e0a852f9e2f45e23e508ac13f33dd4a6ef7316fbee5208f3bb3d302003",
+        "sync": "0720f4e1c8757ce4176c263395a0910c65b92d076dd285933abd0162868fee50",
+        "limits": "b93f49051048a7bb291771d03e26cc0a5795389fd36b1fb15b23fd00ff8f2fb1",
+        "peer": "343492cf3b7160545ec07d2840bd4cf9ea276143924d8e78c78b305612165272",
+        "rpc": "389782bbf9d3f2ea5a13b8472664237aad0c05b158b9894e78c0a9a129aa24f8",
+        "nimbus": "59e693d702ef4b6fb72fafeaa0538a8c6111656f4d1355daab7acb77dd4b6027",
+        "witness": "4c607e1dd13888ca9286b20314cdc7e90da5aae70dd4c7f84d3445e579e1718b",
+        "literal": "577dfd597ecdba4dd94387197471648736acadcbd76d493c29c783aa7db5ccda",
+        "bound": "13bcab7e75096c33368d4e8300ab114a854c711147f1b4ba57be5f077b973bf4",
+        "target": "875594bb390aac1c59f42a4bc1148d98584a7431b99aa80abfd04789b58a65d6",
+        "eest": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32",
+        "strict": "11d476305ee45c1922203bbb5216888ec72695c5e1d593c456865aeffb17c75c"
+      },
+      "executionPassed": {
+        "tests@v21.0.3": 357032,
+        "tests-hegota-devnet@v1.0.0": 568959
+      },
+      "strictEngineRerunsPassed": 432746,
+      "executionAndStrictFailed": 0,
+      "executionAndStrictSkipped": 0,
+      "executionApisPassed": 470,
+      "nimbusPassed": 26,
+      "gethWitnessesEachDirection": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 24,
+        "V5": 565
+      },
+      "gethGetPayloadWitnesses": {
+        "V2": 5,
+        "V3": 6,
+        "V4": 6,
+        "V5": 18,
+        "V6": 565
+      },
+      "peerArchiveOrdersPassed": 24,
+      "simulationLimitsPassed": true,
+      "besuJWT": {
+        "literal": {
+          "passed": 50,
+          "failed": 31,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "bound": {
+          "passed": 66,
+          "failed": 15,
+          "payloadControls": 10,
+          "exitCode": 1
+        },
+        "target": {
+          "passed": 77,
+          "failed": 4,
+          "payloadControls": 10,
+          "exitCode": 1
+        }
+      },
+      "offlineRattleWitnessesPassed": 10,
+      "offlineRattleSHA256": "901f9029d346de8b15871b5e9662353382c3412f92cfcef9bd4e2270a4932749",
+      "elVectorsSHA256": "de463f5c88488a4fa88b7f35c40f29e0b73eb4def4c43d0af81f7e266dc6fbac"
+    }
+  },
+  "besuTargetMismatches": [
+    "11_cancun_tx_count.json .result.maxSize got 4096 expected -1",
+    "00_get_genesis_block_info.json .error extra leading zero in quantity",
+    "01_get_genesis_block_info.json .error extra leading zero in quantity",
+    "03_prague_send_raw_blob-v1.json .error.code got -32602 expected -32603 expected list"
+  ],
+  "replayedWitnessesReportSHA256": "a19ca1eb6ffaae30f07387d8217d9ab2ff58570d1473d126e43d36a9f0a16c45"
+}
