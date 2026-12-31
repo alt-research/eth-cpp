@@ -638,7 +638,7 @@ All 8,743 seals passed. The range added 59,312 transactions and 551 ommers,
 bringing the totals to 11,885,089 and 209,167. The reopened state traversal
 counted 19,799,206 accounts and 1,838,552 storage slots.
 
-The next 100 archives added 819,200 blocks. Each audit checked the stored
+The next 101 archives added 827,392 blocks. Each audit checked the stored
 range against a fresh Era1 export, then walked the reopened state.
 
 | Epoch | Last block and audit | Transactions | Ommers | Seals checked |
@@ -743,6 +743,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 404 | [3,317,759](mainnet-overlay-3317759.json) | 74,950 | 479 | 8,671 |
 | 405 | [3,325,951](mainnet-overlay-3325951.json) | 89,542 | 471 | 8,663 |
 | 406 | [3,334,143](mainnet-overlay-3334143.json) | 89,382 | 479 | 8,671 |
+| 407 | [3,342,335](mainnet-overlay-3342335.json) | 91,012 | 490 | 8,682 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -773,9 +774,14 @@ total difficulty, state root and full state traversal. The checkpoint
 contains the state needed to continue execution. Historical block queries
 still require the original databases.
 
-Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,334,143** the
-replay had checked 18,197,609 transactions and 263,967 ommers since
-genesis. The state walk counted 1,069,028 accounts and 2,737,865
+A second Linux machine reopened a copy of that checkpoint, verified its
+digest and repeated the state traversal before importing epoch 407.
+The new overlay uses temporary storage. The audit reports are saved
+separately so the verified range remains documented if the overlay is lost.
+
+Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,342,335** the
+replay had checked 18,288,621 transactions and 264,457 ommers since
+genesis. The state walk counted 1,079,473 accounts and 2,757,506
 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
