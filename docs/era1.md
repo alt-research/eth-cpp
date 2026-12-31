@@ -854,6 +854,15 @@ state walk on the restored copy. The temporary overlay for those 40
 epochs was then retired. Reconstructing its historical states requires
 replaying the retained archives from the earlier checkpoint.
 
+After epoch 470, the importer paused at its free-space limit before
+exporting the [checkpoint at 3,858,431](mainnet-portable-3858431.json).
+On resumption it verified the linked reports for epochs 447–470 and
+rechecked the final 8,192 blocks against a fresh Era1 export. The
+1,874,812,928-byte checkpoint matched its persistent copy byte for byte.
+Reopening it reproduced the state root, 2,732,239 accounts and 5,615,681
+storage slots. Epoch 471 started on a fresh overlay after the previous
+temporary overlay was retired.
+
 Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,858,431** the
 replay had checked 28,952,731 transactions and 298,305 ommers since
 genesis. The state walk counted 2,732,239 accounts and 5,615,681
