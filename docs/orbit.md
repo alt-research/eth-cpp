@@ -1,6 +1,20 @@
 # orb-devnet-1 execution and peer sync
 
-On December 31, 2026, [both execution backends](orbit-continuation-17861.json)
+On December 31, 2026, [both execution backends](orbit-continuation-18076.json)
+matched the live head at **18,076** at 04:28:37 UTC. Every block matched
+RPC, including **5,469,376 transaction hashes in order**. Execution used
+326,955,479,112 gas. The rows through 17,861 matched the previous run
+byte for byte. At 04:44:21 UTC the [finality check](orbit-finality-18076.json)
+confirmed block 18,076 at slot 18,737. The RPC lookups by height and hash
+agreed and the beacon API reported finalized, non-optimistic execution.
+
+The separate Snap/2 recovery test failed. After the first interruption
+at target 18,073, the test damaged two staged pages. The replica installed
+a snapshot at 18,011 with zero access lists and published 18,075 before
+the test could interrupt it again. This run did not demonstrate recovery
+of the staged pages or reuse of the original pivot.
+
+The [previous dual replay](orbit-continuation-17861.json)
 matched the live head at **17,861** at 03:45:25 UTC. They agreed with RPC
 on all **5,405,714 transaction hashes in order** and used 323,235,685,254 gas.
 The import rows through 17,680 matched the previous run byte for byte.
@@ -8,7 +22,7 @@ At 04:00:26 UTC, the [finality check](orbit-finality-17861.json) matched
 block 17,861 by height and hash and confirmed its finalized beacon block
 at slot 18,521 with optimistic execution disabled. The head was then 17,936.
 
-The separate interrupted Snap/2 test stopped before node startup because
+That run's interrupted Snap/2 test stopped before node startup because
 the remote test directory lacked `tools/orbit.py`. The full replay reports
 above cover block execution and RPC checks only.
 
