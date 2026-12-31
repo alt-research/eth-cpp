@@ -126,6 +126,17 @@ def test(client, work, legacy=False):
         config = dict(spec['config'], **{name: '0x' + 'ab' * 20})
         genesis.write_text(json.dumps(dict(spec, config=config)))
         run(rows[0], 'wrong mainnet request contracts')
+    config = dict(spec['config'])
+    schedule = config.pop('blobSchedule')
+    genesis.write_text(json.dumps(dict(spec, config=config)))
+    run(rows[0], 'missing mainnet blob schedule', data=bad)
+    for fork in ('cancun', 'prague', 'bpo1', 'bpo2'):
+        partial = dict(schedule)
+        del partial[fork]
+        config['blobSchedule'] = partial
+        genesis.write_text(json.dumps(dict(spec, config=config)))
+        run(rows[0], 'missing mainnet blob schedule for ' + fork, data=bad)
+    assert not (bad / 'chain.sqlite').exists()
     genesis.write_text(json.dumps(dict(spec, nonce='0x43')))
     run(rows[0], 'wrong genesis')
     genesis.write_text(json.dumps(spec))

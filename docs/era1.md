@@ -76,6 +76,11 @@ starts or ends partway through it. The last supported target for automated
 downloads is the terminal PoW block, 15,537,393. A [local ERE
 manifest](#continue-through-the-merge) can extend the same job beyond it.
 
+Mainnet history requires explicit Cancun, Prague, BPO1 and BPO2 entries in
+`config.blobSchedule`, following the [Geth chain configuration checks](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/params/config.go#L886-L915).
+An incomplete schedule could otherwise carry earlier blob limits into
+later blocks. The importer checks the schedule before creating the database.
+
 ### Reusing an offline conversion
 
 For short verification windows, use one pinned helper and one offline

@@ -50,7 +50,14 @@ void validate_config(const Json &cfg) {
                 !cfg.contains("mergeNetsplitBlock") && !cfg.contains("bogotaTime") &&
                 !cfg.contains("testPreSlotHeaders"),
             "invalid mainnet history schedule");
-    // Check all effective blob parameters with the live rules too.
+    // A partial fixture schedule would carry the previous fork's parameters
+    // forward. Require every mainnet change before checking its values.
+    require(cfg.contains("blobSchedule") && cfg.at("blobSchedule").is_object(),
+            "missing mainnet blob schedule");
+    const auto &blobs = cfg.at("blobSchedule");
+    for (auto fork : {"cancun", "prague", "bpo1", "bpo2"})
+        if (!blobs.contains(fork) || !blobs.at(fork).is_object())
+            throw Invalid(std::string("missing mainnet blob schedule for ") + fork);
     auto live = cfg;
     live.erase("terminalTotalDifficulty");
     live.erase("londonBlock");
