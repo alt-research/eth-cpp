@@ -903,8 +903,8 @@ def storage_ranges(root, client, snap):
         absent = encode(bytes(32))
         row = group(group(slot, integer(42)))
 
-        def check(reqid, owners, ranges, *, origin=b"", proof=(), budget=1 << 20):
-            request = group(integer(reqid), state, group(*owners), encode(origin), encode(b""), integer(budget))
+        def check(reqid, owners, ranges, *, origin=b"", limit=b"", proof=(), budget=1 << 20):
+            request = group(integer(reqid), state, group(*owners), encode(origin), encode(limit), integer(budget))
             send(peer, 0x22, request)
             assert receive(peer, 0x23) == group(integer(reqid), group(*ranges), group(*proof)), (snap, reqid)
 
@@ -952,6 +952,21 @@ def storage_ranges(root, client, snap):
         check(10, [owner], [group(group(slot, integer(42)), tail)], budget=34)
         check(11, [owner], [group(tail)], origin=second, budget=1, proof=right)
         check(12, [full, owner], [row, row], budget=34, proof=left)
+        # A finite hash limit ends the response. Include a boundary proof
+        # only if a slot is missing or the request used a nonzero origin.
+        first = data(rpc("web3_sha3", ZERO))
+        both = group(group(slot, integer(42)), tail)
+        between = (int.from_bytes(second, "big") - 1).to_bytes(32, "big")
+        assert first < between < second
+        check(14, [owner], [row], limit=first, proof=left)
+        check(15, [owner], [both], limit=second)
+        check(16, [owner, full], [both], limit=between, budget=34)
+        check(17, [owner], [group(tail)], origin=second, limit=second, proof=right)
+        # Even an owner beyond the soft cutoff can invalidate the response.
+        check(18, [full, absent], [], budget=1)
+        check(19, [owner, absent], [], budget=1)
+        check(20, [owner, empty, absent], [], limit=first)
+        check(21, [owner, empty, full], [row], budget=1, proof=left)
 
 
 def damaged_access_lists(root, client):

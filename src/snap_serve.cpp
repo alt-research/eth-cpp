@@ -83,8 +83,9 @@ class Range {
                 auto child = node.children[i];
                 if (child == mpt::nil)
                     continue;
-                // A storage quota reached on the final leaf still covers
-                // the full trie. Only a later sibling requires a proof.
+                // A storage byte, count or hash limit reached on the last
+                // leaf still covers the full trie from a zero origin. Check
+                // for a later sibling before resolving any more children.
                 if (quota_hit)
                     return true;
                 path.push_back(uint8_t(i));
@@ -110,14 +111,15 @@ class Range {
         entries += list(rlp::encode(key) + (accounts ? body : rlp::encode(body)));
         last = path;
         ++count;
-        quota_hit = size > budget || count >= count_limit;
-        return path >= end || (accounts && quota_hit);
+        limit_hit = path >= end;
+        quota_hit = limit_hit || size > budget || count >= count_limit;
+        return accounts && quota_hit;
     }
 
   public:
     bytes entries;
     size_t size = 0, count = 0;
-    bool partial = false;
+    bool partial = false, limit_hit = false;
 
     Range(Store &s, const Hash &root, const Hash &origin, const Hash &limit, uint64_t budget,
           bool accounts, size_t count_limit = max_leaves)
@@ -344,6 +346,11 @@ bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
             return response(range.entries, range.proof());
         }
 
+        // StorageRanges is all-or-empty for missing owners. A response
+        // limit stops collecting slots, but the remaining owners in the
+        // lookup budget still need to exist at this root.
+        bytes proof;
+        bool finished = false;
         size_t used = 0, leaves = 0;
         for (size_t i = 0; i < max_lookups && !targets.empty(); ++i) {
             Hash account;
@@ -351,21 +358,23 @@ bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
             auto storage = storage_root(store, root, account);
             if (!storage)
                 return response({});
+            if (finished)
+                continue;
             Range range(store, *storage, origin, limit, budget - used, false, max_leaves - leaves);
             // StorageRanges is positional. An empty trie occupies a list,
             // whereas an empty suffix of a nonempty trie is proof-only.
             if (!range.entries.empty() || *storage == EMPTY_MPT_HASH)
                 out += list(range.entries);
             if (range.partial)
-                return response(out, range.proof());
+                proof = range.proof();
             used += range.size;
             leaves += range.count;
-            if ((used != 0 && used >= budget) || leaves == max_leaves)
-                break;
+            finished = range.partial || range.limit_hit || (used != 0 && used >= budget) ||
+                       leaves == max_leaves;
             origin = {};
             limit = last_key();
         }
-        return response(out);
+        return response(out, proof);
     } catch (const Missing &) {
         // A retained header may precede the locally available state.
         return response({});

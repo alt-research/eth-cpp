@@ -167,9 +167,17 @@ Both Snap versions recheck cached [account and storage ranges](https://github.co
 
 Accounts with the same authenticated storage root can share one trie download because the database stores nodes by hash. Each storage packet requests one owner per distinct root. A split trie keeps its original owner until its last page verifies. The downloader remembers up to 4,096 completed roots during one state download and starts fresh when the base changes. Older cache packets with multiple owners remain usable after their proofs are rechecked. See also [Ethrex's grouping by storage root](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/snap/client.rs#L918-L956).
 
-When the final slot crosses the soft byte budget, the server checks whether
-any later subtree remains. A [complete storage trie](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md#L268-L278)
-needs no boundary proof. Split replies and nonzero cursors still include
+For both [Snap/1](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/archive/snap.1.md#L242-L258)
+and [Snap/2](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md#L218-L234),
+the server checks storage owners up to its 1,024-account lookup limit.
+A missing owner makes the whole reply empty, even if an earlier account
+already filled the byte budget. After the cutoff, the server checks only
+the remaining accounts and skips their storage tries.
+
+When a storage slot reaches the requested end hash or crosses the soft
+byte budget, the server checks whether any later subtree remains. A [complete storage trie](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md#L268-L278)
+needs no boundary proof. Reaching the end hash still stops the reply
+before another account. Split replies and nonzero cursors still include
 proofs. The [range tests](../tests/peers.py) compare those nodes with
 `eth_getProof` on Snap/1 and Snap/2.
 
