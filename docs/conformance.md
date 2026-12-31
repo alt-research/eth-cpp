@@ -1,6 +1,6 @@
 # Execution conformance and cross-client tests
 
-On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [f72bb52](linux-f72bb52.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
+On December 30, 2026, the native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [acef30d](linux-acef30d.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
 
@@ -23,12 +23,12 @@ factory deployment. It predates the frame duplicate check.
 | **Passed** | **357,032** | **568,959** |
 | Failed or skipped | 0 | 0 |
 
-After the archive tip and receipt checks, both [f72bb52 builds](linux-f72bb52.json)
-repeated the [ab6bcd8 results](linux-ab6bcd8.json). Each build
+After the dedicated peer and header index changes, both [acef30d builds](linux-acef30d.json)
+repeated the [f72bb52 results](linux-f72bb52.json). Each build
 passed 24 CTest targets, 432,746 strict Engine reruns, 470 execution-apis
 cases, 26 Nimbus traces and 24 peer archive orderings. Each exchanged
 600 witnesses in each direction with Geth and matched all
-[620 retained mainnet witnesses](mainnet-retained-f72bb52.json).
+[620 retained mainnet witnesses](mainnet-retained-acef30d.json).
 The separate witness at 21,304,397 still lacks a storage node. Besu
 comparisons still failed on 36, 23 and 12 of 81 responses respectively.
 
