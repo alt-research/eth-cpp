@@ -57,6 +57,9 @@ class Database {
     struct HeaderEntry {
         Header decoded;
         bytes wire;
+        // Last exclusive autocommit revision that mapped this height to
+        // this exact header. Replacement of the slot clears the proof.
+        sqlite3_int64 canonical_at = -1;
     };
     std::array<std::unique_ptr<HeaderEntry>, header_slots> headers{};
     std::array<uint16_t, 4 * header_slots> header_hints{};

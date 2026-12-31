@@ -2175,6 +2175,47 @@ auto open_snap_test_db(const std::string &path, bool read_only) {
     return std::pair{std::move(db), handle};
 }
 
+void peer_height_cache_tests() {
+    auto [connection, handle] = open_snap_test_db(":memory:", false);
+    auto &db = *connection;
+    Block b{};
+    bytes expected;
+    Hash genesis{};
+    for (int n = 0; n < 8; ++n) {
+        auto &h = b.h;
+        h.number = n;
+        h.parent_hash = h.hash;
+        h.hash = digest(h.encode());
+        db.save(b, {}, {});
+        if (!n)
+            genesis = h.hash;
+        expected += h.encode();
+    }
+    db.choose(b.h, {}, {});
+    auto scan = [&] { return db.peer_headers(genesis, 8, 0, false, 1 << 20); };
+    auto runs = [&] {
+        int total = 0;
+        for (auto *s = sqlite3_next_stmt(handle, nullptr); s; s = sqlite3_next_stmt(handle, s))
+            total += sqlite3_stmt_status(s, SQLITE_STMTSTATUS_RUN, 0);
+        return total;
+    };
+    require(scan() == expected, "cold peer height scan");
+    const auto warm = runs();
+    // A warm scan still consults the latest label, but no height rows.
+    require(scan() == expected && runs() == warm + 1, "repeated canonical height lookups");
+    const char *remove = "DELETE FROM kv WHERE k=CAST('n7' AS BLOB)";
+    require(sqlite3_exec(handle, "BEGIN", nullptr, nullptr, nullptr) == SQLITE_OK &&
+                sqlite3_exec(handle, remove, nullptr, nullptr, nullptr) == SQLITE_OK,
+            "stage missing canonical height");
+    expected.resize(expected.size() - b.h.encode().size());
+    require(scan() == expected, "uncommitted height removal was ignored");
+    require(sqlite3_exec(handle, "ROLLBACK", nullptr, nullptr, nullptr) == SQLITE_OK &&
+                scan() == expected + b.h.encode(),
+            "rollback did not restore canonical height");
+    require(sqlite3_exec(handle, remove, nullptr, nullptr, nullptr) == SQLITE_OK && scan() == expected,
+            "committed height removal was ignored");
+}
+
 void snap_bytecode_tests() {
     auto [connection, handle] = open_snap_test_db(":memory:", false);
     auto &db = *connection;
@@ -2498,6 +2539,7 @@ int main() try {
     eth::block_state_tests();
     eth::parallel_trie_tests();
     eth::snapshot_staging_tests();
+    eth::peer_height_cache_tests();
     eth::snap_bytecode_tests();
     eth::snap_marker_tests();
     eth::snap_batch_tests();

@@ -1,5 +1,30 @@
 # Serving ETH headers from the canonical chain
 
+## Reusing verified heights on Linux
+
+The exclusive SQLite writer records the connection's change count when it
+matches a header to its canonical height. It can reuse that match until
+the next write or cache eviction. Each request reads the tip. Read-only
+handles, open transactions, fixture bases and history overlays bypass the
+optimization. Regression tests cover a height deletion, rollback and reorgs.
+
+| Warm query | Median throughput relative to 785aeb4 | Faster pairs |
+| --- | ---: | ---: |
+| Forward | 10.97× | 12 / 12 |
+| Reverse | 11.62× | 12 / 12 |
+| Sparse forward | 9.85× | 12 / 12 |
+| Sparse reverse | 11.32× | 12 / 12 |
+
+The [Linux measurements](peer-header-revision-785aeb4.json) compare two
+portable Release binaries on one pinned CPU. Both ran the same driver on
+the 600-block Geth fixture. Only the production column of each binary
+entered the comparison. Each pair alternated process order. For each
+process the median of four ten-pass samples supplied the time for that
+pair. Every reply matched the fixture byte for byte. The timer excludes
+networking and measures an unchanged chain with warm caches.
+
+## Earlier header encoding comparison
+
 Reading the canonical tip once per request and borrowing checked headers reduced the median time for 600 contiguous headers from **1.228 to 0.975 ms**. On a warm Apple M3 Pro, [the updated code](https://github.com/alt-research/eth-cpp/commit/2175a39bf1639220bfc8a18c140fbc6fad2670b2) was faster in all 28 pairs for each of four in-process workloads.
 
 | Query pattern | Before headers/s | After headers/s | Paired ratio | Middle 50% |

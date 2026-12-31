@@ -871,10 +871,18 @@ bytes Database::peer_headers(const Hash &start, uint64_t limit, uint64_t skip, b
                              size_t soft_limit) {
     if (!limit || !has(start))
         return {};
-    // The node lock pins one fork choice for this entire reply. Read its
-    // ceiling once. Each height still resolves through the current index.
+    // The node lock pins one fork choice for this entire reply. Only an
+    // unchanged exclusive writer may reuse a previous height lookup.
     const auto tip = require_header(tag("latest")).number;
-    auto at = [&](int64_t n) { return n < 0 || n > tip ? Hash{} : tag(height(n)); };
+    const auto revision = peer_revision();
+    auto at = [&](int64_t n) {
+        if (n < 0 || n > tip)
+            return Hash{};
+        const auto &slot = headers[n % header_slots];
+        if (revision >= 0 && slot && slot->canonical_at == revision && slot->decoded.number == n)
+            return slot->decoded.hash;
+        return tag(height(n));
+    };
     auto header = &require_header(start, true);
     bool on_chain = at(header->number) == start;
     // Geth requests 512 contiguous headers for the sync skeleton. For sparse
@@ -885,7 +893,10 @@ bytes Database::peer_headers(const Hash &start, uint64_t limit, uint64_t skip, b
         const auto n = header->number;
         // The borrowed header and its encoding share a slot, so they are
         // replaced together on a competing branch, eviction or rollback.
-        auto &wire = headers[n % header_slots]->wire;
+        auto &entry = *headers[n % header_slots];
+        if (on_chain)
+            entry.canonical_at = revision;
+        auto &wire = entry.wire;
         if (wire.empty()) {
             // A non-peer read can populate the decoded header first.
             auto encoded = header->encode();
@@ -928,6 +939,8 @@ bytes Database::peer_headers(const Hash &start, uint64_t limit, uint64_t skip, b
         // height slot can still match after a hash hint collision.
         const auto &slot = headers[target % header_slots];
         header = slot && slot->decoded.hash == hash ? &slot->decoded : &require_header(hash, true);
+        if (header->number != target)
+            throw Missing("wrong canonical header height");
     }
     return out;
 }
