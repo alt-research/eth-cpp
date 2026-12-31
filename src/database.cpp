@@ -68,16 +68,6 @@ void execution_rows(const Block &b, const Result &result, const Store &s, Write 
         write(ExecutionKey('a', b.h.hash), result.bal);
 }
 } // namespace
-bytes Result::encoded_receipts() const {
-    bytes data;
-    for (auto &r : receipts) {
-        if (r.front() < 0x80)
-            data += rlp::encode(r);
-        else
-            data += r;
-    }
-    return list(data);
-}
 Chain Chain::from_config(const Json &cfg, bool orbit_test, uint64_t genesis_difficulty) {
     Chain c;
     c.id = u64(cfg.at("chainId"));

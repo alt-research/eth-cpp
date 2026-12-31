@@ -1420,6 +1420,29 @@ of 0.9995× and 1.0060×. The small improvement in fork choice leaves
 most of the [persistent import gap](client-comparison.md#persistent-import-cpu-and-disk)
 open.
 
+### Encoding transaction and receipt lists
+
+Writing typed envelopes directly into a pre-sized list reduced CPU time in
+[ten paired imports](envelope-import-8519088.json) on the Linux persistent
+disk. The baseline (`old118`) used the source at `8519088`. The candidate
+(`new118`) changed the two encoders. Both used the portable build, three
+workers on CPUs 8–10 and a fresh 4 KiB SQLite database with FULL WAL
+synchronization. After one warmup pair, the order alternated each round.
+
+| 600 blocks, 612 transactions | Baseline median | Candidate median | Candidate wins |
+| --- | ---: | ---: | ---: |
+| Payload submission CPU | 580.2 ms | 564.9 ms | 10/10 |
+| Total CPU | 677.8 ms | 663.9 ms | 10/10 |
+| Elapsed including close | 2.044 s | 2.030 s | 7/10 |
+
+Median paired elapsed speedup was only 1.006×. The change leaves the
+two durable commits per block intact. The [import helper](../tools/geth_import_bench.cpp)
+reopened each database and checked all 600 blocks. All 22 imports passed
+SQLite integrity checks and matched the ordered digest of all 16,961 rows
+in the [layout experiment](sqlite-pages-172f9df.json). The summary arrays
+give baseline and candidate medians in seconds, median paired speedup and
+candidate wins, in that order.
+
 ### SQLite page size on persistent storage
 
 [Thirty-six imports](sqlite-pages-172f9df.json) compared fresh SQLite

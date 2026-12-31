@@ -1303,6 +1303,31 @@ void receipt_range_tests() {
                 legacy.visit_receipts(id, [&](View row) { return row == expected; }),
             "legacy receipt fallback");
 }
+void envelope_tests() {
+    Block b{};
+    Result r{};
+    bytes txs, receipts;
+    for (auto size : {1, 2, 55, 56, 255, 256, 65535, 65536}) {
+        for (uint8_t tag : {2, 0x80, 0xc0}) {
+            bytes item(size, 0x42);
+            item.front() = tag;
+            b.txs.push_back(item);
+            r.receipts.push_back(item);
+            txs += tag < 0xc0 ? rlp::encode(item) : item;
+            receipts += tag < 0x80 ? rlp::encode(item) : item;
+        }
+        require(b.encode_body() == list(list(txs) + bytes{0xc0}), "transaction list encoding");
+        require(b.encode().size() == b.encoded_size(), "transaction list size");
+        require(r.encoded_receipts() == list(receipts), "receipt list encoding");
+    }
+    r.receipts.emplace_back();
+    try {
+        r.encoded_receipts();
+    } catch (const Invalid &) {
+        return;
+    }
+    throw Invalid("empty receipt accepted");
+}
 void receipt_view_tests() {
     Database db(":memory:");
     Block block{};
@@ -2613,6 +2638,7 @@ int main() try {
     eth::peer_body_row_tests();
     eth::block_reply_tests();
     eth::receipt_range_tests();
+    eth::envelope_tests();
     eth::receipt_view_tests();
     eth::receipt_checkpoint_tests();
     eth::retained_payload_tests();

@@ -421,30 +421,6 @@ Block Block::decode(View raw, const Chain &c) {
     require(body.empty(), "block tail");
     return b;
 }
-static bytes block_packet(const Block &block, bytes body) {
-    bytes t;
-    for (auto &tx : block.txs) {
-        require(!tx.empty(), "empty transaction");
-        if (tx.front() >= 0xc0)
-            t += tx;
-        else
-            t += rlp::encode(tx);
-    }
-    body += list(t);
-    bytes ommers;
-    for (auto &u : block.uncles)
-        ommers += u.encode();
-    body += list(ommers);
-    if (block.h.rev >= R::SHANGHAI)
-        body += rlp::encode(block.h.withdrawals);
-    return list(body);
-}
-bytes Block::encode() const {
-    return block_packet(*this, h.encode());
-}
-bytes Block::encode_body() const {
-    return block_packet(*this, {});
-}
 namespace {
 size_t width(uint64_t n) {
     return (std::bit_width(n) + 7) / 8;
@@ -464,13 +440,31 @@ size_t withdrawal_size(const Header &h) {
                        sizeof(w.recipient.bytes) + integer_size(w.amount_in_gwei));
     return framed(size);
 }
+// A single byte below 0x80 is its own RLP string. Legacy lists already
+// include their prefix. Stored receipt rows also preserve raw RLP strings.
+bool needs_prefix(View item, uint8_t raw_base) {
+    return item.front() < raw_base && (item.size() != 1 || item.front() >= rlp::SHORT_STRING_BASE);
+}
+size_t envelope_size(View item, uint8_t raw_base) {
+    require(!item.empty(), raw_base == rlp::SHORT_LIST_BASE ? "empty transaction" : "empty receipt");
+    return needs_prefix(item, raw_base) ? framed(item.size()) : item.size();
+}
 size_t tx_size(View tx) {
-    require(!tx.empty(), "empty transaction");
-    // Legacy lists already have their prefix. A single byte below 0x80
-    // is its own RLP string, even if execution will reject the envelope.
-    const bool bare =
-        tx.front() >= rlp::SHORT_LIST_BASE || (tx.size() == 1 && tx.front() < rlp::SHORT_STRING_BASE);
-    return bare ? tx.size() : framed(tx.size());
+    return envelope_size(tx, rlp::SHORT_LIST_BASE);
+}
+// Write the list into its destination without allocating a temporary RLP
+// string per typed item or copying the complete list through another buffer.
+void append_envelopes(bytes &out, const std::vector<bytes> &items, uint8_t raw_base) {
+    size_t size = 0;
+    for (const auto &item : items)
+        size += envelope_size(item, raw_base);
+    out.reserve(out.size() + framed(size));
+    out += rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(size);
+    for (const auto &item : items) {
+        if (needs_prefix(item, raw_base))
+            out += rlp::internal::encode_length<rlp::SHORT_STRING_BASE>(item.size());
+        out += item;
+    }
 }
 size_t block_size(const Block &block, size_t header_size) {
     size_t txs = 0, ommers = 0;
@@ -482,6 +476,27 @@ size_t block_size(const Block &block, size_t header_size) {
 }
 } // namespace
 
+bytes Result::encoded_receipts() const {
+    bytes out;
+    append_envelopes(out, receipts, rlp::SHORT_STRING_BASE);
+    return out;
+}
+static bytes block_packet(const Block &block, bytes body) {
+    append_envelopes(body, block.txs, rlp::SHORT_LIST_BASE);
+    bytes ommers;
+    for (auto &u : block.uncles)
+        ommers += u.encode();
+    body += list(ommers);
+    if (block.h.rev >= R::SHANGHAI)
+        body += rlp::encode(block.h.withdrawals);
+    return list(body);
+}
+bytes Block::encode() const {
+    return block_packet(*this, h.encode());
+}
+bytes Block::encode_body() const {
+    return block_packet(*this, {});
+}
 ProposalSize::ProposalSize(const Header &h) {
     auto bound = h;
     bound.gas_used = h.gas_limit;
