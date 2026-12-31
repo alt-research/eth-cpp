@@ -17,6 +17,8 @@ Use `--gossip --peers FILE --transport build/eth-rlpx` for persistent outbound s
 
 The [ETH handler](../src/peers.cpp) negotiates versions 69 through 72. It supports header and body retrieval, transaction announcements, pooled transactions and blob wrappers, range updates, split receipt responses on ETH/70+, access lists on ETH/71+ and [blob cell relay](txpool.md#eth72-blob-relay) on ETH/72. The [Snap handler](../src/snap_serve.cpp) serves account and storage ranges with proofs, bytecodes, Snap/1 trie nodes and Snap/2 access lists. The node limits state serving to recent canonical roots.
 
+For [storage ranges](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md#L201-L258), a nonzero start or a finite upper bound restricts the response to the first account, as in [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/snap/server.rs#L194-L204). If that account has empty storage, the reply contains one empty list. Moving to a second account could produce a proof starting below the cursor that [Geth checks](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/snap/syncv2.go#L2810-L2834). The server still checks the remaining account hashes within its lookup budget and declines the batch if any are missing.
+
 For [EIP-8141 frames](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-8141.md#networking),
 peer announcements, requests and replies use the Keccak-256 hash of the
 type byte and the complete transaction payload, including its proofs.

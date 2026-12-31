@@ -967,6 +967,13 @@ def storage_ranges(root, client, snap):
         check(19, [owner, absent], [], budget=1)
         check(20, [owner, empty, absent], [], limit=first)
         check(21, [owner, empty, full], [row], budget=1, proof=left)
+        # A bounded range cannot spill into another trie. In particular,
+        # its proof would start below the requested cursor after an empty trie.
+        check(22, [empty, owner], [group()], origin=second, budget=1)
+        check(23, [full, owner], [row], limit=second)
+        check(24, [empty, owner, absent], [], origin=second)
+        check(25, [empty, owner], [group(), row], origin=bytes(32), limit=b"\xff" * 32,
+              budget=1, proof=left)
 
 
 def damaged_access_lists(root, client):

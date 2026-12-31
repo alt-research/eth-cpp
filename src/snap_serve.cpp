@@ -111,15 +111,14 @@ class Range {
         entries += list(rlp::encode(key) + (accounts ? body : rlp::encode(body)));
         last = path;
         ++count;
-        limit_hit = path >= end;
-        quota_hit = limit_hit || size > budget || count >= count_limit;
+        quota_hit = path >= end || size > budget || count >= count_limit;
         return accounts && quota_hit;
     }
 
   public:
     bytes entries;
     size_t size = 0, count = 0;
-    bool partial = false, limit_hit = false;
+    bool partial = false;
 
     Range(Store &s, const Hash &root, const Hash &origin, const Hash &limit, uint64_t budget,
           bool accounts, size_t count_limit = max_leaves)
@@ -350,6 +349,9 @@ bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
         // limit stops collecting slots, but the remaining owners in the
         // lookup budget still need to exist at this root.
         bytes proof;
+        // A bounded request describes one trie. Even if that trie is empty,
+        // the peer would verify a later proof against the original cursor.
+        const bool bounded = origin != Hash{} || limit != last_key();
         bool finished = false;
         size_t used = 0, leaves = 0;
         for (size_t i = 0; i < max_lookups && !targets.empty(); ++i) {
@@ -369,10 +371,8 @@ bytes Node::serve_snap(uint8_t code, View data, unsigned version) {
                 proof = range.proof();
             used += range.size;
             leaves += range.count;
-            finished = range.partial || range.limit_hit || (used != 0 && used >= budget) ||
+            finished = bounded || range.partial || (used != 0 && used >= budget) ||
                        leaves == max_leaves;
-            origin = {};
-            limit = last_key();
         }
         return response(out, proof);
     } catch (const Missing &) {
