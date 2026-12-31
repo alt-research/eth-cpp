@@ -445,7 +445,7 @@ def frame_prices(root, client):
         assert rpc("eth_feeHistory", "0x1", "latest", [0, 100])["reward"] == [rewards]
 
 
-def frame_relay(root, client, version, blob, *, elided=False):
+def frame_relay(root, client, version, blob, *, elided=False, announce_full=False):
     # EIP-8141 gives an exact payload its own network identity. The
     # transaction hash used by RPC omits the variable proof bytes.
     from bogota_tracing import install
@@ -479,11 +479,11 @@ def frame_relay(root, client, version, blob, *, elided=False):
 
     with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), \
             node(root / "source", client, version, genesis=spec) as (a, first), \
-            node(root / "relay", client, version, genesis=spec, count=2) as (b, peers):
-        second, observer = peers
-        for sock in (first, second, observer):
+            node(root / "relay", client, version, genesis=spec, count=4 if announce_full else 2) as (b, peers):
+        second, observer, *bad_sizes = peers
+        for sock in (first, *peers):
             send(sock, 0, receive(sock, 0))
-        await_value(lambda: b("net_peerCount"), "0x2")
+        await_value(lambda: b("net_peerCount"), hex(len(peers)))
         for rpc in (a, b):
             parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
             head = install(rpc, parent, attrs(1, []))["hash"]
@@ -507,8 +507,19 @@ def frame_relay(root, client, version, blob, *, elided=False):
             # Model a provider that extends EIP-8070 to blob frames. Our
             # ordinary outbound type-6 response still carries the full blob.
             assert version == 72 and blob
-            send(second, 8, group(b"\x06", group(integer(len(empty))),
-                                  group(encode(data(key))), encode(ODD)))
+            ids = group(encode(data(key)))
+            # Each incorrect size must disconnect only its own provider.
+            # A correct offer of the same payload must still work afterwards.
+            for sock, delta in zip(bad_sizes, (-1, 1)):
+                send(sock, 8, group(b"\x06", group(integer(len(wire) + delta)), ids, encode(ODD)))
+                req_id, _, asked = take(take(receive(sock, 9))[1])
+                assert asked == ids
+                send(sock, 10, group(req_id, group(encode(empty))))
+                assert receive(sock, 253) == b"\x02"
+                assert b("txpool_status")["pending"] == "0x0"
+            await_value(lambda: b("net_peerCount"), "0x2")
+            size = len(wire) if announce_full else len(empty)
+            send(second, 8, group(b"\x06", group(integer(size)), ids, encode(ODD)))
         else:
             send(second, 8, announcement)
         request = receive(second, 9)
@@ -576,8 +587,9 @@ def frame_relay(root, client, version, blob, *, elided=False):
 
 
 def frame_peer_rejections(root, client):
+    import hashlib
     from bogota_tracing import install
-    from frame import rlp, signed
+    from frame import DEST, SECP, rlp, signed
     from inclusion import attrs, genesis
 
     raw, txid = signed(0)
@@ -585,12 +597,27 @@ def frame_peer_rejections(root, client):
     future, _ = signed(1)
     assert same == txid
 
+    spec = genesis()
+    owner = bytes([0x42]) * 20
+    spec["alloc"]["0x" + owner.hex()] = dict(balance=hex(10**18), code="0x60035f5faa")
+    verify = [1, 3, b"", [10000, 0], 0, b""]
+
+    def large_frame(hashes=(), proofs=()):
+        action = [2, 0, DEST, [10000, 0], 0, bytes(131072)]
+        frames = [*proofs, verify, action]
+        return b"\x06" + rlp([31337, [], 0, owner, frames, [10**17, 10**9], hashes])
+
     with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), \
-            node(root / "reject", client, 72, genesis=genesis(), count=6) as (rpc, peers):
+            node(root / "reject", client, 72, genesis=spec, count=7, options=("--testing",)) as (rpc, peers):
         for sock in peers:
             send(sock, 0, receive(sock, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x7")
+        peer, early, malformed, static, wrong_chain, missing_blob, large_bad = peers
+        # Size policy must never mask a failed protocol proof.
+        claim = b"\x20\x20" + owner.rjust(32, b"\0") + bytes(32)
+        proof = [3, 0, SECP, [3100, 0], 0, claim + bytes(65)]
+        send(large_bad, 2, group(encode(large_frame(proofs=[proof]))))
         await_value(lambda: rpc("net_peerCount"), "0x6")
-        peer, early, malformed, static, wrong_chain, missing_blob = peers
 
         def packet(frames, *, chain=31337, hashes=()):
             return encode(b"\x06" + rlp([chain, [], 0, data(SENDER), frames, [10**16, 10**9], hashes]))
@@ -611,7 +638,6 @@ def frame_peer_rejections(root, client):
         await_value(lambda: rpc("net_peerCount"), "0x4")
         send(static, 2, group(packet([])))
         await_value(lambda: rpc("net_peerCount"), "0x3")
-        verify = [1, 3, b"", [10000, 0], 0, b""]
         send(wrong_chain, 2, group(packet([verify], chain=1)))
         await_value(lambda: rpc("net_peerCount"), "0x2")
         send(missing_blob, 2, group(packet([verify], hashes=[b"\x01" + bytes(31)])))
@@ -621,6 +647,32 @@ def frame_peer_rejections(root, client):
         head = install(rpc, parent, attrs(1, []))["hash"]
         # An oversized verification prefix is a public pool restriction.
         send(peer, 2, group(packet([[1, 3, b"", [100001, 0], 0, b""]])))
+        still_connected()
+        # This signed envelope fits a block but exceeds our 128 KiB pool cap.
+        large = large_frame()
+        text = "0x" + large.hex()
+        made = rpc("testing_buildBlockV1", head, attrs(2, []), [text])
+        assert made["executionPayload"]["transactions"] == [text]
+        rpc("eth_sendRawTransaction", text, error=-32602)
+        send(peer, 2, group(encode(large)))
+        still_connected()
+
+        # Repeat with an elided zero blob. The commitment and all 128
+        # proofs are the point at infinity. Recover 64 columns before
+        # declining the fully verified envelope on the same size policy.
+        infinity = b"\xc0" + bytes(47)
+        payload = large_frame([b"\x01" + hashlib.sha256(infinity).digest()[1:]])
+        elided = b"\x06" + group(payload[1:], b"\x01", group(), group(encode(infinity)),
+                                  group(encode(infinity) * 128))
+        ids = group(encode(data(rpc("web3_sha3", "0x" + payload.hex()))))
+        mask = encode(b"\xff" * 8 + bytes(8))
+        send(peer, 8, group(b"\x06", group(integer(len(elided))), ids, mask))
+        token, _, requested = take(take(receive(peer, 9))[1])
+        assert requested == ids
+        send(peer, 10, group(token, group(encode(elided))))
+        token, _, requested = take(take(receive(peer, 20))[1])
+        assert requested == ids + mask
+        send(peer, 21, group(token, ids, group(group(encode(bytes(2048)) * 64)), mask))
         still_connected()
         # A requested future nonce and a broadcast of an already mined
         # transaction are both valid payloads rejected by the local pool.
@@ -943,5 +995,6 @@ if __name__ == "__main__":
     for version, blob in ((71, False), (72, True)):
         with tempfile.TemporaryDirectory(dir="/tmp") as d:
             frame_relay(Path(d), sys.argv[1], version, blob)
-    with tempfile.TemporaryDirectory(dir="/tmp") as d:
-        frame_relay(Path(d), sys.argv[1], 72, True, elided=True)
+    for announce_full in (False, True):
+        with tempfile.TemporaryDirectory(dir="/tmp") as d:
+            frame_relay(Path(d), sys.argv[1], 72, True, elided=True, announce_full=announce_full)

@@ -64,7 +64,6 @@ PoolTx unpack(bytes raw, Revision rev) {
     }
     if (result.wrapper.empty())
         result.raw = std::move(raw);
-    require(result.raw.size() <= 131072, "oversized transaction");
     return result;
 }
 Hash versioned_hash(View commitment) {
@@ -148,6 +147,16 @@ void verify_sidecar(PoolTx &tx, const std::vector<Hash> &hashes, Revision rev) {
         verify_proofs(out, *blob, fixed<Bytes48>(c), cells, next, true);
     }
     require(blobs.empty() && commitments.empty() && proofs.empty(), "extra sidecar elements");
+}
+// EIP-8141 distinguishes an invalid peer payload from rejection by our
+// pool. Verify the signed bytes and sidecar even when policy stops admission
+// before the prefix runs. Only the latter rejection keeps the session open.
+[[noreturn]] void reject_peer_frame(PoolTx &tx, const Header &head, const Chain &chain,
+                                    const char *reason) {
+    const auto hashes = check_frame_peer_payload(tx.raw, chain.id);
+    require(hashes.size() <= chain.at(head.timestamp).blob.max, "too many blobs");
+    verify_sidecar(tx, hashes, head.rev);
+    throw RpcError(-32000, reason);
 }
 #ifdef ETHCPP_BOGOTA
 // LEVM reports pool rejections as text. Before reporting a nonce gap,
@@ -336,6 +345,13 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
     auto head = db.header(db.tag("latest"));
     auto rules = db.chain.at(head.timestamp);
     auto tx = unpack(std::move(wire), head.rev);
+    // The 128 KiB signed-envelope cap is local pool policy. A larger
+    // frame may still fit its consensus gas and network packet limits.
+    if (tx.raw.size() > 131072) {
+        require(expected && tx.raw.front() == 6, "oversized transaction");
+        require(digest(tx.raw) == *expected, "wrong pooled transaction hash");
+        reject_peer_frame(tx, head, db.chain, "oversized transaction");
+    }
     tx.origin = origin;
     std::optional<FrameInfo> frame;
     if (tx.raw.front() == 6)
@@ -402,13 +418,7 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
             }
             if (!expected)
                 throw;
-            // EIP-8141 peer handling: disconnect only on invalid payloads.
-            // Either execution backend may reject a valid peer's transaction
-            // against our fork, admission policy or sender state.
-            check_frame_peer_payload(tx.raw, db.chain.id);
-            require(hashes.size() <= rules.blob.max, "too many blobs");
-            verify_sidecar(tx, hashes, head.rev);
-            throw RpcError(-32000, e.what());
+            reject_peer_frame(tx, head, db.chain, e.what());
         }
     } else {
         auto signed_tx = signed_transaction(tx.raw, head.rev);
@@ -497,9 +507,13 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
             throw RpcError(-32000, "replacement transaction underpriced");
     }
     auto removed = replaced != pool.end() ? replaced->network().size() : 0;
-    require(pool_bytes - removed + tx.network().size() <= max_pool_bytes &&
-                (replaced != pool.end() || pool.size() < max_pool_entries),
-            "pool limit");
+    if (pool_bytes - removed + tx.network().size() > max_pool_bytes ||
+        (replaced == pool.end() && pool.size() >= max_pool_entries)) {
+        // The transaction and any sidecar have already passed validation.
+        if (expected && frame)
+            throw RpcError(-32000, "pool limit");
+        throw Invalid("pool limit");
+    }
     if (replaced != pool.end()) {
         db.import_group([&] {
             db.save_pending(replaced->id, {});

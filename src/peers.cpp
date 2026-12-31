@@ -73,7 +73,8 @@ bool alternate_blob_size(View raw, uint64_t announced) {
         return false;
     // Geth's BlobTxForPool.txSizeWithoutBlob counts the outer list prefix
     // using only the sidecar fields. The signed body can widen that prefix.
-    if (1 + body.raw.size() + list_prefix(sidecar).size() + sidecar == announced)
+    if (raw.front() == 3 &&
+        1 + body.raw.size() + list_prefix(sidecar).size() + sidecar == announced)
         return true;
     // Ethrex may announce a full bundle before eliding the blob list.
     const auto blobs = commitments.size() / 49 * (131072 + 4);
@@ -736,7 +737,8 @@ void Node::peer_session(const std::string &binary, const std::string &url, std::
                         omitted(requested[index++]);
                     if (index >= requested.size() || requested[index].kind != kind ||
                         (requested[index].size != raw.size() &&
-                         !(peer.version == 72 && kind == 3 &&
+                         !(peer.version == 72 &&
+                           (kind == 3 || (kind == 6 && requested[index].cells.count())) &&
                            alternate_blob_size(raw, requested[index].size)))) {
                         stream.disconnect(2);
                         throw Invalid("unannounced pooled transaction");

@@ -1,5 +1,12 @@
 # Transaction pool and peer announcements
 
+For [EIP-8141 peer handling](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-8141.md#peer-handling),
+the 128 KiB signed envelope limit and available pool capacity are local
+admission rules. A valid frame that exceeds either limit stays out of the
+pool and the connection remains open. The node still checks the payload
+hash, static rules, protocol proofs and any blob sidecar. Invalid payloads
+disconnect the peer. RPC submissions retain the size limit.
+
 The [pool](../src/blobs.cpp) journals up to 4,096 signed transactions or 48 MiB of network data, whichever limit comes first. The wire budget includes sidecars and fits 50 six-blob Cancun transactions. The same limits apply when reopening the journal. RPC submission and inbound ETH messages share the same validation path. Blob sidecars must match the signed transaction and pass KZG verification.
 
 ## Admission and block selection
@@ -37,7 +44,7 @@ For incoming type-3 announcements the receiver accepts the exact elided size and
 
 The [cell handler](../src/cells.cpp) implements full-provider relay for Osaka type-3 transactions following [EIP-8070](https://eips.ethereum.org/EIPS/eip-8070) and the pinned [Geth wire types](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/protocol.go). On ETH/72 the announcement carries a 16-byte little-endian mask. All 128 columns are offered for a transaction with verified cell proofs. The announced size is the length of the typed envelope with an empty blob list. `PooledTransactions` carries the signed transaction, version, empty list, commitments and proofs. ETH/69–71 keep the full wrapper. Pre-Osaka wrappers without cell proofs are omitted on ETH/72.
 
-[EIP-8141](https://eips.ethereum.org/EIPS/eip-8141#networking) wraps blob-carrying frames like other blob transactions. EIP-8070 specifies elision for type 3 and the request carries no type-6 capability flag. The client continues to send full type-6 wrappers on ETH/72. As a compatibility extension, it also answers explicit `GetCells` requests for blob frames and can reconstruct an incoming type-6 wrapper with an empty blob list when its peer advertised cells. Both messages use the frame payload hash, including proofs and excluding the wrapper. A mask shared with other transactions does not change how a plain frame or a complete wrapper is validated.
+[EIP-8141](https://eips.ethereum.org/EIPS/eip-8141#networking) wraps blob-carrying frames like other blob transactions. EIP-8070 specifies elision for type 3 and the request carries no type-6 capability flag. The client continues to send full type-6 wrappers on ETH/72. As a compatibility extension, it also answers explicit `GetCells` requests for blob frames and can reconstruct an incoming type-6 wrapper with an empty blob list when its peer advertised cells. For this elided response the client accepts either the exact elided size or the exact size of the full version-1 wrapper. The Geth type-3 metadata estimate does not apply to frames. Both messages use the frame payload hash, including proofs and excluding the wrapper. A mask shared with other transactions does not change how a plain frame or a complete wrapper is validated.
 
 The [negotiated ETH version](peers.md) is capped at 71 until Osaka. The proof format changes at Osaka even though the transaction hash stays the same. At a fork transition the pool removes incompatible sidecars from the pending journal. The sender or a peer can resubmit the same signed transaction with proofs for the new head. Peer sessions forget old blob announcements so they can exchange the updated wrapper. A rewind can restore a displaced wrapper from the bounded in-memory reorg cache after revalidation.
 

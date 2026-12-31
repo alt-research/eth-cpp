@@ -171,8 +171,10 @@ CellDownload::CellDownload(Hash hash, View raw, Custody offered, const Header &h
     auto fields = single_list(raw.substr(1));
     auto body = take(fields);
     uint64_t version;
-    require(body.is_list && body.raw.size() < 131072 && rlp::decode(fields, version) && version == 1 &&
-                sublist(fields).empty(),
+    // For frames, finish checking the payload and reconstructed sidecar
+    // before applying the local 128 KiB pool limit in Node::admit.
+    require(body.is_list && (raw.front() == 6 || body.raw.size() < 131072) &&
+                rlp::decode(fields, version) && version == 1 && sublist(fields).empty(),
             "expected elided blob wrapper");
     auto commitments = sublist(fields), proofs = sublist(fields);
     auto payload = bytes{raw.front()} + bytes{body.raw};
