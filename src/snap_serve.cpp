@@ -70,6 +70,7 @@ class Range {
     const uint64_t budget;
     const bool accounts;
     const size_t count_limit;
+    bool quota_hit = false;
     bytes path, last;
 
     bool walk(View raw) {
@@ -82,6 +83,10 @@ class Range {
                 auto child = node.children[i];
                 if (child == mpt::nil)
                     continue;
+                // A storage quota reached on the final leaf still covers
+                // the full trie. Only a later sibling requires a proof.
+                if (quota_hit)
+                    return true;
                 path.push_back(uint8_t(i));
                 if (walk(mpt::resolve(store, child)))
                     return true;
@@ -105,7 +110,8 @@ class Range {
         entries += list(rlp::encode(key) + (accounts ? body : rlp::encode(body)));
         last = path;
         ++count;
-        return path >= end || size > budget || count >= count_limit;
+        quota_hit = size > budget || count >= count_limit;
+        return path >= end || (accounts && quota_hit);
     }
 
   public:

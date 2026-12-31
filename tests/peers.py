@@ -891,11 +891,14 @@ def large_body_transport(root, client):
 
 
 def storage_ranges(root, client, snap):
-    with node(root / f"storage-{snap}", client, 71, snap=snap) as (rpc, peer):
+    spec = extended_genesis()
+    contract = "0x" + "09" * 20  # Genesis slot zero contains 42.
+    pair = "0x" + "0d" * 20
+    spec["alloc"][pair] = dict(spec["alloc"][contract], storage={"0x0": "0x2a", "0x1": "0x2b"})
+    with node(root / f"storage-{snap}", client, 71, genesis=spec, snap=snap) as (rpc, peer):
         send(peer, 0, receive(peer, 0))
         await_value(lambda: rpc("net_peerCount"), "0x1")
         state = encode(data(rpc("eth_getBlockByNumber", "latest", False)["stateRoot"]))
-        contract = "0x" + "09" * 20  # Genesis slot zero contains 42.
         empty, full, slot = (encode(data(rpc("web3_sha3", h))) for h in (SENDER, contract, ZERO))
         absent = encode(bytes(32))
         row = group(group(slot, integer(42)))
@@ -916,9 +919,29 @@ def storage_ranges(root, client, snap):
         nodes = [encode(data(n)) for n in proof["proof"]]
         assert nodes and proof["value"] == "0x2a"
         # The soft cap still permits a first slot after an empty owner.
-        check(6, [empty, full], [group(), row], budget=0, proof=nodes)
+        # Crossing it on the final leaf needs no proof.
+        check(6, [empty, full], [group(), row], budget=0)
         # A cursor beyond the last slot gets an absence proof alone.
         check(7, [full], [], origin=b"\xff" * 32, proof=nodes)
+        check(8, [full], [row], budget=1)
+
+        # Slot zero sorts first. The zero origin proves absence at the
+        # root, already included in the proof for the first slot.
+        owner = encode(data(rpc("web3_sha3", pair)))
+        one = "0x" + "00" * 31 + "01"
+        second = data(rpc("web3_sha3", one))
+        assert slot < encode(second)
+        first_proof, last_proof = rpc("eth_getProof", pair, [ZERO, one], "latest")["storageProof"]
+        assert [first_proof["value"], last_proof["value"]] == ["0x2a", "0x2b"]
+        left, right = ([encode(data(n)) for n in p["proof"]] for p in (first_proof, last_proof))
+        assert left and right
+        check(9, [owner], [row], budget=1, proof=left)
+        # Each slot costs 33 bytes. The second crosses the budget but
+        # exhausts the trie, unless the request started at a nonzero key.
+        tail = group(encode(second), integer(43))
+        check(10, [owner], [group(group(slot, integer(42)), tail)], budget=34)
+        check(11, [owner], [group(tail)], origin=second, budget=1, proof=right)
+        check(12, [full, owner], [row, row], budget=34, proof=left)
 
 
 def damaged_access_lists(root, client):

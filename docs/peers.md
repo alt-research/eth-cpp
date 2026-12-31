@@ -167,6 +167,12 @@ Both Snap versions recheck cached [account and storage ranges](https://github.co
 
 Accounts with the same authenticated storage root can share one trie download because the database stores nodes by hash. Each storage packet requests one owner per distinct root. A split trie keeps its original owner until its last page verifies. The downloader remembers up to 4,096 completed roots during one state download and starts fresh when the base changes. Older cache packets with multiple owners remain usable after their proofs are rechecked. See also [Ethrex's grouping by storage root](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/p2p/snap/client.rs#L918-L956).
 
+When the final slot crosses the soft byte budget, the server checks whether
+any later subtree remains. A [complete storage trie](https://github.com/ethereum/network-specs/blob/42ceb27d730e562009d3a18dd0737e334623f356/execution/snap.md#L268-L278)
+needs no boundary proof. Split replies and nonzero cursors still include
+proofs. The [range tests](../tests/peers.py) compare those nodes with
+`eth_getProof` on Snap/1 and Snap/2.
+
 If the first account page verifies but the provider later returns empty account and proof lists, the downloader retries that page on another Snap/1 or Snap/2 connection. It keeps the same root, cursor, end key and byte budget. The [integration test](../tests/snap.py) checks that a second refusal and an invalid boundary proof leave the cursor unchanged. A Snap/1 peer proves the missing page, the original peer supplies the bodies and a restart reuses the verified pages. A first-page miss still triggers pivot or provider fallback. Expired roots require cached proofs.
 
 If a peer declines a storage range with empty slot and proof lists, the downloader asks another Snap/1 or Snap/2 peer for that exact range. It keeps the original account session and any verified BALs. A split storage trie resumes at the same key. An alternate must prove the entire reply before any of its trie writes are merged. If no candidate succeeds, the usual pivot and provider fallback still applies.
