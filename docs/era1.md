@@ -765,6 +765,14 @@ After epoch 398 the [next checkpoint](mainnet-portable-3268607.json)
 reproduced the state root at 3,268,607 and the full walk of 1,011,632
 accounts and 2,648,744 storage slots. Epoch 399 resumed from that checkpoint.
 
+At the end of epoch 406 the importer independently checked the last
+8,192 blocks against a fresh Era1 export. It then wrote an 881,074,176-byte
+[standalone checkpoint at 3,334,143](mainnet-portable-3334143.json).
+Reopening it without the source database reproduced the block hash,
+total difficulty, state root and full state traversal. The checkpoint
+contains the state needed to continue execution. Historical block queries
+still require the original databases.
+
 Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,334,143** the
 replay had checked 18,197,609 transactions and 263,967 ommers since
 genesis. The state walk counted 1,069,028 accounts and 2,737,865

@@ -1,0 +1,49 @@
+{
+  "dateUTC": "2026-12-31",
+  "source": "26606715233e9e9c0d9497c75af6dd64bfbce355",
+  "exporterSHA256": "3afe7687c5d5888d5a36881e1d890cd7e58c9d9b00ca705ab311ef119fd02cf8",
+  "prior": "mainnet-overlay-3334143.json",
+  "priorSHA256": "c526cd55af7abf780a1171162e81ac70e043e3c66faaa31a79da8910d84e9927",
+  "relay139ExportSHA256": "3df720819aef5d9f96b017562a6acbdb1b66f1d2aa81e68f37143b2a622c77dc",
+  "relay139ResultSHA256": "e62a5cea28d173935d6dda805b5ce059ed437e6011c0f2bb6d894af919522989",
+  "sourceBaseSHA256": "f48e5ba66fa8aedb6f0bbf5d56347b4ef2ea447e940712c8ab67af7f1f9a7619",
+  "sourceOverlaySHA256": "c448318eeea98434bbb4c65b067b8ae3eadc5aeba7175583fff31384214f12e3",
+  "checkpoint": {
+    "accountNodes": 1478822,
+    "accounts": 1069028,
+    "checkpointId": "0x6358433911e638f422d1e193ec487ff8eff37cb3f59c8a8bc66d22d51065fddd",
+    "codeReferences": 176141,
+    "databaseBytes": 881074176,
+    "hash": "0x2d75b874fde0edf37379d596a677eff23608daa741ecd39c96a44b5d80a40d75",
+    "number": 3334143,
+    "objectBytes": 632916797,
+    "stateRoot": "0xf85d399655713392c4d813562d3ba7ee80711643c95cab8c611ddd5b82575ba6",
+    "storageNodes": 3726432,
+    "storageSlots": 2737865,
+    "totalDifficulty": "0x8dd824e0b2d012eaf"
+  },
+  "databaseSHA256": "cdd482b6c30ef61af5c34254e824a65802b928f8e54e62bfb442437d92aaeab6",
+  "reopened": {
+    "number": 3334143,
+    "hash": "0x2d75b874fde0edf37379d596a677eff23608daa741ecd39c96a44b5d80a40d75",
+    "stateRoot": "0xf85d399655713392c4d813562d3ba7ee80711643c95cab8c611ddd5b82575ba6",
+    "totalDifficulty": "0x8dd824e0b2d012eaf",
+    "checkpointId": "0x6358433911e638f422d1e193ec487ff8eff37cb3f59c8a8bc66d22d51065fddd",
+    "checkpointNumber": 3334143
+  },
+  "reopenedStateAudit": {
+    "accountNodes": 1478822,
+    "accounts": 1069028,
+    "codeReferences": 176141,
+    "hash": "0x2d75b874fde0edf37379d596a677eff23608daa741ecd39c96a44b5d80a40d75",
+    "number": 3334143,
+    "objectBytes": 632916797,
+    "stateRoot": "0xf85d399655713392c4d813562d3ba7ee80711643c95cab8c611ddd5b82575ba6",
+    "storageNodes": 3726432,
+    "storageSlots": 2737865
+  },
+  "stateAuditJobs": 8,
+  "preExportFreeBytes": 334685560832,
+  "postExportFreeBytes": 333799411712,
+  "minFreeGiB": 300
+}
