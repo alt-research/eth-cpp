@@ -790,6 +790,14 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 21:53 | [2,055](docs/orb-devnet-2-peer-2055.json) | 316,082 | 1,101 | 4,700 | [2,020](docs/orb-devnet-2-finality-2020.json) |
 | 22:06 | [2,119](docs/orb-devnet-2-peer-2119.json) | 328,254 | 1,416 | 6,032 | [2,055](docs/orb-devnet-2-finality-2055.json) |
 | 23:19 | [2,485](docs/orb-devnet-2-peer-2485.json) | 385,472 | 1,436 | 6,336 | [2,119](docs/orb-devnet-2-finality-2119.json) |
+| 23:43 | [2,607](docs/orb-devnet-2-peer-2607.json) | 405,471 | 1,789 | 7,551 | [2,485](docs/orb-devnet-2-finality-2485.json) |
+
+At 23:43 UTC, native execution and LEVM at `6b38b8c` agreed on another
+122 blocks, 19,999 transactions and 5,772,365,417 gas. Both reached
+the observed head at 2,607. Public RPC matched all 405,471 transaction
+hashes in order. The receipt check used a persistent HTTPS connection
+and matched both lookup forms for the last eight blocks and all 228
+receipts at finalized block 2,521.
 
 At 23:19 UTC, native execution and LEVM at `a5a3215` agreed on 366 new
 blocks, 57,218 transactions and 16,284,833,950 gas. The public RPC
