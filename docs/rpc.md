@@ -147,6 +147,16 @@ At a Cancun timestamp a missing state root, malformed withdrawal or extra
 argument returns `-32602`. A well-formed older payload returns `-38005`,
 even when its base fee exceeds this execution backend's range.
 
+V1 also rejects non-null `withdrawals`, `blobGasUsed` or `excessBlobGas`
+with `-32602` at any timestamp. These fields are outside the
+[Paris payload](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#L41-L58).
+The validation order follows [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L1567-L1580)
+and [eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/engine/src/lib.rs#L234-L244).
+For V2, a well-encoded Cancun payload reaches the
+[timestamp check](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#L222-L235)
+and returns `-38005`. The [transition tests](../tests/engine.py) exercise
+both cases as well as the V1 witness and stateless methods.
+
 Before returning `SYNCING` for an unavailable parent or pruned parent
 state, the client checks the signed transaction encodings committed by
 the header. A malformed transaction returns `INVALID` with a null
