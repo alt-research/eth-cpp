@@ -1,6 +1,6 @@
 # Execution client performance by workload
 
-**At `c0a7e65`, C++ won all 24 stateless replay pairs against Ethrex,
+**At `4dca630`, C++ won all 24 stateless replay pairs against Ethrex,
 eth-rattle and Geth. Geth won all 12 persistent imports at `7e74355`
 with the clients' default write policies.** The optional periodic WAL mode
 beat default Geth in 12/12 imports with different durability guarantees.
@@ -32,6 +32,32 @@ on tmpfs, so the faster encoding alone has no demonstrated impact
 on full import times.
 
 ## Stateless execution
+
+The [native Linux run at 4dca630](replay-native-4dca630.json) checked
+115 mainnet witnesses from 26,687,151 through 26,687,265. Each client
+returned the same heights, hashes and gas totals. C++ finished sooner
+in every pair. **eth-rattle used less memory** at both CPU counts.
+
+| Reference | CPUs | C++ / reference Mgas/s | Paired speed (range) | CPU seconds | Peak worker RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethrex | 1 | 199.56 / 149.64 | 1.336× (1.299–1.342) | 16.76 / 22.35 | 112,018 / 394,422 |
+| Ethrex | 4 | 779.28 / 581.82 | 1.339× (1.338–1.348) | 16.68 / 22.77 | 97,594 / 293,480 |
+| eth-rattle | 1 | 199.62 / 140.27 | 1.423× (1.420–1.448) | 16.75 / 23.84 | 112,150 / 97,088 |
+| eth-rattle | 4 | 773.40 / 546.20 | 1.420× (1.410–1.431) | 16.87 / 24.04 | 97,570 / 79,848 |
+| Geth | 1 | 196.35 / 72.79 | 2.707× (2.532–2.772) | 17.04 / 45.95 | 112,074 / 175,806 |
+| Geth | 4 | 773.55 / 236.78 | 3.262× (3.257–3.271) | 16.87 / 55.53 | 97,630 / 178,192 |
+
+Every row shows C++ first. After one warm-up, each pair shared inputs
+and CPU placement for four alternating rounds. The one-CPU jobs ran
+concurrently on separate CPUs. The four-CPU jobs ran in sequence with
+the same size-balanced shards and one worker per CPU. Load averages
+ranged from 1.21 to 3.69. CPU time sums worker user and system time.
+RSS is the median of the largest worker peak in each round. It excludes
+the runner and does not measure combined memory use across workers.
+The C++ Release build used `NATIVE=ON`. These numbers exclude state
+downloads, persistent writes and block propagation.
+
+### Portable Linux comparison at c0a7e65
 
 The [January 1 rerun at c0a7e65](replay-portable-c0a7e65.json) matched
 all 115 mainnet witnesses from blocks 26,687,151–26,687,265 by height,

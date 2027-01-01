@@ -8,8 +8,9 @@ block building, CPU, memory, import, archive size, peer serving and all
 
 * [Mainnet witness replay](client-comparison.md#stateless-execution) finished
   sooner in eth-c++ in 24 of 24 timed pairs against Ethrex, eth-rattle and Geth
-  at `c0a7e65`. The [earlier run](#portable-replay-at-b0a747a) recorded 24 of 24
-  on a different VM. Both sides used one process per assigned CPU.
+  at `4dca630`. The [worker measurements](replay-native-4dca630.json)
+  show lower CPU time for C++ in all six configurations. eth-rattle
+  used less peak memory per worker on one and four CPUs.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
   at `7e74355` finished sooner in Geth in all 12 rounds with default write
   policies on a synthetic 600-block chain. Optional periodic WAL
