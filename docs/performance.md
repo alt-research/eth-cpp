@@ -8,12 +8,13 @@ block building, CPU, memory, import, archive size, peer serving and all
 
 * [Mainnet witness replay](client-comparison.md#stateless-execution) finished
   sooner in eth-c++ in 24 of 24 timed pairs against Ethrex, eth-rattle and Geth
-  at `4d40240`. The [earlier run](#portable-replay-at-b0a747a) recorded 24 of 24
+  at `156fa01`. The [earlier run](#portable-replay-at-b0a747a) recorded 24 of 24
   on a different VM. Both sides used one process per assigned CPU.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
-  finished sooner in Geth in all 12 rounds with default write policies
-  on a synthetic 600-block chain. Median CPU time was 0.716 s in C++
-  with the `cba870f` header change and 1.441 s in Geth.
+  finished sooner in Geth in all 24 rounds with default write policies
+  on a synthetic 600-block chain. An experimental C++ build with periodic
+  WAL synchronization at 4,096 pages took 752 ms versus 881 ms in Geth.
+  This changes power-loss recovery and remains an experiment.
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
   latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
   favored C++ on 17. Full blocks and block receipts both improved.

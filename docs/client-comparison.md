@@ -1,10 +1,10 @@
 # Execution client performance by workload
 
-**C++ led all 24 stateless replay pairs against Ethrex, eth-rattle and
-Geth at `4d40240`. Geth finished all 12 persistent imports first
-with default write policies against the `cba870f` header change.** The fastest client
-depends on the work being timed. These runs cover specific revisions and
-inputs. There is no measured winner for sustained mainnet sync.
+**At `156fa01`, C++ won all 24 stateless replay pairs against Ethrex,
+eth-rattle and Geth. Geth won all 24 persistent imports with the clients'
+default write policies.** A C++ experiment with periodic synchronization
+beat Geth in 12/12 imports with the larger checkpoint interval.
+There is no measured winner for sustained mainnet sync.
 
 Read each row separately. A speed ratio above 1 means C++ was faster.
 It is the median of the reference time divided by C++ time in each pair.
@@ -32,6 +32,21 @@ on tmpfs, so the faster encoding alone has no demonstrated impact
 on full import times.
 
 ## Stateless execution
+
+The [January 1 Linux run at 156fa01](replay-portable-156fa01.json)
+used the same 115 witnesses, reference binaries, runner and CPU placement
+as the previous Intel run below. The checks matched all ordered height,
+hash and gas tuples. Each speed column gives the median paired ratio
+and the range over four pairs. The VM also handled devnet checks and
+a build during the run. Host load changed between comparisons.
+
+| Client | 1 CPU, C++ / reference Mgas/s | Paired speed (range) | 4 CPUs, C++ / reference Mgas/s | Paired speed (range) | C++ wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethrex | 177.89 / 143.11 | 1.229× (1.063–1.305) | 720.38 / 564.49 | 1.276× (1.261–1.283) | 8/8 |
+| eth-rattle | 178.59 / 135.54 | 1.345× (1.156–1.459) | 725.66 / 541.70 | 1.334× (1.098–1.346) | 8/8 |
+| Geth | 182.38 / 69.38 | 2.662× (2.577–2.970) | 565.04 / 208.67 | 2.868× (2.480–3.029) | 8/8 |
+
+### Earlier Intel comparison at 4d40240
 
 Each pass replayed 115 mainnet witnesses from blocks 26,687,151–26,687,265
 covering 3,345,712,583 gas. Every pass matched height, block hash and gas.
