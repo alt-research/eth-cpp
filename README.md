@@ -140,7 +140,11 @@ of blocks 20,982 and 21,050. The beacon API confirmed finality for
 The [longer Hegotá replay](docs/hegota-devnet-1-720.json) then executed
 blocks 1–720, crossing the Bogota activation at block 640. It matched
 72,378 transactions and 9,231,530,358 gas. Its latest header and body
-sample was block 21,062.
+sample was block 21,062. At 13:45 UTC the [replay through block
+2,048](docs/hegota-devnet-1-2048.json) matched 227,538 transactions and
+31,674,640,550 gas. The latest sample was 21,150 and the beacon API
+confirmed block 21,078 at slot 21,151. The executed prefix was still
+19,030 blocks behind that finalized sample.
 
 ## Historical Orbit devnet 1 peer sync
 
