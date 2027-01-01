@@ -50,16 +50,20 @@ def download(url, data=None):
     with urllib.request.urlopen(request, timeout=60) as response:
         if data is None:
             return response.read()
-        # Bound both wire and decoded bytes. A sized HTTPResponse.read()
-        # can return a short body without raising IncompleteRead.
-        encoding = response.headers.get("Content-Encoding", "identity").lower().strip()
-        if encoding not in ("identity", "gzip"):
-            raise ValueError("unsupported RPC content encoding")
-        body = read_bounded(response, "RPC response")
-        length = response.headers.get("Content-Length")
-        if length is not None and int(length) != len(body):
-            raise ValueError("incomplete RPC response")
-        return read_gzip(io.BytesIO(body), "RPC") if encoding == "gzip" else body
+        return rpc_body(response)
+
+
+def rpc_body(response):
+    # Bound both wire and decoded bytes. A sized HTTPResponse.read()
+    # can return a short body without raising IncompleteRead.
+    encoding = response.headers.get("Content-Encoding", "identity").lower().strip()
+    if encoding not in ("identity", "gzip"):
+        raise ValueError("unsupported RPC content encoding")
+    body = read_bounded(response, "RPC response")
+    length = response.headers.get("Content-Length")
+    if length is not None and int(length) != len(body):
+        raise ValueError("incomplete RPC response")
+    return read_gzip(io.BytesIO(body), "RPC") if encoding == "gzip" else body
 
 
 class MissingHeight(ValueError):
@@ -70,9 +74,10 @@ class MissingHeight(ValueError):
         super().__init__(f"RPC block unavailable at height {height}")
 
 
-def batch(calls):
+def batch(calls, *, post=None):
     payload = [dict(jsonrpc="2.0", id=i, method=m, params=p) for i, (m, p) in enumerate(calls)]
-    replies = json.loads(download(RPC, json.dumps(payload).encode()))
+    data = json.dumps(payload).encode()
+    replies = json.loads(download(RPC, data) if post is None else post(data))
     if (not isinstance(replies, list) or len(replies) != len(calls) or
             any(not isinstance(r, dict) or type(r.get("id")) is not int for r in replies) or
             {r["id"] for r in replies} != set(range(len(calls)))):

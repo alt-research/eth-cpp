@@ -248,6 +248,12 @@ and accepts uncompressed replies too. It checks the declared length when
 present, verifies gzip trailers and limits both the wire response and
 decoded data to 512 MiB each.
 
+Use `--receipt-keep-alive` to reuse one direct HTTPS connection for
+sequential receipt batches. This avoids repeated TLS handshakes without
+increasing concurrency. If a reused socket closes before the response
+starts, the helper retries the read once. With an HTTPS proxy configured,
+it keeps the default proxy-aware request path.
+
 To extend a trusted receipt audit from block 1, replace `--receipt-window`
 with `--receipt-checkpoint previous.json --receipt-checkpoint-sha256 DIGEST`.
 Supply the lowercase SHA-256 of the saved report. Use a complete

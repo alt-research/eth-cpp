@@ -72,6 +72,55 @@ class Comparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate RPC"):
             query(gzip.compress(raw.replace(b'"id": 1', b'"id": 0')), "gzip")
 
+    def test_receipt_connection(self):
+        calls = [("eth_getBlockReceipts", ["0x2"])]
+        raw = b'[{"id":0,"result":[]}]'
+        def reply(data=raw, *, status=200, encoding="identity", size=None):
+            response = BytesIO(data)
+            response.status = status
+            response.headers = {"Content-Encoding": encoding, "Content-Length": str(
+                len(data) if size is None else size)}
+            return response
+
+        network = "orb-devnet-2"
+        with patch.object(orbit_sync.urllib.request, "getproxies", return_value={}), \
+                patch.object(orbit_sync.http.client, "HTTPSConnection") as connect:
+            conn = connect.return_value
+            conn.getresponse.side_effect = [reply(), orbit_sync.http.client.RemoteDisconnected(),
+                                            reply(gzip.compress(raw), encoding="gzip")]
+            with orbit_sync.receipt_batches(network, True) as fetch:
+                self.assertEqual(fetch(calls), [[]])
+                self.assertEqual(fetch(calls), [[]])
+            connect.assert_called_once_with("rpc.orb-devnet-2.ethpandaops.io", timeout=60)
+            self.assertEqual(conn.request.call_count, 3)
+            self.assertEqual(conn.request.call_args_list[1], conn.request.call_args_list[2])
+            self.assertEqual(conn.request.call_args.kwargs["headers"]["Accept-Encoding"], "gzip")
+            self.assertEqual(conn.close.call_count, 2)
+
+            for response, error in ((reply(status=429), "HTTP 429"),
+                                    (reply(size=len(raw) + 1), "incomplete RPC"),
+                                    (reply(gzip.compress(raw)[:-1], encoding="gzip"), "invalid gzip"),
+                                    (reply(b'[{"id":1,"result":[]}]'), "incomplete or duplicate")):
+                conn.reset_mock()
+                conn.getresponse.side_effect = [response]
+                with orbit_sync.receipt_batches(network, True) as fetch:
+                    with self.assertRaisesRegex(ValueError, error):
+                        fetch(calls)
+                conn.request.assert_called_once()
+                conn.close.assert_called_once()
+            conn.reset_mock()
+            conn.sock = None
+            conn.getresponse.side_effect = ConnectionResetError
+            with self.assertRaises(ConnectionResetError), orbit_sync.receipt_batches(network, True) as fetch:
+                fetch(calls)
+            conn.request.assert_called_once()
+            conn.close.assert_called_once()
+        with patch.object(orbit_sync.urllib.request, "getproxies", return_value={"https": "proxy"}), \
+                patch.object(orbit_sync, "rpc_batch", return_value=[[]]) as batch:
+            with orbit_sync.receipt_batches(network, True) as fetch:
+                self.assertEqual(fetch(calls), [[]])
+            batch.assert_called_once_with(network, calls)
+
     def test_invalid_audit_jobs(self):
         for value in ("0", "-1", "65"):
             with self.subTest(value=value), patch.object(sys, "argv", [

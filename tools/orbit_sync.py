@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 import orbit
 
@@ -56,6 +58,46 @@ def rpc_batch(network, calls):
         return orbit.batch(calls)
     finally:
         orbit.RPC = previous
+
+
+@contextmanager
+def receipt_batches(network, keep_alive):
+    """Keep a single HTTPS connection for sequential public receipt queries."""
+    if not keep_alive or urllib.request.getproxies().get("https"):
+        yield lambda calls: rpc_batch(network, calls)
+        return
+    if network not in networks():
+        raise ValueError("unknown public devnet")
+    conn = http.client.HTTPSConnection(f"rpc.{network}.ethpandaops.io", timeout=60)
+    headers = {"Content-Type": "application/json", "Accept-Encoding": "gzip",
+               "User-Agent": "eth-cpp-orbit-check/1"}
+
+    def request(data):
+        conn.request("POST", "/", body=data, headers=headers)
+        return conn.getresponse()
+
+    def post(data):
+        # A previously used connection may have expired between batches.
+        # Retry a read-only request once, only before receiving a response.
+        reused = conn.sock is not None
+        try:
+            response = request(data)
+        except (BrokenPipeError, ConnectionResetError, http.client.RemoteDisconnected):
+            if not reused:
+                raise
+            conn.close()
+            response = request(data)
+        with response:
+            if response.status != 200:
+                raise ValueError(f"public RPC returned HTTP {response.status}")
+            return orbit.rpc_body(response)
+
+    try:
+        yield lambda calls: orbit.batch(calls, post=post)
+    except http.client.HTTPException as exc:
+        raise ValueError(f"incomplete public RPC exchange: {exc}") from exc
+    finally:
+        conn.close()
 
 
 def peers(data):
@@ -416,7 +458,7 @@ def verify_receipts(args, snap, *, on_progress=None):
         # Match both public lookup forms to a single block. A provider
         # can omit frame fields for just one of the two receipt queries.
         if replies is None:
-            replies = rpc_batch(args.network, queries(number, key))
+            replies = fetch(queries(number, key))
         header, body, hashed, numbered = replies
         txs = body["transactions"]
         if (header["hash"] != key or header["number"] != number or
@@ -462,7 +504,7 @@ def verify_receipts(args, snap, *, on_progress=None):
             number = row["number"]
             headers = [call("eth_getBlockByNumber", number, False) for call in readers]
             if row is prefix[-1]:
-                headers.extend(rpc_batch(args.network, [("eth_getBlockByNumber", [number, False])]))
+                headers.extend(fetch([("eth_getBlockByNumber", [number, False])]))
                 if len(headers) != len(readers) + 1:
                     raise ValueError("missing public receipt checkpoint boundary")
             for header in headers:
@@ -490,13 +532,14 @@ def verify_receipts(args, snap, *, on_progress=None):
                 pending.append((tag, local))
                 calls.extend(queries(tag, local["hash"]))
                 numbers = numbers[1:]
-            replies = rpc_batch(args.network, calls)
+            replies = fetch(calls)
             if len(replies) != len(calls):
                 raise ValueError("incomplete receipt batch")
             for i, (tag, local) in enumerate(pending):
                 yield check(tag, tag, local["hash"], replies=replies[4 * i:4 * i + 4], first=local)
 
     with ExitStack() as stack:
+        fetch = stack.enter_context(receipt_batches(args.network, getattr(args, "receipt_keep_alive", False)))
         readers = [stack.enter_context(receipt_reader(client, data, args.network)) for client, data in nodes]
         if any(call("eth_chainId") != hex(snap["chainId"]) for call in readers):
             raise ValueError("receipt reader chain ID mismatch")
@@ -536,7 +579,7 @@ def verify_receipts(args, snap, *, on_progress=None):
                 finalized = int(final["number"], 16)
                 if not finalized <= int(safe["number"], 16) <= height:
                     raise ValueError("inconsistent safe receipt height")
-                public, = rpc_batch(args.network, [("eth_getBlockByNumber", [safe["number"], False])])
+                public, = fetch([("eth_getBlockByNumber", [safe["number"], False])])
                 for block in [public, *(call("eth_getBlockByNumber", "safe", False) for call in readers)]:
                     if not block or any(block[k] != safe[k] for k in ("number", "hash", "slotNumber", "stateRoot")):
                         raise ValueError("safe block differs from checkpoint")
@@ -690,6 +733,8 @@ def main():
     p.add_argument("--receipt-checkpoint-sha256", help="pin the exact bytes of --receipt-checkpoint")
     p.add_argument("--receipt-progress-dir", type=Path,
                    help="save resumable SHA256-pinned receipt prefixes every 32 new blocks")
+    p.add_argument("--receipt-keep-alive", action="store_true",
+                   help="reuse a direct HTTPS connection between public receipt batches")
     p.add_argument("--receipt-batch", type=int, choices=range(1, 5), default=1,
                    help="group up to four window blocks per public RPC request")
     p.add_argument("--verify-with", type=Path, help="independent replay client, plus per-height RPC checks")
@@ -722,6 +767,8 @@ def main():
         p.error("--receipt-progress-dir requires --receipt-checkpoint and --receipt-checkpoint-sha256")
     if args.receipt_window or args.receipt_checkpoint:
         args.check_receipts = True
+    if args.receipt_keep_alive and not args.check_receipts:
+        p.error("--receipt-keep-alive requires a receipt check")
     if args.check_receipts and not (args.audit or args.verify_with):
         p.error("--check-receipts requires --audit or --verify-with")
     if args.check_rpc and not (args.audit or args.verify_with):
