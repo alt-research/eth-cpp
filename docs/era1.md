@@ -847,6 +847,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 508 | [4,169,727](mainnet-overlay-4169727.json) | 832,264 | 885 | 9,077 |
 | 509 | [4,177,919](mainnet-overlay-4177919.json) | 822,941 | 782 | 8,974 |
 | 510 | [4,186,111](mainnet-overlay-4186111.json) | 677,936 | 699 | 8,891 |
+| 511 | [4,194,303](mainnet-overlay-4194303.json) | 736,067 | 809 | 9,001 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -950,10 +951,10 @@ read back from disk matched the export's SHA-256 and reopened with the
 same block hash, state root, total difficulty and checkpoint ID. The
 full state walk on that copy reproduced the overlay counts.
 
-The next overlay resumed from that checkpoint. Through **4,186,111**,
-the cumulative audit covered 48,568,784 transactions and 325,620 ommers.
-Reopening the overlay and walking the state verified 5,990,635 accounts
-and 11,652,549 storage slots. The overlay requires the block 4,177,919
+The next overlay resumed from that checkpoint. Through **4,194,303**,
+the cumulative audit covered 49,304,851 transactions and 326,429 ommers.
+Reopening the overlay and walking the state verified 6,117,849 accounts
+and 11,840,885 storage slots. The overlay requires the block 4,177,919
 state source.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
