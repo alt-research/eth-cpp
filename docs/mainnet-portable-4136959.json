@@ -1,0 +1,54 @@
+{
+  "dateUTC": "2027-01-01",
+  "source": "26606715233e9e9c0d9497c75af6dd64bfbce355",
+  "exporterSHA256": "3afe7687c5d5888d5a36881e1d890cd7e58c9d9b00ca705ab311ef119fd02cf8",
+  "prior": "mainnet-overlay-4136959.json",
+  "priorSHA256": "a55fa22bcaa69e3593c817c9ec21b18b4a9c0b2176f877452af6c23973f5e2aa",
+  "baseExportSHA256": "cea19c657d14f907b76056c648feb883fc314d3d52b660f70125e19b6d62e4cd",
+  "next227ResultSHA256": "cea19c657d14f907b76056c648feb883fc314d3d52b660f70125e19b6d62e4cd",
+  "checkpoint": {
+    "accountNodes": 7037728,
+    "accounts": 5225322,
+    "checkpointId": "0xacd76969f3e979daaa344066e0d232ef1028bfe14442ca6b5b8a7290b79954f7",
+    "codeReferences": 1026800,
+    "databaseBytes": 3443482624,
+    "hash": "0x3e6ae99e21ab41aa928d745d3129d5d1528a76cfefee0162492295ade77bc43b",
+    "number": 4136959,
+    "objectBytes": 2730504707,
+    "stateRoot": "0xeb02cfa278a545d045cc376f57c9aff725c32691f625b9198e287f701b558f64",
+    "storageNodes": 14004295,
+    "storageSlots": 10485552,
+    "totalDifficulty": "0x23820c72c73b628074"
+  },
+  "databaseSHA256": "b903d5e30389cba5956dba2414a183e6e10365c1719318dd9cd12bf9b7cf2536",
+  "reopened": {
+    "number": 4136959,
+    "hash": "0x3e6ae99e21ab41aa928d745d3129d5d1528a76cfefee0162492295ade77bc43b",
+    "stateRoot": "0xeb02cfa278a545d045cc376f57c9aff725c32691f625b9198e287f701b558f64",
+    "totalDifficulty": "0x23820c72c73b628074",
+    "checkpointId": "0xacd76969f3e979daaa344066e0d232ef1028bfe14442ca6b5b8a7290b79954f7",
+    "checkpointNumber": 4136959
+  },
+  "reopenedStateAudit": {
+    "accountNodes": 7037728,
+    "accounts": 5225322,
+    "codeReferences": 1026800,
+    "hash": "0x3e6ae99e21ab41aa928d745d3129d5d1528a76cfefee0162492295ade77bc43b",
+    "number": 4136959,
+    "objectBytes": 2730504707,
+    "stateRoot": "0xeb02cfa278a545d045cc376f57c9aff725c32691f625b9198e287f701b558f64",
+    "storageNodes": 14004295,
+    "storageSlots": 10485552
+  },
+  "stateAuditJobs": 8,
+  "overlaySHA256": "471dc105c138ae035d39529de6414ee0df27fa8ac86d103ebd279f3f25e67673",
+  "cumulative": {
+    "number": 4136959,
+    "hash": "0x3e6ae99e21ab41aa928d745d3129d5d1528a76cfefee0162492295ade77bc43b",
+    "stateRoot": "0xeb02cfa278a545d045cc376f57c9aff725c32691f625b9198e287f701b558f64",
+    "totalDifficulty": "0x23820c72c73b628074",
+    "transactions": 44096624,
+    "ommers": 321177
+  },
+  "storage": "persistent"
+}

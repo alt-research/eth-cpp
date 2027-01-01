@@ -925,6 +925,9 @@ reopened at the same block and reproduced the full state walk.
 Resuming from that copy, the audit reached **4,136,959** with
 44,096,624 transactions and 321,177 ommers since genesis. The reopened
 state contained 5,225,322 accounts and 10,485,552 storage slots.
+The [3,443,482,624-byte checkpoint](mainnet-portable-4136959.json)
+was written to persistent storage. A separate copy matched its SHA-256,
+reopened at the same block and reproduced the full state walk.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
