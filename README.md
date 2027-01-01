@@ -515,6 +515,7 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 19:46 | [22,946](docs/hegota-devnet-1-peer-22946.json) | 2,717,836 | 669 | 1,540 | [22,796](docs/hegota-devnet-1-finality-22796.json) |
 | 19:55 | [22,992](docs/hegota-devnet-1-peer-22992.json) | 2,723,310 | 587 | 1,384 | [22,845](docs/hegota-devnet-1-finality-22845.json) |
 | 20:08 | [23,059](docs/hegota-devnet-1-peer-23059.json) | 2,731,196 | 558 | 1,296 | [22,883](docs/hegota-devnet-1-finality-22883.json) |
+| 20:14 | [23,085](docs/hegota-devnet-1-peer-23085.json) | 2,734,250 | 573 | 1,381 | [22,903](docs/hegota-devnet-1-finality-22903.json) |
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -706,6 +707,7 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 19:47 | [1,430](docs/orb-devnet-2-peer-1430.json) | 207,932 | 1,450 | 6,318 | [1,273](docs/orb-devnet-2-finality-1273.json) |
 | 19:56 | [1,474](docs/orb-devnet-2-peer-1474.json) | 215,468 | 1,745 | 7,643 | [1,323](docs/orb-devnet-2-finality-1323.json) |
 | 20:10 | [1,542](docs/orb-devnet-2-peer-1542.json) | 226,810 | 1,389 | 5,810 | [1,365](docs/orb-devnet-2-finality-1365.json) |
+| 20:14 | [1,566](docs/orb-devnet-2-peer-1566.json) | 231,221 | 1,722 | 7,704 | [1,385](docs/orb-devnet-2-finality-1385.json) |
 
 The 19:47 run advanced both execution paths by 45 blocks over peer
 sync. Native execution and LEVM agreed on 6,215 new transactions and
