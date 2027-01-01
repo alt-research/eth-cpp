@@ -991,6 +991,12 @@ cumulative audit covered 57,190,249 transactions and 332,931 ommers.
 The reopened state contained 7,341,972 accounts and 13,976,771 storage
 slots. The epoch 520 report links to the SHA-256 of the epoch 519 report.
 
+The [portable database at 4,268,031](mainnet-portable-4268031.json)
+occupied 4,677,656,576 bytes. It reopened without the original state
+source, passed SQLite's quick check and reproduced the overlay's state
+walk. This copy lived on tmpfs. The last durable recovery point remained
+4,210,687.
+
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
 throughput by 9.2% over commit `9e96d36` with 128-block commits. With one warm-up pair excluded,
