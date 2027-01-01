@@ -1507,6 +1507,39 @@ python3 tools/sqlite_pages_bench.py build/geth-import-bench --work-dir .
 
 ### SQLite checkpoint frequency
 
+Two [Linux experiments](sqlite-checkpoints-95d7dc5.json) at `95d7dc5`
+separated the effects of page size and checkpoint frequency. Both
+used fresh databases on the same persistent GCP disk, three workers on
+CPUs 25–27, the 600-block Geth input and FULL synchronization. In each
+experiment the three configurations ran once to warm up, then rotated
+through all six orders twice. Compare each row to the 4 KiB, 4,096-page
+baseline in its own experiment. The machine also ran other replays.
+
+| Experiment | Page size | Checkpoint pages | Median elapsed ± sample SD | Median CPU | Median output bytes | Paired speed | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Page size | 4 KiB | 4,096 | 2.252 ± 0.176 s | 0.823 s | 121,356,288 | 1.000× | — |
+| Page size | 2 KiB | 4,096 | 2.057 ± 0.093 s | 0.864 s | 93,974,528 | 1.118× | 12/12 |
+| Page size | 2 KiB | 8,192 | 2.185 ± 0.131 s | 0.856 s | 90,759,168 | 1.048× | 10/12 |
+| Frequency | 4 KiB | 4,096 | 2.134 ± 0.075 s | 0.779 s | 121,356,288 | 1.000× | — |
+| Frequency | 4 KiB | 2,048 | 1.990 ± 0.045 s | 0.763 s | 123,908,096 | 1.081× | 12/12 |
+| Frequency | 4 KiB | 1,024 | 2.037 ± 0.097 s | 0.785 s | 128,163,840 | 1.054× | 9/12 |
+
+The only source change for each candidate helper was the page count
+in `std::min(4096, (16 << 20) / page)` in `src/database.cpp`. The
+benchmark argument set the page size. Elapsed and CPU times cover
+payload submission, fork choice and close. Output bytes use Linux
+`ru_oublock` times 512 for the entire child process. The raw results
+also include the largest WAL size observed at 20 ms intervals and the
+reopened database size. All 78 imports produced identical ordered
+contents across 16,961 key-value rows and passed the integrity,
+block and receipt checks.
+
+At the same 16 MiB checkpoint budget, smaller pages reduced elapsed
+time by less than the original comparison suggested. Keeping 4 KiB pages
+and halving the checkpoint interval won all 12 pairs but increased
+output bytes by 2.1%. These experiments compare C++ configurations
+on one short chain. The default remains unchanged.
+
 In [31 paired trials](checkpoint-benchmark.json) on macOS arm64, an
 ordinary writable node imported the same Geth chain with SQLite 3.54.0,
 4 KiB pages and three workers. The baseline was [09e2b52](https://github.com/alt-research/eth-cpp/commit/09e2b52411f7ce724a89665153696664f799c502).
