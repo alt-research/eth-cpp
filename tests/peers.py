@@ -1,4 +1,5 @@
 """Run two fixed-fork nodes and relay ETH/69-72 packets on isolated Unix sockets."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
@@ -1036,15 +1037,21 @@ if __name__ == "__main__":
         damaged_access_lists(Path(d), sys.argv[1])
         for snap in (1, 2):
             storage_ranges(Path(d), sys.argv[1], snap)
-    for version in (69, 70, 71, 72):
-        with tempfile.TemporaryDirectory() as d:
-            check(Path(d), sys.argv[1], version)
-            replacement_origin(Path(d), sys.argv[1], version)
-            short_replies(Path(d), sys.argv[1], version)
-            branch_headers(Path(d), sys.argv[1], version)
+    # Overlap the two real peer deadlines with the protocol tests. Each
+    # silent peer has its own node, socket and data directory. Join before
+    # the frame tests change the process environment.
+    with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(max_workers=2) as workers:
+        silent = [workers.submit(expire_active_query, Path(root), sys.argv[1], partial=partial)
+                  for partial in (False, True)]
+        for version in (69, 70, 71, 72):
+            with tempfile.TemporaryDirectory() as d:
+                check(Path(d), sys.argv[1], version)
+                replacement_origin(Path(d), sys.argv[1], version)
+                short_replies(Path(d), sys.argv[1], version)
+                branch_headers(Path(d), sys.argv[1], version)
+        for query in silent:
+            query.result()
     with tempfile.TemporaryDirectory() as d:
-        expire_active_query(Path(d), sys.argv[1])
-        expire_active_query(Path(d), sys.argv[1], partial=True)
         expire_active_query(Path(d), sys.argv[1], partial=True, shutdown=True)
         large_body_transport(Path(d), sys.argv[1])
         stop_during_handshake(Path(d), sys.argv[1])
