@@ -1936,6 +1936,7 @@ def websocket_checks(directory):
             assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
             assert clients[0]("debug_codeByHash", ZERO)["error"]["code"] == -32601
             assert clients[0]("debug_chainConfig")["error"]["code"] == -32601
+            assert clients[0]("ots_getTransactionError", ZERO)["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
             method = "debug_getRawExecutionRequests"
             assert clients[0](method, "latest")["result"] == engine(method, "latest")
@@ -2034,6 +2035,8 @@ def trace_chain(directory):
         rpc(*subscribe, "0x0", "latest", error=-32601)
         config = dict(tracer="callTracer", tracerConfig={"withLog": True})
         with websocket(address) as call, websocket(address) as other:
+            assert call("ots_getTransactionError", hashes[0])["result"] == "0x"
+            assert call("ots_getTransactionError", ZERO)["result"] is None
             # Match Geth's TestTraceChain transfer row. Skip empty block
             # two, but always send block four to signal the end.
             reply = call(*subscribe, "earliest", "latest")
@@ -2076,6 +2079,7 @@ def trace_chain(directory):
             assert head["subscription"] == heads and head["result"]["hash"] == ids[-1]
             assert call("eth_unsubscribe", heads)["result"]
             assert rpc("admin_prune")["oldestBlock"] == "0x4"
+            assert call("ots_getTransactionError", hashes[0])["error"]["code"] == -32000
             assert call(*subscribe, "0x3", "0x5")["error"]["message"] == "parent state unavailable"
             sub = call(*subscribe, "0x4", "finalized")["result"]
             assert call() == event(sub, 5, [])

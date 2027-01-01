@@ -10,6 +10,20 @@ state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
 `ETHCPP_NATIVE_BOGOTA=1` when serving with the experimental
 [C++ backend](frames.md) built with `-DBOGOTA=OFF`.
 
+## Transaction revert data
+
+`ots_getTransactionError` takes one transaction hash. Following
+[Reth's Otterscan implementation](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/otterscan.rs#L159-L169),
+the client replays the block from its parent through the requested
+transaction and returns the outer call's raw `REVERT` bytes. Successful
+transactions, including those that catch a child revert, and exceptional
+halts return `0x`. An unknown, pending or detached transaction returns
+`null`. A replay that needs pruned parent state fails with `-32000`.
+
+This method uses the same limits as a top-level call trace. It requires
+authentication unless the operator enables `--rpc-trace` on the local
+application port.
+
 ## Opcode storage and refunds
 
 An opcode trace associates storage snapshots with the contract whose

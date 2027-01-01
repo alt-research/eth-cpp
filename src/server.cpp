@@ -349,7 +349,8 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             throw RpcError(-32601, "Method not found");
         if (!authenticated_api &&
             !(rpc_trace &&
-              (debug_subscription || parity_method(method) || method == "debug_traceCall" ||
+              (debug_subscription || parity_method(method) || method == "ots_getTransactionError" ||
+               method == "debug_traceCall" ||
                method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
                method == "debug_traceBlockByNumber" || method == "debug_traceBlock")) &&
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&

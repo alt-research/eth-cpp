@@ -1,6 +1,7 @@
 #include <test/state/system_contracts.hpp>
 #include "trace.hpp"
 #include "opcode_gas.hpp"
+#include "rpc_fields.hpp"
 #include "parity.hpp"
 #include "parity_vm.hpp"
 #include <cstdlib>
@@ -1440,29 +1441,33 @@ void check_raw_trace(Database &db, const Header &parent, const Block &block) {
 
 Json Node::trace_past(std::string_view method, const Json &params) {
     const bool summary = opcode_gas_method(method);
-    if (summary)
+    const bool revert_data = method == "ots_getTransactionError";
+    if (summary || revert_data)
         require(params.size() == 1, "expected one block or transaction");
     else
         require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
     const bool supplied = method == "debug_traceBlock";
     auto opts =
         params.size() == 2 && !(supplied && params.at(1).is_null()) ? params.at(1) : Json::object();
+    if (revert_data)
+        opts = {{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", true}}}};
     TraceBudget request(opts);
     if (supplied)
         request.raw_block();
-    const bool one = method == "debug_traceTransaction" || method == "trace_transactionOpcodeGas";
+    const bool one = revert_data || method == "debug_traceTransaction" ||
+                     method == "trace_transactionOpcodeGas";
     const bool pending = (method == "debug_traceBlockByNumber" || method == "trace_blockOpcodeGas") &&
                          params.at(0) == "pending";
     Hash id{}, wanted_tx{};
     if (one) {
-        wanted_tx = field<Hash>(params.at(0));
+        wanted_tx = revert_data ? rpc_hash(params.at(0)) : field<Hash>(params.at(0));
         id = db.transaction_block(wanted_tx);
     } else if (method == "debug_traceBlockByHash")
         id = field<Hash>(params.at(0));
     else if (!pending && !supplied)
         id = resolve_tag(params.at(0));
     if (!pending && !supplied && !db.has(id)) {
-        if (summary && one)
+        if (revert_data || (summary && one))
             return nullptr;
         if (summary) {
             const auto &tag = params.at(0);
@@ -1477,7 +1482,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         }
         throw RpcError(-32000, one ? "transaction not found" : "block not found");
     }
-    if (summary && !pending && db.header(id).number && !db.body_available(id))
+    if ((summary || revert_data) && !pending && db.header(id).number && !db.body_available(id))
         throw RpcError(-32000, "block body unavailable");
     // Replay from the parent. The candidate post-state already includes
     // the entire pool prefix and would apply its transactions twice.
@@ -1486,6 +1491,13 @@ Json Node::trace_past(std::string_view method, const Json &params) {
                            : db.block(id);
     auto &h = block.h;
     auto finish = [&](Json rows) {
+        // Reth's Otterscan API exposes only the outer REVERT bytes.
+        // A successful RETURN, an exceptional halt and a caught child
+        // revert all have an empty transaction error.
+        if (revert_data)
+            return TraceBudget::finish(rows.value("error", "") == "execution reverted"
+                                           ? rows.value("output", "0x")
+                                           : "0x");
         if (summary) {
             if (one)
                 rows = OpcodeGas::transaction(wanted_tx, std::move(rows));
@@ -1506,6 +1518,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     if (supplied && !db.has(h.parent_hash))
         throw RpcError(-32000, "parent block not found");
     auto parent = db.header(h.parent_hash);
+    if (revert_data)
+        require_retained_state(parent);
     if (supplied)
         check_raw_trace(db, parent, block);
     h.parent_timestamp = parent.timestamp;

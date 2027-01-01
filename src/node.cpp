@@ -1384,7 +1384,8 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         return simulate(Json::array({params.at(0), params.size() >= 2 ? params.at(1) : Json("latest")}),
                         false, false, &options);
     }
-    if (method == "debug_traceTransaction" || method == "debug_traceBlockByNumber" ||
+    if (method == "ots_getTransactionError" || method == "debug_traceTransaction" ||
+        method == "debug_traceBlockByNumber" ||
         method == "debug_traceBlockByHash" || method == "debug_traceBlock" || opcode_gas_method(method))
         return trace_past(method, params);
     if (parity_method(method))
