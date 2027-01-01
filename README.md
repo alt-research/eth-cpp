@@ -6,7 +6,7 @@ A C++23 Ethereum execution client for post-Merge chains, [mainnet archive import
 
 [Feature coverage and gaps](docs/coverage.md) · [Peer sync and retention](docs/peers.md) · [RPC and events](docs/rpc.md) · [Tracing](docs/tracing.md) · [Specification and cross-client tests](docs/conformance.md) · [Orbit devnet test](docs/orbit.md) · [Performance changes and measurements](docs/performance.md) · [Validation and earlier benchmarks](docs/results.md) · [Pinned references](references.lock)
 
-**[Compare clients by workload](docs/client-comparison.md)** for the timings, resource costs and gaps. C++ finished first in 24 of 24 stateless replay pairs against Ethrex, eth-rattle and Geth at `4d40240`. It led Geth on 19 warm RPC workloads and [authenticated Engine calls](docs/geth-engine.md). Geth finished all eight synthetic disk imports sooner with default write policies at `8542946`. In [two Linux peer runs](docs/client-comparison.md#linux-peer-serving-at-ebede0b), C++ served mixed requests at 1.52× Geth’s rate across 56 pairs. Headers and access lists changed leaders between runs. Live sync speed remains unranked.
+**[Compare clients by workload](docs/client-comparison.md)** for timings, resource costs and gaps. At `156fa01`, C++ won all 24 stateless replay pairs against Ethrex, eth-rattle and Geth. Geth won all 24 synthetic disk imports at default settings. A [periodic WAL experiment](docs/client-comparison.md#periodic-synchronization-experiment-at-156fa01) put C++ ahead in 12/12 rounds at the longer checkpoint interval, with different power-loss guarantees. Earlier tests favored C++ on 19 warm RPC workloads and [authenticated Engine calls](docs/geth-engine.md). In [two Linux peer runs](docs/client-comparison.md#linux-peer-serving-at-ebede0b), C++ served mixed requests at 1.52× Geth’s rate across 56 pairs. Live sync speed remains unranked.
 
 ## Build and test
 
@@ -499,6 +499,7 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 18:56 | [22,698](docs/hegota-devnet-1-peer-22698.json) | 2,688,623 | 606 | 1,356 | [22,607](docs/hegota-devnet-1-finality-22607.json) |
 | 18:59 | [22,710](docs/hegota-devnet-1-peer-22710.json) | 2,690,035 | 603 | 1,365 | [22,634](docs/hegota-devnet-1-finality-22634.json) |
 | 19:02 | [22,728](docs/hegota-devnet-1-peer-22728.json) | 2,692,148 | 589 | 1,312 | [22,666](docs/hegota-devnet-1-finality-22666.json) |
+| 19:07 | [22,751](docs/hegota-devnet-1-peer-22751.json) | 2,694,773 | 582 | 1,345 | Pending |
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -681,6 +682,7 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 18:56 | [1,175](docs/orb-devnet-2-peer-1175.json) | 165,885 | 1,474 | 6,285 | [1,085](docs/orb-devnet-2-finality-1085.json) |
 | 18:58 | [1,187](docs/orb-devnet-2-peer-1187.json) | 168,001 | 1,155 | 4,837 | [1,111](docs/orb-devnet-2-finality-1111.json) |
 | 19:02 | [1,206](docs/orb-devnet-2-peer-1206.json) | 170,625 | 1,585 | 6,782 | [1,143](docs/orb-devnet-2-finality-1143.json) |
+| 19:07 | [1,228](docs/orb-devnet-2-peer-1228.json) | 174,367 | 1,062 | 4,606 | Pending |
 
 The 18:58 run fetched 12 blocks over ETH/72 from a public peer.
 Native execution and LEVM agreed on 2,116 new transactions and
