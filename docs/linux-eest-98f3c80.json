@@ -1,0 +1,106 @@
+{
+  "dateUTC": "2027-01-01",
+  "source": "98f3c8044060f0c7ad1767f89bebd50f4623793c",
+  "platform": "Linux x86-64",
+  "backends": {
+    "native": {
+      "binarySHA256": "74f3e6739c9fbe06c5f94347cf766cf05a41a5ee7132210968d5a0bcd5a2bb8f",
+      "ctestPassed": 24,
+      "release": {
+        "passed": 925991,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32"
+      },
+      "strict": {
+        "passed": 432746,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "8135afd697e62c7dac6fd3d6c0e3caf6bc9326fbd698b5ed52076a225a4e5bea"
+      }
+    },
+    "levm": {
+      "binarySHA256": "c5ff265aa0be75571f3d4c9eec41f75487b6a27960ffc753c5d391e9b7865732",
+      "ctestPassed": 24,
+      "release": {
+        "passed": 925991,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32"
+      },
+      "strict": {
+        "passed": 432746,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "8135afd697e62c7dac6fd3d6c0e3caf6bc9326fbd698b5ed52076a225a4e5bea"
+      }
+    }
+  },
+  "fixtures": {
+    "v21": {
+      "transaction_tests": 750,
+      "blockchain_tests_sync": 18,
+      "blockchain_tests_engine_reorg": 416,
+      "state_tests": 83559,
+      "blockchain_tests_engine": 83694,
+      "blockchain_tests_engine_x": 83694,
+      "blockchain_tests": 104901
+    },
+    "hegota1": {
+      "transaction_tests": 960,
+      "blockchain_tests_sync": 27,
+      "blockchain_tests_engine_reorg": 512,
+      "state_tests": 135241,
+      "blockchain_tests_engine": 132679,
+      "blockchain_tests_engine_x": 132679,
+      "blockchain_tests": 166861
+    }
+  },
+  "strictSuites": [
+    "blockchain_tests_engine",
+    "blockchain_tests_engine_x"
+  ],
+  "ethrexBothBackends": {
+    "pin": "bf2962772cfb218d11bd0379dc0b3415a99244d0",
+    "arithmetic": {
+      "passed": 5320,
+      "failed": 0,
+      "distinct_inputs": 5319
+    },
+    "precompiles": {
+      "vectors": 1030,
+      "addresses": 18,
+      "expected_successes": 743,
+      "charged_errors": 222,
+      "uncharged_errors": 65,
+      "ample": {
+        "passed": 1030,
+        "failed": 0
+      },
+      "exact": {
+        "passed": 1030,
+        "failed": 0
+      },
+      "short": {
+        "passed": 963,
+        "failed": 0
+      }
+    },
+    "states": {
+      "executed.json": 36,
+      "state-tests.json": 2,
+      "post-states.json": 2
+    },
+    "trie": {
+      "passed": 71,
+      "failed": 0
+    },
+    "negative_controls": 11,
+    "hoodi": {
+      "number": 1265656,
+      "hash": "0xac77c202b2b33da757f785a4c240333c7d148bc2558f19c483e42fe3ca1ce6db",
+      "gas": 4402947,
+      "transactions": 11
+    }
+  }
+}

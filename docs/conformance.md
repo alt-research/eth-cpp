@@ -1,5 +1,15 @@
 # Execution conformance and cross-client tests
 
+At [98f3c80](linux-eest-98f3c80.json), both Linux builds passed all
+24 CTest targets, 925,991 execution-spec cases and 432,746 overlapping
+strict Engine RPC checks. Neither fixture run skipped a case. Both
+outputs matched [85ca5c5](linux-eest-85ca5c5.json) byte for byte.
+The [new regression test](../tests/engine.py) reproduced a V1 request
+returning an unsupported fork error on the previous build. Both updated
+builds returned invalid parameters for that malformed request. They
+also checked [compact leaf encodings](../tests/core.cpp) at every
+path length from zero through 64 nibbles.
+
 At [85ca5c5](linux-eest-85ca5c5.json), both Linux builds passed 925,991
 execution-spec cases and the overlapping 432,746 strict Engine RPC
 checks. The output hashes matched [7e74355](linux-eest-7e74355.json).
