@@ -233,6 +233,17 @@ height gets its own public RPC request. Add `--receipt-batch 4` to check
 up to four heights per request. Use a smaller batch for large blocks or
 endpoints with response size limits.
 
+To extend a trusted receipt audit from block 1, replace `--receipt-window`
+with `--receipt-checkpoint previous.json --receipt-checkpoint-sha256 DIGEST`.
+Supply the lowercase SHA-256 of the saved report. Use a complete
+`synced.json` or standalone receipt report for the same network and
+number of databases. The helper checks every reused summary against local
+canonical headers, fetches the boundary from public RPC and compares
+receipts for the new suffix, head and finalized block. It records the
+source digest and boundary in `receiptChecks.checkpoint`. The remaining
+older receipt bodies are trusted from the saved audit. To compare them
+again, use a window covering the entire chain.
+
 To check every height against public RPC with one database, add
 `--audit --check-rpc`. The audit compares block and parent hashes,
 state roots, gas, transaction counts and the digest of all transaction
@@ -435,6 +446,18 @@ five blocks matched 606 receipts and 1,385 logs. Finalized block 22,257
 matched another 122 receipts. The [beacon follow-up](docs/hegota-devnet-1-finality-22262.json)
 confirmed finality for block 22,262 at slot 22,340.
 
+At 17:54 UTC [native peer sync](docs/hegota-devnet-1-peer-22389.json)
+matched 2,652,173 transaction hashes through block 22,389. The last
+five blocks matched 592 receipts and 1,385 logs. Finalized block 22,319
+matched another 116 receipts. The [beacon follow-up](docs/hegota-devnet-1-finality-22290.json)
+confirmed finality for block 22,290 at slot 22,369.
+
+At 18:06 UTC [native peer sync](docs/hegota-devnet-1-peer-22445.json)
+matched 2,658,771 transaction hashes through block 22,445. The last
+five blocks matched 598 receipts and 1,364 logs. Finalized block 22,351
+matched another 114 receipts. The [beacon follow-up](docs/hegota-devnet-1-finality-22334.json)
+confirmed finality for block 22,334 at slot 22,414.
+
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
 It matched 2,519,562 transactions and checked all 137 receipts and 332
@@ -560,6 +583,17 @@ At 17:49 UTC [both builds](docs/orb-devnet-2-peer-842.json) executed
 the chain from genesis through block 842. Both matched all 107,669
 transaction hashes in order. The last eight blocks matched 1,443 receipts
 and 6,208 logs. Finalized block 765 matched another 251 receipts.
+
+At 17:54 UTC [both builds](docs/orb-devnet-2-peer-866.json) matched
+111,824 transaction hashes through block 866. The last eight blocks
+matched 1,492 receipts and 6,487 logs. Finalized block 797 matched
+another 342 receipts.
+
+At 18:05 UTC [both builds](docs/orb-devnet-2-peer-922.json) matched
+121,915 transaction hashes through block 922. The last eight blocks
+matched 1,616 receipts and 6,905 logs. Finalized block 829 matched
+another 226 receipts. The [beacon follow-up](docs/orb-devnet-2-finality-842.json)
+confirmed finality for block 842 at slot 844.
 
 Two [public Snap/2 downloads](docs/peers.md#orbit-devnet-2) independently
 reached the same head. After restarting offline, both replicas matched
