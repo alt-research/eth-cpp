@@ -105,6 +105,14 @@ def check(root, bogota, reject_last=False):
         wire = group(header, group(*map(tx_bytes, block["transactions"])), group(), withdrawals)
         assert len(wire) == LIMIT, len(wire)
         assert data(rpc("debug_getRawBlock", block["blockHash"])) == wire
+        # Even one distinct body can exceed the expanded response budget
+        # when repeated. A bad last hash still fails parameter validation.
+        hashes = [block["blockHash"]] * 65
+        for version in (1, 2):
+            method = f"engine_getPayloadBodiesByHashV{version}"
+            rpc(method, hashes, error=-38004)
+            rpc(method, hashes + ["0x00"], error=-32602)
+            assert rpc(method, [hashes[0]])[0]["transactions"] == block["transactions"]
         # Add one RLP byte without touching the transaction commitments.
         fields = []
         _, rest, _ = take(header)

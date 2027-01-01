@@ -1226,6 +1226,9 @@ def check_forkchoice_envelope(directory):
             for start_at, count in (("0x01", "0x1"), ("1", "0x1"), ("0x1", 1), ("0x1", "0x01")):
                 rpc(by_range, start_at, count, error=-32602)
             assert rpc(by_hash, [head]) == rpc(by_range, "0x1", "0x1")
+            # Repeated Amsterdam bodies must retain the same access list in V2.
+            expected, = rpc(by_hash, [head])
+            assert rpc(by_hash, [head, ZERO] * 33) == [expected, None] * 33
 
 
 def check_repeated_fields(rpc, block, rest):
@@ -1873,8 +1876,20 @@ def check(directory):
         with ThreadPoolExecutor(max_workers=8) as workers:
             list(workers.map(bodies, range(32)))
         assert rpc("engine_getPayloadBodiesByHashV2", [ZERO] * 64) == [None] * 64
-        rpc("engine_getPayloadBodiesByHashV1", [ZERO] * 65, error=-38004)
-        rpc("engine_getPayloadBodiesByRangeV2", "0x1", "0x41", error=-38004)
+        # Ethrex and eth-rattle both accept 1024 bodies. Crossing the old
+        # 64-entry boundary must not lose duplicates, nulls or the tip cutoff.
+        for version in (1, 2):
+            hashes = f"engine_getPayloadBodiesByHashV{version}"
+            span = f"engine_getPayloadBodiesByRangeV{version}"
+            expected = body if version == 1 else dict(body, blockAccessList=None)
+            for count in (65, 1024):
+                ids = [first if i % 3 == 0 else ZERO for i in range(count)]
+                assert rpc(hashes, ids) == [expected if h == first else None for h in ids]
+                assert rpc(span, "0x1", hex(count)) == [expected]
+                assert rpc(span, "0xffffffffffffffff", hex(count)) == []
+            rpc(hashes, [first] * 1023 + [first[2:]], error=-32602)
+            rpc(hashes, [ZERO] * 1025, error=-38004)
+            rpc(span, "0x1", "0x401", error=-38004)
         assert rpc("eth_getBlockByHash", first, False)["transactions"] == [tx]
         # Export state from SQLite and re-execute without the database. The
         # two-file run also checks that an incomplete witness cannot leak state.

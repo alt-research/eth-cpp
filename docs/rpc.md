@@ -60,6 +60,15 @@ apply, including the requirement to pass positional parameters in an array.
 
 The authenticated listener checks forkchoice hashes, payload attributes and payload body requests against the Engine [DATA and QUANTITY formats](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/common.md). For example, a 32-byte hash needs its `0x` prefix, and the quantity zero is `"0x0"`.
 
+The V1 and V2 payload body methods accept up to 1,024 hashes or a range
+count of 1,024, matching [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L49)
+and [eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/node/src/answer.rs#L68).
+Hash requests preserve order and return `null` for missing bodies. The
+server reads each distinct body once. Ranges end at the canonical tip.
+For results longer than 64 entries, the server also estimates the JSON
+size, counting repeated entries and V2 access lists. A request above the
+count limit or the 256 MiB estimate returns `-38004`. Retry in smaller batches.
+
 The [Amsterdam V2 payload body methods](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_getpayloadbodiesbyhashv2)
 check each stored block access list against its header before returning
 it. Both hash and range requests preserve the body with a null

@@ -1254,23 +1254,39 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness, bool 
     return response;
 }
 Json Node::bodies(const Json &params, bool range, unsigned version) {
-    // Shanghai requires at least 32. Allow two such batches in one call,
-    // including clients that request an inclusive window with both endpoints.
-    constexpr size_t limit = 64;
+    // Match Ethrex and eth-rattle's batch size. Keep the original 64-body
+    // guarantee even for large payloads, and bound expanded batches by a
+    // conservative estimate of their JSON size including V2 access lists.
+    constexpr size_t limit = 1024;
+    size_t remaining = 256u << 20;
+    auto charge = [&](size_t size, size_t copies) {
+        if (copies > remaining / size)
+            throw RpcError(-38004, "Too large request");
+        remaining -= size * copies;
+    };
     const PayloadReader read{true};
     auto out = Json::array();
-    auto append = [&](const Hash &hash) {
+    auto append = [&](const Hash &hash, size_t copies) {
         if (!db.body_available(hash)) {
+            charge(5, copies);
             out.push_back(nullptr);
             return;
         }
         auto b = db.block(hash);
+        auto bal = version == 2 ? db.peer_access_list(hash) : std::optional<bytes>{};
+        if (copies) {
+            size_t size = 128 + b.h.withdrawals.size() * 192;
+            for (const auto &tx : b.txs)
+                size += 5 + 2 * tx.size();
+            if (bal)
+                size += 2 * bal->size();
+            charge(size, copies);
+        }
         Json body = {{"transactions", transactions(b, true)},
                      {"withdrawals", b.h.rev >= R::SHANGHAI ? withdrawals(b.h) : Json(nullptr)}};
         if (version == 2) {
             // Like Ethrex's bal_for_block, only serve a stored list matching
             // the header commitment. Keep the body when the list is unavailable.
-            auto bal = db.peer_access_list(hash);
             body["blockAccessList"] = bal ? Json(hex_data(*bal)) : Json(nullptr);
         }
         out.push_back(std::move(body));
@@ -1282,14 +1298,40 @@ Json Node::bodies(const Json &params, bool range, unsigned version) {
         if (count > limit)
             throw RpcError(-38004, "Too large request");
         auto tip = uint64_t(db.header(db.tag("latest")).number);
-        for (uint64_t i = 0; i < count && start <= tip && i <= tip - start; ++i)
-            append(db.canonical(start + i));
+        if (start > tip)
+            return out;
+        const auto length = std::min(count, tip - start + 1);
+        out.get_ref<Json::array_t &>().reserve(length);
+        for (uint64_t i = 0; i < length; ++i)
+            append(db.canonical(start + i), length > 64);
     } else {
         require(params.size() == 1 && params.at(0).is_array(), "expected hashes");
         if (params.at(0).size() > limit)
             throw RpcError(-38004, "Too large request");
-        for (auto &hash : params.at(0))
-            append(read.field<Hash>(hash));
+        const auto count = params.at(0).size();
+        // A malformed final hash must fail before any body reads.
+        std::vector<Hash> hashes;
+        hashes.reserve(count);
+        struct Entry {
+            size_t copies = 0, index = SIZE_MAX;
+        };
+        std::unordered_map<Hash, Entry> seen;
+        seen.reserve(count);
+        for (const auto &item : params.at(0)) {
+            hashes.push_back(read.field<Hash>(item));
+            ++seen[hashes.back()].copies;
+        }
+        out.get_ref<Json::array_t &>().reserve(count);
+        // Charge all occurrences when reading a body for the first time,
+        // before allocating any potentially large duplicate JSON values.
+        for (const auto &hash : hashes) {
+            auto &[copies, index] = seen.at(hash);
+            if (index == SIZE_MAX) {
+                index = out.size();
+                append(hash, count > 64 ? copies : 0);
+            } else
+                out.push_back(out.at(index));
+        }
     }
     return out;
 }
