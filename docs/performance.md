@@ -31,6 +31,36 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Assembling blocks from peer bodies
+
+[Geth passes encoded bodies as raw RLP](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/protocol.go#L198-L206).
+On receipt, eth-c++ now reserves space for the list prefix, header and
+body payload together. This saves one copy of the payload. On the
+[first 2,055 Orbit 2 blocks](orb-devnet-2-peer-2055.json) the median
+paired speedup was **1.311×** for assembly alone and **1.019×** with
+decoding and header, transaction root and withdrawal root checks included.
+
+| Input and operation | Passes per sample | Prior ms | New ms | Paired speedup (range) | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Orbit 2 assembly | 6 | 192.41 | 147.13 | 1.311× (1.216–1.362) | 12/12 |
+| Orbit 2 with checks | 1 | 691.46 | 677.64 | 1.019× (0.948–1.028) | 11/12 |
+| Geth devp2p assembly | 128 | 49.09 | 46.56 | 1.050× (1.024–1.074) | 12/12 |
+| Geth devp2p with checks | 4 | 12.60 | 12.42 | 1.004× (0.927–1.096) | 9/12 |
+
+The [paired wall and CPU times](peer-body-b9415f1.json) compare
+`4dca630` with `b9415f1` in one native Linux binary per corpus. Each
+binary ran on logical CPU 6 of a shared Xeon VM while Hegotá replay
+used other CPUs. After one warmup pair the timed pairs alternated order.
+The table shows median elapsed times and the median and range of the
+individual ratios. Median CPU time for Orbit with checks fell from
+686.42 to 671.93 ms. The small Geth corpus shows little change with checks.
+
+Both functions had to reconstruct identical blocks and leave the next
+body untouched. Inputs were resident in memory. Orbit bodies totaled
+129,813,764 bytes across 316,082 transactions. Geth bodies totaled
+90,776 bytes across 612 transactions. The timings exclude networking,
+EVM execution and disk writes. They measure changes within eth-c++ only.
+
 ## Looking up compact trie paths
 
 For a read, the trie can compare a leaf or extension with the requested
