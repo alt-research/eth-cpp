@@ -1,5 +1,16 @@
 # Execution conformance and cross-client tests
 
+At [07dea48](linux-eest-07dea48.json), each Linux backend passed 24 CTest
+targets, 925,991 execution-spec cases and 432,746 overlapping strict
+Engine RPC checks. Neither fixture run skipped a case. Both outputs
+matched [0efe173](linux-eest-0efe173.json) byte for byte.
+
+On both earlier builds, the first ambiguous request in the
+[proposal test](../tests/engine.py) returned a payload. The updated
+builds rejected duplicate parameters across seven methods while
+serving a valid request in the same batch. The other proposal still
+accepted a transaction sent after the batch.
+
 At [0efe173](linux-eest-0efe173.json), native and LEVM each passed all
 24 CTest targets, 925,991 execution-spec cases and 432,746 overlapping
 strict Engine RPC checks. The fixture runs skipped no cases. Free-space
