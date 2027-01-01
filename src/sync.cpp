@@ -17,6 +17,22 @@
 #include <unordered_map>
 #include <unordered_set>
 namespace eth {
+namespace wire {
+// ETH supplies each body as a raw RLP list. Replace its outer prefix
+// with the block prefix and header, copying the body payload only once.
+bytes join_block_body(const Header &h, View &bodies) {
+    const auto body = sublist(bodies);
+    const auto header = h.encode();
+    const auto size = header.size() + body.size();
+    const auto prefix = rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(size);
+    bytes block;
+    block.reserve(prefix.size() + size);
+    block += prefix;
+    block += header;
+    block += body;
+    return block;
+}
+} // namespace wire
 namespace {
 namespace fs = std::filesystem;
 using wire::Peer;
@@ -226,9 +242,7 @@ struct Download {
         return b;
     }
     bytes checked_body(const Header &h, View &bodies) const {
-        auto encoded = h.encode();
-        encoded.append(sublist(bodies));
-        auto raw = list(encoded);
+        auto raw = wire::join_block_body(h, bodies);
         checked_block(h.hash, raw);
         return raw;
     }

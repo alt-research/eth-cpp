@@ -65,6 +65,7 @@ struct SyncBlock {
 bytes serve_sync_block(uint8_t code, unsigned version, uint64_t id, View fields,
                        const Header &advertised, const SyncBlock *block);
 bytes sync_access_lists(View hashes, uint64_t limit, const Header &advertised, const SyncBlock *block);
+bytes join_block_body(const Header &h, View &bodies);
 using PoolReply = std::function<bytes(uint8_t, View, unsigned, bytes &)>;
 
 // A separate, replaceable RLPx transport handles key management, Snappy,

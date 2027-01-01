@@ -1738,6 +1738,12 @@ void block_size_tests() {
             body += rlp::encode(b.h.withdrawals);
         require(raw == list(b.h.encode() + body), "block packet differs from nested RLP");
         require(b.encode_body() == list(body), "peer packet differs from nested RLP");
+        // A reply can contain several bodies. Rebuild only the current block.
+        const bytes next{0xc2, 0xc0, 0xc0};
+        const auto packet = list(body) + next;
+        View remaining{packet};
+        require(wire::join_block_body(b.h, remaining) == raw && remaining == next,
+                "downloaded block or remaining bodies differ from wire RLP");
         auto fields = single_list(raw);
         require(take(fields).raw == b.h.encode(), "block header differs from RLP");
         require(b.encode_body() == list(bytes{fields}), "peer body differs from block RLP");
