@@ -121,6 +121,14 @@ The [paired trials](trie-paths-98f3c80.json) isolate this change on
 and 12 alternating pairs. The generated root digests and write counts
 matched. Peak RSS during the second series was 18,088 KiB.
 
+The [standalone benchmark](../tools/trie_paths_bench.cpp) uses the
+compile and link settings of `geth-import-bench` with `src` on the
+include path. For the baseline, link against the execution library
+from `5add44e`. For the candidate, compile `src/trie.cpp` from `98f3c80`
+with the same settings and link its object ahead of the original static
+library. Run both on the same logical CPU and compare the `digest`
+and `writes` fields for each width before comparing elapsed time.
+
 | Edits per batch | Batches | Before | After | Median paired speedup (range) | Faster pairs |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 16,000 | 150.5 ms | 149.5 ms | 1.010× (0.860–1.726×) | 20/24 |
