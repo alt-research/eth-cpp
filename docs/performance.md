@@ -31,6 +31,36 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Serving stored block bodies
+
+[Geth serves raw RLP bodies](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L229-L248).
+At `54b0910`, eth-c++ uses the same decoder as a full block read but
+skips allocating and copying each transaction for a peer reply. It
+checks the header hash, envelope structure, size limit, ommers and
+withdrawal encoding before appending the original lists.
+
+The [paired measurements](peer-serving-54b0910.json) showed a **1.766×**
+median speedup over `8cce2e2` for fetching and framing stored bodies.
+All 12 pairs improved, with individual speedups of 1.724–1.804×.
+
+| Native Linux build | Median wall | Sample SD | Median CPU | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| `8cce2e2` | 259.84 ms | 2.77 ms | 259.73 ms | 284,616 KiB |
+| `54b0910` | 146.76 ms | 1.36 ms | 146.70 ms | 284,492 KiB |
+
+Each process populated its own in-memory SQLite database from the
+[first 2,055 Orbit 2 blocks](orb-devnet-2-peer-2055.json). Each sample
+called `append_peer_body` with availability checks and a reusable output
+buffer for three passes in height order. Per pass, 316,082 transactions
+contributed to 129,813,764 bytes of replies. Of the 2,055 blocks, 1,286
+exceeded the response cache admission limit. Both processes checked every
+reply against the original block RLP before and after timing.
+
+The two processes shared logical CPU 6 on one Xeon VM. After a warmup
+pair, the first process alternated each round. RSS includes the database
+and reference replies. This comparison covers the C++ serving code.
+It excludes RLPx transport, network latency, execution and disk I/O.
+
 ## Assembling blocks from peer bodies
 
 [Geth passes encoded bodies as raw RLP](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/protocol.go#L198-L206).

@@ -1,0 +1,207 @@
+{
+  "cpu": 6,
+  "passes": 3,
+  "warmupPairs": 1,
+  "pairs": [
+    {
+      "candidate_first": false,
+      "prior": {
+        "cpu": 0.254388,
+        "maxRssKiB": 284616,
+        "wall": 0.254491825
+      },
+      "candidate": {
+        "cpu": 0.147528,
+        "maxRssKiB": 284492,
+        "wall": 0.147579779
+      }
+    },
+    {
+      "candidate_first": true,
+      "candidate": {
+        "cpu": 0.146414,
+        "maxRssKiB": 284492,
+        "wall": 0.146435582
+      },
+      "prior": {
+        "cpu": 0.256586,
+        "maxRssKiB": 284616,
+        "wall": 0.256726786
+      }
+    },
+    {
+      "candidate_first": false,
+      "prior": {
+        "cpu": 0.256855,
+        "maxRssKiB": 284616,
+        "wall": 0.256942422
+      },
+      "candidate": {
+        "cpu": 0.144255,
+        "maxRssKiB": 284492,
+        "wall": 0.144289053
+      }
+    },
+    {
+      "candidate_first": true,
+      "candidate": {
+        "cpu": 0.146483,
+        "maxRssKiB": 284492,
+        "wall": 0.146518021
+      },
+      "prior": {
+        "cpu": 0.264093,
+        "maxRssKiB": 284616,
+        "wall": 0.264252523
+      }
+    },
+    {
+      "candidate_first": false,
+      "prior": {
+        "cpu": 0.259677,
+        "maxRssKiB": 284616,
+        "wall": 0.259827454
+      },
+      "candidate": {
+        "cpu": 0.148018,
+        "maxRssKiB": 284492,
+        "wall": 0.148091079
+      }
+    },
+    {
+      "candidate_first": true,
+      "candidate": {
+        "cpu": 0.146644,
+        "maxRssKiB": 284492,
+        "wall": 0.146680633
+      },
+      "prior": {
+        "cpu": 0.259781,
+        "maxRssKiB": 284616,
+        "wall": 0.259860439
+      }
+    },
+    {
+      "candidate_first": false,
+      "prior": {
+        "cpu": 0.25937,
+        "maxRssKiB": 284616,
+        "wall": 0.25944511
+      },
+      "candidate": {
+        "cpu": 0.147625,
+        "maxRssKiB": 284492,
+        "wall": 0.147724133
+      }
+    },
+    {
+      "candidate_first": true,
+      "candidate": {
+        "cpu": 0.146093,
+        "maxRssKiB": 284492,
+        "wall": 0.146176559
+      },
+      "prior": {
+        "cpu": 0.26248,
+        "maxRssKiB": 284616,
+        "wall": 0.262587082
+      }
+    },
+    {
+      "candidate_first": false,
+      "prior": {
+        "cpu": 0.262181,
+        "maxRssKiB": 284616,
+        "wall": 0.262252229
+      },
+      "candidate": {
+        "cpu": 0.148877,
+        "maxRssKiB": 284492,
+        "wall": 0.148984085
+      }
+    },
+    {
+      "candidate_first": true,
+      "candidate": {
+        "cpu": 0.146758,
+        "maxRssKiB": 284492,
+        "wall": 0.146831367
+      },
+      "prior": {
+        "cpu": 0.261554,
+        "maxRssKiB": 284616,
+        "wall": 0.261653922
+      }
+    },
+    {
+      "candidate_first": false,
+      "prior": {
+        "cpu": 0.260291,
+        "maxRssKiB": 284616,
+        "wall": 0.260382901
+      },
+      "candidate": {
+        "cpu": 0.148611,
+        "maxRssKiB": 284492,
+        "wall": 0.148721372
+      }
+    },
+    {
+      "candidate_first": true,
+      "candidate": {
+        "cpu": 0.145298,
+        "maxRssKiB": 284492,
+        "wall": 0.145343648
+      },
+      "prior": {
+        "cpu": 0.258521,
+        "maxRssKiB": 284616,
+        "wall": 0.258667414
+      }
+    }
+  ],
+  "binaries": {
+    "prior": "4904cec5aefba749b64fb5eacc36b90d0c503aa3cba477cd0d810e2227e94371",
+    "candidate": "3934ec354f146da50a58cceb720efdd4ec19ff85a9dcd7d824ddf49eabced7c0"
+  },
+  "source": {
+    "prior": {
+      "src/block.cpp": "0283ba58114c9194a065769bad95fd1d1756555e6957d9524c9c4aa224e8a65d",
+      "src/database.cpp": "6aaa426f982a4cc9936b0edf59063bbefafb26158ff3cbeaadba59d8a9acf3c3",
+      "include/block.hpp": "e5e860523096de84e02611f529f97e41b36df134033d37395f1dd623043a9f93"
+    },
+    "candidate": {
+      "src/block.cpp": "121d73de53a6f16f821c0b90b918ec01cffe8f435235a367aeb98578961abb02",
+      "src/database.cpp": "a067855a109064e7637f8197facf22643b39316874d99362424d71adf491b66b",
+      "include/block.hpp": "22c283fd8067af7097f108185255f7e07aa122d18d8de3e0e49e6a78c1ab71dd"
+    }
+  },
+  "helpers": {
+    "prior": "b33a3b37019f13516b81ce2f85e453f1e2832da81fa12b662df248e994b43f6d",
+    "candidate": "12e325678726bd1e091c6311a489c79cdb891626b71978904248ed8c0a61728f"
+  },
+  "corpus": {
+    "aboveCacheLimit": 1286,
+    "blocks": 2055,
+    "transactions": 316082,
+    "wireBytes": 129813764
+  },
+  "summary": {
+    "wall": {
+      "prior": 0.2598439465,
+      "candidate": 0.146756,
+      "speedup": 1.7659385555562372,
+      "low": 1.7244356017093643,
+      "high": 1.8035496329833722,
+      "wins": 12
+    },
+    "cpu": {
+      "prior": 0.259729,
+      "candidate": 0.146701,
+      "speedup": 1.7662828276777667,
+      "low": 1.724337074995933,
+      "high": 1.8028918031443923,
+      "wins": 12
+    }
+  }
+}
