@@ -174,24 +174,45 @@ Chain Chain::fixture(const Json &test) {
     return c;
 }
 bytes Header::encode() const {
-    bytes b;
+    // The bloom alone makes the list prefix at least three bytes. Leave
+    // room for it and let replace grow it for oversized test inputs.
+    constexpr size_t prefix = 3;
+    bytes b(prefix, 0);
+    b.reserve(768);
+    auto fixed_field = [&](const auto &x) {
+        constexpr auto size = sizeof(x.bytes);
+        static_assert(size > 1); // No single-byte RLP special case.
+        b += rlp::internal::encode_length<rlp::SHORT_STRING_BASE>(size);
+        b.append(x.bytes, size);
+    };
+    fixed_field(parent_hash);
+    fixed_field(ommers_hash);
+    fixed_field(coinbase);
+    fixed_field(state_root);
+    fixed_field(tx_root);
+    fixed_field(receipt_root);
+    fixed_field(bloom);
     auto append = [&](const auto &...x) { ((b += rlp::encode(x)), ...); };
-    append(parent_hash, ommers_hash, coinbase, state_root, tx_root, receipt_root, View(bloom),
-           difficulty, number, gas_limit, gas_used, timestamp, extra_data, prev_randao, nonce);
+    append(difficulty, number, gas_limit, gas_used, timestamp, extra_data);
+    fixed_field(prev_randao);
+    append(nonce);
     if (rev >= R::LONDON)
         append(base_fee);
     if (rev >= R::SHANGHAI)
-        append(withdrawal_root);
-    if (rev >= R::CANCUN)
-        append(blob_gas_used.value(), excess_blob_gas.value(), parent_beacon_block_root);
+        fixed_field(withdrawal_root);
+    if (rev >= R::CANCUN) {
+        append(blob_gas_used.value(), excess_blob_gas.value());
+        fixed_field(parent_beacon_block_root);
+    }
     if (rev >= R::PRAGUE)
-        append(requests);
+        fixed_field(requests);
     if (rev >= R::AMSTERDAM) {
-        append(bal);
+        fixed_field(bal);
         if (!pre_slot_header)
             append(slot_number.value());
     }
-    return list(b);
+    b.replace(0, prefix, rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(b.size() - prefix));
+    return b;
 }
 static int64_t narrow(uint64_t x) {
     require(x <= INT64_MAX, "header integer exceeds int64");

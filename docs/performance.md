@@ -1445,6 +1445,31 @@ on Linux, use the three-worker import driver above with `--pairs 12`
 and a fresh tmpfs work directory. Run the additional barrier variant
 with `--sync-geth`.
 
+### Header RLP encoding
+
+The [header encoder](../src/block.cpp) appends fixed-width fields directly
+to a reserved buffer, then fills in the list prefix. This follows the
+buffer-based encoders in [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/common/types/block.rs#L244)
+and [eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/header.rs#L127).
+[Regression tests](../tests/core.cpp) compare the bytes to the previous
+field-by-field encoding across six fork layouts, including the pre-slot
+Amsterdam variant and a 65,536-byte extra-data field.
+
+The [benchmark source and samples](header-encoding-a2f4f9b.json) compare
+`a2f4f9b` with just the encoder changed. Each timed process encoded
+200,000 Cancun headers with sequential block numbers on logical CPU 20.
+After one warmup pair, the order alternated for 12 pairs. Median time
+fell from 237.24 ms to 98.37 ms (sample SD 1.66 and 1.11 ms). The new
+encoder won all 12 pairs with a median paired speedup of **2.41×**.
+
+The same change had little effect on the 600-block RAM-backed import
+above. The prior and updated medians were 0.5934 s and 0.5927 s (sample
+SD 0.0063 and 0.0109 s). The update won 7 of 12 rotated rounds. Geth
+took 0.9209 s (sample SD 0.0210 s) with its normal write policy. All
+helpers reopened the same head and both C++ builds reproduced the same
+16,961-row digest. This run measured neither disk latency nor mainnet
+sync throughput.
+
 ### Building an Engine response once
 
 The [fork choice comparison](engine-forkchoice-50acb7d.json) used the

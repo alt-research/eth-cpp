@@ -1585,6 +1585,66 @@ void analysis_tests() {
     require(first->check_jumpdest(2) && first->code()[1] == 0, "evicted live caller was overwritten");
     require(cache.get(first->code()) != first, "least recently used entry was not evicted");
 }
+void header_encoding_tests() {
+    Header h{};
+    uint8_t seed = 0;
+    auto fill = [&](auto &x) {
+        for (auto &byte : x.bytes)
+            byte = ++seed;
+    };
+    fill(h.parent_hash);
+    fill(h.ommers_hash);
+    fill(h.coinbase);
+    fill(h.state_root);
+    fill(h.tx_root);
+    fill(h.receipt_root);
+    fill(h.bloom);
+    fill(h.prev_randao);
+    fill(h.withdrawal_root);
+    fill(h.parent_beacon_block_root);
+    fill(h.requests);
+    fill(h.bal);
+    h.number = 127;
+    h.timestamp = -1;
+    h.gas_limit = 30000000;
+    h.gas_used = 128;
+    h.base_fee = 256;
+    h.blob_gas_used = 131072;
+    h.excess_blob_gas = 0;
+    h.slot_number = UINT64_MAX;
+    auto check = [&] {
+        bytes fields;
+        auto put = [&](const auto &...x) { ((fields += rlp::encode(x)), ...); };
+        put(h.parent_hash, h.ommers_hash, h.coinbase, h.state_root, h.tx_root, h.receipt_root,
+            View(h.bloom), h.difficulty, h.number, h.gas_limit, h.gas_used, h.timestamp,
+            h.extra_data, h.prev_randao, h.nonce);
+        if (h.rev >= Revision::LONDON)
+            put(h.base_fee);
+        if (h.rev >= Revision::SHANGHAI)
+            put(h.withdrawal_root);
+        if (h.rev >= Revision::CANCUN)
+            put(*h.blob_gas_used, *h.excess_blob_gas, h.parent_beacon_block_root);
+        if (h.rev >= Revision::PRAGUE)
+            put(h.requests);
+        if (h.rev >= Revision::AMSTERDAM) {
+            put(h.bal);
+            if (!h.pre_slot_header)
+                put(*h.slot_number);
+        }
+        require(h.encode() == list(fields), "header field encoding changed");
+    };
+    for (auto rev : {Revision::FRONTIER, Revision::LONDON, Revision::SHANGHAI, Revision::CANCUN,
+                     Revision::PRAGUE, Revision::AMSTERDAM}) {
+        h.rev = rev;
+        check();
+    }
+    h.pre_slot_header = true;
+    h.extra_data = bytes(32, 0x42);
+    check();
+    // Header encoding also serves negative fixtures with an oversized field.
+    h.extra_data = bytes(65536, 0x42);
+    check();
+}
 void block_size_tests() {
     // As in Geth TestBlockSize, compare the counter to actual RLP bytes,
     // including prefix transitions for the transaction and the nested lists.
@@ -2657,6 +2717,7 @@ int main() try {
     eth::payload_root_tests();
     eth::history_tests();
     eth::analysis_tests();
+    eth::header_encoding_tests();
     eth::block_size_tests();
     eth::osaka_size_limit_tests();
     eth::ordered_tests();
