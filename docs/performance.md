@@ -107,6 +107,40 @@ differ in indexing, Engine interfaces and write policies. The
 [persistent disk comparison](client-comparison.md#persistent-import-cpu-and-disk)
 still favors Geth on elapsed time with default settings.
 
+## Packing trie leaf paths
+
+Following [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/common/trie/nibbles.rs#L1067-L1100)
+and [eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/trie/src/lib.rs#L201-L217),
+the encoder calculates the packed path size and writes nibble pairs
+directly into the leaf's RLP buffer. The [core tests](../tests/core.cpp)
+compare the resulting node and root with an independently assembled
+encoding for every path length from zero through 64 nibbles.
+
+The [paired trials](trie-paths-98f3c80.json) isolate this change on
+4,096 in-memory leaves. Each of two Linux CPUs ran one warm-up pair
+and 12 alternating pairs. The generated root digests and write counts
+matched. Peak RSS during the second series was 18,088 KiB.
+
+| Edits per batch | Batches | Before | After | Median paired speedup (range) | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 16,000 | 150.5 ms | 149.5 ms | 1.010× (0.860–1.726×) | 20/24 |
+| 8 | 2,400 | 158.1 ms | 154.6 ms | 1.012× (0.888–1.625×) | 19/24 |
+| 64 | 320 | 125.0 ms | 123.7 ms | 1.029× (0.625–1.879×) | 19/24 |
+
+The 600-block import control showed **no clear end-to-end gain**.
+The two C++ builds matched all 16,961 rows. The updated build won
+7/12 pairs with a median paired ratio of 1.008×. Independent elapsed
+medians were 632 ms before and 634 ms after. Sample standard deviations
+were 128 and 77 ms. Fixture tests shared the VM during this run.
+
+Each of the 12 rounds rotated the clients on the same three logical
+CPUs with warm inputs and fresh tmpfs databases. Updated C++ finished
+ahead of default Geth in all 12 pairs, with a median paired ratio of
+1.800× (1.350–1.936×). Median CPU time was 639 versus 1,968 ms and
+peak RSS medians were 72,780 versus 157,446 KiB. Linux charged zero
+filesystem output blocks on tmpfs. The [persistent disk comparison](client-comparison.md#persistent-import-cpu-and-disk)
+still favors Geth at default settings.
+
 ## Updating a full state trie branch
 
 When all 16 children are hashes and at most 14 keys change, at least
