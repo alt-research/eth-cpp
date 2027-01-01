@@ -135,6 +135,10 @@ the genesis hash. On [Hegotá 1](docs/hegota-devnet-1-16.json), it executed
 blocks 1–16 with 1,638 transactions and checked the headers and bodies
 of blocks 20,982 and 21,050. The beacon API confirmed finality for
 20,982 at slot 21,055 with optimistic execution disabled.
+The [longer Hegotá replay](docs/hegota-devnet-1-720.json) then executed
+blocks 1–720, crossing the Bogota activation at block 640. It matched
+72,378 transactions and 9,231,530,358 gas. Its latest header and body
+sample was block 21,062.
 
 ## Historical Orbit devnet 1 peer sync
 
