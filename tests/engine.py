@@ -1980,6 +1980,29 @@ def check_history(folder):
             rpc("engine_forkchoiceUpdatedV3", fc(branch[-1]), None)
             receipt = rpc("eth_getTransactionReceipt", tx)
             assert receipt["blockHash"] == branch[-1] and receipt["status"] == "0x1"
+            # Ethrex's range follows the chosen tip. The transaction in
+            # block 4 reads BLOCKHASH(1), before the parent of block 3.
+            method = "debug_executionWitness"
+            assert rpc(method, "0x4", "latest") == rpc(method, "0x4")
+            witness = rpc(method, "0x3", "latest")
+            assert witness["headers"] == [rpc("debug_getRawHeader", h) for h in branch[1:4]]
+            assert not witness["keys"] and witness["codes"] and witness["state"]
+            for key in ("codes", "state"):
+                assert witness[key] == sorted(set(witness[key]))
+            assert rpc(method, "0x3", "0x4") == witness
+            entire = rpc(method, "0x1", "latest")
+            assert entire["headers"] == [rpc("debug_getRawHeader", h) for h in branch[:4]]
+            assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == branch[-1]
+        # Check the inclusive cap before looking up an absent end block,
+        # matching Ethrex's witness_ranges_over_the_limit_are_rejected_before_reading_blocks.
+        err = rpc(method, "0x0", "0x20", error=-32602)
+        assert err["message"] == "query exceeds max block range 32"
+        rpc(method, "0x0", "0x1f", error=-32603)
+        for args in [(), ("0x1", "0x2", "0x3"), ("0x3", "0x2"), ("0x0", "latest"),
+                     ("0x1", None), ("0x01", "latest"), (genesis, "latest"), ("0x1", genesis),
+                     ("0x1", {"blockNumber": "0x3"})]:
+            rpc(method, *args, error=-32602)
+        rpc("debug_executionWitnessByBlockHash", genesis, genesis, error=-32602)
         # The first branch is now noncanonical. Parent walks must follow its own hashes.
         for branch in branches:
             call = {"to": HASH_CONTRACT, "input": f"0x{1:064x}"}

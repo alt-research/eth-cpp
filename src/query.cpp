@@ -10,6 +10,7 @@
 #include <evmone/delegation.hpp>
 #include <evmone/execution_state.hpp>
 #include <evmone/instructions_traits.hpp>
+#include <algorithm>
 #include <set>
 #include <simdjson.h>
 namespace eth {
@@ -40,26 +41,60 @@ Json nodes(const std::vector<bytes> &path) {
 } // namespace
 // Re-execute from the parent, including final trie normalization. The read
 // set then contains both execution paths and siblings needed for branch collapse.
-Json Node::witness(const Hash &hash, bool wire_headers) {
-    auto block = db.block(hash);
-    require(block.h.number > 0, "genesis has no execution witness");
-    auto parent = db.header(block.h.parent_hash);
-    auto history = db.history(parent);
+Json Node::witness(const Hash &hash, bool wire_headers, size_t count) {
+    // Pin the tip and follow parent hashes. Never splice together an
+    // independently resolved series of canonical blocks across a reorg.
+    std::vector<Hash> path(count);
+    auto parent = db.header(hash);
+    require(parent.number >= int64_t(count), "genesis has no execution witness");
+    for (auto it = path.rbegin(); it != path.rend(); ++it) {
+        *it = parent.hash;
+        if (!db.body_available(*it))
+            throw RpcError(4444, "Pruned history unavailable");
+        parent = db.header(parent.parent_hash);
+    }
+    require_retained_state(parent, PrunedState::HistoryUnavailable);
+    std::optional<TraceBudget> budget;
+    if (count > 1)
+        budget.emplace(Json{{"timeout", "120s"}});
+    auto oldest = parent.number;
     std::unordered_set<Hash> programs;
     auto store = db.state();
     store.code_reads = &programs;
-    execute(store, history, parent, block, db.chain, jobs);
-    auto headers = Json::array(), codes = Json::array(), state = Json::array();
-    for (auto n = history.oldest; n <= parent.number; ++n) {
-        auto h = db.header(history.hashes.at(n));
-        headers.push_back(wire_headers ? Json(hex_data(h.encode())) : h.json());
+    for (const auto &id : path) {
+        // Keep intermediate writes private. Later blocks consume them
+        // before consulting the DB, so only external reads enter known.
+        auto block = db.block(id);
+        auto history = db.history(parent);
+        execute(store, history, parent, block, db.chain, jobs);
+        oldest = std::min(oldest, history.oldest);
+        parent = std::move(block.h);
+        if (budget) {
+            TraceBudget::check();
+            if (store.loaded_capacity > TraceBudget::response_limit() ||
+                store.known.size() + store.writes.size() > 524288)
+                throw RpcError(-32000, "witness range exceeds memory budget");
+        }
     }
+    auto headers = Json::array(), codes = Json::array(), state = Json::array();
+    while (parent.number > oldest) {
+        parent = db.header(parent.parent_hash);
+        headers.push_back(wire_headers ? Json(hex_data(parent.encode())) : parent.json());
+    }
+    std::reverse(headers.begin(), headers.end());
     for (auto &[key, value] : store.known)
         (programs.contains(key) ? codes : state).push_back(hex_data(value));
-    return {{"headers", std::move(headers)},
-            {"codes", std::move(codes)},
-            {"state", std::move(state)},
-            {"keys", Json::array()}};
+    if (budget) {
+        std::sort(codes.begin(), codes.end());
+        std::sort(state.begin(), state.end());
+    }
+    Json result = {{"headers", std::move(headers)},
+                   {"codes", std::move(codes)},
+                   {"state", std::move(state)},
+                   {"keys", Json::array()}};
+    if (budget)
+        return TraceBudget::finish(std::move(result));
+    return result;
 }
 namespace {
 Json account_proof(Store &store, const Hash &root, const StorageRequest &request, const Json &slots) {

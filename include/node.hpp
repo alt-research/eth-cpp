@@ -421,7 +421,7 @@ class Node {
     Json sender_transaction(const Address &, uint64_t nonce);
     Json fees(const std::string &, const Json &);
     Json proof(const Json &, bool multi);
-    Json witness(const Hash &, bool wire_headers);
+    Json witness(const Hash &, bool wire_headers, size_t count = 1);
     std::string encode_witness(const Store &, const History &, const std::unordered_set<Hash> &);
     Json block_access_list(const Json &, bool raw);
     Json fill_transaction(const Json &);

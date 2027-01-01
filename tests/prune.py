@@ -63,6 +63,14 @@ def check_manual(root):
         ids = [rpc("eth_getBlockByNumber", "latest", False)["hash"]]
         grow(rpc, ids, 8)
         head(rpc, ids[-1], ids[5])
+        # Every block withdraws to the same address. A merged witness must
+        # include the initial trie root and exclude roots produced in replay.
+        witness = rpc("debug_executionWitness", "0x6", "latest")
+        roots = [rpc("eth_getBlockByHash", h, False)["stateRoot"] for h in ids[5:]]
+        assert len(set(roots)) == len(roots)
+        nodes = {rpc("web3_sha3", node) for node in witness["state"]}
+        assert nodes.intersection(roots) == {roots[0]}
+        assert witness["headers"] == [rpc("debug_getRawHeader", h) for h in ids[5:8]]
         assert rpc("admin_pruneStatus")["mode"] == "manual"
         result = rpc("admin_prune")
         assert result["oldestBlock"] == "0x5" and int(result["removed"], 16) > 0, result
@@ -73,6 +81,8 @@ def check_manual(root):
         assert rpc("eth_getBlockByNumber", "0x1", False)["hash"] == ids[1]
         assert rpc("eth_getBlockReceipts", "0x1") == []
         assert rpc("eth_capabilities")["state"]["oldestBlock"] == "0x7"
+        rpc("debug_executionWitness", "0x7", "0x8", error=4444)
+        assert rpc("debug_executionWitness", "0x8", "latest") == rpc("debug_executionWitness", "0x8")
         rpc("eth_getBalance", TO, "0x6", error=-32000)
         for method in ("eth_getAccount", "eth_getAccountInfo"):
             rpc(method, TO, "0x6", error=-32000)

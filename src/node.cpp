@@ -1711,6 +1711,27 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         auto id = method == "eth_getHeaderByHash" ? rpc_hash(params[0]) : numbered_block(db, params[0]);
         return db.has(id) ? db.header(id).json() : Json(nullptr);
     }
+    if (method == "debug_executionWitness" && params.size() == 2) {
+        // Ethrex's inclusive range takes numbers or tags. The hash and
+        // EIP-1898 extensions remain single-block selectors only.
+        auto height = [&](const Json &tag) -> uint64_t {
+            if (tag.is_string() && str(tag).starts_with("0x"))
+                return rpc_index(tag);
+            if (tag == "earliest")
+                return 0;
+            auto id = tag == "pending" ? db.tag("latest") : numbered_block(db, tag);
+            if (!db.has(id))
+                throw RpcError(-32603, "Internal Error: Failed to resolve block number");
+            return uint64_t(db.header(id).number);
+        };
+        const auto from = height(params[0]), to = height(params[1]);
+        require(from <= to, "From block number is greater than To block number");
+        require(to - from < 32, "query exceeds max block range 32");
+        auto end = to > INT64_MAX ? Hash{} : db.canonical(int64_t(to));
+        if (!db.has(end))
+            throw RpcError(-32603, "Internal Error: Could not get block header");
+        return witness(end, true, size_t(to - from + 1));
+    }
     if (method == "eth_getBlockByNumber" || method == "eth_getBlockByHash" ||
         method == "debug_getRawBlock" || method == "debug_getRawHeader" ||
         method == "debug_getRawReceipts" || method == "debug_executionWitness" ||
