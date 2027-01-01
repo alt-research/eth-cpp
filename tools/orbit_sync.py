@@ -299,12 +299,16 @@ def verify_receipts(args, snap):
         nodes.append((args.verify_with, args.verify_data))
     evidence = {"databases": len(nodes)}
 
-    def check(tag, number, key, checkpoint=None):
+    def queries(number, key):
+        return [("eth_getBlockByNumber", [number, False]), ("eth_getBlockByHash", [key, True]),
+                ("eth_getBlockReceipts", [key]), ("eth_getBlockReceipts", [number])]
+
+    def check(tag, number, key, checkpoint=None, replies=None, first=None):
         # Match both public lookup forms to a single block. A provider
         # can omit frame fields for just one of the two receipt queries.
-        header, body, hashed, numbered = rpc_batch(args.network, [
-            ("eth_getBlockByNumber", [number, False]), ("eth_getBlockByHash", [key, True]),
-            ("eth_getBlockReceipts", [key]), ("eth_getBlockReceipts", [number])])
+        if replies is None:
+            replies = rpc_batch(args.network, queries(number, key))
+        header, body, hashed, numbered = replies
         txs = body["transactions"]
         if (header["hash"] != key or header["number"] != number or
                 (checkpoint and any(header[k] != checkpoint[k] for k in ("stateRoot", "slotNumber"))) or
@@ -315,8 +319,8 @@ def verify_receipts(args, snap):
         if (not isinstance(hashed, list) or len(hashed) != len(txs) or
                 not isinstance(numbered, list) or len(numbered) != len(txs)):
             raise ValueError(f"{tag} receipts unavailable or incomplete")
-        for call in readers:
-            local = call("eth_getBlockByNumber", tag, False)
+        for i, call in enumerate(readers):
+            local = first if i == 0 and first is not None else call("eth_getBlockByNumber", tag, False)
             if (not local or identity(local) != identity(header) or
                     any(local[k] != header[k] for k in ("receiptsRoot", "logsBloom", "gasUsed", "transactions"))):
                 raise ValueError(f"reopened {tag} block differs from pinned RPC")
@@ -357,14 +361,36 @@ def verify_receipts(args, snap):
         if window:
             height = int(head["number"], 16)
             rows = [evidence["latest"]] if height else []
-            for n in range(height - 1, max(0, height - window), -1):
+            stop = max(0, height - window)
+            n = height - 1
+            batch = getattr(args, "receipt_batch", 1)
+            if not 1 <= batch <= 4:
+                raise ValueError("expected 1 to 4 receipt blocks per batch")
+            while n > stop:
                 if hex(n) == final["number"]:
                     if parent != final["hash"]:
                         raise ValueError("receipt window disagrees with finalized checkpoint")
-                    row, parent = evidence["finalized"], final_parent
-                else:
-                    row, parent = check(hex(n), hex(n), parent)
-                rows.append(row)
+                    rows.append(evidence["finalized"])
+                    parent = final_parent
+                    n -= 1
+                    continue
+                # Use local hashes to prepare one bounded request. Every reply
+                # must still extend the parent chain pinned by the public head.
+                pending, calls = [], []
+                while n > stop and len(pending) < batch and hex(n) != final["number"]:
+                    tag = hex(n)
+                    local = readers[0]("eth_getBlockByNumber", tag, False)
+                    if not local or local["number"] != tag:
+                        raise ValueError(f"missing local receipt block {tag}")
+                    pending.append((tag, local))
+                    calls.extend(queries(tag, local["hash"]))
+                    n -= 1
+                replies = rpc_batch(args.network, calls)
+                for i, (tag, local) in enumerate(pending):
+                    if local["hash"] != parent:
+                        raise ValueError(f"receipt window disagrees with parent at {tag}")
+                    row, parent = check(tag, tag, parent, replies=replies[4 * i:4 * i + 4], first=local)
+                    rows.append(row)
             if len(rows) == height and height and parent != snap["genesis"]:
                 raise ValueError("receipt window disagrees with genesis")
             evidence["window"] = rows[::-1]
@@ -464,6 +490,8 @@ def main():
                    help="compare reopened latest and finalized receipts with public RPC after audit")
     p.add_argument("--receipt-window", type=int, default=0,
                    help="also compare the last N non-genesis blocks, including the head")
+    p.add_argument("--receipt-batch", type=int, choices=range(1, 5), default=1,
+                   help="group up to four window blocks per public RPC request")
     p.add_argument("--verify-with", type=Path, help="independent replay client, plus per-height RPC checks")
     p.add_argument("--verify-data", type=Path, help="separate replay database directory")
     p.add_argument("--rpc-cache", type=Path, help="reuse and save checked finalized RPC blocks")
@@ -485,6 +513,8 @@ def main():
         p.error("--verify-with and --verify-data must be set together")
     if args.receipt_window < 0:
         p.error("--receipt-window must be nonnegative")
+    if args.receipt_batch > 1 and not args.receipt_window:
+        p.error("--receipt-batch requires --receipt-window")
     if args.receipt_window:
         args.check_receipts = True
     if args.check_receipts and not (args.audit or args.verify_with):

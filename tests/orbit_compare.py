@@ -487,6 +487,54 @@ class BeaconTest(unittest.TestCase):
                     orbit_sync.verify_receipts(args, snap)
                 blocks[i]["parentHash"] = previous
 
+    def test_receipt_batches_cross_finality_and_check_every_parent(self):
+        name = "orb-devnet-2"
+        chain, anchor, _, _ = orbit_sync.pins(name)
+        args = SimpleNamespace(network=name, client="peer", data="first", verify_with=None,
+                               receipt_window=10, receipt_batch=4)
+        blocks = {hex(i): dict(hash=f"h{i}", number=hex(i), slotNumber=hex(i), stateRoot=f"s{i}",
+                               parentHash=f"h{i-1}" if i > 1 else anchor, transactions=[], gasUsed="0x0",
+                               logsBloom="0x" + "00" * 256, receiptsRoot="empty") for i in range(1, 11)}
+        snap = dict(network=name, chainId=chain, genesis=anchor, latest=blocks["0xa"], finalized=blocks["0x4"])
+
+        def call(method, *params):
+            if method == "eth_chainId":
+                return hex(chain)
+            if method == "eth_getBlockByNumber":
+                return blocks.get(params[0]) or snap[params[0]]
+            self.assertEqual(method, "eth_getBlockReceipts")
+            return []
+
+        def batch(network, calls):
+            self.assertEqual(network, name)
+            if len(calls) == 1:
+                return [snap["latest"]]
+            replies = []
+            for i in range(0, len(calls), 4):
+                number = calls[i][1][0]
+                block = blocks[number]
+                key = block["hash"]
+                self.assertEqual(calls[i:i + 4], [
+                    ("eth_getBlockByNumber", [number, False]), ("eth_getBlockByHash", [key, True]),
+                    ("eth_getBlockReceipts", [key]), ("eth_getBlockReceipts", [number])])
+                replies.extend([block, block, [], []])
+            return replies
+
+        with patch.object(orbit_sync, "receipt_reader", return_value=nullcontext(call)), \
+                patch.object(orbit_sync, "rpc_batch", side_effect=batch) as rpc:
+            grouped = orbit_sync.verify_receipts(args, snap)
+            self.assertEqual([len(c.args[1]) for c in rpc.call_args_list], [4, 4, 16, 4, 12, 1])
+            self.assertEqual([r["number"] for r in grouped["window"]], list(blocks))
+            args.receipt_batch = 1
+            self.assertEqual(orbit_sync.verify_receipts(args, snap), grouped)
+            args.receipt_batch = 0
+            with self.assertRaisesRegex(ValueError, "per batch"):
+                orbit_sync.verify_receipts(args, snap)
+            args.receipt_batch = 4
+            blocks["0x8"]["parentHash"] = "stale"
+            with self.assertRaisesRegex(ValueError, "parent"):
+                orbit_sync.verify_receipts(args, snap)
+
     def test_orbit_two_genesis_replay_without_peers(self):
         name = "orb-devnet-2"
         subdir, chain, _, anchor = public_devnet.NETWORKS[name]

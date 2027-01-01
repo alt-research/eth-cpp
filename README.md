@@ -209,8 +209,10 @@ checking that the observed head remains canonical. Use this flag with
 `--receipt-window 64` to check up to 64 non-genesis blocks ending at
 the observed head. This also checks the finalized tag. The helper
 follows parent hashes backwards and stores per-block summaries in
-ascending order under `receiptChecks.window`. Each additional height
-requires a public RPC batch.
+ascending order under `receiptChecks.window`. By default each additional
+height gets its own public RPC request. Add `--receipt-batch 4` to check
+up to four heights per request. Use a smaller batch for large blocks or
+endpoints with response size limits.
 
 To verify each height against RPC and a second execution, add
 `--verify-with SECOND_BINARY --verify-data SEPARATE_DIRECTORY` to the
@@ -298,6 +300,12 @@ The comparison used 21,271 captured blocks including genesis and
 447 fresh RPC responses. Receipt checks covered all 343 transactions
 in the last three blocks and 117 at finalized block 21,621.
 
+A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
+executed the captured Hegotá prefix from genesis through block 21,270.
+It matched 2,519,562 transactions and checked all 137 receipts and 332
+logs at that block against public RPC by hash. Blocks 21,557 and 21,624
+were header and body samples outside this replay.
+
 Orbit 2 began producing blocks. The [first dual replay](docs/orb-devnet-2-peer-28.json)
 reached the 15:06 UTC head at block 28 and matched all 219 transaction
 hashes. The head had no receipts and the finalized tag still pointed
@@ -319,6 +327,8 @@ By 15:31 UTC the [Orbit 2 peer and replay databases](docs/orb-devnet-2-peer-149.
 had matched the public head at block 149 and all 1,463 transaction
 hashes in order. All 14 head receipts matched by hash and height.
 The beacon API confirmed block 63 as finalized. That block was empty.
+A [later check](docs/orb-devnet-2-finality-149.json) confirmed block
+149 at slot 150 with optimistic execution disabled.
 
 At 15:39 UTC [both execution paths](docs/orb-devnet-2-peer-188.json)
 matched the Orbit 2 head at block 188 and all 1,876 transaction hashes.
