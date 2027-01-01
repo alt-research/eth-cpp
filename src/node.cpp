@@ -1703,6 +1703,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         method == "ots_getInternalOperations" ||
         method == "debug_traceTransaction" || method == "debug_storageRangeAt" ||
         method == "debug_accountAt" || method == "debug_accountInfoAt" ||
+        method == "debug_intermediateRoots" ||
         method == "debug_traceBlockByNumber" ||
         method == "debug_traceBlockByHash" || method == "debug_traceBlock" || opcode_gas_method(method))
         return trace_past(method, params);

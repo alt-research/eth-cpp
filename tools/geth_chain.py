@@ -31,7 +31,7 @@ def request(proc, msg):
     return response["result"]
 
 
-def check_chain(call, payloads, head, chain):
+def check_chain(call, payloads, head, chain, roots=None):
     counts = Counter()
     offset = 0
     for i, msg in enumerate(payloads):
@@ -65,6 +65,12 @@ def check_chain(call, payloads, head, chain):
                 check(f"block {i} {k}", block.get(FIELDS.get(k, k)), value)
         counts["withdrawals"] += len(payload["withdrawals"])
         if i:
+            if roots is not None:
+                expected = roots[block["hash"]]
+                check(f"block {i} Geth root count", len(expected or []), len(block["transactions"]))
+                check(f"block {i} intermediate roots",
+                      call("debug_intermediateRoots", block["hash"]), expected)
+                counts["intermediate_roots"] += len(expected or [])
             raw = bytes.fromhex(call("debug_getRawBlock", number).removeprefix("0x"))
             check(f"block {i} RLP", raw, chain[offset:offset + len(raw)])
             offset += len(raw)
@@ -145,7 +151,7 @@ def check_receipts(call, info):
     return counts
 
 
-def replay(command, engine, payloads, fcu, head, chain, state, info):
+def replay(command, engine, payloads, fcu, head, chain, state, info, roots=None):
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
         def call(method, *params):
             return request(proc, dict(jsonrpc="2.0", id=1, method=method, params=params))
@@ -163,7 +169,7 @@ def replay(command, engine, payloads, fcu, head, chain, state, info):
             check("forkchoice", result["status"], "VALID")
             check("forkchoice hash", result["latestValidHash"], head["hash"])
             counts[fcu["method"]] += 1
-        counts.update(check_chain(call, payloads, head, chain))
+        counts.update(check_chain(call, payloads, head, chain, roots))
         counts.update(check_state(call, state))
         counts.update(check_receipts(call, info))
         proc.stdin.close()
@@ -175,6 +181,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", type=Path)
     parser.add_argument("--geth", type=Path, default=Path(".cache/refs/go-ethereum"))
+    parser.add_argument("--intermediate-roots", type=Path,
+                        help="compare every post-transaction state root with Geth's tracer export")
     args = parser.parse_args()
     pin = reference_pins()["ethereum/go-ethereum"]
 
@@ -186,6 +194,10 @@ def main():
     check("payloads including genesis", len(payloads), 601)
     check("head state root", head["stateRoot"], "0x" + state["root"])
     chain = load("chain.rlp")
+    roots = None
+    if args.intermediate_roots:
+        roots = json.loads(args.intermediate_roots.read_bytes())
+        check("Geth root export blocks", len(roots), len(payloads) - 1)
     report = dict(geth=pin, head=head["hash"], root=head["stateRoot"])
     with tempfile.TemporaryDirectory() as folder:
         genesis = Path(folder) / "genesis.json"
@@ -194,7 +206,7 @@ def main():
         for mode in ("rlp", "engine"):
             blocks.write_bytes(chain if mode == "rlp" else b"")
             command = [args.client.resolve(), "rpc-fixtures", genesis, blocks]
-            report[mode] = replay(command, mode == "engine", payloads, fcu, head, chain, state, info)
+            report[mode] = replay(command, mode == "engine", payloads, fcu, head, chain, state, info, roots)
     for category, count in report["rlp"].items():
         check(category, report["engine"][category], count)
     print(json.dumps(report, indent=2))

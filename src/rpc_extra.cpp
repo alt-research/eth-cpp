@@ -519,6 +519,21 @@ void Database::record_bad(const Block &b, const char *reason) noexcept try {
     std::cerr << "Bad block report unavailable: " << e.what() << '\n';
 }
 
+std::optional<Block> Database::bad_block(const Hash &id) {
+    // A hash miss must not expand every rejected block into RPC JSON.
+    const auto index = BadIndex(get("bad-index"));
+    auto seq = index.last;
+    for (auto it = index.rows.rbegin(); it != index.rows.rend(); ++it, --seq) {
+        if (it->second != id)
+            continue;
+        auto b = Block::decode(object(bad_key(seq)), chain);
+        if (b.h.hash != id || uint64_t(b.h.number) != it->first)
+            throw Missing("incorrect bad block index");
+        return b;
+    }
+    return std::nullopt;
+}
+
 Json Database::bad_blocks() {
     const auto index = BadIndex(get("bad-index"));
     auto out = Json::array();

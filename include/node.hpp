@@ -219,6 +219,7 @@ class Database {
     std::optional<bytes> peer_access_list(const Hash &id);
     void record_bad(const Block &, const char *reason) noexcept;
     Json bad_blocks();
+    std::optional<Block> bad_block(const Hash &);
     Json block_json(const Block &, size_t encoded_size, bool full, const bytes *from = nullptr,
                     const OtterscanPage *ots = nullptr);
     Json block_reply(const Hash &, bool receipt_list, std::string &encoded);

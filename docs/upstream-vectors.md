@@ -136,6 +136,33 @@ The adapter compares the receipts root of every block with Geth. The metadata fo
 
 The head was `0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c` with state root `0x7714335f0d11ff7d9c447b48a5c8071bdead229c9b6a00f9a87ef663d1f5996c`. This is Geth's synthetic chain. Both runs use stdin and stdout with no peer connections or listeners.
 
+### Comparing transaction roots with Geth
+
+Both Linux builds matched Geth's `IntermediateRoots` for all 600 block
+hashes after RLP import and again after Engine import. Each run compared
+612 transaction roots and checked the exact response for empty blocks.
+The Geth export had SHA-256
+`4962a88402583ca40c58141ceae547d4540ef27f1fb44c14551456e3480ce526`.
+This corpus does not exercise the Bogotá execution path.
+
+Use a clean checkout at the pinned Geth revision. The Go overlay adds a
+[test](../tools/geth/intermediate/roots_test.go) to Geth's tracers package
+without editing the checkout. It imports the signed blocks into Geth's
+in-memory archive and calls its tracer after each import.
+
+```sh
+set -eu
+geth=$(cd .cache/refs/go-ethereum && pwd -P)
+test "$(git -C "$geth" rev-parse HEAD)" = 3c308e7c515e72f6494fba4326a60fa1e440f7c5
+work=$(mktemp -d)
+export ETHCPP_ROOTS="$work/roots.json"
+printf '{"Replace":{"%s/eth/tracers/cpp_intermediate_test.go":"%s/tools/geth/intermediate/roots_test.go"}}\n' \
+  "$geth" "$PWD" > "$work/overlay.json"
+(cd "$geth" && go test -mod=readonly -count=1 -overlay="$work/overlay.json" \
+  -run '^(TestDevp2pIntermediateRoots|TestIntermediateRoots)$' -v ./eth/tracers)
+python3 tools/geth_chain.py build/eth-cpp --geth "$geth" --intermediate-roots "$ETHCPP_ROOTS"
+```
+
 ## Besu Engine acceptance
 
 The [adapter](../tools/besu_engine.py) replays the [pinned Besu Engine requests](https://github.com/besu-eth/besu/tree/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/tests/src/acceptanceTest/resources/jsonrpc/engine)

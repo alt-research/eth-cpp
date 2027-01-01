@@ -1,5 +1,6 @@
 #include <test/state/system_contracts.hpp>
 #include "trace.hpp"
+#include "dao.hpp"
 #include "opcode_gas.hpp"
 #include "rpc_fields.hpp"
 #include "storage_rpc.hpp"
@@ -1200,7 +1201,7 @@ class Trace final : public RefundTracer {
 static Json trace_tx_impl(World &world, const Header &h, History &history, const Transaction &tx,
                           const BlobParams &blobs, const Json &opts, bool apply, size_t *base,
                           const Hash &id, size_t index, TraceExecution execution,
-                          bool keep_create_target) {
+                          bool keep_create_target, bool stop_on_invalid = false) {
     TraceBudget::check();
     TransactionProperties props{};
     if (execution.frame.empty()) {
@@ -1208,8 +1209,13 @@ static Json trace_tx_impl(World &world, const Header &h, History &history, const
         auto valid = validate_transaction(view, h, tx, h.rev, h.gas_limit, h.gas_limit,
                                           max_blob_gas_per_block(blobs));
         world.check();
-        if (auto err = std::get_if<std::error_code>(&valid))
+        if (auto err = std::get_if<std::error_code>(&valid)) {
+            // Geth returns the completed prefix for an unexecutable
+            // transaction in a rejected block. A revert still has a root.
+            if (stop_on_invalid)
+                return nullptr;
             throw RpcError(-32000, err->message());
+        }
         props = std::get<TransactionProperties>(valid);
     }
     const auto name = opts.value("tracer", "");
@@ -1537,6 +1543,7 @@ static Json otterscan_trace(Json &root, bool operations) {
 
 Json Node::trace_past(std::string_view method, const Json &params) {
     std::optional<StoragePage> page;
+    const bool roots = method == "debug_intermediateRoots";
     const bool account_info = method == "debug_accountInfoAt";
     const bool account = account_info || method == "debug_accountAt";
     Address address{};
@@ -1557,11 +1564,14 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     else
         require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
     const bool supplied = method == "debug_traceBlock";
-    auto opts =
-        params.size() == 2 && !(supplied && params.at(1).is_null()) ? params.at(1) : Json::object();
+    auto opts = params.size() == 2 && !((supplied || roots) && params.at(1).is_null())
+                    ? params.at(1)
+                    : Json::object();
     if (otterscan)
         opts = {{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", revert_data}}}};
     TraceBudget request(opts);
+    if (roots)
+        opts = {{"tracer", "noopTracer"}};
     if (supplied)
         request.raw_block();
     const bool one = otterscan || method == "debug_traceTransaction" ||
@@ -1571,14 +1581,23 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         (state_query || method == "debug_traceBlockByNumber" || method == "trace_blockOpcodeGas") &&
         params.at(0) == "pending";
     Hash id{}, wanted_tx{};
+    std::optional<Block> rejected;
     if (one) {
         wanted_tx = otterscan ? rpc_hash(params.at(0)) : field<Hash>(params.at(0));
         id = db.transaction_block(wanted_tx);
+    } else if (roots) {
+        id = rpc_hash(params.at(0));
+        if (!db.has(id)) {
+            rejected = db.bad_block(id);
+            if (!rejected)
+                throw RpcError(-32000, "block " + hex_data(id) + " not found");
+        } else if (!db.body_available(id))
+            throw RpcError(-32000, "block body unavailable");
     } else if (method == "debug_traceBlockByHash")
         id = field<Hash>(params.at(0));
     else if (!pending && !supplied)
         id = resolve_tag(params.at(0));
-    if (!pending && !supplied && !db.has(id)) {
+    if (!pending && !supplied && !roots && !db.has(id)) {
         if (operations)
             return Json::array();
         if (otterscan || (summary && one))
@@ -1600,7 +1619,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         throw RpcError(-32000, "block body unavailable");
     // Replay from the parent. The candidate post-state already includes
     // the entire pool prefix and would apply its transactions twice.
-    auto block = supplied  ? raw_trace_block(params.at(0), db.chain)
+    auto block = rejected  ? std::move(*rejected)
+                 : supplied  ? raw_trace_block(params.at(0), db.chain)
                  : pending ? pending_block().block
                            : db.block(id);
     auto &h = block.h;
@@ -1634,12 +1654,12 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     auto rules = db.chain.at(h.timestamp);
     if (rules.bogota)
         request.bogota();
-    if (supplied && !db.has(h.parent_hash))
+    if ((supplied || roots) && !db.has(h.parent_hash))
         throw RpcError(-32000, "parent block not found");
     auto parent = db.header(h.parent_hash);
-    if (otterscan || state_query)
+    if (otterscan || state_query || roots)
         require_retained_state(parent);
-    if (supplied)
+    if (supplied || rejected)
         check_raw_trace(db, parent, block);
     h.parent_timestamp = parent.timestamp;
     if (h.excess_blob_gas)
@@ -1649,6 +1669,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     auto store = db.state();
     World world(store, parent.state_root);
     auto history = db.history(parent);
+    if (roots && db.chain.dao_block && uint64_t(h.number) == *db.chain.dao_block)
+        apply_dao(world);
     // Reth's account methods include the indexed transaction, whereas
     // storageRangeAt stops just before it. Neither applies block rewards.
     size_t start = account ? size_t(index) + 1 : 0;
@@ -1686,6 +1708,25 @@ Json Node::trace_past(std::string_view method, const Json &params) {
 #endif
     if (rules.bogota) {
 #ifdef ETHCPP_BOGOTA
+        if (roots) {
+            // Run LEVM block-start calls just once. Each signed item then
+            // executes on the preceding private trie, before finalization.
+            Block initial;
+            initial.h = h;
+            replay_bogota_prefix(store, parent.state_root, world, history, initial, 0, rules.blob);
+            auto root = world.checkpoint();
+            Json result = nullptr;
+            auto remaining = TraceBudget::response_limit();
+            for (const auto &raw : block.txs) {
+                TraceBudget::check();
+                auto item = trace_bogota_item(store, history, root, h, rules.blob, raw, {}, nullptr);
+                world.apply(item.second);
+                root = world.checkpoint();
+                result.push_back(hex_data(root));
+                TraceBudget::charge(remaining, result.back());
+            }
+            return TraceBudget::finish(std::move(result));
+        }
         if (state_query) {
             replay_bogota_prefix(store, parent.state_root, world, history, block, start, rules.blob);
             return TraceBudget::finish(read_state());
@@ -1733,7 +1774,14 @@ Json Node::trace_past(std::string_view method, const Json &params) {
             execution.reference = &reference;
 #endif
         auto item = trace_tx_impl(world, h, history, tx, rules.blob, opts, !one, &prior_logs, hash,
-                                  i, execution, keep_create_target);
+                                  i, execution, keep_create_target, rejected.has_value());
+        if (roots) {
+            if (item.is_null())
+                break;
+            results.push_back(hex_data(world.checkpoint()));
+            TraceBudget::charge(budget, results.back());
+            continue;
+        }
 #ifdef ETHCPP_BOGOTA
         if (!reference.is_null()) {
             restore_create_targets(reference, item);
@@ -1752,6 +1800,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     }
     if (one)
         throw RpcError(-32000, "transaction not found");
+    if (roots && results.empty())
+        return TraceBudget::finish(nullptr);
     if (summary)
         return finish(std::move(results));
     TraceBudget::check();

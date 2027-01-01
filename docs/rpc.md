@@ -344,6 +344,27 @@ By default `eth_accounts` returns an empty array. [Development wallet mode](wall
 
 Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlock`, `debug_traceBlockByHash`, `debug_traceBlockByNumber`, [post-transaction account queries](tracing.md#account-state-after-a-transaction) and the [Parity trace methods](parity.md) on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
 
+## State roots after each transaction
+
+[Geth's `debug_intermediateRoots(blockHash, options)`](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L494-L550)
+returns the state root after each transaction in block order. Use the
+authenticated endpoint or enable `--rpc-trace`. The optional second
+argument accepts `null` or a trace configuration such as `{"timeout":"10s"}`.
+An empty block returns `null`. Genesis and unknown hashes return an error.
+
+Replay starts with the selected block's parent state and runs the opening
+system calls once. Each transaction contributes one root, including a
+transaction that reverts. Withdrawals, mining rewards and end-of-block
+system calls come later, so the last root can differ from the header's
+`stateRoot`. Replay requires the parent state and leaves the chain unchanged.
+
+The method also checks the retained bad-block index. If ordinary transaction
+validation fails during native replay of a rejected block, it returns only
+the roots completed before that transaction. Malformed bodies, unavailable
+state, LEVM execution errors and trace budget failures can still return
+errors. See the [Geth test](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api_test.go#L1884-L1995)
+and the [local sibling-block and duplicate-nonce tests](../tests/rpc_extra.py).
+
 ## Tracing a raw block
 
 [Geth's `debug_traceBlock`](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L450-L458)

@@ -2151,6 +2151,7 @@ def websocket_checks(directory):
             assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
             assert clients[0]("debug_codeByHash", ZERO)["error"]["code"] == -32601
             assert clients[0]("debug_chainConfig")["error"]["code"] == -32601
+            assert clients[0]("debug_intermediateRoots", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_getTransactionError", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_getContractCreator", SENDER)["error"]["code"] == -32601
             assert clients[0]("ots_traceTransaction", ZERO)["error"]["code"] == -32601
@@ -2237,6 +2238,70 @@ def receipt_subscriptions(directory):
         assert ws("eth_unsubscribe", miss)["result"]
 
 
+def intermediate_roots(directory):
+    from ancestor import change
+    from frame import rlp
+    from peer_packets import data
+
+    directory.mkdir()
+    method = "debug_intermediateRoots"
+    spec = extended_genesis()
+    spec["alloc"][LOG_CONTRACT]["code"] = "0x5f546001015f5500"  # increment storage slot zero
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        assert rpc(method, origin, error=-32000)["message"] == "genesis is not traceable"
+        assert rpc(method, ZERO, error=-32000)["message"] == f"block {ZERO} not found"
+        for args in ((), ("latest",), (origin[2:],), (origin, []), (origin, None, None)):
+            rpc(method, *args, error=-32602)
+
+        def sibling(n, withdrawals):
+            attrs = dict(timestamp="0xc", prevRandao=f"0x{n:064x}", suggestedFeeRecipient=TO,
+                         parentBeaconBlockRoot=ZERO, withdrawals=withdrawals)
+            job = rpc("engine_forkchoiceUpdatedV3", fc(origin), attrs)
+            block = rpc("engine_getPayloadV3", job["payloadId"])["executionPayload"]
+            submit(rpc, block)
+            return block
+
+        empty = sibling(0, [])
+        assert rpc(method, empty["blockHash"]) is None  # Geth's nil slice
+        rpc("eth_sendRawTransaction", LOG_CALLS[0][1])
+        one = sibling(1, [])
+        rpc("eth_sendRawTransaction", LOG_CALLS[1][1])
+        two = sibling(2, [])
+        paid = sibling(3, [dict(index="0x0", validatorIndex="0x1", address=TO, amount="0x1")])
+        assert one["transactions"] == two["transactions"][:1]
+        assert paid["transactions"] == two["transactions"] == [raw for _, raw in LOG_CALLS]
+        expected = [one["stateRoot"], two["stateRoot"]]
+        assert len(set(expected + [paid["stateRoot"]])) == 3
+        assert rpc(method, one["blockHash"]) == expected[:1]
+        assert rpc(method, two["blockHash"], None) == expected
+        assert rpc(method, paid["blockHash"], dict(timeout="2s")) == expected
+        rpc(method, paid["blockHash"], dict(timeout="0s"), error=-32000)
+        assert rpc("eth_blockNumber") == "0x0"
+        set_head(rpc, paid["blockHash"])
+        assert rpc(method, paid["blockHash"]) == expected
+
+        # Retain a bad sibling with a repeated sender nonce. The two-key
+        # transaction trie branches at nibble 8 (RLP 0) and 0 (RLP 1).
+        def hashed(value):
+            return rpc("web3_sha3", "0x" + rlp(value).hex())
+
+        branch = [b""] * 17
+        raw = data(one["transactions"][0])
+        branch[8] = data(hashed([b"\x30", raw]))
+        branch[0] = data(hashed([b"\x31", raw]))
+        header = data(rpc("debug_getRawHeader", two["blockHash"]))
+        bad, _ = change(rpc, (two, header), 4, "transactionsRoot", hashed(branch))
+        del bad["transactionsRoot"]
+        bad["transactions"] = one["transactions"] * 2
+        reply = rpc("engine_newPayloadV3", bad, [], ZERO)
+        assert reply["status"] == "INVALID" and "tx 1" in reply["validationError"], reply
+        assert rpc(method, bad["blockHash"]) == expected[:1]
+        assert rpc("eth_getBlockByNumber", "latest", False)["stateRoot"] == paid["stateRoot"]
+    with start(directory, genesis=spec) as rpc:
+        assert rpc(method, bad["blockHash"]) == expected[:1]
+
+
 def trace_chain(directory):
     from unittest.mock import patch
     from bogota_tracing import install
@@ -2269,6 +2334,7 @@ def trace_chain(directory):
         config = dict(tracer="callTracer", tracerConfig={"withLog": True})
         with websocket(address) as call, websocket(address) as other:
             assert call("ots_getTransactionError", hashes[0])["result"] == "0x"
+            assert len(call("debug_intermediateRoots", ids[1])["result"]) == 1
             assert call("ots_getContractCreator", SENDER)["result"] is None
             assert call("ots_getTransactionError", ZERO)["result"] is None
             assert call("ots_traceTransaction", ZERO)["result"] is None
@@ -2317,6 +2383,7 @@ def trace_chain(directory):
             assert call("eth_unsubscribe", heads)["result"]
             assert rpc("admin_prune")["oldestBlock"] == "0x4"
             assert call("ots_getTransactionError", hashes[0])["error"]["code"] == -32000
+            assert call("debug_intermediateRoots", ids[1])["error"]["code"] == -32000
             assert call("ots_traceTransaction", hashes[0])["error"]["code"] == -32000
             assert call("ots_getInternalOperations", hashes[0])["error"]["code"] == -32000
             assert call(*subscribe, "0x3", "0x5")["error"]["message"] == "parent state unavailable"
@@ -2354,6 +2421,8 @@ def trace_chain(directory):
         parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         rpc("eth_sendRawTransaction", RAW)
         set_head(rpc, submit(rpc, proposal(rpc, parent, 1)))
+        current = rpc("eth_getBlockByNumber", "latest", False)
+        rpc("debug_intermediateRoots", current["hash"], error=-32000)
         with websocket(address, close_reason="trace exceeds response budget") as call:
             assert call(*subscribe, "0x0", "0x1")["result"]
 
@@ -2371,6 +2440,8 @@ def trace_chain(directory):
         ids = [parent, activation, block["hash"]]
         rows = rpc("debug_traceBlockByHash", ids[2], config)
         assert len(rows) == 2 and [r["txHash"] for r in rows] == block["transactions"]
+        roots = rpc("debug_intermediateRoots", ids[2])
+        assert len(roots) == 2 and roots[-1] == block["stateRoot"], roots
         sub = call(*subscribe, "0x0", "latest", config)["result"]
         assert call() == event(sub, 2, rows)
     print("Geth traceChain WebSocket ranges, replay, pruning and budgets passed")
@@ -2477,6 +2548,7 @@ if __name__ == "__main__":
         graceful_shutdown(Path(folder) / "shutdown")
         websocket_checks(Path(folder) / "ws")
         receipt_subscriptions(Path(folder) / "ws-receipts")
+        intermediate_roots(Path(folder) / "intermediate")
         trace_chain(Path(folder) / "trace-chain")
     print("RPC calls, overrides, EIP-1898, witness, polling, WebSocket and bad block persistence passed")
     if len(sys.argv) > 2:
