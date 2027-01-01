@@ -530,12 +530,19 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 21:22 | [23,427](docs/hegota-devnet-1-peer-23427.json) | 2,774,591 | 611 | 1,369 | [23,234](docs/hegota-devnet-1-finality-23234.json) |
 | 22:11 | [23,670](docs/hegota-devnet-1-peer-23670.json) | 2,803,179 | 531 | 1,229 | [23,427](docs/hegota-devnet-1-finality-23427.json) |
 | 22:38 | [23,809](docs/hegota-devnet-1-peer-23809.json) | 2,819,607 | 574 | 1,295 | [23,670](docs/hegota-devnet-1-finality-23670.json) |
+| 22:55 | [23,891](docs/hegota-devnet-1-peer-23891.json) | 2,829,291 | 608 | 1,375 | [23,809](docs/hegota-devnet-1-finality-23809.json) |
 
 The 22:11 UTC snapshot came from a fresh native replay starting at
 genesis. All 2,803,179 transaction hashes matched public RPC in order.
 At 22:29 UTC, the [finality check for block 23,670](docs/hegota-devnet-1-finality-23670.json)
 matched the saved execution hash and state root by both number and hash.
 The Beacon API confirmed finality at slot 23,750.
+
+The [next confirmation](docs/hegota-devnet-1-finality-23809.json) matched
+block 23,809 at slot 23,889. The native writer then resumed from the
+verified database and [reached 23,891](docs/hegota-devnet-1-peer-23891.json).
+It matched all 2,829,291 transaction hashes in order. The receipt checks
+covered the last five blocks and the finalized block at height 23,823.
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
