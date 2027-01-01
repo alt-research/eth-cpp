@@ -554,6 +554,17 @@ class BeaconTest(unittest.TestCase):
                 batch.return_value = [[rows[0], dict(rows[1], **change)]]
                 with self.subTest(change=change), self.assertRaises(ValueError):
                     public_devnet.check_receipts(target, block, line)
+            incomplete = [rows[0], dict(rows[1])]
+            del incomplete[1]["payer"]
+            batch.side_effect = [[incomplete], [target, rows]]
+            with self.assertRaisesRegex(ValueError, "missing frame receipt fields.*by number match execution"):
+                public_devnet.check_receipts(target, block, line)
+            self.assertEqual(batch.call_args.args[0], [("eth_getBlockByNumber", ["0x1", False]),
+                                                       ("eth_getBlockReceipts", ["0x1"])])
+            for reply in ([dict(target, hash="other"), rows], [target, incomplete], OSError("offline")):
+                batch.side_effect = [[incomplete], reply]
+                with self.assertRaisesRegex(ValueError, "^missing frame receipt fields at index 1$"):
+                    public_devnet.check_receipts(target, block, line)
 
     def test_orbit_networks_share_chain_id_but_not_genesis(self):
         name = "orb-devnet-2"
@@ -716,6 +727,78 @@ class BeaconTest(unittest.TestCase):
             beacon.side_effect = orbit_sync.BeaconPending("optimistic")
             with self.assertRaisesRegex(orbit_sync.BeaconPending, "optimistic"):
                 orbit_finality.confirm(raw)
+
+    def test_public_devnet_finality(self):
+        for name in public_devnet.NETWORKS:
+            chain, anchor, _, _ = orbit_sync.pins(name)
+            origin = dict(number="0x0", slotNumber="0x0", hash=anchor, stateRoot="genesis")
+            head = dict(number="0x10", slotNumber="0x21", hash="block", stateRoot="state")
+            report = dict(network=name, chainId=chain, genesis=anchor, latest=head,
+                          blocksAfterGenesis=16, rpcVerifiedThrough=16)
+            raw = json.dumps(report).encode()
+            payload = dict(block_number="16", slot_number="33", block_hash="block", state_root="state")
+            envelope = dict(execution_optimistic=False, finalized=True, data=dict(message=dict(payload=payload)))
+
+            def rpc(calls):
+                self.assertEqual(orbit_sync.orbit.RPC, f"https://rpc.{name}.ethpandaops.io/")
+                if calls[0][0] == "eth_chainId":
+                    return [hex(chain), origin, head, head, head]
+                self.assertEqual(calls, [("eth_getBlockByNumber", ["0x10", False]),
+                                         ("eth_getBlockByHash", ["block", False])])
+                return [head, head]
+
+            with self.subTest(network=name), tempfile.TemporaryDirectory() as folder, \
+                    patch.object(orbit_sync.orbit, "batch", side_effect=rpc) as batch, \
+                    patch.object(orbit_sync.orbit, "download") as fetch, redirect_stderr(StringIO()):
+                for bad in (dict(network="orb-devnet-1"), dict(chainId=1),
+                            dict(genesis=orbit_sync.orbit.ANCHOR)):
+                    with self.assertRaisesRegex(ValueError, "different network"):
+                        orbit_finality.confirm(json.dumps(dict(report, **bad)).encode(), name)
+                with self.assertRaisesRegex(ValueError, "different network"):
+                    orbit_finality.confirm(raw)
+                batch.assert_not_called()
+                path = Path(folder) / "synced.json"
+                path.write_bytes(raw)
+                fetch.return_value = json.dumps(envelope)
+                args = ["orbit_finality.py", str(path), "--network", name]
+                with patch.object(sys, "argv", args), redirect_stdout(StringIO()) as out:
+                    orbit_finality.main()
+                result = json.loads(out.getvalue())
+                self.assertEqual((result["network"], result["chainId"]), (name, chain))
+                self.assertIs(result["beaconFinalized"], True)
+                self.assertIs(result["executionOptimistic"], False)
+                fetch.assert_called_once_with(
+                    f"https://beacon.{name}.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/33")
+                fetch.return_value = json.dumps(dict(envelope, execution_optimistic=True))
+                with self.assertRaises(orbit_sync.BeaconPending):
+                    orbit_finality.confirm(raw, name)
+                payload["state_root"] = "other"
+                fetch.return_value = json.dumps(envelope)
+                with self.assertRaisesRegex(ValueError, "state_root"):
+                    orbit_finality.confirm(raw, name)
+
+    def test_genesis_finality_is_rpc_only(self):
+        name = "orb-devnet-2"
+        chain, anchor, _, _ = orbit_sync.pins(name)
+        origin = dict(number="0x0", slotNumber="0x0", hash=anchor, stateRoot="root")
+        report = dict(network=name, chainId=chain, genesis=anchor, latest=origin,
+                      blocksAfterGenesis=0, rpcVerifiedThrough=0)
+        raw = json.dumps(report).encode()
+        responses = [[hex(chain), origin, origin, origin, origin], [origin, origin]]
+        with patch.object(orbit_sync.orbit, "batch", side_effect=responses) as batch, \
+                patch.object(orbit_sync, "check_beacon") as beacon:
+            for bad in (dict(hash="other"), dict(slotNumber="0x1")):
+                changed = dict(report, latest=dict(origin, **bad))
+                with self.assertRaisesRegex(ValueError, "genesis"):
+                    orbit_finality.confirm(json.dumps(changed).encode(), name)
+            batch.assert_not_called()
+            result = orbit_finality.confirm(raw, name)
+            self.assertEqual(batch.call_count, 2)
+            self.assertTrue(result["rpcMatchedByHashAndHeight"])
+            self.assertEqual(result["beaconFinality"], {"status": "genesis"})
+            self.assertIsNone(result["beaconFinalized"])
+            self.assertIsNone(result["executionOptimistic"])
+            beacon.assert_not_called()
 
     def test_wait_for_original_head(self):
         head = dict(number="0x10", slotNumber="0x21", hash="block", stateRoot="state")

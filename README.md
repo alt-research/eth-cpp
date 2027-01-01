@@ -136,6 +136,9 @@ receipts with `eth_getBlockReceipts` by block hash. The runner compares
 all fields, including log order and frame receipts. It also checks the
 cumulative gas and aggregate logs bloom. This extra RPC comparison
 covers one block. Replay checks the receipt root at every executed height.
+If the hash lookup disagrees, the runner also checks the receipts by
+height for the same canonical block. A match by height helps diagnose
+the discrepancy. The hash mismatch still fails the run.
 
 On January 1, 2027 at 13:25 UTC, the [Orbit 2 RPC](docs/orb-devnet-2-0.json)
 reported genesis as both latest and finalized. The client reproduced
@@ -154,6 +157,10 @@ confirmed block 21,078 at slot 21,151. The executed prefix was still
 4,096](docs/hegota-devnet-1-4096.json) matched 473,524 transactions and
 67,899,128,782 gas. At 13:59 UTC the latest and finalized samples were
 21,219 and 21,142, leaving 17,046 blocks to that finalized height.
+The [8,192-block replay](docs/hegota-devnet-1-8192.json) matched
+965,446 transactions and 141,943,316,942 gas. Its 14:18 UTC snapshot
+had head 21,312 and finalized block 21,238, leaving 13,046 blocks
+between the replay and that finalized checkpoint.
 
 The receipt comparison matched all 95 receipts and 242 logs at
 [Bogota activation](docs/hegota-devnet-1-receipts-640.json) and all
@@ -181,6 +188,20 @@ with its data directory and genesis file. The default network for
 the sync helper and the `--orbit` server alias remains Orbit 1.
 Only Orbit 1 has pinned discovery bootnodes for `--discv4`.
 
+To verify each height against RPC and a second execution, add
+`--verify-with SECOND_BINARY --verify-data SEPARATE_DIRECTORY` to the
+sync command. Once the replay has recorded `rpcVerifiedThrough`, you
+can check whether that specific head has finalized, even as the network
+advances.
+
+```sh
+python3 tools/orbit_finality.py .cache/hegota-devnet-1-node/synced.json --network hegota-devnet-1 --attempts 10
+```
+
+This checks the recorded head by hash and height and confirms the
+corresponding beacon payload. At genesis it checks only the pinned
+allocation and RPC identity, leaving beacon finality unset.
+
 On January 1 the [native Hegotá peer test](docs/hegota-devnet-1-peer-896.json)
 downloaded and executed blocks 1–896 over RLPx. The database audit
 matched every import row and the public RPC captures, including all
@@ -190,6 +211,21 @@ fork-choice labels to that block. At 14:11 UTC the public head was
 21,280 and the beacon API confirmed finality for block 21,206 at
 slot 21,279. Orbit 2 still reported genesis, so that run checked
 the allocation and database without downloading peer blocks.
+
+On Hegotá 1, [native and Ethrex LEVM execution](docs/hegota-devnet-1-dual-4096.json)
+matched through block 4,096 using the same peer blocks. The LEVM
+database audit matched both sets of import rows. Public RPC captures
+matched all 473,524 transaction hashes in order. The
+[beacon check](docs/hegota-devnet-1-finality-4096.json) confirmed
+block 4,096 at slot 4,096. At 14:31 UTC the public head was 21,378
+and the finalized block was 21,302.
+
+The [receipt checks](docs/hegota-devnet-1-receipt-lookups.json) found
+an inconsistency in the public RPC. At block 3,072 all 118 receipts by
+height matched local execution, as did the individual lookups for all
+10 frame transactions. The block hash lookup omitted the payer and
+frame receipts for those transactions and failed comparison. At block
+4,096 both methods matched all 138 receipts.
 
 ## Historical Orbit devnet 1 peer sync
 

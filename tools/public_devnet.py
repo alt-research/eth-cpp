@@ -143,6 +143,27 @@ def check_receipts(target, block, stdout):
         raise ValueError("expected exactly one tip-receipts line")
     executed = json.loads(lines[0])
     rows, = orbit.batch([("eth_getBlockReceipts", [target["hash"]])])
+    try:
+        return compare_receipts(target, txs, executed, rows)
+    except ValueError as mismatch:
+        # Some devnet RPCs omit frame data for one lookup method only.
+        # Diagnose that case without accepting a failed hash lookup.
+        confirmed = False
+        try:
+            header, numbered = orbit.batch([(BY_NUMBER, [target["number"], False]),
+                                            ("eth_getBlockReceipts", [target["number"]])])
+            if identity(header) == identity(target) and header["transactions"] == target["transactions"]:
+                compare_receipts(target, txs, executed, numbered)
+                confirmed = True
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        if confirmed:
+            raise ValueError(f"{mismatch} by hash, but receipts by number match execution "
+                             f"for the same block {target['hash']}") from mismatch
+        raise
+
+
+def compare_receipts(target, txs, executed, rows):
     if any(not isinstance(items, list) or len(items) != len(txs) for items in (rows, executed)):
         raise ValueError("wrong receipt count")
     gas = bloom = logs = 0

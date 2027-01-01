@@ -1,0 +1,142 @@
+{
+  "checked": "2027-01-01T14:31:30.975042+00:00",
+  "network": "hegota-devnet-1",
+  "chainId": 702633016,
+  "genesis": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+  "genesisSHA256": "405a95f387c2381e54e4a0b8eb4b40408d9baec1e5c61c7f66a71877859064e1",
+  "revision": "b796790f986737f3c8541eaf0f2171c2e4fd3980",
+  "clientSHA256": "f9bfb47a01b6fd9e513d2e6db37743aaab6e1574daead31228dd32f1759fe741",
+  "blocks": [
+    {
+      "number": "0xc00",
+      "hash": "0x78e2e5e47a2beab5f7eea7f90b639fc4af86942c6d62fc0cf689ef43b4e446ec",
+      "parentHash": "0xc85e2cad8c534e5021a1138b25036464cd4616ac76146a1a6b14c030c785f055",
+      "stateRoot": "0x9ef46b33b40748a1b3c1242311b779208629dd8dc59e04d8e13b4613e44bf60c",
+      "slotNumber": "0xc00",
+      "beaconFinalized": true,
+      "count": 118,
+      "frames": 10,
+      "byHashMismatch": [
+        {
+          "index": 11,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        },
+        {
+          "index": 20,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        },
+        {
+          "index": 37,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        },
+        {
+          "index": 47,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        },
+        {
+          "index": 55,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        },
+        {
+          "index": 67,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        },
+        {
+          "index": 84,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        },
+        {
+          "index": 88,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        },
+        {
+          "index": 102,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        },
+        {
+          "index": 116,
+          "fields": [
+            "blobGasPrice",
+            "blobGasUsed",
+            "frameReceipts",
+            "payer"
+          ]
+        }
+      ],
+      "sha256": {
+        "execution": "7f256944bf3bc6897d6098f3d93c882c367d7339cacd077c7aab3f01bca93419",
+        "byNumber": "7f256944bf3bc6897d6098f3d93c882c367d7339cacd077c7aab3f01bca93419",
+        "byHash": "fe4d2b2321f49a958191910eeed95125a925cb86e12f89e9d7ca0328d52e222a"
+      },
+      "byNumberMatches": true,
+      "byHashMatches": false,
+      "frameTransactionMatches": 10,
+      "hashCheck": "missing frame receipt fields at index 11 by hash, but receipts by number match execution for the same block 0x78e2e5e47a2beab5f7eea7f90b639fc4af86942c6d62fc0cf689ef43b4e446ec"
+    },
+    {
+      "number": "0x1000",
+      "hash": "0x066c42c24d10c12318df6e5e0b62c4ab311094d76f5ff1fc109c0b906945c345",
+      "parentHash": "0x7fb4578608085898f45f3b15f9928c25b7d6eaf673c725a02e81065cdce9520c",
+      "stateRoot": "0x689013f6ced4f5255780d3c65a83649098766fc4604896b98e47119b53d6f6f1",
+      "slotNumber": "0x1000",
+      "beaconFinalized": true,
+      "count": 138,
+      "frames": 11,
+      "byHashMismatch": [],
+      "sha256": {
+        "execution": "8ef6e7fd7beca2e9730d3bf4fb1e7d36ac929c3f433e5647cdaf021496dbdd36",
+        "byNumber": "8ef6e7fd7beca2e9730d3bf4fb1e7d36ac929c3f433e5647cdaf021496dbdd36",
+        "byHash": "8ef6e7fd7beca2e9730d3bf4fb1e7d36ac929c3f433e5647cdaf021496dbdd36"
+      },
+      "byNumberMatches": true,
+      "byHashMatches": true,
+      "frameTransactionMatches": 11,
+      "hashCheck": "matched"
+    }
+  ]
+}
