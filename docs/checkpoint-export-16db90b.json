@@ -1,0 +1,186 @@
+{
+  "platform": "Shared Linux VM",
+  "processor": "Intel(R) Xeon(R) CPU @ 2.20GHz",
+  "cpuSet": [
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31
+  ],
+  "jobs": 8,
+  "baseline": "b62f629f9971d57f4c9d98474e341522f7ccaa37",
+  "historySHA256": {
+    "prior": "a85464852a871d637d77140fa05d5beba2281bd8ae244f6b3ab631150bc518f9",
+    "candidate": "cfcd058e9865b4d0a395bcd5ec9cb850e18f2a0398eb6d3c6d5f5b378d600c16"
+  },
+  "executableSHA256": {
+    "prior": "70acecd576645ea391bee0915e61176ac3aff24d3374f26a31191c46b1228396",
+    "candidate": "fef721ea4f3b18857db48a0867ea2c599604de43131c18af6d9970a31727ea56"
+  },
+  "source": {
+    "accountNodes": 1246129,
+    "accounts": 905829,
+    "checkpointId": "0x45c6cc82dfc45361d32dbc5e1f6d6a09e326a57c34af4b45a552b728c4c608a6",
+    "codeReferences": 158826,
+    "databaseBytes": 714752000,
+    "hash": "0xa139a346c935b5c4679af95ce329f7914feeb126c2a8a0420c9202f30682b0d7",
+    "number": 3006463,
+    "objectBytes": 529458198,
+    "stateRoot": "0x1dfb54da670ee8c1ae5c8219811115bb28861959847acd24f57ac30125d13dac",
+    "storageNodes": 3007147,
+    "storageSlots": 2204528,
+    "totalDifficulty": "0x68a638ad7cf39f696"
+  },
+  "sourceSHA256": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+  "rawTimingSHA256": "9cc21513a92a9375842634358254cbdf03d4d45057dd636171742b898c14cf05",
+  "workload": "Re-export a warm read-only checkpoint into a new tmpfs database each run",
+  "timing": "Process start through export, verified reopen and exit. Excludes external hashing and cleanup.",
+  "verification": "All summaries and file digests matched the pinned source. Each first export also passed an external state audit.",
+  "limits": "Shared host with concurrent work. No persistent write latency, cold-cache or block import measurement.",
+  "cpuUnit": "user plus system seconds",
+  "samples": [
+    {
+      "pair": 0,
+      "client": "prior",
+      "seconds": 84.96373163100361,
+      "cpu": 99.23719499999999,
+      "rssKiB": 6355180,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    },
+    {
+      "pair": 0,
+      "client": "candidate",
+      "seconds": 62.661318837999715,
+      "cpu": 96.334181,
+      "rssKiB": 6287324,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    },
+    {
+      "pair": 1,
+      "client": "candidate",
+      "seconds": 61.31146754999645,
+      "cpu": 94.433348,
+      "rssKiB": 6287952,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    },
+    {
+      "pair": 1,
+      "client": "prior",
+      "seconds": 80.21096874799696,
+      "cpu": 93.846307,
+      "rssKiB": 6352504,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    },
+    {
+      "pair": 2,
+      "client": "prior",
+      "seconds": 81.89479132300039,
+      "cpu": 94.66218599999999,
+      "rssKiB": 6355228,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    },
+    {
+      "pair": 2,
+      "client": "candidate",
+      "seconds": 61.06868470700283,
+      "cpu": 93.794201,
+      "rssKiB": 6287800,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    },
+    {
+      "pair": 3,
+      "client": "candidate",
+      "seconds": 61.87878866199753,
+      "cpu": 94.982844,
+      "rssKiB": 6287804,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    },
+    {
+      "pair": 3,
+      "client": "prior",
+      "seconds": 80.6142871300035,
+      "cpu": 93.408325,
+      "rssKiB": 6355796,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    },
+    {
+      "pair": 4,
+      "client": "prior",
+      "seconds": 83.55179939399386,
+      "cpu": 96.394055,
+      "rssKiB": 6356932,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    },
+    {
+      "pair": 4,
+      "client": "candidate",
+      "seconds": 63.16407882599742,
+      "cpu": 97.09154799999999,
+      "rssKiB": 6287468,
+      "digest": "168b6001a9e950bde44a62792950a158af93e5ebfa2cc6a599f4a5e9f2976f7e",
+      "bytes": 714752000
+    }
+  ],
+  "summary": {
+    "prior": {
+      "seconds": {
+        "median": 81.89479132300039,
+        "minimum": 80.21096874799696,
+        "maximum": 84.96373163100361,
+        "sampleSD": 2.0011470256912856
+      },
+      "cpu": {
+        "median": 94.66218599999999,
+        "minimum": 93.408325,
+        "maximum": 99.23719499999999,
+        "sampleSD": 2.3757754443020858
+      },
+      "rssKiB": {
+        "median": 6355228,
+        "minimum": 6352504,
+        "maximum": 6356932,
+        "sampleSD": 1627.7837694239367
+      }
+    },
+    "candidate": {
+      "seconds": {
+        "median": 61.87878866199753,
+        "minimum": 61.06868470700283,
+        "maximum": 63.16407882599742,
+        "sampleSD": 0.8870057521587988
+      },
+      "cpu": {
+        "median": 94.982844,
+        "minimum": 93.794201,
+        "maximum": 97.09154799999999,
+        "sampleSD": 1.3596482066263655
+      },
+      "rssKiB": {
+        "median": 6287800,
+        "minimum": 6287324,
+        "maximum": 6287952,
+        "sampleSD": 262.1541531236917
+      }
+    },
+    "priorSecondsOverCandidate": {
+      "median": 1.3227739713288615,
+      "minimum": 1.30277739550374,
+      "maximum": 1.3559199392317776,
+      "sampleSD": 0.02227968468857125
+    },
+    "candidateWins": 5
+  }
+}

@@ -843,6 +843,8 @@ range against a fresh Era1 export, then walked the reopened state.
 | 504 | [4,136,959](mainnet-overlay-4136959.json) | 612,107 | 603 | 8,795 |
 | 505 | [4,145,151](mainnet-overlay-4145151.json) | 669,703 | 694 | 8,886 |
 | 506 | [4,153,343](mainnet-overlay-4153343.json) | 667,266 | 673 | 8,865 |
+| 507 | [4,161,535](mainnet-overlay-4161535.json) | 802,050 | 710 | 8,902 |
+| 508 | [4,169,727](mainnet-overlay-4169727.json) | 832,264 | 885 | 9,077 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -931,10 +933,11 @@ The [3,443,482,624-byte checkpoint](mainnet-portable-4136959.json)
 was written to persistent storage. A separate copy matched its SHA-256,
 reopened at the same block and reproduced the full state walk.
 
-The next overlay resumed from that checkpoint and reached **4,153,343**.
-The audit covered 45,433,593 transactions and 322,544 ommers from
-genesis. The reopened state contained 5,458,726 accounts and 10,872,153
-storage slots.
+The next overlay resumed from that checkpoint and reached **4,169,727**.
+The audit covered 47,067,907 transactions and 324,139 ommers from
+genesis. The reopened state contained 5,744,764 accounts and 11,302,421
+storage slots. The free-space check stopped this run before epoch 509.
+The last persistent checkpoint remains at 4,136,959.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
@@ -1146,6 +1149,17 @@ transaction boundaries are the same as with one job. With `--jobs 8`,
 up to eight independent readers then check the closed staging file.
 Omitting `--jobs` keeps both stages serial. An interrupted export can
 leave a staging directory. Choose a fresh destination for a retry.
+
+In a [five-pair comparison](checkpoint-export-16db90b.json) at block
+3,006,463, overlapping traversal and writing reduced median export time
+from 81.89 to 61.88 seconds. The only code change from `b62f629` was
+`src/history.cpp` from `16db90b`. All five pairs favored the change.
+Paired speedup ranged from 1.303× to 1.356× with a median of **1.323×**.
+Median CPU time went from 94.66 to 94.98 seconds and median peak RSS
+from 6,355,228 to 6,287,800 KiB. Every export matched the same
+714,752,000 bytes. Both builds used eight jobs on the same eight CPUs
+with warm input and fresh output on tmpfs. Other jobs ran on the shared
+Linux VM. This measures checkpoint export only, without persistent disk I/O.
 
 In a [Linux export comparison](checkpoint-export-0fb2f5b.json), eight
 readers finished faster in all four alternating pairs after warmup.
