@@ -108,6 +108,53 @@ def check_parity_overrides(rpc, *, opcodes=True):
     pair = rpc("trace_callMany", numbers, "latest", reader, {"number": "0x1234"})
     assert [x["output"] for x in pair] == [word(0x1234)] * 2
     assert rpc("trace_callMany", numbers) == rpc("trace_callMany", numbers, "latest")
+
+    # Erigon rpc/jsonrpc/trace_adhoc_test.go TestTraceCallOverrideForms.
+    # Exercise both methods against the same NUMBER reader and creation code.
+    env = {"number": "0x3e7"}
+    returning = {number: {"code": "0x602a60005260206000f3"}}
+    read = {"to": number}
+    creation = {"input": reader[number]["code"]}
+    for tx, config, positional, expected in (
+            (read, returning, None, 42),
+            (read, {number[2:]: returning[number]}, None, 42),
+            (read, {"stateOverrides": returning}, None, 42),
+            (read, {"StateOverrides": returning}, None, 42),
+            (read, reader, env, 999),
+            (read, {"stateOverrides": reader}, env, 999),
+            (creation, None, env, 999),
+            (creation, {"blockOverrides": env}, None, 999),
+            (read, {"stateOverrides": reader, "blockOverrides": env}, None, 999),
+            (read, {"stateOverrides": reader, "BlockOverrides": None}, env, 999)):
+        entry = [tx, ["trace"]]
+        one = rpc("trace_call", *entry, "latest", config, positional)
+        assert one["output"] == word(expected)
+        assert rpc("trace_callMany", [entry], "latest", config, positional) == [one]
+    bad_configs = [
+        ({**reader, "stateOverrides": reader}, None),
+        ({"stateOverrides": reader, "blockOverrides": env}, env),
+        ({"foo": 1}, None), ({"stateOverride": reader}, None),
+        ({"blockOverrides": dict(env, foo=1)}, None), (None, dict(env, foo=1)),
+        ({"stateOverrides": reader, "StateOverrides": reader}, None),
+        ({"blockOverrides": None, "BlockOverrides": env}, None),
+        ({"stateOverrides": []}, None), ({"blockOverrides": 1}, None),
+        ({"stateOverrides": {number: {"state": {}, "stateDiff": {}}}}, None),
+        ({"blockOverrides": {"slotNumber": "0x1"}}, None),
+        ({"stateOverrides": reader, "tracerConfig": {"includePrecompile": True}}, None),
+    ]
+    bad_configs.append(({"stateOverrides": {number[2:]: {"code": "0x00"}}}, None))
+    for address in ("0xcafe", number[:-1] + "g", number + "00"):
+        malformed = {address: {"code": "0x00"}}
+        bad_configs.extend([(malformed, None), ({"stateOverrides": malformed}, None)])
+    expected_errors = ["mixes account addresses", "block overrides given both",
+                       'unknown field "foo"', 'unknown field "stateOverride"',
+                       'unknown field "foo" in block override', 'unknown field "foo" in block override']
+    for i, (config, positional) in enumerate(bad_configs):
+        for method, args in (("trace_call", [read, []]), ("trace_callMany", [numbers])):
+            err = rpc(method, *args, "latest", config, positional, error=-32602)
+            if i < len(expected_errors):
+                assert expected_errors[i] in err["message"], err
+
     previous = {"to": HASH_CONTRACT, "input": word(height)}
     result = rpc("trace_call", previous, [], None, None, {"number": hex(height + 1)})
     assert result["output"] == head["hash"]
@@ -119,6 +166,8 @@ def check_parity_overrides(rpc, *, opcodes=True):
     batch = [[call, flags]] * 2
     pair = rpc("trace_callMany", batch, "latest", initial)
     assert pair[0] == rpc("trace_call", call, flags, None, initial, None)
+    assert rpc("trace_callMany", batch, "latest", {"stateOverrides": initial}) == pair
+    assert rpc("trace_call", call, flags, None, {"stateOverrides": initial}) == pair[0]
     for i, result in enumerate(pair, 41):
         assert result["output"] == word(i + 1)
         assert result["trace"][0]["result"]["output"] == result["output"]

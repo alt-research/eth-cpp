@@ -211,6 +211,8 @@ void override_block(Header &h, const Json &opts) {
             h.coinbase = field<Address>(v);
         else if (k == "blobBaseFee")
             h.blob_base_fee = quantity(v);
+        else if (k.size() <= 64)
+            throw Invalid("unknown field " + Json(k).dump() + " in block override");
         else
             throw Invalid("unsupported block override");
     }

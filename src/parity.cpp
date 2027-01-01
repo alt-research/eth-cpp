@@ -5,6 +5,61 @@
 
 namespace eth {
 namespace {
+// Erigon accepts a trace configuration in the positional state-map slot.
+// Keep views into the original request and apply the same override rules to
+// both forms before the first call of a sequence.
+struct CallOverrides {
+    const Json *state = nullptr;
+    const Json *block = nullptr;
+
+    CallOverrides(const Json &args, size_t index) {
+        if (args.size() > index + 1 && !args.at(index + 1).is_null())
+            block = &args.at(index + 1);
+        if (args.size() <= index || args.at(index).is_null())
+            return;
+        const auto &config = args.at(index);
+        require(config.is_object(), "expected trace overrides");
+        bool addresses = false;
+        const Json *nested = nullptr;
+        for (auto &[key, value] : config.items()) {
+            // Positional maps also accept unprefixed addresses. The
+            // account decoder checks their width and hex digits.
+            if (key.starts_with("0x") || key.size() == 40) {
+                addresses = true;
+                continue;
+            }
+            // Go's JSON field matching also accepts StateOverrides and
+            // BlockOverrides. Reject ambiguous case-variant duplicates.
+            require(key.size() <= 64, "unknown field in trace settings");
+            auto name = key;
+            for (auto &ch : name)
+                if (ch >= 'A' && ch <= 'Z')
+                    ch = char(ch + 'a' - 'A');
+            if (name != "stateoverrides" && name != "blockoverrides")
+                throw Invalid("unknown field " + Json(key).dump() + " in trace settings");
+            auto &field = name == "stateoverrides" ? state : nested;
+            require(!field, "duplicate trace override field");
+            field = &value;
+        }
+        if (addresses) {
+            require(!state && !nested, "override object mixes account addresses with configuration fields");
+            state = &config;
+            return;
+        }
+        if (state && state->is_null())
+            state = nullptr;
+        if (state) {
+            require(state->is_object(), "expected account overrides");
+            for (auto it = state->begin(); it != state->end(); ++it)
+                require(it.key().starts_with("0x") && it.key().size() == 42, "invalid override address");
+        }
+        if (nested && !nested->is_null()) {
+            require(!block, "block overrides given both in the configuration and as a parameter");
+            block = nested;
+        }
+    }
+};
+
 ParityOptions trace_options(const Json &types, size_t &vm_budget) {
     require(types.is_array() && types.size() <= 3, "expected at most three trace types");
     ParityOptions opts{vm_budget};
@@ -433,6 +488,7 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
         const size_t required = many ? 1 : 2;
         require(args.size() >= required && args.size() <= required + (raw ? 1 : 3),
                 "expected transaction, trace options and optional block or overrides");
+        const CallOverrides overrides(args, required + 1);
         const auto &tag =
             args.size() == required || args.at(required).is_null() ? Json("latest") : args.at(required);
         auto [header, store] = state_at(tag);
@@ -445,8 +501,8 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
         Json environment;
         // Choose the sequence's execution rules before installing any
         // precompile moves. The selected post-state stays the same.
-        if (args.size() > required + 2 && !args.at(required + 2).is_null()) {
-            const auto &opts = args.at(required + 2);
+        if (overrides.block) {
+            const auto &opts = *overrides.block;
             rules = override_call_block(db, header, history, rules, opts, tag == "pending",
                                         CallOverride::Direct);
             if (header.rev < Revision::PARIS)
@@ -456,14 +512,14 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
                 environment["blobBaseFee"] = qty(*header.blob_base_fee);
 #endif
         }
-        if (args.size() > required + 1 && !args.at(required + 1).is_null()) {
+        if (overrides.state) {
             Json *moves = nullptr;
 #ifdef ETHCPP_BOGOTA
             Json dispatch;
             if (rules.bogota)
                 moves = &dispatch;
 #endif
-            override_accounts(world, header.rev, args.at(required + 1), hashes.emplace(history), moves);
+            override_accounts(world, header.rev, *overrides.state, hashes.emplace(history), moves);
 #ifdef ETHCPP_BOGOTA
             if (!dispatch.empty())
                 environment["dispatch"] = std::move(dispatch);

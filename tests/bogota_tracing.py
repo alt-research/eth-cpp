@@ -265,6 +265,9 @@ def test_parity_time_overrides(rpc):
                    number="0x1234", feeRecipient=recipient)
         one = rpc("trace_call", call, flags, tag, state, env)
         first, vouch, moved, source, last = rpc("trace_callMany", batch, tag, state, env)
+        wrapped = dict(stateOverrides=state, blockOverrides=env)
+        assert rpc("trace_call", call, flags, tag, wrapped) == one
+        assert rpc("trace_callMany", batch, tag, wrapped) == [first, vouch, moved, source, last]
         assert first == one
         assert first["stateDiff"][SENDER]["nonce"]["*"]["from"] == nonce
         # One wei tip per gas. The sender also pays the overridden base fee.
@@ -303,6 +306,8 @@ def test_override_bounds(client):
                                      ("trace_call", [call, []]), ("trace_callMany", [batch])):
                     err = rpc(method, *args, "latest", None, env, error=-32000)
                     assert err["message"] == "block override crosses fork activation"
+                    if method.startswith("trace_"):
+                        assert rpc(method, *args, "latest", dict(blockOverrides=env), error=-32000) == err
                 err = rpc("debug_traceCall", call, "latest", dict(blockOverrides=env), error=-32000)
                 assert err["message"] == "block override crosses fork activation"
 

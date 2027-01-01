@@ -62,6 +62,34 @@ Calls and signed transactions start from the selected block's post-state. Omit t
 
 The [Reth positional arguments](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-api/src/trace.rs#L18-L51) apply account overrides once before the first call. Each `stateDiff` describes the next transition from that point. Block overrides apply to the whole sequence. Use `null` to skip an optional argument. The same fields as `eth_call` apply, including precompile relocation and a 256-bit `blobBaseFee`.
 
+Both methods also accept [Erigon’s configuration object](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc.go#L102-L147)
+in place of the account map. It supports `stateOverrides` and
+`blockOverrides`. A separate block argument is allowed when the
+object omits block overrides or sets them to `null`. Mixing account
+addresses and configuration fields, specifying block overrides twice
+or using unknown options returns `-32602`.
+
+This call returns the overridden block number, 999, as a 32-byte word.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "trace_call",
+  "params": [
+    {"to": "0x00000000000000000000000000000000cafe0002"},
+    ["trace"],
+    "latest",
+    {
+      "stateOverrides": {
+        "0x00000000000000000000000000000000cafe0002": {"code": "0x4360005260206000f3"}
+      },
+      "blockOverrides": {"number": "0x3e7"}
+    }
+  ]
+}
+```
+
 A `time` or `timestamp` override selects the execution rules once for the entire sequence, including precompile moves and frame calls. This follows the order in Erigon’s [single-call](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc.go#L1424-L1454) and [multi-call](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc.go#L1676-L1684) handlers. Calls can cross Bogota in either direction while retaining the selected post-state. Changing the underlying EVM revision or blob schedule returns `-32000`.
 
 The following pair returns the values 42 and 43 as 32-byte words. A separate request sees the original account.
@@ -153,6 +181,17 @@ python3 tools/nimbus_trace.py build/eth-cpp --nimbus .cache/refs/nimbus-eth1
 The adapter reads [Nimbus trace fixtures](https://github.com/status-im/nimbus-eth1/tree/3aff763823ae669b5f832daabe73abe4c985f773/tests/trace_compat) from the revision in `references.lock`. Nimbus identifies their origin as [execution-apis PR 895](https://github.com/ethereum/execution-apis/pull/895). It imports the supplied genesis and 60-block chain, checks the expected tip and compares the entire parsed JSON response to each original expectation. The adapter keeps exact hex strings, error messages, field presence, numeric types and array order. At [029b53e](https://github.com/alt-research/eth-cpp/commit/029b53ee3a4118af59d8ddd39a53dc1cadfc41d6), both builds on Linux x86-64 and macOS arm64 each passed all 26 cases across the nine methods. The suite exercises a single opcode-level reference trace and does not establish compatibility for every opcode, exceptional halt or fork.
 
 ### Erigon instruction tests
+
+The [override adapter](../tools/erigon_trace_overrides.py) reads the
+[pinned input and expectation tables](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc_test.go#L3828-L3904)
+for `TestTraceCallOverrideForms`. It runs seven successful cases and
+six expected errors for each of `trace_call` and `trace_callMany`.
+The checks cover returned words, result counts, error codes and the
+message fragments asserted by Erigon.
+
+```sh
+python3 tools/erigon_trace_overrides.py build/eth-cpp --erigon .cache/refs/erigon
+```
 
 The [Erigon adapter](../tools/erigon_vm_trace.py) reads four [pinned Go tests](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc_test.go#L1541-L2041). Each case installs the supplied bytecode in a fresh genesis and invokes `trace_call` over the fixture RPC. The adapter compares the same ordered `vmTraceSteps` fields or individual assertions as Erigon. A rejected opcode or stack operation is absent from the list. An instruction that ran and halted exceptionally remains with null effects. The overflow test compares the length and last two steps.
 
