@@ -547,6 +547,7 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 22:38 | [23,809](docs/hegota-devnet-1-peer-23809.json) | 2,819,607 | 574 | 1,295 | [23,670](docs/hegota-devnet-1-finality-23670.json) |
 | 22:55 | [23,891](docs/hegota-devnet-1-peer-23891.json) | 2,829,291 | 608 | 1,375 | [23,809](docs/hegota-devnet-1-finality-23809.json) |
 | 23:14 | [23,986](docs/hegota-devnet-1-peer-23986.json) | 2,840,476 | 565 | 1,254 | [23,891](docs/hegota-devnet-1-finality-23891.json) |
+| 23:33 | [24,083](docs/hegota-devnet-1-peer-24083.json) | 2,851,950 | 596 | 1,362 | [23,986](docs/hegota-devnet-1-finality-23986.json) |
 
 The 22:11 UTC snapshot came from a fresh native replay starting at
 genesis. All 2,803,179 transaction hashes matched public RPC in order.
@@ -566,6 +567,14 @@ sync, reaching [23,986](docs/hegota-devnet-1-peer-23986.json) at 23:14 UTC.
 The public RPC agreed on all 2,840,476 transaction hashes in order. Both
 receipt lookup forms matched for blocks 23,982–23,986 and all 109 receipts
 at finalized block 23,919.
+
+At 23:33 UTC the Beacon API confirmed [23,986 at slot
+24,066](docs/hegota-devnet-1-finality-23986.json). The native client
+imported another 97 blocks and [matched the observed head at
+24,083](docs/hegota-devnet-1-peer-24083.json). All 2,851,950 transaction
+hashes matched in order. The last five blocks contained 596 receipts,
+and both lookup forms also matched all 107 receipts at finalized block
+24,015.
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -782,6 +791,9 @@ matched the full ordered transaction history through 2,485. Both databases
 also matched RPC receipts by height and hash over the last eight blocks
 and at finalized block 2,393. The separate receipt audit from genesis
 timed out while extending the verified prefix beyond block 994.
+At 23:33 UTC, the Beacon API confirmed [2,485 at slot
+2,491](docs/orb-devnet-2-finality-2485.json) as finalized. Public RPC
+matched its hash and state root by both height and hash.
 
 At 22:06 UTC, build `8cce2e2` advanced both databases from 2,055 to
 2,119 over peer sync and replay. The two execution paths agreed on
