@@ -1,0 +1,66 @@
+{
+  "sourceSHA256": "4a0a9effbebeb2a7f813f3170d142ce12a2672c9cd2f23b9ca0993c7c0f67441",
+  "method": "debug_intermediateRoots",
+  "build": "8cce2e2",
+  "network": "orb-devnet-2",
+  "clients": [
+    "native",
+    "LEVM"
+  ],
+  "rows": [
+    {
+      "number": "0x840",
+      "hash": "0x44b34c30beea9dc1e6636c69885bd715b797586c5ccdab4b0132dc8160ae552c",
+      "count": 347,
+      "sha256": "c0bd9c3abefa8006f85f4f937fade60f861398d82ca0d225e9793633b5e3a3ef"
+    },
+    {
+      "number": "0x841",
+      "hash": "0x83e84928f48004e4af292cd06517792dd501ab9efdfdf998824a3810cf3dece3",
+      "count": 153,
+      "sha256": "d13664cca7e285bd26a324ed26f7907fb4fbd56b76f624ef08c26740bf756158"
+    },
+    {
+      "number": "0x842",
+      "hash": "0x6db047fa1bbfd5344c79a459ab26ccc7f16f70da027469a90b7fa09397f90452",
+      "count": 265,
+      "sha256": "23e08edbe0561548ff6dac989af252192c58bcfe5626b223df8fe4cf9950a39d"
+    },
+    {
+      "number": "0x843",
+      "hash": "0x0e4cf7c2e13d549c31bb2019ed9c36174f6273b4e2e9ffd00878c6f43b683f41",
+      "count": 0,
+      "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "number": "0x844",
+      "hash": "0xfb3dcfb6f9cc85d979e7bb47b08aa8f0f4b30ba6db0022497e8c1876d3e3f491",
+      "count": 332,
+      "sha256": "41936fa3260080909a729740925c54ffd36be1aedef43c7d9bdccb407dfef0d6"
+    },
+    {
+      "number": "0x845",
+      "hash": "0x8bad4d6deda9294c85efa68a353251c44108ac51201e002a81202429b85cf9db",
+      "count": 0,
+      "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "number": "0x846",
+      "hash": "0xc4757adf3999a63e0761fc580c18919a5689e3b245f77db517731aa2ff941b51",
+      "count": 319,
+      "sha256": "14479054cb157ed9a5d7a27e9766b8565921f1c25aa9fbf91fa2bf9abfc72729"
+    },
+    {
+      "number": "0x847",
+      "hash": "0x67a559e668b6ad5eb27a496efb00110c117ad4e416dbe13d9c68f524354238e0",
+      "count": 0,
+      "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "number": "0x7f9",
+      "hash": "0xf60178bdb08a4fc3459adf3a0733e965a4de66b776e5f4b97fbd8ed601190f53",
+      "count": 267,
+      "sha256": "54a7d49d48dd9f45130b3923d9fce04f889034a6b495f7b5a7ce92fd4992e9be"
+    }
+  ]
+}

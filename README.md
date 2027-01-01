@@ -734,10 +734,20 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 21:23 | [1,909](docs/orb-devnet-2-peer-1909.json) | 291,882 | 1,824 | 7,933 | [1,716](docs/orb-devnet-2-finality-1716.json) |
 | 21:46 | [2,020](docs/orb-devnet-2-peer-2020.json) | 310,389 | 1,602 | 6,912 | [1,909](docs/orb-devnet-2-finality-1909.json) |
 | 21:53 | [2,055](docs/orb-devnet-2-peer-2055.json) | 316,082 | 1,101 | 4,700 | [2,020](docs/orb-devnet-2-finality-2020.json) |
+| 22:06 | [2,119](docs/orb-devnet-2-peer-2119.json) | 328,254 | 1,416 | 6,032 | [2,055](docs/orb-devnet-2-finality-2055.json) |
 
-At 21:40 UTC, the [finality check for block 1,909](docs/orb-devnet-2-finality-1909.json)
-matched the saved execution hash and state root by both number and hash.
-The Beacon API confirmed finality at slot 1,913.
+At 22:06 UTC, build `8cce2e2` advanced both databases from 2,055 to
+2,119 over peer sync and replay. The two execution paths agreed on
+12,172 new transactions. The Beacon API later confirmed
+[block 2,055 at slot 2,061](docs/orb-devnet-2-finality-2055.json).
+
+The [intermediate root comparison](docs/orb-devnet-2-roots-2119.json)
+reopened both databases and called `debug_intermediateRoots` at blocks
+2,112 through 2,119 and finalized block 2,041. Native execution and LEVM
+agreed on 1,683 roots and three empty blocks. Each digest covers the
+compact JSON result array or `null`. Public RPC provided the block and
+receipt comparisons. The intermediate roots were compared locally
+between the two implementations on the Linux VM.
 
 The 19:47 run advanced both execution paths by 45 blocks over peer
 sync. Native execution and LEVM agreed on 6,215 new transactions and
