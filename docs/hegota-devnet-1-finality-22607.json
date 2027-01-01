@@ -1,0 +1,40 @@
+{
+  "previousSHA256": "7d1f05f697cf7a447b044b0e988c85afca0b2ec3399930cdb9b58541e22d7edb",
+  "head": {
+    "hash": "0x2a46edbb037f8a13878cecfcbeb357ca61f295ba8164dfaa857c62f74b6ca0cd",
+    "number": "0x584f",
+    "slotNumber": "0x589f",
+    "stateRoot": "0x6545698a459f8274ecd54bbec917d737fdd3ce0a459ae57984ba8ab8f7793b9a"
+  },
+  "slot": 22687,
+  "rpcMatchedByHashAndHeight": true,
+  "rpcSnapshot": {
+    "observed": "2027-01-01T18:51:48.797342+00:00",
+    "genesis": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+    "finalized": {
+      "number": "0x584f",
+      "hash": "0x2a46edbb037f8a13878cecfcbeb357ca61f295ba8164dfaa857c62f74b6ca0cd",
+      "stateRoot": "0x6545698a459f8274ecd54bbec917d737fdd3ce0a459ae57984ba8ab8f7793b9a",
+      "slotNumber": "0x589f"
+    },
+    "safe": {
+      "number": "0x586f",
+      "hash": "0x8884af8c69722a6784cc47c1947a617776ff9a5637b4c54623f2b7677bd94d7f",
+      "stateRoot": "0xf01c3730aee4bf8876135af1f258e59cc52383521923f7d4b20c37ec6892fd67",
+      "slotNumber": "0x58bf"
+    },
+    "latest": {
+      "number": "0x5892",
+      "hash": "0xf13e6e206ad31584bfc7b8b4ca0f932eec870349ec87849bf3c7d3ffee03d864",
+      "stateRoot": "0x54622eddcd4b56aa997adae2907cb8c78f397976f80518286ea3efb9665ce741",
+      "slotNumber": "0x58e2"
+    },
+    "network": "hegota-devnet-1",
+    "chainId": 702633016
+  },
+  "network": "hegota-devnet-1",
+  "chainId": 702633016,
+  "beaconFinalized": true,
+  "executionOptimistic": false,
+  "checked": "2027-01-01T18:51:51.923994+00:00"
+}
