@@ -1,5 +1,17 @@
 # Execution conformance and cross-client tests
 
+At [85ca5c5](linux-eest-85ca5c5.json), both Linux builds passed 925,991
+execution-spec cases and the overlapping 432,746 strict Engine RPC
+checks. The output hashes matched [7e74355](linux-eest-7e74355.json).
+Native passed all 24 CTest targets on the first attempt. On LEVM,
+`peers` hit the 45-second timeout while the other 23 passed. It passed
+alone and again with the other 20 targets in its group.
+
+[7480a8f](../tests/peers.py) then ran the two silent peers in parallel
+with the protocol checks. Each peer still waits for its own deadline.
+With the same binaries and the 45-second limit, two consecutive runs on
+each backend passed in 30.13–31.59 seconds during the fixture run.
+
 At [7e74355](linux-eest-7e74355.json), the native and LEVM Linux builds
 each passed 24 CTest targets, 925,991 execution-spec cases and 432,746
 overlapping strict Engine RPC checks. Both suite output hashes matched
