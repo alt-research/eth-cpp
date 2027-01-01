@@ -30,6 +30,32 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Sender recovery with large transaction inputs
+
+The decoder now reserves the complete unsigned RLP buffer before copying
+the transaction fields. To isolate this change against `666c50a`, one
+Linux CPU ran 12 alternating pairs after a warm-up pair. Each process
+signed a chain 31337 transaction outside the timer, checked the raw
+transaction hash against the paired run and recovered the expected
+sender on every decode. The timed loop called `signed_transaction` at
+Cancun 96 times with 256 KiB of `0x42` calldata or 1,200 times without
+calldata. Wall times below are medians for the entire loop.
+
+| Transaction | Input | Previous ms | New ms | Paired speedup, median (range) | New faster |
+|---|---:|---:|---:|---:|---:|
+| EIP-155 legacy | 256 KiB | 141.56 | 92.78 | 1.526× (1.502–1.555) | 12/12 |
+| Type 2 | 256 KiB | 96.22 | 92.81 | 1.038× (1.013–1.045) | 12/12 |
+| EIP-155 legacy | Empty | 66.54 | 66.64 | 0.999× (0.992–1.067) | 4/12 |
+| Type 2 | Empty | 67.85 | 67.81 | 1.000× (0.995–1.006) | 6/12 |
+
+The 600-block, 612-transaction import on tmpfs showed no consistent
+change. With three CPUs, both builds won six of 12 pairs and both had
+median peak RSS of 72,568 KiB. Median wall times were 583 and 588 ms
+respectively. Each fresh database passed SQLite integrity checks and
+matched the same ordered digest over 16,961 key-value rows. A separate
+build ran on other cores during this import check. These timings do
+not measure persistent disk latency.
+
 ## Rechecking stored payloads with witnesses
 
 When the Engine requests a witness, the client re-executes the block.

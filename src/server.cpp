@@ -109,7 +109,7 @@ class RpcQueue final : public httplib::TaskQueue {
 // All requested ports are bound. Keep the listener threads inside this call
 // so that even startup failures unwind before any captured state is destroyed.
 int listen_http(httplib::Server &primary, httplib::Server *secondary,
-                std::condition_variable_any &ready, std::ostream &log, int port) {
+                std::condition_variable_any &ready, std::ostream &log, int port, int assigned_rpc = 0) {
     std::atomic_bool finished{};
     bool secondary_ok = !secondary;
     std::jthread listener;
@@ -142,6 +142,8 @@ int listen_http(httplib::Server &primary, httplib::Server *secondary,
             }
         });
         log << "listening 127.0.0.1:" << port << std::endl;
+        if (assigned_rpc)
+            log << "rpc listening 127.0.0.1:" << assigned_rpc << std::endl;
         ok = primary.listen_after_bind();
     }
     if (listener.joinable()) {
@@ -300,6 +302,8 @@ bool archive_method(std::string_view method) {
                                                  "eth_getTransactionByBlockHashAndIndex",
                                                  "eth_getTransactionByHash",
                                                  "eth_getTransactionBySenderAndNonce",
+                                                 "ots_getTransactionBySenderAndNonce",
+                                                 "ots_hasCode",
                                                  "eth_getTransactionReceipt",
                                                  "eth_getBlockReceipts",
                                                  "eth_getUncleCountByBlockHash",
@@ -350,7 +354,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
         if (!authenticated_api &&
             !(rpc_trace &&
               (debug_subscription || parity_method(method) || method == "ots_getTransactionError" ||
-               method == "debug_traceCall" ||
+               method == "ots_traceTransaction" || method == "debug_traceCall" ||
                method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
                method == "debug_traceBlockByNumber" || method == "debug_traceBlock")) &&
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&
@@ -362,6 +366,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             method != "debug_executionWitness" && method != "debug_executionWitnessByBlockHash" &&
             !method.starts_with("eth_") && !method.starts_with("net_") &&
             !method.starts_with("web3_") && !method.starts_with("txpool_") &&
+            method != "ots_hasCode" && method != "ots_getTransactionBySenderAndNonce" &&
             method != "erigon_getLogs" && method != "erigon_getLatestLogs" &&
             method != "erigon_getLogsByHash" && method != "testing_buildBlockV1" &&
             method != "testing_commitBlockV1")
@@ -666,8 +671,12 @@ int serve(int argc, char **argv) {
             peer_port = std::stoi(value);
             require(peer_port >= 0 && peer_port <= 65535, "invalid P2P port");
         } else if (arg == "--rpc-port") {
-            public_port = std::stoi(value);
-            require(public_port > 0 && public_port <= 65535, "invalid loopback RPC port");
+            if (std::string_view(value) == "auto")
+                public_port = 0;
+            else {
+                public_port = std::stoi(value);
+                require(public_port > 0 && public_port <= 65535, "invalid loopback RPC port");
+            }
         } else if (arg == "--rpc-txsync-default-ms")
             read_sync_timeout(value, sync_default_ms);
         else if (arg == "--rpc-txsync-max-ms")
@@ -919,6 +928,7 @@ int serve(int argc, char **argv) {
     std::atomic_uint sockets = 0;
     httplib::Server rpc;
     rpc.set_socket_options(listener_options);
+    int assigned_rpc = 0;
     if (public_port != -1) {
         // Reserve two workers for ordinary HTTP calls even when every
         // permitted WebSocket is open. Engine has a separate listener.
@@ -1036,7 +1046,11 @@ int serve(int argc, char **argv) {
                     ws.close(httplib::ws::CloseStatus::InternalError, "traceChain replay failed");
             }
         });
-        if (!rpc.bind_to_port("127.0.0.1", public_port))
+        if (public_port == 0) {
+            assigned_rpc = rpc.bind_to_any_port("127.0.0.1");
+            if (assigned_rpc <= 0)
+                throw Missing("RPC port unavailable");
+        } else if (!rpc.bind_to_port("127.0.0.1", public_port))
             throw Missing("RPC port unavailable");
     }
     // Reserve a fixed public port before assigning an ephemeral Engine port.
@@ -1054,6 +1068,6 @@ int serve(int argc, char **argv) {
         builder = std::jthread([&](std::stop_token stop) { node.run_builder(lock, stop); });
     if (prune_interval)
         pruner = std::jthread([&](std::stop_token stop) { node.run_pruner(lock, ready, stop); });
-    return listen_http(server, public_port != -1 ? &rpc : nullptr, ready, std::cout, port);
+    return listen_http(server, public_port != -1 ? &rpc : nullptr, ready, std::cout, port, assigned_rpc);
 }
 } // namespace eth

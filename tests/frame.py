@@ -236,6 +236,8 @@ def integration(root, client):
         assert rpc("eth_sendRawTransaction", raw) == txid
         block = install(rpc, head, attrs(2, []))
         assert block["transactions"] == [txid]
+        # Frame transaction IDs exclude the proof bytes.
+        assert rpc("ots_getTransactionBySenderAndNonce", SENDER, 0) == txid
         receipt = rpc("eth_getTransactionReceipt", txid)
         access = frame_call(rpc, receipt, "0x1", reverted=True)
         # The signed atomic batch rolls back the SSTORE in genesis.json.
@@ -255,6 +257,8 @@ def integration(root, client):
         frame_call(rpc, receipt, "0x2")
         assert all(row["status"] == "0x1" for row in receipt["frameReceipts"]), receipt
         assert rpc("eth_getCode", SENDER, "latest") == "0xef0101" + DEST.hex()
+        assert rpc("ots_hasCode", SENDER) is True
+        assert rpc("ots_getTransactionBySenderAndNonce", SENDER, 1) == txid
         print("Signed frame execution, rollback, key rotation and delegation", block["hash"])
 
 

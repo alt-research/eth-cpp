@@ -105,6 +105,8 @@ def check_manual(root):
         assert int(rpc("eth_getStorageAt", contract, "0x0", "0x7"), 16) == 42
         assert rpc("eth_getCode", contract, "latest") == "0x60005460005260206000f3"
         code_hash = rpc("eth_getAccount", contract, "latest")["codeHash"]
+        rpc("ots_hasCode", contract, "0x6", error=-32000)
+        assert rpc("ots_hasCode", contract, "0x7") is True
         rpc("debug_codeByHash", code_hash, "0x6", error=-32000)
         assert rpc("debug_codeByHash", code_hash, "0x7") == rpc("eth_getCode", contract, "0x7")
 

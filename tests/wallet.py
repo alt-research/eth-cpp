@@ -4,7 +4,6 @@ import http.client
 import json
 import os
 from pathlib import Path
-import socket
 import sqlite3
 import subprocess
 import sys
@@ -120,6 +119,13 @@ def invalid_requests(rpc):
 
 
 def transactions(rpc):
+    # Cross RLP length boundaries. The wallet signs using the transaction
+    # encoder and independently recovers the sender from the wire bytes.
+    for fields in (LEGACY, DYNAMIC):
+        for size in (55, 56, 255, 256, 65535, 65536, 262144):
+            data = "0x" + "42" * size
+            signed = rpc("eth_signTransaction", dict(fields, nonce="0x0", gas="0xf42400", data=data))
+            assert signed["tx"]["from"] == SENDER and signed["tx"]["input"] == data
     expected = []
     for tx, kind, digest in VECTORS:
         signed = rpc("eth_signTransaction", tx)
@@ -153,10 +159,13 @@ def transactions(rpc):
     # The authorization consumed a nonce without a transaction from the authority.
     assert rpc("eth_getTransactionCount", LOG_CALLS[1][0], "latest") == "0x1"
     assert rpc("eth_getTransactionBySenderAndNonce", LOG_CALLS[1][0], "0x0") is None
+    assert rpc("ots_hasCode", LOG_CALLS[1][0]) is True
+    assert rpc("ots_getTransactionBySenderAndNonce", LOG_CALLS[1][0], 0) is None
     for tx, kind, digest in VECTORS:
         if kind != 3:
             assert rpc("eth_getTransactionBySenderAndNonce", SENDER, tx["nonce"]) == rpc(
                 "eth_getTransactionByHash", digest)
+            assert rpc("ots_getTransactionBySenderAndNonce", SENDER, int(tx["nonce"], 16)) == digest
             receipt = rpc("eth_getTransactionReceipt", digest)
             assert receipt["status"] == "0x1" and receipt["from"] == SENDER
     for nonce in (5, 6):
@@ -293,6 +302,8 @@ def displaced_nonce(data, path):
         assert rpc("txpool_status") == {"pending": "0x1", "queued": "0x0"}
         assert rpc("eth_getTransactionByHash", better) is None
         assert rpc("eth_getTransactionReceipt", first)["blockHash"] == head
+        assert rpc("ots_getTransactionBySenderAndNonce", SENDER, 0) == first
+        assert rpc("ots_getTransactionBySenderAndNonce", SENDER, 1) is None
         assert rpc("eth_getTransactionBySenderAndNonce", SENDER, "0x0")["blockHash"] == head
         assert rpc("eth_getTransactionCount", SENDER, "pending") == "0x2"
         # A delayed consumer still sees pending transactions subsequently
@@ -305,6 +316,7 @@ def displaced_nonce(data, path):
         pending = rpc("txpool_contentFrom", SENDER)["pending"]
         assert [pending[str(i)]["hash"] for i in range(2)] == [better, next_tx]
         assert rpc("eth_getTransactionBySenderAndNonce", SENDER, "0x0")["hash"] == better
+        assert rpc("ots_getTransactionBySenderAndNonce", SENDER, 0) is None
         assert rpc("eth_getFilterChanges", events) == [better]
         assert rpc("eth_getTransactionByHash", first) is None
         rpc("engine_forkchoiceUpdatedV3", fc(head), None)
@@ -321,6 +333,7 @@ def displaced_nonce(data, path):
             assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
         head = later["blockHash"]
         rpc("engine_forkchoiceUpdatedV3", fc(head, checkpoint), None)
+        assert rpc("ots_getTransactionBySenderAndNonce", SENDER, 0) == first
         assert rpc("eth_getTransactionBySenderAndNonce", SENDER, "0x0")["blockHash"] == head
         assert rpc("eth_getTransactionByHash", better) is None
         assert rpc("eth_getFilterChanges", events) == []
@@ -428,9 +441,6 @@ def main(directory):
         assert rpc("eth_accounts") == []
         for name in ("eth_sign", "eth_signTransaction", "eth_sendTransaction"):
             rpc(name, error=-32601)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
     chain = extended_genesis()
     chain["config"].update(pragueTime=0)
     for address in ("0x00000961ef480eb55e80d19ad83579a64c007002",
@@ -438,7 +448,13 @@ def main(directory):
         chain["alloc"][address] = dict(balance="0x0", code="0x00")
     data = directory / "chain"
     data.mkdir()
-    with start(data, genesis=chain, extra=("--wallet-key", str(path), "--rpc-port", str(port))) as rpc:
+    with start(data, genesis=chain, extra=("--wallet-key", str(path), "--rpc-port", "auto")) as rpc:
+        # Let the server reserve both ports atomically with respect to other
+        # listeners. Closing a probe socket before spawning raced parallel tests.
+        line = rpc.process.stdout.readline()
+        assert line.startswith("rpc listening 127.0.0.1:"), line
+        port = int(line.rsplit(":", 1)[1])
+        assert 0 < port <= 65535
         public_api(port)
         assert rpc("eth_accounts") == [SENDER]
         for message, expected in MESSAGES.items():

@@ -624,10 +624,13 @@ Json Node::transaction(const Hash &id, Lookup kind, std::string *encoded) {
                 return kind == Lookup::Raw ? Json(hex_data(tx.raw)) : tx_json(tx.raw);
     return nullptr;
 }
-Json Node::sender_transaction(const Address &sender, uint64_t nonce) {
-    for (const auto &tx : pool)
-        if (tx.sender == sender && tx.nonce == nonce)
-            return tx_json(tx.raw);
+Json Node::sender_transaction(const Address &sender, uint64_t nonce, SenderLookup lookup) {
+    // Otterscan requests only the canonical hash. A pending replacement
+    // must never mask a reorg or count as a mined transaction.
+    if (lookup == SenderLookup::Transaction)
+        for (const auto &tx : pool)
+            if (tx.sender == sender && tx.nonce == nonce)
+                return tx_json(tx.raw);
 
     // Find the first canonical post-state with a nonce above the requested
     // one. Inspect only that block, including after a fork-choice change.
@@ -660,8 +663,11 @@ Json Node::sender_transaction(const Address &sender, uint64_t nonce) {
             throw Missing("empty stored transaction");
         if (raw.front() == 6) {
             auto info = frame_info(raw, &block.h);
-            if (info.sender == sender && info.nonce == nonce)
+            if (info.sender == sender && info.nonce == nonce) {
+                if (lookup == SenderLookup::MinedHash)
+                    return hex_data(info.hash);
                 return frame_json(raw, &block.h, i);
+            }
         } else {
             if (senders.empty()) {
                 // Old databases lack the sender index. Inspect the nonce
@@ -677,8 +683,11 @@ Json Node::sender_transaction(const Address &sender, uint64_t nonce) {
                     continue;
             }
             auto tx = stored_transaction(raw, i, senders, block.h.rev);
-            if (tx.sender == sender && tx.nonce == nonce)
+            if (tx.sender == sender && tx.nonce == nonce) {
+                if (lookup == SenderLookup::MinedHash)
+                    return hex_data(transaction_id(raw));
                 return transaction_json(raw, tx, &block.h, i);
+            }
         }
     }
     if (lo == db.state_floor && lo > 1)

@@ -14,6 +14,7 @@ from inclusion import attrs, build, genesis, payload
 BLOCK = "trace_blockOpcodeGas"
 TX = "trace_transactionOpcodeGas"
 ERROR = "ots_getTransactionError"
+TRACE = "ots_traceTransaction"
 TARGET = "0x" + "00" * 19 + "33"
 NESTED = "0x" + "00" * 19 + "44"
 
@@ -55,7 +56,7 @@ def caller(op="f1", value=0, grant=1000, target="33"):
 
 
 def execute(client, bogota, code, child=None, balance=10, *, nested=None, raw=LOG_CALLS[0][1],
-            expected_error=None):
+            expected_error=None, expected_trace=None):
     chain = genesis() if bogota else extended_genesis()
     chain["alloc"][LOG_CONTRACT].update(balance=hex(balance), code="0x" + code)
     if child is not None:
@@ -71,6 +72,9 @@ def execute(client, bogota, code, child=None, balance=10, *, nested=None, raw=LO
         assert block["transactions"] == [tx]
         if expected_error is not None:
             assert rpc(ERROR, tx) == expected_error
+        if expected_trace is not None:
+            trace = rpc(TRACE, tx)
+            assert trace == expected_trace, trace
         logs = rpc("debug_traceTransaction", tx, dict(disableStack=True, disableStorage=True))
         single = rpc(TX, tx)
         assert check_block(rpc, block, "latest")["transactions"] == [single]
@@ -85,6 +89,24 @@ def transaction_error_cases(client, bogota):
         execute(client, bogota, code, expected_error="0x")
     execute(client, bogota, caller(grant=65535), data + "fd", expected_error="0x")
 
+    def entry(kind, depth, sender, dest, value="0x0", output="0x"):
+        return {"type": kind, "depth": depth, "from": sender, "to": dest,
+                "value": value, "input": "0x", "output": output}
+
+    root = entry("CALL", 0, SENDER, LOG_CONTRACT)
+    # A revert remains visible even when the parent catches it. The next
+    # sibling follows the nested call and starts at the parent's depth + 1.
+    first = caller(grant=20000)[:-2] + "50"
+    execute(client, bogota, first + caller("fa", target="44"), caller("f4", target="44"),
+            nested=data + "fd", expected_trace=[
+                root, entry("CALL", 1, LOG_CONTRACT, TARGET),
+                entry("DELEGATECALL", 2, TARGET, NESTED, None, "0xdeadbeef"),
+                entry("STATICCALL", 1, LOG_CONTRACT, NESTED, None, "0xdeadbeef")])
+    # Reth and Erigon both cover a self-destruct following a child call.
+    execute(client, bogota, first + "6044ff", "00", nested="00", expected_trace=[
+        root, entry("CALL", 1, LOG_CONTRACT, TARGET),
+        entry("SELFDESTRUCT", 1, LOG_CONTRACT, NESTED, "0xa")])
+
     # The first transaction clears a pre-existing slot. Only the second
     # sees zero and reverts. Replaying from either block boundary alone
     # therefore gives the wrong answer for one of the two transactions.
@@ -97,14 +119,18 @@ def transaction_error_cases(client, bogota):
             parent = install(rpc, parent, attrs(1, []))["hash"]
         for args in ((), (None,), (ZERO, {}), (ZERO[2:],), (ZERO[:-2],), (ZERO[:-1] + "g",)):
             rpc(ERROR, *args, error=-32602)
+            rpc(TRACE, *args, error=-32602)
         assert rpc(ERROR, ZERO) is None
+        assert rpc(TRACE, ZERO) is None
         ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
         assert rpc(ERROR, ids[0]) is None
+        assert rpc(TRACE, ids[0]) is None
         block = install(rpc, parent, attrs(2, [])) if bogota else cancun(rpc, parent)
         first, second = block["transactions"]
         assert rpc("eth_getTransactionReceipt", first)["status"] == "0x1"
         assert rpc("eth_getTransactionReceipt", second)["status"] == "0x0"
         assert rpc(ERROR, second) == "0xdeadbeef"
+        assert rpc(TRACE, second)[0]["output"] == "0xdeadbeef"
         assert rpc(ERROR, first) == "0x"
         assert rpc("eth_getBlockByNumber", "latest", False) == block
 
@@ -251,6 +277,7 @@ def history(client, root):
         assert rpc(BLOCK, "latest") == dict(blockHash=other, blockNumber=1, transactions=[])
         assert rpc(TX, ids[0]) is None and rpc(BLOCK, block["hash"]) == report
         assert rpc(ERROR, ids[0]) is None
+        assert rpc(TRACE, ids[0]) is None
         rpc(BLOCK, dict(blockHash=block["hash"], requireCanonical=True), error=-32000)
         rpc("engine_forkchoiceUpdatedV5", fc(block["hash"]), None)
         assert rpc(TX, ids[1]) == pending_rows[1]

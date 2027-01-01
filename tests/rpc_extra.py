@@ -574,9 +574,15 @@ def code_by_hash(directory):
         code = rpc("eth_getCode", reader)
         digest = rpc("eth_getProof", reader, [])["codeHash"]
         assert code != "0x" and rpc(method, digest) == code
+        assert rpc("ots_hasCode", reader) is True
+        assert rpc("ots_hasCode", SENDER) is False
+        assert rpc("ots_hasCode", TO) is False
+        for args in ((), (reader[2:],), (reader, "latest", None), (ZERO,)):
+            rpc("ots_hasCode", *args, error=-32602)
         for tag in (None, "earliest", "latest", "pending", head["hash"], {"blockNumber": "0x0"},
                     {"blockHash": head["hash"], "requireCanonical": True}):
             assert rpc(method, digest, tag) == code
+            assert rpc("ots_hasCode", reader, tag) is True
         assert rpc(method, ZERO) is None
         assert rpc(method, head["stateRoot"]) is None
         rpc(method, error=-32602)
@@ -586,7 +592,9 @@ def code_by_hash(directory):
         for tag in invalid_selectors(head["hash"]):
             if tag is not None:
                 rpc(method, digest, tag, error=-32602)
+                rpc("ots_hasCode", reader, tag, error=-32602)
         rpc(method, ZERO, {"blockHash": ZERO}, error=-32001)
+        rpc("ots_hasCode", reader, {"blockHash": ZERO}, error=-32001)
 
         # Deploy a runtime that also encodes an RLP list. Only code markers
         # distinguish it from trie nodes in the pending and committed stores.
@@ -595,6 +603,9 @@ def code_by_hash(directory):
         deploy = dict(LEGACY, gas="0x20000", input="0x61c1005f526002601ef3")
         del deploy["to"]
         tx = rpc("eth_sendTransaction", deploy)
+        address = "0x" + rpc("web3_sha3", "0xd694" + SENDER[2:] + "80")[-40:]
+        assert rpc("ots_hasCode", address, "pending") is True
+        assert rpc("ots_hasCode", address) is False
         assert rpc(method, created, "pending") == runtime
         assert rpc(method, created) is None
         pending = rpc("eth_getBlockByNumber", "pending", False)
@@ -602,9 +613,13 @@ def code_by_hash(directory):
         block = submit(rpc, proposal(rpc, head["hash"], 1, amount=0))
         strict = dict(blockHash=block, requireCanonical=True)
         rpc(method, created, strict, error=-32000)
+        rpc("ots_hasCode", address, strict, error=-32000)
+        assert rpc("ots_hasCode", address, dict(strict, requireCanonical=False)) is True
         assert rpc(method, created, dict(strict, requireCanonical=False)) == runtime
         set_head(rpc, block)
         deployed = rpc("eth_getTransactionReceipt", tx)["contractAddress"]
+        assert deployed == address and rpc("ots_hasCode", deployed, strict) is True
+        assert rpc("ots_hasCode", deployed, "earliest") is False
         assert rpc(method, created, strict) == rpc("eth_getCode", deployed) == runtime
 
 
@@ -1384,6 +1399,13 @@ def check(directory):
         txid = rpc("eth_sendRawTransaction", RAW)
         rpc("eth_sendRawTransaction", RAW)
         by_sender = "eth_getTransactionBySenderAndNonce"
+        # Reth's Otterscan lookup accepts a JSON u64 and excludes the pool.
+        mined_hash = "ots_getTransactionBySenderAndNonce"
+        assert rpc(mined_hash, SENDER, 0) is None
+        for nonce in (None, True, -1, 0.5, "0", "0x0", 2**64):
+            rpc(mined_hash, SENDER, nonce, error=-32602)
+        for args in ((SENDER,), (SENDER, 0, False), (SENDER[2:], 0), (ZERO, 0)):
+            rpc(mined_hash, *args, error=-32602)
         assert rpc(by_sender, SENDER, "0x0") == rpc("eth_getTransactionByHash", txid)
         assert rpc(by_sender, SENDER[:12] + SENDER[12:].upper(), "0x0")["hash"] == txid
         assert rpc(by_sender, SENDER, "0x1") is None
@@ -1422,6 +1444,7 @@ def check(directory):
             rpc(name, *params, dict(strict, blockHash=ZERO), error=-32001)
         prior = [rpc(name, *params, side) for name, params in queries]
         assert rpc("debug_getRawTransactions", side) == [RAW]
+        assert rpc(mined_hash, SENDER, 0) is None
         rpc("debug_getRawTransactions", strict, error=-32000)
         assert prior[2] == "0x1" and rpc("eth_getTransactionCount", SENDER, "latest") == "0x0"
         assert rpc("eth_getFilterChanges", heads) == []
@@ -1430,6 +1453,10 @@ def check(directory):
         assert rpc("debug_getRawTransactions", strict) == [RAW]
         mined = rpc("eth_getTransactionByHash", txid)
         assert mined["blockHash"] == block["blockHash"] and rpc(by_sender, SENDER, "0x0") == mined
+        assert rpc(mined_hash, SENDER, 0) == txid
+        assert rpc(mined_hash, SENDER[:12] + SENDER[12:].upper(), 0) == txid
+        assert rpc(mined_hash, SENDER, 2**64 - 1) is None
+        assert rpc(mined_hash, TO, 0) is None
         assert rpc("eth_getFilterChanges", heads) == [block["blockHash"]]
         assert rpc("eth_getFilterChanges", heads) == []
         [tx] = rpc("eth_getFilterChanges", pending)
@@ -1460,6 +1487,7 @@ def check(directory):
         assert rpc("engine_getPayloadBodiesByHashV2", [block["blockHash"]]) == [body]
         assert rpc("engine_getPayloadBodiesByRangeV2", "0x1", "0x1") == [body]
         assert rpc(by_sender, SENDER, "0x0") == mined
+        assert rpc(mined_hash, SENDER, 0) == txid
         [entry] = rpc("debug_getBadBlocks")
         assert entry["hash"] == digest and entry["block"]["stateRoot"] == bad["stateRoot"]
         assert entry["block"]["transactions"] == [txid]
@@ -1937,6 +1965,10 @@ def websocket_checks(directory):
             assert clients[0]("debug_codeByHash", ZERO)["error"]["code"] == -32601
             assert clients[0]("debug_chainConfig")["error"]["code"] == -32601
             assert clients[0]("ots_getTransactionError", ZERO)["error"]["code"] == -32601
+            assert clients[0]("ots_traceTransaction", ZERO)["error"]["code"] == -32601
+            assert clients[0]("ots_hasCode", SENDER)["result"] is False
+            assert clients[0]("ots_getTransactionBySenderAndNonce", SENDER, 0)["result"] is None
+            assert clients[0]("ots_unknown")["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
             method = "debug_getRawExecutionRequests"
             assert clients[0](method, "latest")["result"] == engine(method, "latest")
@@ -2037,6 +2069,8 @@ def trace_chain(directory):
         with websocket(address) as call, websocket(address) as other:
             assert call("ots_getTransactionError", hashes[0])["result"] == "0x"
             assert call("ots_getTransactionError", ZERO)["result"] is None
+            assert call("ots_traceTransaction", ZERO)["result"] is None
+            assert call("ots_traceTransaction", hashes[0])["result"][0]["depth"] == 0
             # Match Geth's TestTraceChain transfer row. Skip empty block
             # two, but always send block four to signal the end.
             reply = call(*subscribe, "earliest", "latest")
@@ -2080,6 +2114,7 @@ def trace_chain(directory):
             assert call("eth_unsubscribe", heads)["result"]
             assert rpc("admin_prune")["oldestBlock"] == "0x4"
             assert call("ots_getTransactionError", hashes[0])["error"]["code"] == -32000
+            assert call("ots_traceTransaction", hashes[0])["error"]["code"] == -32000
             assert call(*subscribe, "0x3", "0x5")["error"]["message"] == "parent state unavailable"
             sub = call(*subscribe, "0x4", "finalized")["result"]
             assert call() == event(sub, 5, [])

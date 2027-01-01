@@ -418,7 +418,8 @@ class Node {
     Json blob_bundle(const Block &) const;
     enum class Lookup { Transaction, Receipt, Raw };
     Json transaction(const Hash &, Lookup, std::string *encoded = nullptr);
-    Json sender_transaction(const Address &, uint64_t nonce);
+    enum class SenderLookup { Transaction, MinedHash };
+    Json sender_transaction(const Address &, uint64_t nonce, SenderLookup);
     Json fees(const std::string &, const Json &);
     Json proof(const Json &, bool multi);
     Json witness(const Hash &, bool wire_headers, size_t count = 1);

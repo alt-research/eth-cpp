@@ -10,7 +10,17 @@ state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
 `ETHCPP_NATIVE_BOGOTA=1` when serving with the experimental
 [C++ backend](frames.md) built with `-DBOGOTA=OFF`.
 
-## Transaction revert data
+## Otterscan transaction traces and revert data
+
+`ots_traceTransaction` takes a single mined transaction hash and returns
+frames in call entry order, starting at depth zero. Each frame contains
+`type`, `depth`, `from`, `to`, `value`, `input` and `output`, following
+[Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/otterscan.rs#L436-L468).
+`STATICCALL` and `DELEGATECALL` have a null value. Child revert bytes
+remain visible when the parent succeeds. A failed creation with no
+destination in the call trace uses the zero address. The method has
+the same access controls as `ots_getTransactionError` and uses the
+full call trace budget.
 
 `ots_getTransactionError` takes one transaction hash. Following
 [Reth's Otterscan implementation](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/otterscan.rs#L159-L169),

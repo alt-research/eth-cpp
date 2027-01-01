@@ -1439,35 +1439,63 @@ void check_raw_trace(Database &db, const Header &parent, const Block &block) {
 }
 } // namespace
 
+// Otterscan lists frames in entry order. Our call tree already places a
+// SELFDESTRUCT at the end of its enclosing call, after any child calls.
+static Json otterscan_trace(Json &root) {
+    auto result = Json::array();
+    std::vector<std::pair<Json *, size_t>> stack{{&root, 0}};
+    while (!stack.empty()) {
+        TraceBudget::check();
+        auto [frame, depth] = stack.back();
+        stack.pop_back();
+        if (auto calls = frame->find("calls"); calls != frame->end())
+            for (auto it = calls->rbegin(); it != calls->rend(); ++it)
+                stack.emplace_back(&*it, depth + 1);
+        const auto &type = frame->at("type");
+        auto &entry = result.emplace_back(Json::object());
+        entry["type"] = type;
+        entry["depth"] = depth;
+        entry["from"] = std::move(frame->at("from"));
+        entry["to"] = frame->contains("to") ? std::move(frame->at("to")) : Json(hex_data(Address{}));
+        entry["value"] = type == "STATICCALL" || type == "DELEGATECALL"
+                             ? Json(nullptr)
+                             : std::move(frame->at("value"));
+        for (auto key : {"input", "output"})
+            entry[key] = frame->contains(key) ? std::move(frame->at(key)) : Json("0x");
+    }
+    return result;
+}
+
 Json Node::trace_past(std::string_view method, const Json &params) {
     const bool summary = opcode_gas_method(method);
     const bool revert_data = method == "ots_getTransactionError";
-    if (summary || revert_data)
+    const bool otterscan = revert_data || method == "ots_traceTransaction";
+    if (summary || otterscan)
         require(params.size() == 1, "expected one block or transaction");
     else
         require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
     const bool supplied = method == "debug_traceBlock";
     auto opts =
         params.size() == 2 && !(supplied && params.at(1).is_null()) ? params.at(1) : Json::object();
-    if (revert_data)
-        opts = {{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", true}}}};
+    if (otterscan)
+        opts = {{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", revert_data}}}};
     TraceBudget request(opts);
     if (supplied)
         request.raw_block();
-    const bool one = revert_data || method == "debug_traceTransaction" ||
+    const bool one = otterscan || method == "debug_traceTransaction" ||
                      method == "trace_transactionOpcodeGas";
     const bool pending = (method == "debug_traceBlockByNumber" || method == "trace_blockOpcodeGas") &&
                          params.at(0) == "pending";
     Hash id{}, wanted_tx{};
     if (one) {
-        wanted_tx = revert_data ? rpc_hash(params.at(0)) : field<Hash>(params.at(0));
+        wanted_tx = otterscan ? rpc_hash(params.at(0)) : field<Hash>(params.at(0));
         id = db.transaction_block(wanted_tx);
     } else if (method == "debug_traceBlockByHash")
         id = field<Hash>(params.at(0));
     else if (!pending && !supplied)
         id = resolve_tag(params.at(0));
     if (!pending && !supplied && !db.has(id)) {
-        if (revert_data || (summary && one))
+        if (otterscan || (summary && one))
             return nullptr;
         if (summary) {
             const auto &tag = params.at(0);
@@ -1482,7 +1510,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         }
         throw RpcError(-32000, one ? "transaction not found" : "block not found");
     }
-    if ((summary || revert_data) && !pending && db.header(id).number && !db.body_available(id))
+    if ((summary || otterscan) && !pending && db.header(id).number && !db.body_available(id))
         throw RpcError(-32000, "block body unavailable");
     // Replay from the parent. The candidate post-state already includes
     // the entire pool prefix and would apply its transactions twice.
@@ -1498,6 +1526,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
             return TraceBudget::finish(rows.value("error", "") == "execution reverted"
                                            ? rows.value("output", "0x")
                                            : "0x");
+        if (otterscan)
+            return TraceBudget::finish(otterscan_trace(rows));
         if (summary) {
             if (one)
                 rows = OpcodeGas::transaction(wanted_tx, std::move(rows));
@@ -1518,7 +1548,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     if (supplied && !db.has(h.parent_hash))
         throw RpcError(-32000, "parent block not found");
     auto parent = db.header(h.parent_hash);
-    if (revert_data)
+    if (otterscan)
         require_retained_state(parent);
     if (supplied)
         check_raw_trace(db, parent, block);

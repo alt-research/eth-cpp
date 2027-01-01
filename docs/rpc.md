@@ -9,6 +9,12 @@ build/eth-cpp serve --genesis tests/genesis.json --data data/rpc \
 
 The Engine listener requires JWT. The optional application listener accepts HTTP POST and WebSocket upgrades at `127.0.0.1:8545/`. It rejects requests with an Origin header. Host defaults to `localhost` or `127.0.0.1`. The `--hosts` option adds a comma-separated list. Local applications can submit transactions.
 
+For parallel development servers, use `--port 0 --rpc-port auto`.
+The kernel assigns both loopback ports. The server prints the Engine
+address first and the application address on a second line beginning
+with `rpc listening`. The read-only mainnet archive still requires an
+explicit application port.
+
 [`eth_protocolVersion`](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-1474.md#L1788-L1800)
 takes no parameters. It returns the highest ETH version supported for new
 inbound connections at the canonical head, `0x47` (71) before Osaka and
@@ -602,6 +608,8 @@ These read-only [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b
 * `eth_getAccountInfo(address, block)` returns `nonce`, `balance` and `code`. A missing account gives zero nonce, zero balance and empty code.
 * `eth_getMultiProof(targets, block)` returns an EIP-1186 proof for each target in request order. Supply up to 1,024 pairs of address and slot list, with up to 1,024 slots **in total**. Use 32-byte storage keys. The optional block defaults to `latest`. Each proof uses the same state root, with shared trie reads. The response keeps repeated targets and slots.
 * `eth_getTransactionBySenderAndNonce(address, nonce)` searches the local pool, then uses canonical state history to find the mined transaction. Supply a 20-byte address with a `0x` prefix and a canonical hexadecimal nonce such as `0x0`. Decimal numbers and padded quantities such as `0x00` return `-32602`. An authorization under EIP-7702 can consume a nonce without a transaction from that sender. Such a lookup returns `null`. If the search needs pruned history, it returns `-32000`.
+* [Reth's Otterscan API](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/otterscan.rs#L298-L310) uses `ots_getTransactionBySenderAndNonce(address, nonce)` with an unsigned JSON integer such as `0`. It returns the canonical mined transaction hash or `null`. Pending replacements are excluded. The same history requirements apply.
+* `ots_hasCode(address, block)` returns a boolean for the selected state. Omitting the block or passing `null` selects `latest`. It accepts `pending` and EIP-1898 selectors and counts EIP-7702 delegation designators as code.
 * [`debug_getRawTransactions(block)`](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/debug.rs#L1331) returns signed transaction bytes in block order, including EIP-2718 type prefixes. It returns an empty array for an empty block or missing body.
 * [`debug_getRawExecutionRequests(block)`](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/methods/DebugGetRawExecutionRequests.java#L80-L123) returns nonempty EIP-7685 request groups in Engine order. It replays the block against its own parent's state and checks the result against the header. This requires a retained body and parent state. A pre-Prague block returns `null`, a Prague genesis returns `[]`, and `pending` selects the latest mined block. [Tests](../tests/engine.py) exercise side branches, canonical selection, restart and pruning.
 

@@ -30,15 +30,24 @@ Address sender(const Transaction &tx, View raw, Revision rev, bytes *public_key 
     for (unsigned i = 0;
          i < ((typed ? std::array<unsigned, 5>{0, 8, 9, 11, 10}[unsigned(tx.type)] : 6)); ++i)
         take(fields);
-    bytes payload(body.substr(0, body.size() - fields.size()));
+    // The unsigned prefix can contain the entire calldata and access list.
+    // Size the RLP list without the signature, then copy those bytes once.
+    const auto payload = body.substr(0, body.size() - fields.size());
+    bytes suffix;
     if (!typed && tx.chain_id_protected()) {
-        payload += rlp::encode(tx.chain_id);
-        payload += uint8_t(0x80);
-        payload += uint8_t(0x80);
+        suffix = rlp::encode(tx.chain_id);
+        suffix += uint8_t(0x80);
+        suffix += uint8_t(0x80);
     }
-    auto signed_bytes = list(payload);
+    const auto size = payload.size() + suffix.size();
+    const auto prefix = rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(size);
+    bytes signed_bytes;
+    signed_bytes.reserve(typed + prefix.size() + size);
     if (typed)
-        signed_bytes.insert(signed_bytes.begin(), raw.front());
+        signed_bytes += raw.front();
+    signed_bytes += prefix;
+    signed_bytes += payload;
+    signed_bytes += suffix;
     auto hash = digest(signed_bytes);
     uint8_t sig[64], pub[64];
     intx::be::unsafe::store(sig, tx.r);

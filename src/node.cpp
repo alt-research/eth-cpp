@@ -1384,7 +1384,8 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         return simulate(Json::array({params.at(0), params.size() >= 2 ? params.at(1) : Json("latest")}),
                         false, false, &options);
     }
-    if (method == "ots_getTransactionError" || method == "debug_traceTransaction" ||
+    if (method == "ots_getTransactionError" || method == "ots_traceTransaction" ||
+        method == "debug_traceTransaction" ||
         method == "debug_traceBlockByNumber" ||
         method == "debug_traceBlockByHash" || method == "debug_traceBlock" || opcode_gas_method(method))
         return trace_past(method, params);
@@ -1588,9 +1589,15 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         auto id = resolve_tag(params.at(0));
         return db.body_available(id) ? transactions(db.block(id), true) : Json::array();
     }
-    if (method == "eth_getTransactionBySenderAndNonce") {
+    if (method == "eth_getTransactionBySenderAndNonce" || method == "ots_getTransactionBySenderAndNonce") {
         require(params.size() == 2, "expected sender and nonce");
-        return sender_transaction(state_address(params[0]), rpc_index(params[1]));
+        const auto sender = state_address(params[0]);
+        if (method == "ots_getTransactionBySenderAndNonce") {
+            // Reth's Otterscan API takes a JSON u64, unlike eth_'s QUANTITY.
+            require(params[1].is_number_unsigned(), "expected unsigned integer nonce");
+            return sender_transaction(sender, params[1].get<uint64_t>(), SenderLookup::MinedHash);
+        }
+        return sender_transaction(sender, rpc_index(params[1]), SenderLookup::Transaction);
     }
     if (method == "eth_getTransactionReceipt" || method == "eth_getTransactionByHash" ||
         method == "eth_getRawTransactionByHash") {
@@ -1856,7 +1863,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
     }
     if (method == "eth_getBalance" || method == "eth_getCode" || method == "eth_getStorageAt" ||
         method == "eth_getTransactionCount" || method == "eth_getAccount" ||
-        method == "eth_getAccountInfo") {
+        method == "eth_getAccountInfo" || method == "ots_hasCode") {
         const bool extended = method == "eth_getAccount" || method == "eth_getAccountInfo";
         if (extended)
             require(params.size() == 2, "expected address and block");
@@ -1869,10 +1876,17 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         const auto key = n == 2 ? storage_slot(params.at(1)) : Bytes32{};
         bool next_nonce =
             method == "eth_getTransactionCount" && params.size() > n && params.at(n) == "pending";
-        auto [header, store] =
-            state_at(params.size() == n || next_nonce ? Json("latest") : params.at(n));
+        const bool latest = params.size() == n || next_nonce ||
+                            (method == "ots_hasCode" && params.at(n).is_null());
+        auto [header, store] = state_at(latest ? Json("latest") : params.at(n));
         Database::RpcReads reads(db, store, params.size() > n && params[n] == "pending");
         auto record = read_account(store, header.state_root, addr);
+        if (method == "ots_hasCode") {
+            // Include delegation designators. Check availability and the
+            // code hash just as eth_getCode does, without hex encoding it.
+            return record && record->info.code_hash != evmone::state::Account::EMPTY_CODE_HASH &&
+                   !store.get(record->info.code_hash).empty();
+        }
         if (method == "eth_getAccount") {
             if (!record)
                 return nullptr;
