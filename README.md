@@ -368,6 +368,11 @@ checked the peer chain through block 21,984. All 2,603,962 transaction
 hashes matched in order. The last five blocks matched 596 receipts and
 1,325 logs. Finalized block 21,908 matched another 130 receipts.
 
+At 16:40 UTC the [native peer](docs/hegota-devnet-1-peer-22019.json)
+matched all 2,608,078 transaction hashes through block 22,019. The last
+five blocks matched 696 receipts and 1,638 logs. Finalized block 21,939
+matched another 90 receipts.
+
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
 It matched 2,519,562 transactions and checked all 137 receipts and 332
