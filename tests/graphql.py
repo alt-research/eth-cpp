@@ -510,6 +510,7 @@ def test(root):
         assert public("trace_transactionOpcodeGas", [ZERO])["result"] is None
         assert public("trace_unknown", [])["error"]["code"] == -32601
         assert public("engine_exchangeCapabilities", [[]])["error"]["code"] == -32601
+        assert public("engine_hasBlobs", [[ZERO]])["error"]["code"] == -32601
         assert public("admin_prune", [])["error"]["code"] == -32601
         header = rpc("eth_getBlockByNumber", "latest", False)
         assert post("{chainID syncing { currentBlock }}") == {"chainID": "0x7a69", "syncing": None}

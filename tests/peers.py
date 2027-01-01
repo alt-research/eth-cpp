@@ -46,6 +46,11 @@ while True:
     with ExitStack() as stack:
         servers = []
         paths = [str(root / f"sock{i}") for i in range(count)]
+        # Keep databases, fixtures and transport scripts in TMPDIR. Only
+        # the Unix sockets need a short path that fits sockaddr_un.
+        if any(len(os.fsencode(path)) >= 104 or any(c.isspace() for c in path) for path in paths):
+            short = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/tmp")))
+            paths = [str(short / f"sock{i}") for i in range(count)]
         for path in paths:
             server = stack.enter_context(socket.socket(socket.AF_UNIX))
             server.bind(path)
@@ -1027,17 +1032,17 @@ def stop_during_handshake(root, client):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(dir="/tmp") as d:
+    with tempfile.TemporaryDirectory() as d:
         damaged_access_lists(Path(d), sys.argv[1])
         for snap in (1, 2):
             storage_ranges(Path(d), sys.argv[1], snap)
     for version in (69, 70, 71, 72):
-        with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        with tempfile.TemporaryDirectory() as d:
             check(Path(d), sys.argv[1], version)
             replacement_origin(Path(d), sys.argv[1], version)
             short_replies(Path(d), sys.argv[1], version)
             branch_headers(Path(d), sys.argv[1], version)
-    with tempfile.TemporaryDirectory(dir="/tmp") as d:
+    with tempfile.TemporaryDirectory() as d:
         expire_active_query(Path(d), sys.argv[1])
         expire_active_query(Path(d), sys.argv[1], partial=True)
         expire_active_query(Path(d), sys.argv[1], partial=True, shutdown=True)
@@ -1048,8 +1053,8 @@ if __name__ == "__main__":
         frame_peer_rejections(Path(d), sys.argv[1])
         frame_prices(Path(d), sys.argv[1])
     for version, blob in ((71, False), (72, True)):
-        with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        with tempfile.TemporaryDirectory() as d:
             frame_relay(Path(d), sys.argv[1], version, blob)
     for announce_full in (False, True):
-        with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        with tempfile.TemporaryDirectory() as d:
             frame_relay(Path(d), sys.argv[1], 72, True, elided=True, announce_full=announce_full)

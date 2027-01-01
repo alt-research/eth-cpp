@@ -299,6 +299,16 @@ def check(root, client, fixture, fork):
     with start(root, client, genesis) as rpc:
         caps = rpc("engine_exchangeCapabilities", [])
         assert all(f"engine_getBlobsV{v}" in caps for v in range(1, 5))
+        # Reth engine_api.rs has_blobs_returns_ordered_availability and
+        # has_blobs_rejects_large_requests. This extension has no V suffix.
+        assert caps.count("engine_hasBlobs") == 1
+        rpc("engine_hasBlobsV1", [], error=-32601)
+        assert rpc("engine_hasBlobs", []) == []
+        assert rpc("engine_hasBlobs", [ZERO, versioned]) == [False, False]
+        rpc("engine_hasBlobs", [ZERO] * 129, error=-38004)
+        for args in ((), (None,), (versioned,), ([], []), ([None],), ([versioned, ZERO[2:]],),
+                     ([versioned[:-2]],), ([versioned[:-1] + "g"],)):
+            rpc("engine_hasBlobs", *args, error=-32602)
         rpc("eth_sendRawTransaction", fixture["payload"], error=-32602)
         rpc("eth_sendRawTransaction", wrap(not modern), error=-32602)
         # Use the complete Geth wrapper from the other side of Osaka. The
@@ -312,6 +322,7 @@ def check(root, client, fixture, fork):
         modified[-1] ^= 1
         rpc("eth_sendRawTransaction", wrap(modern, body=modified), error=-32602)
         rpc("eth_sendRawTransaction", wrap(modern, ps=proofs[:-1] + ["0x" + "00" * 48]), error=-32602)
+        assert rpc("engine_hasBlobs", [versioned]) == [False]
         assert rpc("txpool_status")["pending"] == "0x0"
         assert rpc("eth_getTransactionByHash", txid) is None
     with start(root, client, genesis) as rpc:
@@ -323,6 +334,8 @@ def check(root, client, fixture, fork):
     with start(root, client, genesis) as rpc:
         assert rpc("eth_getTransactionByHash", txid)["blobVersionedHashes"] == [versioned]
         assert rpc("eth_pendingTransactions")[0]["hash"] == txid
+        present = rpc("engine_hasBlobs", [ZERO, versioned, versioned, ZERO] * 32)
+        assert present == [False, True, True, False] * 32 and all(type(x) is bool for x in present)
         rpc("engine_getBlobsV3", [ZERO] * 129, error=-38004)
         for version in ((2, 3, 4) if modern else (1,)):
             mask = ["0x" + "00" * 16] if version == 4 else []
@@ -385,12 +398,15 @@ def check(root, client, fixture, fork):
         assert rpc(method, fc(block["blockHash"]), None)["payloadStatus"]["status"] == "VALID"
         assert rpc("txpool_status")["pending"] == "0x0"
         assert rpc("eth_getTransactionReceipt", txid)["blobGasUsed"] == "0x20000"
+        # Mined sidecars move to the recent cache until eviction.
+        assert rpc("engine_hasBlobs", [versioned, ZERO]) == [True, False]
         history = rpc("eth_feeHistory", "0x1", "latest", [0, 100])
         assert history["blobGasUsedRatio"][0] > 0
         assert history["baseFeePerBlobGas"][-1] == rpc("eth_blobBaseFee")
         assert history["reward"][0][0] == history["reward"][0][1]
         assert rpc(method, fc(origin), None)["payloadStatus"]["status"] == "VALID"
         assert rpc("txpool_status")["pending"] == "0x1"
+        assert rpc("engine_hasBlobs", [versioned]) == [True]
         print(f"{fork} blob verification, restart, retrieval, proposal and reorg passed")
 
 

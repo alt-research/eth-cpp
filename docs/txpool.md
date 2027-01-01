@@ -67,6 +67,17 @@ The in-memory partial cache holds up to 32 transactions and 64 incomplete blobs.
 
 [Amsterdam FCU V4](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_forkchoiceupdatedv4) and [Bogota FCU V5](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/bogota.md#engine_forkchoiceupdatedv5) accept an omitted or null `custodyColumns`, or exactly 16 bytes encoded as `0x` followed by 32 hex digits. Invalid values return `-32602` before fork choice can change. The obligation to adopt a consensus client's custody set applies to samplers. This full provider retains and advertises all verified columns regardless of the mask. `engine_getBlobsV4` requires the same 16-byte encoding and returns the requested subset in ascending index order.
 
+## Checking blob availability
+
+The authenticated Engine endpoint advertises [Reth’s `engine_hasBlobs`
+extension](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-engine-api/src/engine_api.rs#L1128-L1137).
+Pass one array of up to 128 versioned hashes. Each result is a boolean in
+request order, including repeated hashes. A complete verified sidecar in
+the pool or recently mined cache counts as available with either proof
+format. Partial cell deliveries count only after successful reconstruction
+and admission. The query does not serialize the blobs or proofs. Oversized
+requests return `-38004` and malformed hashes return `-32602`.
+
 ## Fork choice and restart
 
 Canonical inclusion removes the mined hash from the SQLite journal. A competing transaction or an authorization that consumes the same sender nonce also removes the displaced entry. Until finality, a separate in-memory queue retains the displaced signed bytes, including sidecars, up to 4,096 entries or 16,000,000 bytes. A reorg can change which block consumes a nonce, so expiry follows the new branch. If the nonce becomes available, the client retries ordinary admission and replacement checks. A separate cache holds up to 64 recently mined blobs for reorg recovery.

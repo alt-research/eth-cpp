@@ -557,7 +557,7 @@ if __name__ == "__main__":
     for address in ("0x00000961ef480eb55e80d19ad83579a64c007002", "0x0000bbddc7ce488642fb579f8b00f3a590007251",
                     "0x0000bff46984e3725691fa540a8c7589300d8282", "0x000064d678505ad48f8ccb093bc65613800e8282"):
         spec["alloc"][address] = {"balance": "0x0", "code": "0x00"}
-    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         blocks = chain(root, client, spec)
         check_dedicated(root / "direct", client, spec, blocks)

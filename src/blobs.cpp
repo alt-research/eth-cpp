@@ -181,6 +181,46 @@ void append_proofs(Json &proofs, const BlobData &item) {
     for (size_t pos = 0; pos < item.proofs.size(); pos += proof_bytes)
         proofs.push_back(hex_data(View{item.proofs}.substr(pos, proof_bytes)));
 }
+std::vector<Hash> requested_hashes(const Json &args, size_t arity) {
+    require(args.size() == arity && args.at(0).is_array(), "invalid blob arguments");
+    if (args.at(0).size() > max_hashes)
+        throw RpcError(-38004, "Too large request");
+    std::vector<Hash> requested;
+    requested.reserve(args.at(0).size());
+    for (auto &id : args.at(0)) {
+        require(id.is_string() && str(id).size() == 66 && str(id).starts_with("0x"),
+                "expected 32-byte versioned hash");
+        requested.push_back(field<Hash>(id));
+    }
+    return requested;
+}
+enum class ProofFormat { Any, Blob, Cells };
+auto lookup_blobs(const std::vector<Hash> &requested, const std::deque<PoolTx> &pool,
+                  const std::deque<PoolTx> &recent, ProofFormat format) {
+    // Index at most the requested hashes. Preserve the pool's priority over
+    // the mined cache, and stop once every distinct hash has a match.
+    std::unordered_map<Hash, const BlobData *> found;
+    found.reserve(requested.size());
+    for (const auto &hash : requested)
+        found.try_emplace(hash, nullptr);
+    auto missing = found.size();
+    for (const auto *entries : {&pool, &recent}) {
+        for (const auto &tx : *entries) {
+            if (!missing)
+                return found;
+            for (const auto &item : tx.blobs) {
+                if (format != ProofFormat::Any && (format == ProofFormat::Blob) != item.cells.empty())
+                    continue;
+                auto it = found.find(item.hash);
+                if (it != found.end() && !it->second) {
+                    it->second = &item;
+                    --missing;
+                }
+            }
+        }
+    }
+    return found;
+}
 } // namespace
 
 Json TransactionSidecar::prepare(const Json &input, Revision rev) {
@@ -862,16 +902,16 @@ Json Node::blob_bundle(const Block &block) const {
             {"commitments", std::move(commitments)},
             {"proofs", std::move(proofs)}};
 }
+Json Node::has_blobs(const Json &args) const {
+    const auto requested = requested_hashes(args, 1);
+    const auto items = lookup_blobs(requested, pool, recent_blobs, ProofFormat::Any);
+    auto out = Json::array();
+    for (const auto &hash : requested)
+        out.push_back(items.at(hash) != nullptr);
+    return out;
+}
 Json Node::fetch_blobs(const Json &args, unsigned version) {
-    require(args.size() == (version == 4 ? 2 : 1) && args.at(0).is_array(), "invalid blob arguments");
-    if (args.at(0).size() > max_hashes)
-        throw RpcError(-38004, "Too large request");
-    std::vector<Hash> requested;
-    for (auto &id : args.at(0)) {
-        require(id.is_string() && str(id).size() == 66 && str(id).starts_with("0x"),
-                "expected 32-byte versioned hash");
-        requested.push_back(field<Hash>(id));
-    }
+    const auto requested = requested_hashes(args, version == 4 ? 2 : 1);
     wire::Custody indices;
     if (version == 4)
         indices = wire::Custody::from_json(args.at(1));
@@ -881,24 +921,20 @@ Json Node::fetch_blobs(const Json &args, unsigned version) {
         throw unsupported_fork(db.chain, EngineMethod::GetBlobs, version, uint64_t(head.timestamp));
     if (version >= 2 && (rev < Revision::OSAKA || !wanted.is_null()))
         return nullptr;
-    std::unordered_map<Hash, const BlobData *> items;
-    if (wanted.is_null())
-        for (auto *entries : {&pool, &recent_blobs}) {
-            for (auto &tx : *entries)
-                for (auto &item : tx.blobs)
-                    if ((version == 1) == item.cells.empty())
-                        items.try_emplace(item.hash, &item);
-        }
+    if (!wanted.is_null())
+        return Json::array_t(requested.size(), nullptr);
+    const auto items = lookup_blobs(requested, pool, recent_blobs,
+                                    version == 1 ? ProofFormat::Blob : ProofFormat::Cells);
     Json out = Json::array();
-    for (auto hash : requested) {
-        auto it = items.find(hash);
-        if (it == items.end()) {
+    for (const auto &hash : requested) {
+        const auto *match = items.at(hash);
+        if (!match) {
             if (version == 2)
                 return nullptr;
             out.push_back(nullptr);
             continue;
         }
-        const auto &item = *it->second;
+        const auto &item = *match;
         if (version == 1)
             out.push_back({{"blob", hex_data(item.blob)}, {"proof", hex_data(item.proofs)}});
         else if (version == 4) {

@@ -168,7 +168,7 @@ if __name__ == '__main__':
     client = Path(sys.argv[1]).resolve()
     genesis = extended_genesis()
     del genesis['config']['shanghaiTime'], genesis['config']['cancunTime']
-    with tempfile.TemporaryDirectory(dir='/tmp') as folder:
+    with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         with start(root, client, genesis) as source:
             blocks = build(source)

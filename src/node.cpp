@@ -1315,6 +1315,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
                                                                 {"getBlobs", 4}})
             for (int v = 1; v <= n; ++v)
                 methods.push_back("engine_" + name + "V" + std::to_string(v));
+        methods.push_back("engine_hasBlobs");
         return methods;
     }
     auto version = [&](std::string_view prefix, char last) -> unsigned {
@@ -1323,6 +1324,8 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             return unsigned(method.back() - '0');
         return 0;
     };
+    if (method == "engine_hasBlobs")
+        return has_blobs(params);
     if (auto v = version("engine_getBlobsV", '4'))
         return fetch_blobs(params, v);
     if (auto v = version("engine_executeStatelessPayloadV", '5'))

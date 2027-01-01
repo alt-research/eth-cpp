@@ -297,6 +297,7 @@ def download(root, client, cells, case, *, slow_split=False):
                 send(sock, 21, packet(2, first, cells[1:64:2]))
                 assert receive(sock, 20) == group(integer(3), group(HASH), encode(last))
                 assert rpc("txpool_status")["pending"] == "0x0"
+                assert rpc("engine_hasBlobs", [FIXTURE["blobHash"]]) == [False]
                 send(sock, 21, packet(3, last, cells[65::2]))
             else:
                 selected = list(cells)
@@ -311,6 +312,7 @@ def download(root, client, cells, case, *, slow_split=False):
                 send(sock, 21, packet(7 if case == "wrong-id" else 2, mask, selected))
         if case in ("full", "partial", "split", "omitted", "zero", "ethrex"):
             await_value(lambda: rpc("txpool_status")["pending"], "0x1")
+            assert rpc("engine_hasBlobs", [FIXTURE["blobHash"]]) == [True]
             got, = rpc("engine_getBlobsV2", [FIXTURE["blobHash"]])
             assert data(got["blob"]) == BLOB and got["proofs"] == FIXTURE["proofs"]
         else:
@@ -571,7 +573,7 @@ if __name__ == "__main__":
     parser.add_argument("--slow-split", action="store_true",
                         help="delay the initial ETH/72 envelope before two timely cell replies")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         fork_boundary(root / "fork", args.client)
         limited_blobs(root, args.client)

@@ -412,6 +412,7 @@ class Node {
     bytes serve_access_lists(View hashes, uint64_t limit);
     void peer_session(const std::string &binary, const std::string &url, std::mutex &, std::stop_token,
                       int accepted = -1, View key = {});
+    Json has_blobs(const Json &) const;
     Json fetch_blobs(const Json &, unsigned);
     Json blob_bundle(const Block &) const;
     enum class Lookup { Transaction, Receipt, Raw };
