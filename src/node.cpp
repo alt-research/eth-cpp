@@ -1682,6 +1682,8 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
     }
     if (method == "eth_simulateV1")
         return simulate_blocks(params);
+    if (method == "eth_callBundle")
+        return call_bundle(params);
     if (method == "debug_traceCall") {
         require(params.size() >= 1 && params.size() <= 3, "expected call, block and options");
         auto options = params.size() == 3 ? params.at(2) : Json::object();

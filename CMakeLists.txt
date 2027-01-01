@@ -29,7 +29,7 @@ include(cmake/Dependencies.cmake)
 add_library(execution
     src/history.cpp src/dao.cpp
     src/core.cpp src/frame.cpp src/frame_sphincs.cpp src/wallet.cpp src/graphql.cpp src/dns_peers.cpp src/trie.cpp src/world.cpp src/block.cpp src/execute.cpp src/interpreter.cpp
-    src/replay.cpp src/orbit.cpp src/sync.cpp src/snap_sync.cpp src/peers.cpp src/snap_serve.cpp src/fixtures.cpp src/reorg.cpp
+    src/replay.cpp src/orbit.cpp src/sync.cpp src/snap_sync.cpp src/peers.cpp src/snap_serve.cpp src/fixtures.cpp src/reorg.cpp src/call_bundle.cpp
     src/database.cpp src/prune.cpp src/config.cpp src/node.cpp src/inclusion.cpp src/receipts.cpp src/fees.cpp src/query.cpp src/simulate.cpp src/trace.cpp src/parity.cpp src/tracers.cpp src/server.cpp)
 target_include_directories(execution PUBLIC include)
 target_include_directories(execution SYSTEM PUBLIC ${json_SOURCE_DIR}/single_include ${httplib_SOURCE_DIR})
@@ -94,6 +94,7 @@ add_test(NAME tracing COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/t
 add_test(NAME raw-trace COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/raw_trace.py $<TARGET_FILE:eth-cpp>)
 set_tests_properties(raw-trace PROPERTIES TIMEOUT 30)
 add_test(NAME engine COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/engine.py $<TARGET_FILE:eth-cpp>)
+add_test(NAME call-bundle COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/call_bundle.py $<TARGET_FILE:eth-cpp>)
 set_tests_properties(engine PROPERTIES TIMEOUT 40)
 if(NOT EXISTS "${PROJECT_SOURCE_DIR}/.git")
     set_tests_properties(engine PROPERTIES ENVIRONMENT "ETHCPP_TEST_COMMIT=0x${ETHCPP_ARCHIVE_REVISION}")

@@ -1,0 +1,208 @@
+#include "trace.hpp"
+#include <algorithm>
+#include <cctype>
+
+namespace eth {
+namespace {
+// Flashbots uses decimal strings for wei and plain integers for gas and height.
+uint256 increase(uint256 after, uint256 before) {
+    return after > before ? after - before : uint256{};
+}
+
+Json state_tag(const Json &value) {
+    if (value.is_string()) {
+        auto tag = str(value);
+        for (auto &c : tag)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (tag == "latest" || tag == "earliest" || tag == "safe" || tag == "finalized" ||
+            tag == "pending")
+            return tag;
+    }
+    return qty(u64(value));
+}
+
+Json bundle_fields(const Json &request) {
+    Json fields = Json::object();
+    for (const auto &[key, v] : request.items()) {
+        if (key == "txs" || key == "stateBlockNumber" || key == "blockOverrides" ||
+            key == "stateOverrides" || key == "revertingTxHashes" || key == "timeout")
+            continue;
+        if (key == "transactionIndex" &&
+            (v.is_null() || (v.is_number_integer() && !v.is_number_unsigned() && v.get<int64_t>() < 0)))
+            continue;
+        require(key == "blockNumber" || key == "coinbase" || key == "timestamp" ||
+                    key == "gasLimit" || key == "baseFee" || key == "difficulty",
+                "unsupported bundle option");
+        if (!v.is_null())
+            fields[key] = v;
+    }
+    require(fields.contains("blockNumber") && u64(fields.at("blockNumber")) != 0,
+            "bundle missing blockNumber");
+    if (request.contains("blockOverrides") && !request.at("blockOverrides").is_null()) {
+        const auto &block = request.at("blockOverrides");
+        require(block.is_object(), "expected block overrides");
+        for (const auto &[name, v] : block.items()) {
+            if (v.is_null())
+                continue;
+            auto k = name;
+            if (k == "number")
+                k = "blockNumber";
+            else if (k == "time")
+                k = "timestamp";
+            else if (k == "baseFeePerGas")
+                k = "baseFee";
+            else
+                require(k == "gasLimit" || k == "coinbase" || k == "difficulty" || k == "prevRandao",
+                        "unsupported bundle block override");
+            if (fields.contains(k))
+                require(k == "coinbase" ? field<Address>(fields.at(k)) == field<Address>(v)
+                                        : quantity(fields.at(k)) == quantity(v),
+                        "conflicting bundle block fields");
+            fields[k] = v;
+        }
+    }
+    return fields;
+}
+} // namespace
+
+Json Node::call_bundle(const Json &params) {
+    require(params.size() == 1 && params.at(0).is_object(), "expected one bundle");
+    const auto &request = params.at(0);
+    const auto &txs = request.at("txs");
+    require(txs.is_array() && !txs.empty(), "bundle missing txs");
+    if (txs.size() > 256)
+        throw RpcError(-32005, "too many transactions in bundle");
+    const auto ms = request.contains("timeout") && !request.at("timeout").is_null()
+                        ? std::min<uint64_t>(u64(request.at("timeout")), 10000)
+                        : 0;
+    const Json options{{"tracer", "callTracer"}, {"tracerConfig", {{"onlyTopCall", true}}},
+                       {"timeout", std::to_string(ms ? ms : 5000) + "ms"}};
+    TraceBudget timer(options);
+    const auto fields = bundle_fields(request);
+    if (request.contains("revertingTxHashes") && !request.at("revertingTxHashes").is_null()) {
+        const auto &reverts = request.at("revertingTxHashes");
+        require(reverts.is_array(), "expected reverting transaction hashes");
+        for (const auto &v : reverts)
+            (void)field<Hash>(v);
+    }
+    auto tag = state_tag(request.at("stateBlockNumber"));
+    auto id = resolve_tag(tag == "pending" ? Json("latest") : tag);
+    if (!db.has(id))
+        throw RpcError(-32001, "unknown bundle state block");
+    auto parent = db.header(id);
+    require_retained_state(parent);
+    auto store = db.state();
+    auto history = db.history(parent);
+    if (tag == "pending") {
+        auto sample = pending_block();
+        parent = std::move(sample.block.h);
+        store = std::move(sample.store);
+        history.hashes.emplace(parent.number, parent.hash);
+    }
+
+    Header h;
+    h.chain_id = db.chain.id;
+    h.parent_hash = parent.hash;
+    h.parent_timestamp = parent.timestamp;
+    const auto number = u64(fields.at("blockNumber"));
+    require(number <= INT64_MAX, "bundle block number too large");
+    h.number = int64_t(number);
+    const auto t = fields.contains("timestamp") ? u64(fields.at("timestamp"))
+                                                : uint64_t(parent.timestamp) + 12;
+    require(t <= INT64_MAX && (fields.contains("timestamp") || t >= uint64_t(parent.timestamp)),
+            "bundle timestamp too large");
+    h.timestamp = int64_t(t);
+    h.rev = db.chain.revision(t, number);
+    const auto rules = db.chain.at(t);
+    require(h.rev < Revision::AMSTERDAM && !rules.bogota, "unsupported bundle fork");
+    h.coinbase = fields.contains("coinbase") ? field<Address>(fields.at("coinbase")) : parent.coinbase;
+    h.prev_randao = fields.contains("prevRandao") ? field<Bytes32>(fields.at("prevRandao"))
+                                                  : parent.prev_randao;
+    h.difficulty = parent.difficulty;
+    if (fields.contains("difficulty")) {
+        const auto difficulty = u64(fields.at("difficulty"));
+        require(difficulty <= INT64_MAX, "bundle difficulty too large");
+        h.difficulty = int64_t(difficulty);
+    }
+    const auto cap = rpc_gas_budget();
+    const auto limit = fields.contains("gasLimit") ? u64(fields.at("gasLimit"))
+                                                   : std::min<uint64_t>(parent.gas_limit, cap);
+    if (limit > cap)
+        throw RpcError(-32000, "bundle exceeds RPC gas cap");
+    h.gas_limit = int64_t(limit);
+    if (fields.contains("baseFee"))
+        h.base_fee = u64(fields.at("baseFee"));
+    else if (h.rev >= Revision::LONDON)
+        h.base_fee = parent.rev < Revision::LONDON
+                         ? 1000000000
+                         : calc_base_fee(parent.gas_limit, parent.gas_used, parent.base_fee);
+    if (h.rev >= Revision::CANCUN) {
+        const auto ex = parent.excess_blob_gas.value_or(0);
+        h.excess_blob_gas =
+            calc_excess_blob_gas(h.rev, rules.blob, parent.blob_gas_used.value_or(0), ex,
+                                 parent.base_fee, compute_blob_gas_price(rules.blob, ex));
+        h.blob_base_fee = compute_blob_gas_price(rules.blob, *h.excess_blob_gas);
+    }
+    // One scratch world for the whole bundle. The signed path validates nonce,
+    // sender, fees and balance and applies the state diff even after REVERT.
+    World world(store, parent.state_root);
+    if (request.contains("stateOverrides") && !request.at("stateOverrides").is_null())
+        world.overrides(request.at("stateOverrides"));
+    auto balance = [&]() {
+        auto value = world.get_account(h.coinbase);
+        world.check();
+        return value ? value->balance : uint256{};
+    };
+    const auto initial = balance();
+    auto before = initial;
+    uint64_t gas = 0, blobs = max_blob_gas_per_block(rules.blob);
+    uint256 fees{};
+    bytes hashes;
+    Json results = Json::array();
+    auto remaining = TraceBudget::response_limit();
+    for (const auto &item : txs) {
+        TraceBudget::check();
+        const auto raw = data_of(item);
+        require(!raw.empty(), "empty bundle transaction");
+        auto tx = signed_transaction(raw, h.rev);
+        if (tx.chain_id_protected() && tx.chain_id != h.chain_id)
+            throw RpcError(-32000, "invalid chain id");
+        if (uint64_t(tx.gas_limit) > limit - gas)
+            throw RpcError(-32000, "intrinsic gas too high");
+        if (tx.blob_gas_used() > blobs)
+            throw RpcError(-32003, "bundle blob gas limit reached");
+        blobs -= tx.blob_gas_used();
+        auto result = trace_tx(world, h, history, tx, rules.blob, options, true);
+        const auto used = u64(result.at("gasUsed"));
+        require(used <= limit - gas, "bundle gas overflow");
+        gas += used;
+        const auto price = std::min(tx.max_priority_gas_price, tx.max_gas_price - h.base_fee);
+        const auto payment = price * used;
+        fees += std::min(payment, ~fees);
+        const auto after = balance();
+        const auto change = increase(after, before);
+        before = after;
+        const auto tx_hash = transaction_id(raw);
+        hashes.append(tx_hash.bytes, 32);
+        Json row{{"txHash", hex_data(tx_hash)}, {"fromAddress", hex_data(tx.sender)},
+                 {"toAddress", tx.to ? Json(hex_data(*tx.to)) : Json(nullptr)},
+                 {"gasUsed", used}, {"gasPrice", intx::to_string(price)},
+                 {"gasFees", intx::to_string(payment)}, {"coinbaseDiff", intx::to_string(change)},
+                 {"ethSentToCoinbase", intx::to_string(increase(change, payment))}};
+        if (result.contains("error")) {
+            row["error"] = result.at("error");
+            row["revert"] = result.value("output", "0x");
+        } else
+            row["value"] = result.value("output", "0x");
+        TraceBudget::charge(remaining, row);
+        results.push_back(std::move(row));
+    }
+    const auto diff = increase(before, initial);
+    return TraceBudget::finish({{"bundleHash", hex_data(digest(hashes))},
+                                {"bundleGasPrice", intx::to_string(gas ? diff / gas : uint256{})},
+                                {"coinbaseDiff", intx::to_string(diff)},
+                                {"ethSentToCoinbase", intx::to_string(increase(diff, fees))},
+                                {"gasFees", intx::to_string(fees)}, {"results", std::move(results)},
+                                {"stateBlockNumber", parent.number}, {"totalGasUsed", gas}});
+}
+} // namespace eth

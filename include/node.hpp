@@ -444,6 +444,7 @@ class Node {
     Json simulate(const Json &, bool, bool access_list = false, const Json *trace = nullptr,
                   const PendingBlock *candidate = nullptr);
     Json simulate_blocks(const Json &);
+    Json call_bundle(const Json &);
     Json trace_past(std::string_view, const Json &);
     Json parity_trace(std::string_view, const Json &);
     Json bodies(const Json &, bool, unsigned);

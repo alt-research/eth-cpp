@@ -344,6 +344,42 @@ By default `eth_accounts` returns an empty array. [Development wallet mode](wall
 
 Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlock`, `debug_traceBlockByHash`, `debug_traceBlockByNumber`, [post-transaction account queries](tracing.md#account-state-after-a-transaction) and the [Parity trace methods](parity.md) on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
 
+## Simulating signed transaction bundles
+
+`eth_callBundle` executes up to 256 signed transaction envelopes in order
+on a temporary copy of a selected state. It neither submits transactions
+to the pool nor persists the simulated state. The [RPC tests](../tests/call_bundle.py)
+use a local chain to exercise the [Ethrex fee and revert cases](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/call_bundle.rs#L1412-L1490).
+
+Pass one object with `txs` (an array of signed hex envelopes),
+`stateBlockNumber` (a height or block tag) and `blockNumber` (the positive
+height visible to the simulated transactions). A state tag of `pending`
+selects the locally built candidate. The default timestamp is 12 seconds
+after the state block. Base fee and excess blob gas advance one step.
+
+* Override the environment with `coinbase`, `timestamp`, `gasLimit`,
+  `baseFee` or `difficulty`. The corresponding `blockOverrides` keys
+  are `coinbase`, `time`, `gasLimit`, `baseFeePerGas` and `difficulty`.
+  It also accepts `prevRandao` and a matching `number`. Conflicting
+  values fail the request. `stateOverrides` supports balance, nonce,
+  code, full storage and individual storage slots.
+* The block gas limit defaults to the smaller of the parent gas limit
+  and the RPC gas cap. Explicit limits must fit the cap. Timeout is in
+  milliseconds, defaults to 5,000 and is capped at 10,000. Cancellation
+  is cooperative and shares the execution tracer's limits.
+* A reverted transaction pays gas, consumes its nonce and returns
+  `error` and `revert`. Processing continues with the next transaction.
+  `revertingTxHashes` is checked for well-formed hashes only. Invalid
+  transactions fail the request. Successful rows include `value` with
+  return data. Wei amounts are decimal strings. Each row's `gasPrice`
+  is the effective tip. `bundleGasPrice` divides the recipient's net
+  balance increase by total gas used, rounding down.
+
+This implementation covers pre-Amsterdam transactions. It rejects
+nonnegative `transactionIndex`, sidecar wrappers, withdrawals and
+block hash overrides. It runs transactions alone, without block-level
+system calls. RPC error codes can differ from Ethrex.
+
 ## Balance changes in a block
 
 [Reth’s `reth_getBalanceChangesInBlock(block)`](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/reth.rs#L94-L133)
