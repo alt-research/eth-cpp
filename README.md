@@ -289,7 +289,14 @@ block 21,555 at slot 21,629.
 At 15:22 UTC the [native replay through 21,631](docs/hegota-devnet-1-peer-21631.json)
 matched 2,562,250 transaction hashes in order. Both RPC lookup forms
 matched the 362 receipts in the last three blocks and the 107 receipts
-at beacon-confirmed finalized block 21,557.
+at beacon-confirmed finalized block 21,557. The [beacon follow-up](docs/hegota-devnet-1-finality-21631.json)
+confirmed block 21,631 at slot 21,705.
+
+The [15:39 UTC replay](docs/hegota-devnet-1-peer-21717.json) reached
+block 21,717 and matched all 2,572,369 transaction hashes in order.
+The comparison used 21,271 captured blocks including genesis and
+447 fresh RPC responses. Receipt checks covered all 343 transactions
+in the last three blocks and 117 at finalized block 21,621.
 
 Orbit 2 began producing blocks. The [first dual replay](docs/orb-devnet-2-peer-28.json)
 reached the 15:06 UTC head at block 28 and matched all 219 transaction
@@ -305,12 +312,18 @@ block 64 at slot 64 with optimistic execution disabled.
 The [15:21 UTC continuation](docs/orb-devnet-2-peer-104.json) reached
 block 104 with 961 transactions. Both execution paths matched every
 block and transaction hash. This run sampled receipts only at the
-head and finalized tag, which still pointed to genesis.
+head and finalized tag, which still pointed to genesis. The [beacon
+API](docs/orb-devnet-2-finality-104.json) later confirmed block 104 at slot 104.
 
 By 15:31 UTC the [Orbit 2 peer and replay databases](docs/orb-devnet-2-peer-149.json)
 had matched the public head at block 149 and all 1,463 transaction
 hashes in order. All 14 head receipts matched by hash and height.
 The beacon API confirmed block 63 as finalized. That block was empty.
+
+At 15:39 UTC [both execution paths](docs/orb-devnet-2-peer-188.json)
+matched the Orbit 2 head at block 188 and all 1,876 transaction hashes.
+Both databases matched the 28 receipts at the head and 28 at finalized
+block 95, by hash and by height.
 
 ## Historical Orbit devnet 1 peer sync
 
