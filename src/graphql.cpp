@@ -293,11 +293,12 @@ class Parser {
                 validate(type.substr(1, type.size() - 2), entry, input);
         } else if (type == "Address")
             v = hex_data(field<Address>(v));
-        else if (type == "Bytes32")
-            field<Hash>(v);
-        else if (type == "Bytes")
-            data_of(v);
-        else if (type == "Long") {
+        else if (type == "Bytes32" || type == "Bytes") {
+            // GraphQL decodes mixed-case hex. Pass canonical strings to the
+            // RPC resolvers so scalar validation and execution agree.
+            require(str(v).starts_with("0x"), "expected 0x-prefixed bytes");
+            v = type == "Bytes32" ? hex_data(field<Hash>(v)) : hex_data(data_of(v));
+        } else if (type == "Long") {
             // Convert supplied JSON when binding it to an argument, where we
             // know whether negative indices are allowed and which field failed.
             if (!input.variable.empty() && v.is_primitive())

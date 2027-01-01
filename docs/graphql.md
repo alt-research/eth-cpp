@@ -21,6 +21,10 @@ submits signed bytes under the same [admission policy](txpool.md) as JSON-RPC.
 Enabling this endpoint allows any local application with access to the port
 to submit signed transactions. Signing keys stay behind the Engine JWT.
 
+Use a `0x` prefix for `Bytes` and `Bytes32` inputs. Hex digits can mix
+upper and lower case in literals and variables. For example, a block hash
+with uppercase digits resolves to the same block as its lowercase form.
+
 The supported [Ethereum GraphQL](https://eips.ethereum.org/EIPS/eip-1767)
 subset includes one operation per request, variables, aliases, nested
 selections, named and inline fragments, `__typename`, `@include` and `@skip`.

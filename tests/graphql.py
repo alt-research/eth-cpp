@@ -401,7 +401,13 @@ def variable_errors(post):
     }""", variables=dict(a=SENDER, b=SENDER), status=400)
 
 
-def scalar_inputs(post):
+def scalar_inputs(post, head):
+    # Bytes32 literals and supplied variables both use the decoded hash.
+    upper = "0x" + head[2:].upper()
+    assert post('query($h:Bytes32!){ a:block(hash:$h){hash} b:block(hash:"' + upper +
+                '"){hash} }', variables=dict(h=upper)) == dict(a=dict(hash=head), b=dict(hash=head))
+    for bad in (upper[2:], upper[:-2], upper + "00", upper[:-1] + "g"):
+        post('query($h:Bytes32!){block(hash:$h){hash}}', variables=dict(h=bad), status=400)
     mixed = "0x" + SENDER[2:].upper()
     assert post("""query ($a:Address!, $i:Long!, $n:Long="+000") {
         block(number:$n) { account(address:$a) {address}
@@ -510,7 +516,7 @@ def test(root):
         fragments(post, header["hash"])
         resolver_errors(post)
         variable_errors(post)
-        scalar_inputs(post)
+        scalar_inputs(post, header["hash"])
         gas = post("{ gasPrice maxPriorityFeePerGas }")
         assert int(gas["gasPrice"], 16) == int(gas["maxPriorityFeePerGas"], 16) + int(header["baseFeePerGas"], 16)
         assert post("query($i:Long!){block{transactionAt(index:-1){hash} ommerAt(index:$i){hash}}}",
@@ -547,6 +553,9 @@ def test(root):
         call = {"from": addr, "to": addr}
         assert rpc("eth_call", call, "latest") == result["data"]
         assert int(rpc("eth_estimateGas", call, "latest"), 16) >= 21000
+        estimate = rpc("eth_estimateGas", dict(to=addr, data="0xabcd"), "latest")
+        assert post('query($to:Address!){block{estimateGas(data:{to:$to,data:"0xAbCd"})}}',
+                    variables=dict(to=addr)) == dict(block=dict(estimateGas=estimate))
         for bad in ["{unknown}", "{admin_prune}", "{ block { hash {number} } }",
                     "{block {account{address}}}", "{block(from:3){number}}", "{chainID chainID:gasPrice}",
                     "{blocks{number}}", "{blocks(from:0,to:128){number}}", "{blocks(from:-1){number}}",
@@ -559,6 +568,7 @@ def test(root):
         post("{chainID}", headers={"Content-Type": "text/plain"}, status=415)
         post("{chainID}", headers={"Host": "invalid.example"}, status=403)
         post('mutation {sendRawTransaction(data:"' + RAW + '") unknown}', status=400)
+        post('mutation {sendRawTransaction(data:"' + RAW[2:] + '")}', status=400)
         prefix = "mutation Send($tx:Bytes!) {sendRawTransaction(data:$tx) ...More} "
         for invalid in ['sendRawTransaction(data:"0x01")', 'other:sendRawTransaction',
                         'other:sendRawTransaction(data:$missing)', '...More @skip(if:true)']:
