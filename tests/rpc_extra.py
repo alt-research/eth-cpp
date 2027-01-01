@@ -1977,6 +1977,17 @@ def amsterdam(directory):
             {"key": "0x" + "00" * 31 + "01", "changes": [
                 {"index": "0x1", "value": "0x" + "00" * 31 + "2a"}]}]
         check_bal_selectors(rpc, origin, block, rows)
+        changes = "reth_getBalanceChangesInBlock"
+        tip = block["blockHash"]
+        addresses = {row["address"] for row in rows}
+        assert {SENDER, TO, LOG_CONTRACT} <= addresses
+        expected = {}
+        for address in addresses:
+            balance = rpc("eth_getBalance", address, tip)
+            if balance != rpc("eth_getBalance", address, origin):
+                expected[address] = balance
+        assert expected and LOG_CONTRACT not in expected
+        assert rpc(changes, tip) == expected == rpc(changes, "latest")
         body = dict(transactions=block["transactions"], withdrawals=block["withdrawals"])
         complete = dict(body, blockAccessList=block["blockAccessList"])
         assert rpc("engine_getPayloadBodiesByHashV2", [block["blockHash"]]) == [complete]
@@ -1987,6 +1998,16 @@ def amsterdam(directory):
     path = directory / "chain.sqlite"
     block_id = bytes.fromhex(block["blockHash"][2:])
     key = b"a" + block_id
+    # With the access list intact, a missing post-state must fall back
+    # to execution against the parent without repairing the database.
+    root_key = b"s" + bytes.fromhex(block["stateRoot"][2:])
+    with closing(sqlite3.connect(path)) as db, db:
+        root, = db.execute("SELECT v FROM kv WHERE k=?", (root_key,)).fetchone()
+        assert db.execute("DELETE FROM kv WHERE k=?", (root_key,)).rowcount == 1
+    with start(directory, genesis=g, keep_alive=True) as rpc:
+        assert rpc(changes, tip) == expected
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO kv(k,v) VALUES(?,?)", (root_key, root))
     for stale in (False, True):
         with closing(sqlite3.connect(path)) as db, db:
             if stale:
@@ -2005,6 +2026,7 @@ def amsterdam(directory):
             assert rpc("eth_getBlockAccessListByBlockNumber", "latest") == rows
             assert rpc("eth_getBlockAccessListByBlockHash", block["blockHash"]) == rows
             assert rpc("eth_getBlockAccessListRaw", "latest") == block["blockAccessList"]
+            assert rpc(changes, tip) == expected
             assert rpc("eth_getStorageAt", LOG_CONTRACT, "0x1") == "0x" + "2a".zfill(64)
         with closing(sqlite3.connect(path)) as db:
             # Read-only recovery never writes back the reconstructed list.
@@ -2017,7 +2039,7 @@ def amsterdam(directory):
     with start(directory, genesis=g, keep_alive=True) as rpc:
         for method in ("eth_getBlockAccessList", "debug_getRawBlockAccessList",
                        "eth_getBlockAccessListByBlockHash", "eth_getBlockAccessListRaw",
-                       "debug_getRawExecutionRequests"):
+                       "debug_getRawExecutionRequests", changes):
             rpc(method, block["blockHash"], error=-32603)
         rpc("eth_getBlockAccessListByBlockNumber", "latest", error=-32603)
     print("Missing and stale block access lists recovered without persisting execution writes")

@@ -260,6 +260,60 @@ uint64_t erigon_uint(const Json &value, bool decimal_text) {
     require(parsed.ec == std::errc{} && parsed.ptr == end, "invalid unsigned integer");
     return result;
 }
+// Use the committed block access list as a per-block account changeset.
+// Rebuild the account root with the actual retained leaves to prove that
+// the list covers every changed account, even when a balance returns to
+// its original value or an account disappears. Never persist these edits.
+std::optional<Json> retained_balance_changes(Database &db, const Header &parent, const Block &block) {
+    const auto &h = block.h;
+    if (h.rev < Revision::AMSTERDAM || parent.number < db.state_floor || db.historical_archive)
+        return {};
+    try {
+        auto encoded = db.access_list(h.hash);
+        if (!encoded || digest(*encoded) != h.bal || !db.receipts_available(h.hash))
+            return {};
+        validate_header(h, parent, db.chain);
+        verify_stored_roots(block, db.receipts(h.hash));
+        auto store = db.state();
+        if (store.base)
+            return {};
+        // Check both roots even when the list carries no writes.
+        for (const auto &root : {parent.state_root, h.state_root})
+            if (root != EMPTY_MPT_HASH)
+                store.get(root);
+
+        Json result = Json::object();
+        std::vector<Edit> changes;
+        bool storage = false;
+        auto write = [&](const uint256 &, const uint256 &) { storage = true; };
+        auto account = [&](const Address &address, const auto &balance, const auto &nonce,
+                           const auto &code) {
+            if (!storage && !balance && !nonce && !code)
+                return;
+            storage = false;
+            const auto before = read_account(store, parent.state_root, address).value_or(Record{});
+            const auto current = read_account(store, h.state_root, address);
+            const auto after = current.value_or(Record{});
+            const auto &info = after.info;
+            require(info.balance == balance.value_or(before.info.balance),
+                    "inconsistent access list balance");
+            if (info.balance != before.info.balance)
+                result[hex_data(address)] = qty(info.balance);
+            bytes leaf;
+            if (current)
+                leaf = rlp::encode_tuple(info.nonce, info.balance, after.storage, info.code_hash);
+            changes.push_back({path_of(address), std::move(leaf)});
+        };
+        bal::visit(*encoded, write, account);
+        if (update(store, parent.state_root, changes) != h.state_root)
+            return {};
+        return result;
+    } catch (const Invalid &) {
+        return {};
+    } catch (const Missing &) {
+        return {};
+    }
+}
 Json erigon_block_number(Database &db, const Json &params) {
     require(params.size() <= 1, "expected an optional block number");
     const auto latest = [&] { return db.header(db.tag("latest")).number; };
@@ -1851,6 +1905,10 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             auto block = db.block(id);
             require(block.h.hash == id && block.h.parent_hash == parent.hash,
                     "incorrect stored block hash");
+            if (auto balances = retained_balance_changes(db, parent, block))
+                return std::move(*balances);
+            // Pre-Amsterdam or incomplete local evidence. Discard any
+            // tentative edits and execute on a fresh view of this branch.
             auto history = db.history(parent);
             auto store = db.state();
             return replay_balance_changes(store, history, parent, block, db.chain, jobs);

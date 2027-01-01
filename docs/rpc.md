@@ -351,18 +351,39 @@ maps changed addresses to their **final balances** in wei. A balance reduced
 to zero appears as `"0x0"`. An account whose balance ends unchanged is omitted.
 Use the authenticated endpoint or enable `--rpc-trace` on the application port.
 
-Supply a height, mined block tag, hash or EIP-1898 selector. The client replays
-one stored block against its parent and verifies the resulting roots before
-returning balances. This includes withdrawals and fee payments. A retained
-side branch can be queried by hash unless `requireCanonical` is true.
+Supply a height, mined block tag, hash or EIP-1898 selector. The result
+includes withdrawals and fee payments. A retained side branch can be queried
+by hash unless `requireCanonical` is true.
 Genesis, pending blocks and the separate historical archive endpoint are
 unsupported. Retain the body and parent state. A pruned parent returns
 error `4444`.
+
+Reth uses account changesets to narrow the search. Starting with Amsterdam,
+this client uses the stored block access list to find candidate addresses.
+It checks the list against the header, verifies the body and receipt roots,
+then reads the actual parent and child account records. Applying the
+candidate leaves to the parent trie must reproduce the child state root.
+For earlier forks, missing data or failed checks, the client falls back to
+replaying the block. This shortcut only serves queries on imported blocks.
 
 In a [five-block check on stored Hegotá devnet 1 data](hegota-devnet-1-balances-23891.json),
 native execution and LEVM returned identical maps by height and canonical
 hash. Across blocks 23,887–23,891, we compared parent and child balances
 for 1,166 address entries in the block access lists. Of those, 699 changed.
+
+We [timed the same five queries](hegota-devnet-1-balance-bench-23891.json)
+against the replay implementation at `a5a3215`. Eight pairs per build
+alternated order on the same four CPUs and SQLite database in tmpfs. Each
+fresh process warmed up by hash before the timed loopback RPC calls by
+number. Every response matched the saved balance digest.
+
+| Build | Replay, median ± sample SD | Access list, median ± sample SD | Median peak RSS, KiB (replay → access list) |
+| --- | ---: | ---: | ---: |
+| Native | 317.8 ± 7.8 ms | 104.7 ± 3.2 ms | 38,242 → 22,312 |
+| LEVM | 331.6 ± 6.8 ms | 106.4 ± 2.2 ms | 52,490 → 24,424 |
+
+These timings cover the five calls together, including JSON decoding.
+They measure the change within eth-cpp. Reth did not participate in this run.
 
 ## State roots after each transaction
 

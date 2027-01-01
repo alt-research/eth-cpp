@@ -1,0 +1,217 @@
+{
+  "startUTC": "2027-01-01T23:07:47.941483+00:00",
+  "sourceSHA256": "df7a73e72382953ac247ca4e036f96c158eed7f20256998bef38430a3f2a4483",
+  "baseline": "a5a3215",
+  "network": "hegota-devnet-1",
+  "cpus": [
+    10,
+    11,
+    12,
+    13
+  ],
+  "model": "Intel(R) Xeon(R) CPU @ 2.20GHz",
+  "inputs": "Five stored Hegota blocks 23887 to 23891. Same tmpfs SQLite database. Processes ran sequentially, alternating order. One warmup by canonical hash then one timed pass by number. Includes loopback JWT RPC and decoding. Process CPU includes startup, warmup and shutdown. Peak RSS sampled after timed pass.",
+  "runs": {
+    "native": {
+      "replay": {
+        "sha256": "e1e5d9634720e9dda12943229bc7895c8b2fc020d25e3925d22e1e81759ea165",
+        "samples": [
+          {
+            "ms": 316.175353,
+            "processCpuMs": 660.2629999999999,
+            "peakKiB": 38420
+          },
+          {
+            "ms": 306.42548,
+            "processCpuMs": 639.973,
+            "peakKiB": 38420
+          },
+          {
+            "ms": 319.442775,
+            "processCpuMs": 652.3839999999997,
+            "peakKiB": 38228
+          },
+          {
+            "ms": 321.85214,
+            "processCpuMs": 669.6089999999999,
+            "peakKiB": 38104
+          },
+          {
+            "ms": 314.164595,
+            "processCpuMs": 655.1639999999996,
+            "peakKiB": 38164
+          },
+          {
+            "ms": 325.851014,
+            "processCpuMs": 668.9750000000006,
+            "peakKiB": 38032
+          },
+          {
+            "ms": 313.485362,
+            "processCpuMs": 655.7779999999998,
+            "peakKiB": 38256
+          },
+          {
+            "ms": 331.322402,
+            "processCpuMs": 668.9559999999997,
+            "peakKiB": 38364
+          }
+        ],
+        "medianMs": 317.809064,
+        "sdMs": 7.797918888776155,
+        "medianPeakKiB": 38242.0,
+        "medianCpuMs": 658.0204999999999
+      },
+      "indexed": {
+        "sha256": "ce0610a229a3ca80737f8222a67caa6cfd8b3f2aff2132635c49d9d1524fd367",
+        "samples": [
+          {
+            "ms": 103.441888,
+            "processCpuMs": 224.719,
+            "peakKiB": 22400
+          },
+          {
+            "ms": 105.799877,
+            "processCpuMs": 223.6340000000001,
+            "peakKiB": 22236
+          },
+          {
+            "ms": 112.459678,
+            "processCpuMs": 229.51500000000013,
+            "peakKiB": 22292
+          },
+          {
+            "ms": 106.126447,
+            "processCpuMs": 226.0970000000002,
+            "peakKiB": 22228
+          },
+          {
+            "ms": 102.975113,
+            "processCpuMs": 218.14600000000084,
+            "peakKiB": 22432
+          },
+          {
+            "ms": 103.545913,
+            "processCpuMs": 219.74799999999917,
+            "peakKiB": 22332
+          },
+          {
+            "ms": 103.56825,
+            "processCpuMs": 223.28300000000036,
+            "peakKiB": 22188
+          },
+          {
+            "ms": 107.384476,
+            "processCpuMs": 228.39999999999972,
+            "peakKiB": 22400
+          }
+        ],
+        "medianMs": 104.68406350000001,
+        "sdMs": 3.171748935379332,
+        "medianPeakKiB": 22312.0,
+        "medianCpuMs": 224.17650000000003
+      }
+    },
+    "levm": {
+      "replay": {
+        "sha256": "0e667848e659c4ffcd5ccac28caa3787056c85cef914839d41682202200f4a5d",
+        "samples": [
+          {
+            "ms": 337.420317,
+            "processCpuMs": 742.0940000000007,
+            "peakKiB": 52644
+          },
+          {
+            "ms": 332.674261,
+            "processCpuMs": 747.4450000000008,
+            "peakKiB": 52408
+          },
+          {
+            "ms": 329.869201,
+            "processCpuMs": 738.27,
+            "peakKiB": 52324
+          },
+          {
+            "ms": 328.508203,
+            "processCpuMs": 746.9800000000007,
+            "peakKiB": 52648
+          },
+          {
+            "ms": 331.786811,
+            "processCpuMs": 742.7689999999991,
+            "peakKiB": 52444
+          },
+          {
+            "ms": 347.941571,
+            "processCpuMs": 775.4220000000007,
+            "peakKiB": 52088
+          },
+          {
+            "ms": 326.30243,
+            "processCpuMs": 733.3469999999984,
+            "peakKiB": 52620
+          },
+          {
+            "ms": 331.454637,
+            "processCpuMs": 740.1530000000012,
+            "peakKiB": 52536
+          }
+        ],
+        "medianMs": 331.620724,
+        "sdMs": 6.772976462527719,
+        "medianPeakKiB": 52490.0,
+        "medianCpuMs": 742.4314999999999
+      },
+      "indexed": {
+        "sha256": "e0654724afe4e93112587cce76c063ccfb9c336b6c635e47dd22eedebbb920af",
+        "samples": [
+          {
+            "ms": 108.358694,
+            "processCpuMs": 227.17599999999916,
+            "peakKiB": 24512
+          },
+          {
+            "ms": 107.500809,
+            "processCpuMs": 230.64899999999966,
+            "peakKiB": 24388
+          },
+          {
+            "ms": 103.251656,
+            "processCpuMs": 219.850000000001,
+            "peakKiB": 24408
+          },
+          {
+            "ms": 105.19986,
+            "processCpuMs": 222.5319999999993,
+            "peakKiB": 24548
+          },
+          {
+            "ms": 108.310202,
+            "processCpuMs": 228.07500000000047,
+            "peakKiB": 24404
+          },
+          {
+            "ms": 109.186841,
+            "processCpuMs": 231.75599999999895,
+            "peakKiB": 24600
+          },
+          {
+            "ms": 104.423364,
+            "processCpuMs": 225.8330000000015,
+            "peakKiB": 24440
+          },
+          {
+            "ms": 105.167756,
+            "processCpuMs": 221.43200000000007,
+            "peakKiB": 24392
+          }
+        ],
+        "medianMs": 106.3503345,
+        "sdMs": 2.179009572211635,
+        "medianPeakKiB": 24424.0,
+        "medianCpuMs": 226.50450000000035
+      }
+    }
+  },
+  "endUTC": "2027-01-01T23:08:04.316685+00:00"
+}
