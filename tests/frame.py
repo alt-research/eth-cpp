@@ -714,11 +714,16 @@ def authorization_isolation(root, client):
         rows = rpc("eth_simulateV1", dict(validation=True, blockStateCalls=[dict(calls=calls)]), "latest")
         assert [x["returnData"] for x in rows[0]["calls"]] == [
             value + "2a", value + "2a", value + "2b", "0x"]
-        # Only authorization tuples can select an identity. An extra
-        # field of the same name as the internal VM mapping has no effect.
+        # Only authorization tuples can select an identity. Reject the
+        # internal VM mapping at both levels before executing the plan.
         invalid = dict(entry, r="0x0", s="0x0")
-        row = dict(calls=[dict(call, authorizationList=[invalid])], authorities=[[second]])
-        result = rpc("eth_simulateV1", dict(blockStateCalls=[row], authorities=[[second]]), "latest")
+        row = dict(calls=[dict(call, authorizationList=[invalid])])
+        injected = dict(row, authorities=[[second]])
+        for plan in (dict(blockStateCalls=[row], authorities=[[second]]),
+                     dict(blockStateCalls=[injected]),
+                     dict(blockStateCalls=[injected], authorities=[[second]])):
+            rpc("eth_simulateV1", plan, "latest", error=-32602)
+        result = rpc("eth_simulateV1", dict(blockStateCalls=[row]), "latest")
         assert result[0]["calls"][0]["returnData"] == "0x"
         for field in ("v", "yParity", "r", "s"):
             simulate(dict(unsigned, **{field: "0x1"}), error=-32602)

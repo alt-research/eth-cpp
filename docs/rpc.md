@@ -663,6 +663,28 @@ still contributes to the transaction hash. For a simulated frame, a nonce
 of `0xffffffffffffffff` returns `-38011`. A fee above the 128-bit limit or
 an explicit gas limit below the frame reservation returns `-32602`.
 
+`eth_simulateV1` accepts the [Ethrex simulation options](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/simulate.rs#L56-L78)
+and Besu's `returnTrieLog`. Unknown plan and per-block fields or nonboolean
+flags return `-32602`. A null `stateOverrides` or `blockOverrides` has
+the same effect as omitting that object.
+The client resolves [block override aliases](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/types/block_override.rs#L50-L120)
+before inserting gap blocks and selecting fork rules. For example,
+`{"blockNumber":"0x2","timestamp":"0x19"}` and
+`{"number":"0x2","time":"0x19"}` schedule the same block. Supplying
+both names for one field returns `-32602`.
+
+For direct frame calls, an invalid encoded transaction returns `-32000`
+even when the RPC gas allowance exceeds the block gas limit. The LEVM
+build checks the separate regular and state gas pools before entering
+the VM. This check now reports the same transaction errors as native
+execution. The [differential test](../tests/frame_compat.py) compares
+successful responses and error codes across 2,673 requests.
+
+Both builds also returned identical responses to all 109 requests in
+the [execution-apis simulation fixtures](https://github.com/ethereum/execution-apis/tree/074c220c6a19b89f5c75642c23a44e036c35a60c/tests/eth_simulateV1).
+Of the 107 files, 83 matched upstream exactly after JSON parsing. The
+other 24 differed only in the text of `error.message`.
+
 In `eth_simulateV1`, a Bogota frame transaction with an omitted or zero
 `maxFee` runs at zero base fees when validation is disabled. Its reported
 `gasPrice` is zero. The simulated block and other transactions retain

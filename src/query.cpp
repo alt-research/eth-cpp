@@ -776,8 +776,13 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         // dimensions before lifting that allowance above the block limit.
         auto env = h;
         const auto raw = frame_envelope(call, env, state, false);
-        if (!frame_fits_pool_gas(raw, uint64_t(h.gas_limit)))
-            throw RpcError(-32000, "frame block gas capacity");
+        try {
+            require(frame_fits_pool_gas(raw, uint64_t(h.gas_limit)), "frame block gas capacity");
+        } catch (const Invalid &error) {
+            // This extra capacity check decodes the envelope before LEVM.
+            // Preserve frame_call's transaction error for invalid envelopes.
+            throw RpcError(-32000, error.what());
+        }
     }
 #else
     if (frame) {

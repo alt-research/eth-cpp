@@ -228,6 +228,15 @@ def test_time_overrides(rpc):
         if tag == "earliest":
             assert rpc("eth_call", frame, tag, state, env) == "0x"
             assert rpc("eth_estimateGas", frame, tag, state, env) == hex(100000)
+            # The RPC allowance exceeds either block gas pool. The LEVM
+            # capacity precheck must report the same invalid envelope as
+            # a call with an explicit allowance below the block limit.
+            for gas in ({}, {"gas": hex(100000)}):
+                bad = dict(frame, blobVersionedHashes=[ZERO], **gas)
+                for method in ("eth_call", "eth_estimateGas"):
+                    rpc(method, bad, tag, state, env, error=-32000)
+                rpc("eth_createAccessList", bad, "latest", state, error=-32000)
+                rpc("debug_traceCall", bad, tag, opts, error=-32000)
             trace = rpc("debug_traceCall", frame, tag, opts)
             assert not trace["failed"] and "APPROVE" in [s["op"] for s in trace["structLogs"]]
             one = rpc("trace_call", frame, flags, tag, state, env)
@@ -671,6 +680,8 @@ def test_simulated_request_queues(client):
 
 
 def test_simulation(rpc):
+    from simulation_limits import check_simulation_options
+    check_simulation_options(rpc)
     # Re-execute the two signed log transactions as calls at the fork
     # boundary. Their unsigned envelopes have different transaction hashes.
     actual = rpc("eth_getBlockByNumber", "latest", True)

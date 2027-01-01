@@ -79,13 +79,27 @@ constexpr size_t max_total_calls = 10000;
 // Match Geth and Ethrex before resolving the base state, especially when
 // "pending" would require building an entire block. The gas cap applies
 // separately during execution, and the height check below also counts gaps.
-void check_simulation_limits(const Json &blocks) {
+void check_simulation_limits(const Json &options, const Json &blocks) {
+    for (const auto &[key, value] : options.items()) {
+        if (key == "blockStateCalls")
+            continue;
+        require(key == "validation" || key == "traceTransfers" || key == "returnFullTransactions" ||
+                    key == "returnTrieLog",
+                "unknown simulation option");
+        require(value.is_boolean(), "expected boolean simulation option");
+    }
     require(blocks.is_array() && !blocks.empty(), "empty input");
     if (blocks.size() > max_blocks)
         throw RpcError(-38026, "too many blocks");
     size_t total = 0;
     for (const auto &item : blocks) {
         require(item.is_object(), "expected block options");
+        for (const auto &[key, value] : item.items()) {
+            if (key == "calls")
+                continue;
+            require(key == "blockOverrides" || key == "stateOverrides", "unknown block state option");
+            require(value.is_object() || value.is_null(), "expected overrides object or null");
+        }
         const auto calls = item.find("calls");
         if (calls == item.end())
             continue;
@@ -98,6 +112,37 @@ void check_simulation_limits(const Json &blocks) {
             throw RpcError(-38026, "too many calls: " + std::to_string(total) + " > " +
                                        std::to_string(max_total_calls));
     }
+}
+
+// Ethrex's BlockOverrideSet recognizes Geth and Alloy spellings. Resolve
+// aliases before computing number gaps and choosing the child's fork.
+Json simulation_overrides(const Json &item) {
+    auto overrides = Json::object();
+    const auto source = item.find("blockOverrides");
+    if (source == item.end() || source->is_null())
+        return overrides;
+    static constexpr std::pair<std::string_view, const char *> aliases[] = {
+        {"Number", "number"}, {"blockNumber", "number"}, {"BlockNumber", "number"},
+        {"Time", "time"}, {"timestamp", "time"}, {"Timestamp", "time"},
+        {"GasLimit", "gasLimit"}, {"coinbase", "feeRecipient"}, {"Coinbase", "feeRecipient"},
+        {"FeeRecipient", "feeRecipient"}, {"random", "prevRandao"}, {"Random", "prevRandao"},
+        {"PrevRandao", "prevRandao"}, {"baseFee", "baseFeePerGas"}, {"BaseFee", "baseFeePerGas"},
+        {"BaseFeePerGas", "baseFeePerGas"}, {"BlobBaseFee", "blobBaseFee"},
+        {"blobBaseFeePerGas", "blobBaseFee"}, {"Difficulty", "difficulty"},
+        {"BeaconRoot", "beaconRoot"}, {"parentBeaconBlockRoot", "beaconRoot"},
+        {"ParentBeaconBlockRoot", "beaconRoot"}, {"Withdrawals", "withdrawals"}};
+    for (const auto &[key, value] : source->items()) {
+        require(key.size() <= 64, "unsupported block override");
+        auto name = key;
+        for (auto [alias, field] : aliases)
+            if (alias == key) {
+                name = field;
+                break;
+            }
+        require(!overrides.contains(name), "duplicate block override");
+        overrides.emplace(name, value);
+    }
+    return overrides;
 }
 
 bool frame_fields(const Json &call) {
@@ -388,7 +433,7 @@ Json Node::simulate_blocks(const Json &args) {
             "expected options and an optional block tag");
     const auto &options = args.at(0);
     const auto &blocks = options.at("blockStateCalls");
-    check_simulation_limits(blocks);
+    check_simulation_limits(options, blocks);
     const bool strict = options.value("validation", false);
     const bool full = options.value("returnFullTransactions", false);
     const bool trace_transfers = options.value("traceTransfers", false);
@@ -422,12 +467,12 @@ Json Node::simulate_blocks(const Json &args) {
     struct Input {
         const Json *item;
         uint64_t time;
+        Json overrides;
     };
     std::vector<Input> chain;
     // Validate ordering, including all gap blocks, before any state access.
     for (const auto &item : blocks) {
-        auto overrides = item.value("blockOverrides", Json::object());
-        require(overrides.is_object(), "bad block overrides");
+        auto overrides = simulation_overrides(item);
         auto target = overrides.contains("number") ? u64(overrides.at("number")) : number + 1;
         if (target <= number)
             throw RpcError(-38020, "Block number is invalid. Trying to add a call at block number " +
@@ -446,7 +491,8 @@ Json Node::simulate_blocks(const Json &args) {
             if (t <= timestamp)
                 throw RpcError(-38021, "block timestamps must increase");
             ++number;
-            chain.push_back({number == target ? &item : nullptr, t});
+            chain.push_back({number == target ? &item : nullptr, t,
+                             number == target ? std::move(overrides) : Json{}});
             timestamp = t;
         }
         // Validate against the selected child's fork, including explicit
@@ -457,7 +503,7 @@ Json Node::simulate_blocks(const Json &args) {
     auto out = Json::array();
     const Json empty = Json::object();
     size_t bytes_left = 32u << 20;
-    for (auto &[input, t] : chain) {
+    for (auto &[input, t, overrides] : chain) {
         const auto &row = input ? *input : empty;
         Block block;
         auto &h = block.h;
@@ -492,8 +538,7 @@ Json Node::simulate_blocks(const Json &args) {
             else
                 h.pre_slot_header = true;
         }
-        if (row.contains("blockOverrides")) {
-            auto overrides = row.at("blockOverrides");
+        if (!overrides.empty()) {
             overrides.erase("time");
             overrides.erase("number");
             if (overrides.contains("beaconRoot")) {
@@ -524,13 +569,14 @@ Json Node::simulate_blocks(const Json &args) {
         if (use_levm)
             moves = &dispatch;
 #endif
-        if (row.contains("stateOverrides"))
+        const bool has_state = row.contains("stateOverrides") && !row.at("stateOverrides").is_null();
+        if (has_state)
             override_accounts(scratch, h.rev, row.at("stateOverrides"), hashes, moves);
         auto root = scratch.commit();
         World state(store, root), initial(store, root);
         AccessRecorder reads(state);
         StateView &execution = trie_log ? static_cast<StateView &>(reads) : state;
-        if (trie_log && row.contains("stateOverrides")) {
+        if (trie_log && has_state) {
             for (auto &[address, opts] : row.at("stateOverrides").items()) {
                 if (opts.size() == size_t(opts.contains("movePrecompileToAddress")))
                     continue;
@@ -588,7 +634,7 @@ Json Node::simulate_blocks(const Json &args) {
             Json plan = {{"calls", row.value("calls", Json::array())}};
             if (!dispatch.empty())
                 plan["dispatch"] = std::move(dispatch);
-            if (row.contains("blockOverrides") && row.at("blockOverrides").contains("blobBaseFee"))
+            if (overrides.contains("blobBaseFee"))
                 plan["blobBaseFee"] = qty(*h.blob_base_fee);
             auto [senders, result] =
                 simulate_bogota_block(store, history, root, block, rules.blob, std::move(plan), strict,
