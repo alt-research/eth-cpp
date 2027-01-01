@@ -1835,6 +1835,29 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         require(params.empty(), "no parameters expected");
         return db.erigon_forks();
     }
+    if (method == "reth_getBalanceChangesInBlock") {
+        require(params.size() == 1 && params[0] != "pending", "expected one imported block");
+        const auto id = resolve_tag(params[0]);
+        if (!db.has(id))
+            throw RpcError(-32001, "Unknown block");
+        const auto header = db.header(id);
+        if (header.number == 0)
+            throw RpcError(-32000, "Genesis has no replayable parent state");
+        if (!db.body_available(id) || !db.has(header.parent_hash))
+            throw RpcError(4444, "Pruned history unavailable");
+        const auto parent = db.header(header.parent_hash);
+        require_retained_state(parent, PrunedState::HistoryUnavailable);
+        try {
+            auto block = db.block(id);
+            require(block.h.hash == id && block.h.parent_hash == parent.hash,
+                    "incorrect stored block hash");
+            auto history = db.history(parent);
+            auto store = db.state();
+            return replay_balance_changes(store, history, parent, block, db.chain, jobs);
+        } catch (const Invalid &e) {
+            throw Missing(e.what());
+        }
+    }
     if (method == "debug_getRawExecutionRequests") {
         Hash id;
         try {

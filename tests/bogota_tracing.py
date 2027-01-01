@@ -81,6 +81,9 @@ def test_deploy_over_storage(client):
         # Reopen the database to check actual persisted state and replay.
         with start(chain, client, spec, keep_alive=True) as rpc:
             assert rpc("eth_getBlockByNumber", "latest", False) == head
+            changes = rpc("reth_getBalanceChangesInBlock", head["hash"])
+            assert changes[SENDER] == rpc("eth_getBalance", SENDER, "latest")
+            assert all(target not in changes for target in targets)
             # Prefix replay must see the cleared slots of the first CREATE
             # and the original storage of the second, reverted CREATE.
             keys = [rpc("web3_sha3", f"0x{j:064x}") for j in range(4)]

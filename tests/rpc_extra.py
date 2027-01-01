@@ -339,6 +339,45 @@ def protocol_version(directory):
             assert rpc("debug_chainConfig") == genesis["config"]
 
 
+def balance_changes(directory):
+    directory.mkdir()
+    spec = extended_genesis()
+    # RAW transfers 123456 wei, consumes 21000 gas and pays 2 gwei per gas.
+    # Fund it exactly so the post-block map must preserve the zero balance.
+    spec["alloc"][SENDER]["balance"] = str(123456 + 21000 * 2_000_000_000)
+    method = "reth_getBalanceChangesInBlock"
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        rpc(method, error=-32602)
+        rpc(method, "latest", None, error=-32602)
+        rpc(method, "pending", error=-32602)
+        rpc(method, {"blockHash": origin, "requireCanonical": 1}, error=-32602)
+        rpc(method, "earliest", error=-32000)
+        rpc(method, ZERO, error=-32001)
+        empty = submit(rpc, proposal(rpc, origin, 1, amount=0))
+        side = submit(rpc, proposal(rpc, origin, 2, amount=3))
+        assert rpc(method, empty) == {}
+        assert rpc(method, side) == {TO: hex(3_000_000_000)}
+        rpc("eth_sendRawTransaction", RAW)
+        block = proposal(rpc, origin, 3)
+        tip = submit(rpc, block)
+        set_head(rpc, tip)
+        fees = 21000 * (2_000_000_000 - int(block["baseFeePerGas"], 16))
+        expected = {SENDER: "0x0", TO: hex(123456 + fees + 1_000_000_000)}
+        for tag in ("latest", "0x1", tip, {"blockNumber": "0x1"},
+                    {"blockHash": tip, "requireCanonical": True}):
+            assert rpc(method, tag) == expected
+        rpc(method, {"blockHash": side, "requireCanonical": True}, error=-32000)
+        assert rpc(method, {"blockHash": side}) == {TO: hex(3_000_000_000)}
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == tip
+        set_head(rpc, side)
+        assert rpc(method, "0x1") == {TO: hex(3_000_000_000)}
+        assert rpc(method, tip) == expected
+    with start(directory, genesis=spec) as rpc:
+        assert rpc(method, tip) == expected
+        assert rpc(method, "latest") == {TO: hex(3_000_000_000)}
+
+
 def erigon_system(directory):
     directory.mkdir()
     spec = extended_genesis()
@@ -2199,6 +2238,7 @@ def websocket_checks(directory):
             assert clients[0]("debug_codeByHash", ZERO)["error"]["code"] == -32601
             assert clients[0]("debug_chainConfig")["error"]["code"] == -32601
             assert clients[0]("debug_intermediateRoots", ZERO)["error"]["code"] == -32601
+            assert clients[0]("reth_getBalanceChangesInBlock", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_getTransactionError", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_getContractCreator", SENDER)["error"]["code"] == -32601
             assert clients[0]("ots_traceTransaction", ZERO)["error"]["code"] == -32601
@@ -2382,6 +2422,8 @@ def trace_chain(directory):
         with websocket(address) as call, websocket(address) as other:
             assert call("ots_getTransactionError", hashes[0])["result"] == "0x"
             assert len(call("debug_intermediateRoots", ids[1])["result"]) == 1
+            assert call("reth_getBalanceChangesInBlock", ids[2])["result"] == {
+                TO: rpc("eth_getBalance", TO, "0x2")}
             assert call("ots_getContractCreator", SENDER)["result"] is None
             assert call("ots_getTransactionError", ZERO)["result"] is None
             assert call("ots_traceTransaction", ZERO)["result"] is None
@@ -2431,6 +2473,7 @@ def trace_chain(directory):
             assert rpc("admin_prune")["oldestBlock"] == "0x4"
             assert call("ots_getTransactionError", hashes[0])["error"]["code"] == -32000
             assert call("debug_intermediateRoots", ids[1])["error"]["code"] == -32000
+            assert call("reth_getBalanceChangesInBlock", ids[4])["error"]["code"] == 4444
             assert call("ots_traceTransaction", hashes[0])["error"]["code"] == -32000
             assert call("ots_getInternalOperations", hashes[0])["error"]["code"] == -32000
             assert call(*subscribe, "0x3", "0x5")["error"]["message"] == "parent state unavailable"
@@ -2570,6 +2613,7 @@ if __name__ == "__main__":
         blob_fill_limits(Path(folder) / "blob-fill")
         call_chain_id(Path(folder) / "call-chain-id")
         protocol_version(Path(folder) / "protocol-version")
+        balance_changes(Path(folder) / "balance-changes")
         erigon_system(Path(folder) / "erigon-system")
         fee_forks(Path(folder) / "fees")
         fee_queries(Path(folder) / "fee-queries")

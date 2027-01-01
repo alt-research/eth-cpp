@@ -19,6 +19,6 @@ bool reselect_bogota_pool(Store &, History &, const Hash &, Block &, const BlobP
                           ProposalReserve &);
 struct StatelessRoots;
 Result execute_bogota(Store &, History &, const Header &, Block &, const Chain &, unsigned, bool,
-                      StatelessRoots *, const EnginePayload *);
+                      StatelessRoots *, const EnginePayload *, std::unordered_set<Address> *);
 void bogota_state_case(Store &, BlockHashes &, const Hash &, Block &, const BlobParams &, const Json &);
 } // namespace eth

@@ -111,6 +111,8 @@ Hash withdrawal_root(const std::vector<Withdrawal> &rows);
 void validate_header(const Header &, const Header &, const Chain &);
 Result execute(Store &, History &, const Header &parent, Block &, const Chain &, unsigned jobs,
                bool build = false);
+Json replay_balance_changes(Store &, History &, const Header &parent, Block &, const Chain &,
+                            unsigned jobs);
 // The Engine decoder derives both body roots and verifies the resulting
 // header hash. Keep sole ownership across deferred execution. In particular,
 // moving out the block would leave a reusable header with an empty body.

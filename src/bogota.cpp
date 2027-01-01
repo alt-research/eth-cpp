@@ -888,7 +888,7 @@ bool reselect_bogota_pool(Store &store, History &history, const Hash &root, Bloc
 }
 Result execute_bogota(Store &s, History &history, const Header &parent, Block &b, const Chain &c,
                       unsigned jobs, bool build, StatelessRoots *computed,
-                      const EnginePayload *decoded) {
+                      const EnginePayload *decoded, std::unordered_set<Address> *changed) {
     auto &h = b.h;
     auto bp = c.at(h.timestamp).blob;
     Context ctx(s, history, parent.state_root);
@@ -908,6 +908,8 @@ Result execute_bogota(Store &s, History &history, const Header &parent, Block &b
         require(*b.expected_blobs == ctx.blobs, "blob versioned hashes");
     auto blob_gas = ctx.blobs.size() * uint64_t{131072};
     require(ctx.blobs.size() <= bp.max, "blob limit");
+    if (changed)
+        ctx.world.collect_changed(*changed);
     auto root = ctx.world.commit(jobs);
     auto receipts = ordered_root(result.receipts);
     auto requests = calculate_requests_hash(result.requests);

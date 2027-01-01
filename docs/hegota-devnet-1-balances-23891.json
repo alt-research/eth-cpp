@@ -1,0 +1,55 @@
+{
+  "startUTC": "2027-01-01T23:03:15.919811+00:00",
+  "sourceSHA256": "805fb721d1fc73cb6ab8501a680659a204b348ebe623ab39c1313c45bd1aad6e",
+  "network": "hegota-devnet-1",
+  "chainId": 702633016,
+  "genesis": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+  "binaries": {
+    "native": "e1e5d9634720e9dda12943229bc7895c8b2fc020d25e3925d22e1e81759ea165",
+    "levm": "0e667848e659c4ffcd5ccac28caa3787056c85cef914839d41682202200f4a5d"
+  },
+  "blocks": [
+    {
+      "number": "0x5d4f",
+      "hash": "0xc8c93b43cd5ec4bb1e3dafc4344cb729b464ee0229ca2cdc75342b8870999f05",
+      "transactions": 150,
+      "accessed": 286,
+      "changed": 169,
+      "balancesSHA256": "31640563546d3abb054dd3c021457ecfae10ae4a82a3024b30ea104a8d413a81"
+    },
+    {
+      "number": "0x5d50",
+      "hash": "0xd1669e6f1d2387b550675faafec89995283aa0a9d0b7b67665123f90b624671d",
+      "transactions": 123,
+      "accessed": 244,
+      "changed": 140,
+      "balancesSHA256": "87367ebc0831a37fb6168de003cce7f3f866d2f22ba2519489c2931fca25bdc9"
+    },
+    {
+      "number": "0x5d51",
+      "hash": "0x93386f9cf4aa2b5b84ee538d074cff26872610ba37c4b06a3da6bf2627f076ac",
+      "transactions": 3,
+      "accessed": 33,
+      "changed": 6,
+      "balancesSHA256": "a86bdf45d7b92c8761410c9eea25dc794dfb739d276a51072732fd0bda4eb3a3"
+    },
+    {
+      "number": "0x5d52",
+      "hash": "0x850c1adf23e5e4e5ab9ba3db2061dbc125668289ef1563e6517cd40f1c5dc074",
+      "transactions": 216,
+      "accessed": 361,
+      "changed": 245,
+      "balancesSHA256": "7f87a2952cac8ba88028c5f69c1475e813b458c74f58646895099631f39c877f"
+    },
+    {
+      "number": "0x5d53",
+      "hash": "0xa7d16027baf4f23bbe9a22f0b552019e8cc195e1b93f40cce8c0787bcb0d0632",
+      "transactions": 116,
+      "accessed": 242,
+      "changed": 139,
+      "balancesSHA256": "fad20beb9d90d99d63aa4c1e3ab6d00935381890c58dadf645a14bec7ebb993e"
+    }
+  ],
+  "endUTC": "2027-01-01T23:03:22.212979+00:00",
+  "checks": "Stored Hegot\u00e1 blocks. Both builds replayed by number and canonical hash. Compared net balances with parent and post-block account reads across every address in the verified block access list."
+}

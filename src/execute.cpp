@@ -265,7 +265,8 @@ enum class Execution { Import, Build, Pool };
 static Result execute_block(Store &store, History &history, const Header &parent, Block &block,
                             const Chain &c, unsigned jobs, Execution mode, StatelessRoots *computed,
                             const EnginePayload *decoded = nullptr,
-                            const HistorySenders *prepared = nullptr) {
+                            const HistorySenders *prepared = nullptr,
+                            std::unordered_set<Address> *changed = nullptr) {
     const bool build = mode != Execution::Import;
     if (computed)
         require(!build && store.witness_only && !store.base && !store.load && !history.parent_of,
@@ -281,7 +282,8 @@ static Result execute_block(Store &store, History &history, const Header &parent
         h.blob_base_fee = compute_blob_gas_price(bp, *h.excess_blob_gas);
 #ifdef ETHCPP_BOGOTA
     if (c.at(h.timestamp).bogota && !c.legacy_queues)
-        return execute_bogota(store, history, parent, block, c, jobs, build, computed, decoded);
+        return execute_bogota(store, history, parent, block, c, jobs, build, computed, decoded,
+                              changed);
 #endif
     // As in Ethrex's early sender recovery, prioritize the canonical prefix.
     // Each worker owns a disjoint slice. The caller alone mutates EVM state.
@@ -472,8 +474,11 @@ static Result execute_block(Store &store, History &history, const Header &parent
         blobs -= static_cast<int64_t>(tx.blob_gas_used());
         cumulative += r.gas_used;
         r.cumulative_gas_used = cumulative;
-        if (h.rev < Revision::BYZANTIUM)
+        if (h.rev < Revision::BYZANTIUM) {
+            if (changed)
+                world.collect_changed(*changed);
             r.post_state = world.checkpoint();
+        }
         out.receipts.push_back(encode_execution_receipt(r));
         receipts.push_back(std::move(r));
     }
@@ -531,6 +536,8 @@ static Result execute_block(Store &store, History &history, const Header &parent
     auto blob_used = max_blob_gas_per_block(bp) - blobs;
     auto bloom = compute_bloom_filter(receipts);
     auto requests = calculate_requests_hash(out.requests);
+    if (changed)
+        world.collect_changed(*changed);
     auto state_root = world.commit(jobs);
     auto receipt_root = receipt_task.valid() ? receipt_task.get() : ordered_root(out.receipts);
     if (build) {
@@ -576,6 +583,23 @@ Result execute(Store &store, History &history, const Header &parent, Block &bloc
                unsigned jobs, bool build) {
     return execute_block(store, history, parent, block, chain, jobs,
                          build ? Execution::Build : Execution::Import, nullptr);
+}
+
+Json replay_balance_changes(Store &store, History &history, const Header &parent, Block &block,
+                            const Chain &chain, unsigned jobs) {
+    std::unordered_set<Address> changed;
+    execute_block(store, history, parent, block, chain, jobs, Execution::Import, nullptr, nullptr,
+                  nullptr, &changed);
+    // Compare verified roots, not individual transaction deltas. This also
+    // accounts for system operations, withdrawals and deletion to zero.
+    Json balances = Json::object();
+    for (const auto &address : changed) {
+        const auto before = read_account(store, parent.state_root, address).value_or(Record{});
+        const auto after = read_account(store, block.h.state_root, address).value_or(Record{});
+        if (before.info.balance != after.info.balance)
+            balances[hex_data(address)] = qty(after.info.balance);
+    }
+    return balances;
 }
 
 Result HistorySenders::execute(Store &store, History &history, const Header &parent, Block &block,

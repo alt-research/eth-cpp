@@ -47,6 +47,12 @@ class World final : public StateView {
             std::rethrow_exception(failure);
     }
     void apply(const StateDiff &);
+    // Capture address preimages before a receipt checkpoint clears the cache.
+    void collect_changed(std::unordered_set<Address> &out) const {
+        for (const auto &[addr, account] : accounts)
+            if (account.changed)
+                out.insert(addr);
+    }
     void overrides(const Json &);
     // Include pending storage writes for one account without committing the world.
     std::optional<Record> account_record(const Address &) const;

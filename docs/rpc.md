@@ -344,6 +344,26 @@ By default `eth_accounts` returns an empty array. [Development wallet mode](wall
 
 Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlock`, `debug_traceBlockByHash`, `debug_traceBlockByNumber`, [post-transaction account queries](tracing.md#account-state-after-a-transaction) and the [Parity trace methods](parity.md) on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
 
+## Balance changes in a block
+
+[Reth’s `reth_getBalanceChangesInBlock(block)`](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/reth.rs#L94-L133)
+maps changed addresses to their **final balances** in wei. A balance reduced
+to zero appears as `"0x0"`. An account whose balance ends unchanged is omitted.
+Use the authenticated endpoint or enable `--rpc-trace` on the application port.
+
+Supply a height, mined block tag, hash or EIP-1898 selector. The client replays
+one stored block against its parent and verifies the resulting roots before
+returning balances. This includes withdrawals and fee payments. A retained
+side branch can be queried by hash unless `requireCanonical` is true.
+Genesis, pending blocks and the separate historical archive endpoint are
+unsupported. Retain the body and parent state. A pruned parent returns
+error `4444`.
+
+In a [five-block check on stored Hegotá devnet 1 data](hegota-devnet-1-balances-23891.json),
+native execution and LEVM returned identical maps by height and canonical
+hash. Across blocks 23,887–23,891, we compared parent and child balances
+for 1,166 address entries in the block access lists. Of those, 699 changed.
+
 ## State roots after each transaction
 
 [Geth's `debug_intermediateRoots(blockHash, options)`](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L494-L550)
