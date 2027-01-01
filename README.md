@@ -524,6 +524,7 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 21:09 | [23,361](docs/hegota-devnet-1-peer-23361.json) | 2,766,789 | 594 | 1,331 | [23,193](docs/hegota-devnet-1-finality-23193.json) |
 | 21:22 | [23,427](docs/hegota-devnet-1-peer-23427.json) | 2,774,591 | 611 | 1,369 | [23,234](docs/hegota-devnet-1-finality-23234.json) |
 | 22:11 | [23,670](docs/hegota-devnet-1-peer-23670.json) | 2,803,179 | 531 | 1,229 | [23,427](docs/hegota-devnet-1-finality-23427.json) |
+| 22:38 | [23,809](docs/hegota-devnet-1-peer-23809.json) | 2,819,607 | 574 | 1,295 | [23,670](docs/hegota-devnet-1-finality-23670.json) |
 
 The 22:11 UTC snapshot came from a fresh native replay starting at
 genesis. All 2,803,179 transaction hashes matched public RPC in order.
