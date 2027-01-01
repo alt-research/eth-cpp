@@ -912,7 +912,10 @@ walks counted 4,284,370 accounts and 8,485,541 storage slots.
 Starting from that checkpoint, the importer audited the next 65,536
 blocks through **4,095,999**. This brought the cumulative totals to
 41,516,409 transactions and 318,282 ommers. The reopened state
-contained 4,797,265 accounts and 9,554,269 storage slots.
+contained 4,797,265 accounts and 9,554,269 storage slots. The importer
+wrote a [3,166,187,520-byte checkpoint](mainnet-portable-4095999.json)
+to persistent storage. A separate copy matched the database digest,
+reopened at the same block and reproduced the full state walk.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
