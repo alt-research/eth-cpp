@@ -987,6 +987,25 @@ void peer_body_append_tests() {
     block.h.ommers_hash = EmptyListHash;
     block.h.hash = digest(block.h.encode());
     db.save(block, {}, {});
+    // Walk all envelopes even though the reply borrows the original bytes.
+    // A malformed last item, ommer list or extra field must still fail.
+    const auto header = block.h.encode();
+    const auto mixed = list(bytes{0xc1, 0x01, 0x82, 0x02, 0x03});
+    const auto raw = list(header + mixed + bytes{0xc0});
+    const auto fields = Block::checked_body_fields(raw, db.chain, block.h.hash);
+    require(fields == mixed + bytes{0xc0} && fields.data() + fields.size() == raw.data() + raw.size(),
+            "peer body did not borrow the original lists");
+    for (const auto &bad : {list(header + bytes{0xc3, 0xc1, 0x01, 0x80, 0xc0}),
+                            list(header + mixed + bytes{0xc1, 0xc0}),
+                            list(header + mixed + bytes{0xc0, 0xc0})}) {
+        bool rejected = false;
+        try {
+            Block::checked_body_fields(bad, db.chain, block.h.hash);
+        } catch (const Invalid &) {
+            rejected = true;
+        }
+        require(rejected, "served malformed block fields");
+    }
     bytes expected = block.encode_body(), out = expected;
     // The first two body payloads span the short/long RLP boundary.
     // The last row exceeds cache admission even without its response.
@@ -1800,6 +1819,14 @@ void osaka_size_limit_tests() {
         h.tx_root = ordered_root(b.txs);
         h.hash = digest(h.encode());
         require(b.encode().size() == size && b.encoded_size() == size, "Osaka RLP length");
+        const auto raw = b.encode();
+        try {
+            auto fields = Block::checked_body_fields(raw, chain, h.hash);
+            require(size <= limit && list(bytes{fields}) == b.encode_body(), "wrong Osaka body");
+        } catch (const Invalid &e) {
+            require(size > limit && std::string_view(e.what()) == "block too large",
+                    "wrong Osaka peer rejection");
+        }
         auto input = h.json();
         input["blockHash"] = input.at("hash");
         input["blockNumber"] = input.at("number");

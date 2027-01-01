@@ -405,10 +405,11 @@ Hash withdrawal_root(const std::vector<Withdrawal> &rows) {
         encoded.push_back(rlp_encode(w));
     return ordered_root(encoded);
 }
-Block Block::decode(View raw, const Chain &c) {
+template <bool copy_transactions>
+static View decode_block(View raw, const Chain &c, Block &b) {
     auto body = single_list(raw);
-    Block b;
     b.h = Header::decode(take(body).raw, c);
+    const auto fields = body;
     if (b.h.rev >= R::OSAKA)
         require(raw.size() <= 8388608, "block too large");
     auto txs = sublist(body);
@@ -416,7 +417,8 @@ Block Block::decode(View raw, const Chain &c) {
         auto tx = take(txs);
         require(tx.is_list || (!tx.payload.empty() && tx.payload.front() < 0x80),
                 "bad transaction envelope");
-        b.txs.emplace_back(tx.is_list ? tx.raw : tx.payload);
+        if constexpr (copy_transactions)
+            b.txs.emplace_back(tx.is_list ? tx.raw : tx.payload);
     }
     auto uncles = take(body);
     require(uncles.is_list && digest(uncles.raw) == b.h.ommers_hash, "ommers hash");
@@ -441,7 +443,23 @@ Block Block::decode(View raw, const Chain &c) {
         }
     }
     require(body.empty(), "block tail");
+    return fields;
+}
+Block Block::decode(View raw, const Chain &c) {
+    Block b;
+    decode_block<true>(raw, c, b);
     return b;
+}
+View Block::checked_body_fields(View raw, const Chain &c, const Hash &id) {
+    // As in Geth's raw body serving path, the peer needs the original
+    // envelopes. Keep the decoder's checks without copying each transaction.
+    Block b;
+    auto fields = decode_block<false>(raw, c, b);
+    if (b.h.hash != id)
+        throw Missing("damaged stored block");
+    if (b.h.excess_blob_gas)
+        (void)compute_blob_gas_price(c.at(b.h.timestamp).blob, *b.h.excess_blob_gas);
+    return fields;
 }
 namespace {
 size_t width(uint64_t n) {

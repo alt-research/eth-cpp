@@ -1047,9 +1047,7 @@ bool Database::append_peer_body(const Hash &id, bytes &out, size_t room, bool ch
         // Validate the entire stored block before borrowing any fields.
         // The body is its canonical transaction, ommer and withdrawal lists
         // with a new outer length after removing the embedded header.
-        stored_block(id, raw, chain);
-        auto body = single_list(raw);
-        take(body);
+        const auto body = Block::checked_body_fields(raw, chain, id);
         auto prefix = rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(body.size());
         const auto size = prefix.size() + body.size();
         if (size > room)

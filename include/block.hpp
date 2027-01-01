@@ -67,6 +67,8 @@ struct Block {
     std::vector<Header> uncles;
     std::optional<std::vector<Hash>> expected_blobs;
     static Block decode(View, const Chain &);
+    // Borrow the nested ETH body lists from a stored block until raw expires.
+    static View checked_body_fields(View raw, const Chain &, const Hash &id);
     static Block payload(const Json &params, const Chain &, unsigned version, bool rpc = false);
     bytes encode() const;
     // ETH BlockBodies excludes the header but keeps the nested lists.
