@@ -256,10 +256,13 @@ finalized block 21,334. The [Orbit 2 check](docs/orb-devnet-2-peer-genesis.json)
 at the same time found only genesis. Both databases matched the pinned
 allocation and empty receipt list.
 
-The [14:49 UTC Hegotá check](docs/hegota-devnet-1-peer-21466.json)
-resumed the same database and reached the observed public head at
-21,466. The audit counted 2,542,720 transactions. All 127 head
-receipts and 120 receipts at finalized block 21,398 matched the RPC.
+The native client resumed from [block 21,466](docs/hegota-devnet-1-peer-21466.json)
+and reached the [14:52 UTC Hegotá head at 21,482](docs/hegota-devnet-1-peer-21482.json).
+The reopened database audit matched the import records. A separate RPC
+comparison checked every block hash and all 2,544,582 transaction hashes
+in order, using 15,881 captured blocks including genesis and 5,602 fresh
+RPC responses. Both receipt lookup methods matched local execution for
+all 99 receipts at the head and 120 at finalized block 21,430.
 
 ## Historical Orbit devnet 1 peer sync
 
