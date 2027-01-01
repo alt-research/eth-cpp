@@ -453,13 +453,15 @@ size_t envelope_size(View item, uint8_t raw_base) {
 size_t tx_size(View tx) {
     return envelope_size(tx, rlp::SHORT_LIST_BASE);
 }
-// Write the list into its destination without allocating a temporary RLP
-// string per typed item or copying the complete list through another buffer.
-void append_envelopes(bytes &out, const std::vector<bytes> &items, uint8_t raw_base) {
+size_t envelopes_size(const std::vector<bytes> &items, uint8_t raw_base) {
     size_t size = 0;
     for (const auto &item : items)
         size += envelope_size(item, raw_base);
-    out.reserve(out.size() + framed(size));
+    return size;
+}
+// Write the list into its destination without allocating a temporary RLP
+// string per typed item or copying the complete list through another buffer.
+void append_envelopes(bytes &out, const std::vector<bytes> &items, uint8_t raw_base, size_t size) {
     out += rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(size);
     for (const auto &item : items) {
         if (needs_prefix(item, raw_base))
@@ -468,9 +470,8 @@ void append_envelopes(bytes &out, const std::vector<bytes> &items, uint8_t raw_b
     }
 }
 size_t block_size(const Block &block, size_t header_size) {
-    size_t txs = 0, ommers = 0;
-    for (const auto &tx : block.txs)
-        txs += tx_size(tx);
+    const auto txs = envelopes_size(block.txs, rlp::SHORT_LIST_BASE);
+    size_t ommers = 0;
     for (const auto &uncle : block.uncles)
         ommers += uncle.encode().size();
     return framed(header_size + framed(txs) + framed(ommers) + withdrawal_size(block.h));
@@ -478,19 +479,32 @@ size_t block_size(const Block &block, size_t header_size) {
 } // namespace
 
 bytes Result::encoded_receipts() const {
+    const auto size = envelopes_size(receipts, rlp::SHORT_STRING_BASE);
     bytes out;
-    append_envelopes(out, receipts, rlp::SHORT_STRING_BASE);
+    out.reserve(framed(size));
+    append_envelopes(out, receipts, rlp::SHORT_STRING_BASE, size);
     return out;
 }
-static bytes block_packet(const Block &block, bytes body) {
-    append_envelopes(body, block.txs, rlp::SHORT_LIST_BASE);
+static bytes block_packet(const Block &block, const bytes &header) {
+    const auto txs = envelopes_size(block.txs, rlp::SHORT_LIST_BASE);
     bytes ommers;
     for (auto &u : block.uncles)
         ommers += u.encode();
-    body += list(ommers);
+    bytes withdrawals;
     if (block.h.rev >= R::SHANGHAI)
-        body += rlp::encode(block.h.withdrawals);
-    return list(body);
+        withdrawals = rlp::encode(block.h.withdrawals);
+    // Emit the outer prefix first. The transaction list goes directly
+    // into its final buffer, even when a withdrawal list follows it.
+    const auto size = header.size() + framed(txs) + framed(ommers.size()) + withdrawals.size();
+    bytes out;
+    out.reserve(framed(size));
+    out += rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(size);
+    out += header;
+    append_envelopes(out, block.txs, rlp::SHORT_LIST_BASE, txs);
+    out += rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(ommers.size());
+    out += ommers;
+    out += withdrawals;
+    return out;
 }
 bytes Block::encode() const {
     return block_packet(*this, h.encode());

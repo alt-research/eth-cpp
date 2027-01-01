@@ -1592,6 +1592,18 @@ void block_size_tests() {
     auto check = [&] {
         auto raw = b.encode();
         require(b.encoded_size() == raw.size(), "block size differs from RLP");
+        // Compare with the nested-list representation, independently
+        // framing the transactions, ommers and optional withdrawals.
+        bytes txs, ommers;
+        for (const auto &tx : b.txs)
+            txs += tx.front() < 0xc0 ? rlp::encode(tx) : tx;
+        for (const auto &uncle : b.uncles)
+            ommers += uncle.encode();
+        auto body = list(txs) + list(ommers);
+        if (b.h.rev >= Revision::SHANGHAI)
+            body += rlp::encode(b.h.withdrawals);
+        require(raw == list(b.h.encode() + body), "block packet differs from nested RLP");
+        require(b.encode_body() == list(body), "peer packet differs from nested RLP");
         auto fields = single_list(raw);
         require(take(fields).raw == b.h.encode(), "block header differs from RLP");
         require(b.encode_body() == list(bytes{fields}), "peer body differs from block RLP");
