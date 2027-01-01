@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime
@@ -312,6 +313,13 @@ def protocol_version(directory):
         assert rpc("debug_chainConfig") == genesis["config"]
         rpc("debug_chainConfig", None, error=-32602)
         rpc("debug_chainConfig", "latest", error=-32602)
+        initial = rpc("eth_config")
+        assert rpc("eth_config", "0xb") == initial
+        future = rpc("eth_config", "0xc")
+        assert future == dict(current=initial["next"], next=None, last=None)
+        assert initial["next"] == initial["last"]
+        assert "P256VERIFY" not in initial["current"]["precompiles"]
+        assert "P256VERIFY" in future["current"]["precompiles"]
         assert rpc(method) == "0x47"
         rpc(method, "latest", error=-32602)
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
@@ -325,6 +333,9 @@ def protocol_version(directory):
         for tip, expected in ((block["blockHash"], "0x48"), (origin, "0x47")):
             set_head(rpc, tip)
             assert rpc(method) == expected
+            assert rpc("eth_config") == (initial if tip == origin else future)
+            assert rpc("eth_config", "0xb") == initial
+            assert rpc("eth_config", "0xc") == future
             assert rpc("debug_chainConfig") == genesis["config"]
 
 
@@ -343,6 +354,42 @@ def erigon_system(directory):
         forks = dict(genesis=origin, heightForks=[7], timeForks=[72, 96, 108, 120])
         assert rpc("erigon_forks") == forks
         rpc("erigon_forks", None, error=-32602)
+
+        def fork_id(*transitions):
+            data = bytes.fromhex(origin[2:]) + b"".join(n.to_bytes(8, "big") for n in transitions)
+            return f"0x{zlib.crc32(data):08x}"
+
+        config = "eth_config"
+        latest = rpc(config)
+        # Erigon starts from zero at or before genesis. The last height
+        # transition supplies the activation until the first time fork.
+        early = rpc(config, "0x0")
+        assert rpc(config, "0xc") == early
+        assert early["current"]["activationTime"] == 7
+        assert early["current"]["forkId"] == fork_id(7)
+        assert early["current"]["blobSchedule"] is None
+        assert early["next"]["activationTime"] == 12
+        assert early["next"]["forkId"] == fork_id(7, 12)
+        assert early["next"]["blobSchedule"]["target"] == 3
+        assert early["last"]["forkId"] == fork_id(7, 12, 72, 96, 108, 120)
+        # After genesis, omit the genesis-time transition and count
+        # simultaneous Prague and Osaka once.
+        osaka = rpc(config, hex(72))
+        assert rpc(config, hex(71))["next"] == osaka["current"]
+        assert osaka["current"]["activationTime"] == 72
+        assert osaka["current"]["forkId"] == fork_id(7, 72)
+        assert osaka["next"]["forkId"] == fork_id(7, 72, 96)
+        assert osaka["next"]["blobSchedule"]["target"] == 10
+        assert rpc(config, hex(108))["current"]["blobSchedule"]["target"] == 14
+        assert osaka["last"]["forkId"] == fork_id(7, 72, 96, 108, 120)
+        assert "BUILDER_DEPOSIT_CONTRACT_ADDRESS" in osaka["last"]["systemContracts"]
+        for value in (120, 2**64 - 1):
+            assert rpc(config, hex(value)) == dict(current=osaka["last"], next=None, last=None)
+        for bad in (True, 72, "72", "0x", "0x00", "0xz", "-0x1", hex(2**64), [], {}):
+            rpc(config, bad, error=-32602)
+        rpc(config, "0x0", None, error=-32602)
+        assert rpc(config, None) == rpc(config) == latest
+        assert rpc("erigon_forks") == forks
         for tag in ("safe", "finalized"):
             error = rpc(number, tag, error=-39001)
             assert error["message"] == f'block "{tag}" not available (head block: 0)'

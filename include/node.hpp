@@ -151,7 +151,8 @@ class Database {
     Chain chain;
     bool historical_archive = false;
     std::weak_ptr<EventLog> events;
-    Json configuration(PeerForks *forks = nullptr);
+    Json configuration(PeerForks *forks = nullptr, std::optional<uint64_t> timestamp = {});
+    Json erigon_forks();
     const Json &chain_config() const { return config; }
     std::optional<uint256> terminal_total_difficulty() const {
         if (auto it = config.find("terminalTotalDifficulty"); it != config.end())

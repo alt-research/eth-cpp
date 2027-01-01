@@ -742,6 +742,17 @@ and database fingerprint. If a prior release ignored an alias, opening
 that database now fails the configuration check. Replay the corrected
 schedule in a fresh directory and keep the old data for comparison.
 
+By default, `eth_config` uses the canonical head. Passing `null` has the
+same effect. The optional [Erigon timestamp extension](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/eth_system.go#L591-L666)
+accepts a hexadecimal uint64 quantity in Unix seconds. For example,
+`eth_config("0x67800000")` projects the current, next and last scheduled
+forks without changing forkchoice or peer negotiation. The projection
+uses Erigon’s fork list and treats all block-height forks as passed.
+Before the first timestamp fork, `activationTime` holds the last fork
+height or zero. Queries at or before genesis start from time zero and
+include positive genesis-time transitions in the schedule. Later queries
+omit those transitions. After the final fork, `next` and `last` are null.
+
 The authenticated Engine listener also accepts Reth’s
 [`debug_codeByHash(hash, block)`](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/debug.rs#L1073-L1085).
 Supply a 32-byte code hash. Omitting the block or passing `null` selects

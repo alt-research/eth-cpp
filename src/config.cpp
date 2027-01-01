@@ -58,18 +58,66 @@ bool PeerForks::accepts(View encoded) const {
     return false;
 }
 
-Json Database::configuration(PeerForks *forks) {
+static bool gather_erigon_forks(const Json &config, uint64_t cutoff, std::set<uint64_t> &heights,
+                                std::set<uint64_t> &times) {
+    auto supplied = [](const Json &obj, const char *key) {
+        auto it = obj.find(key);
+        return it != obj.end() && !it->is_null();
+    };
+    // Erigon reflects over its typed chain.Config. In particular, the JSON
+    // key mergeBlock names MergeHeight, which is not a fork-ID transition.
+    for (auto key : {"homesteadBlock", "daoForkBlock", "eip150Block", "eip155Block",
+                     "byzantiumBlock", "constantinopleBlock", "petersburgBlock", "istanbulBlock",
+                     "muirGlacierBlock", "berlinBlock", "londonBlock", "arrowGlacierBlock",
+                     "grayGlacierBlock", "mergeNetsplitBlock"})
+        if (supplied(config, key))
+            heights.insert(u64(config.at(key)));
+    if (supplied(config, "aura") && supplied(config.at("aura"), "PosdaoTransition"))
+        heights.insert(u64(config.at("aura").at("PosdaoTransition")));
+    for (auto key : {"shanghaiTime", "cancunTime", "pragueTime", "osakaTime", "amsterdamTime",
+                     "bogotaTime", "bpo1Time", "bpo2Time", "bpo3Time", "bpo4Time", "bpo5Time",
+                     "balancerTime"}) {
+        if (supplied(config, key)) {
+            const auto time = u64(config.at(key));
+            if (time > cutoff)
+                times.insert(time);
+        }
+    }
+    // GatherForks discards height zero after collecting block forks, but
+    // skips genesis times before appending. Preserve nil vs empty slices.
+    const bool scheduled = !heights.empty();
+    heights.erase(0);
+    return scheduled;
+}
+
+Json Database::erigon_forks() {
+    const auto genesis = header(canonical(0));
+    std::set<uint64_t> heights, times;
+    const bool scheduled = gather_erigon_forks(config, uint64_t(genesis.timestamp), heights, times);
+    return {{"genesis", hex_data(genesis.hash)},
+            {"heightForks", scheduled ? Json(heights) : Json(nullptr)},
+            {"timeForks", times.empty() ? Json(nullptr) : Json(times)}};
+}
+
+Json Database::configuration(PeerForks *forks, std::optional<uint64_t> timestamp) {
     auto genesis = header(canonical(0));
     auto head = header(tag("latest"));
     auto first = uint64_t(genesis.timestamp), now = uint64_t(head.timestamp);
     std::set<uint64_t> blocks, times;
-    for (auto &[name, value] : config.items()) {
-        if (value.is_null())
-            continue;
-        if (name.ends_with("Block") && name != "terminalBlock" && u64(value) > 0)
-            blocks.insert(u64(value));
-        if (name.ends_with("Time") && u64(value) > first)
-            times.insert(u64(value));
+    if (timestamp) {
+        require(!forks, "cannot override peer fork time");
+        // Erigon projects from time zero for queries at or before genesis.
+        now = *timestamp <= first ? 0 : *timestamp;
+        gather_erigon_forks(config, now ? first : 0, blocks, times);
+    } else {
+        for (auto &[name, value] : config.items()) {
+            if (value.is_null())
+                continue;
+            if (name.ends_with("Block") && name != "terminalBlock" && u64(value) > 0)
+                blocks.insert(u64(value));
+            if (name.ends_with("Time") && u64(value) > first)
+                times.insert(u64(value));
+        }
     }
     auto crc = crc32(0, genesis.hash.bytes, 32);
     auto feed = [&](uint64_t value) {
@@ -139,11 +187,15 @@ Json Database::configuration(PeerForks *forks) {
                 chain.legacy_queues ? "0x00001d225e8c1148b8f9c412a514727f9808ee20"
                                     : "0xb02e5e352e1abbd14ebb6968110cac90270b8483";
         }
-        return Json{{"activationTime", t <= first ? 0 : t}, {"chainId", qty(chain.id)},
+        const auto activation = !timestamp && t <= first ? 0 : t;
+        return Json{{"activationTime", activation},          {"chainId", qty(chain.id)},
                     {"forkId", hex_data({fork, 4})},        {"blobSchedule", std::move(schedule)},
                     {"systemContracts", std::move(system)}, {"precompiles", std::move(pre)}};
     };
     auto active = first;
+    // Erigon uses the last block fork until a timestamp fork supersedes it.
+    if (timestamp)
+        active = blocks.empty() ? 0 : *blocks.rbegin();
     auto i = times.begin();
     while (i != times.end() && *i <= now) {
         active = *i++;
