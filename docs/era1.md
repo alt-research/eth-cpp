@@ -856,6 +856,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 517 | [4,243,455](mainnet-overlay-4243455.json) | 1,021,887 | 744 | 8,936 |
 | 518 | [4,251,647](mainnet-overlay-4251647.json) | 1,081,112 | 800 | 8,992 |
 | 519 | [4,259,839](mainnet-overlay-4259839.json) | 880,444 | 706 | 8,898 |
+| 520 | [4,268,031](mainnet-overlay-4268031.json) | 864,372 | 712 | 8,904 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -985,9 +986,10 @@ walk and block identity. This export was held in temporary memory.
 The last durable recovery point was at block **4,210,687**.
 
 The replay reproduced the receipt at 4,251,647 before advancing the
-temporary overlay to **4,259,839**. The cumulative audit covered
-56,325,877 transactions and 332,219 ommers. The reopened state contained
-7,199,286 accounts and 13,628,488 storage slots.
+temporary overlay through epochs 519 and 520 to **4,268,031**. The
+cumulative audit covered 57,190,249 transactions and 332,931 ommers.
+The reopened state contained 7,341,972 accounts and 13,976,771 storage
+slots. The epoch 520 report links to the SHA-256 of the epoch 519 report.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
