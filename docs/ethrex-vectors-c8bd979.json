@@ -1,0 +1,54 @@
+{
+  "dateUTC": "2027-01-01",
+  "source": "c8bd97934eeebc0b410cd48440a6f7677eb08329",
+  "platform": "Linux x86-64",
+  "runner": "tools/ethrex_vectors.py",
+  "runnerSHA256": "25e55d521e17490146df3e5c867f5708170ba996d93a99768d2199c5ec756dcc",
+  "binarySHA256": {
+    "native": "7bb47cfadd91aea08ef0991233fe7d23c15bf6f08fba790022e0fb7858ac3132",
+    "levm": "daf4edc605b7702198af9c5ef6a6c26db9f8e596e07f46c4c00c66d8cc063b4e"
+  },
+  "bothBackends": {
+    "pin": "bf2962772cfb218d11bd0379dc0b3415a99244d0",
+    "arithmetic": {
+      "passed": 5320,
+      "failed": 0,
+      "distinct_inputs": 5319
+    },
+    "precompiles": {
+      "vectors": 1030,
+      "addresses": 18,
+      "expected_successes": 743,
+      "charged_errors": 222,
+      "uncharged_errors": 65,
+      "ample": {
+        "passed": 1030,
+        "failed": 0
+      },
+      "exact": {
+        "passed": 1030,
+        "failed": 0
+      },
+      "short": {
+        "passed": 963,
+        "failed": 0
+      }
+    },
+    "states": {
+      "executed.json": 36,
+      "state-tests.json": 2,
+      "post-states.json": 2
+    },
+    "trie": {
+      "passed": 71,
+      "failed": 0
+    },
+    "negative_controls": 11,
+    "hoodi": {
+      "number": 1265656,
+      "hash": "0xac77c202b2b33da757f785a4c240333c7d148bc2558f19c483e42fe3ca1ce6db",
+      "gas": 4402947,
+      "transactions": 11
+    }
+  }
+}

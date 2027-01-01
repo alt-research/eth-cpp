@@ -1,5 +1,13 @@
 # Execution conformance and cross-client tests
 
+At [c8bd979](ethrex-vectors-c8bd979.json), both Linux builds passed
+24 CTest targets and returned identical results on the pinned Ethrex
+guest vectors. Each passed 5,320 arithmetic cases, 71 trie cases and
+40 state cases. The 1,030 precompile vectors ran with ample and exact
+gas, with 963 additional short-gas checks. Each build also replayed
+11 transactions from the cached Hoodi block 1,265,656 and matched
+4,402,947 gas. These are offline checks.
+
 At [1dd729d](linux-eest-1dd729d.json), native and Ethrex LEVM each
 passed 24 CTest targets, 925,991 execution-spec cases and 432,746
 overlapping strict Engine RPC checks. Neither backend skipped a case.
