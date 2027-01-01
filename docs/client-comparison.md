@@ -141,6 +141,48 @@ This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
 
+### Periodic synchronization experiment at 156fa01
+
+**Default Geth won 24/24 disk imports against default C++.** A separate
+C++ experiment with periodic synchronization and 4,096-page checkpoints
+beat default Geth in 12/12 rounds. The experiment changes what can be
+lost in a power failure. The shipped client retains full synchronization.
+
+The [pinned Geth adapter](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/ethdb/pebble/pebble.go#L316-L323)
+uses asynchronous writes and a 500 KiB WAL sync threshold.
+SQLite checkpoints also copy pages back to the database. We tried
+two checkpoint intervals with SQLite WAL and `synchronous=NORMAL`.
+The [Linux measurements](geth-wal-156fa01.json) use the same 600 blocks,
+three CPUs and warm inputs with fresh directories. Each session rotated
+four configurations for 12 rounds after one warm-up.
+
+| Session | Client | Median elapsed | Sample SD | Median CPU | Peak RSS, median KiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | C++ default | 1,597 ms | 49 ms | 714 ms | 72,740 |
+| 1 | C++ periodic, 250 pages | 1,423 ms | 29 ms | 741 ms | 72,740 |
+| 1 | Geth default | 847 ms | 18 ms | 1,441 ms | 159,798 |
+| 1 | Geth with 1,200 extra barriers | 2,177 ms | 112 ms | 1,662 ms | 155,748 |
+| 2 | C++ default | 1,638 ms | 36 ms | 745 ms | 72,772 |
+| 2 | C++ periodic, 4,096 pages | 752 ms | 8 ms | 632 ms | 72,772 |
+| 2 | Geth default | 881 ms | 24 ms | 1,493 ms | 156,748 |
+| 2 | Geth with 1,200 extra barriers | 2,312 ms | 110 ms | 1,804 ms | 152,234 |
+
+The second experiment was 1.167× faster than default Geth by median
+paired time. It still recorded 173,912 filesystem output blocks versus
+44,888 for Geth. All C++ runs passed SQLite integrity checks after
+reopening and agreed on all 16,961 ordered rows. Clean reopen checks
+do not measure recovery after power loss.
+
+To reproduce the experimental helpers from `156fa01`, add
+`sql("PRAGMA synchronous=NORMAL;");` immediately before the live
+`sqlite3_wal_autocheckpoint` call during database initialization
+in [database.cpp](../src/database.cpp). In session 1 only, replace
+the checkpoint argument `std::min(4096, (16 << 20) / page)` with
+`(500 << 10) / page`. Build only the isolated `geth-import-bench`
+target for each variant. Neither variant changes validation.
+
+### Default policies at cba870f
+
 In the [January 1 retest](geth-disk-cba870f.json), default Geth finished
 first in all 12 rounds. C++ used about half the CPU time. We rotated
 four configurations on a shared Linux GCP volume, with one warm-up
