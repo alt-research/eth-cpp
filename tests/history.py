@@ -465,6 +465,8 @@ def test(client, work, legacy=False):
         broken = work / 'broken-export'
         history(work / 'db', '--export-checkpoint', broken, error='corrupt state object')
         assert not broken.exists()
+        history(work / 'db', '--export-checkpoint', broken, '--jobs', '8', error='corrupt state object')
+        assert not broken.exists()
         db.execute('DELETE FROM kv WHERE k=?', (child,))
         db.commit()
         audit_state('130', error='cannot read state object 0x' + child[1:].hex())
@@ -565,6 +567,7 @@ def test(client, work, legacy=False):
             query = 'SELECT k,v FROM kv ORDER BY k'
             assert a.execute(query).fetchall() == b.execute(query).fetchall()
         before = hashlib.sha256((immutable / 'chain.sqlite').read_bytes()).digest()
+        assert hashlib.sha256((extension / 'chain.sqlite').read_bytes()).digest() == before
         borrowed = work / 'borrowed120'
         borrowed_pin = (*flags[:2], '--state-source', immutable)
         meta = history(immutable, '--export-overlay', borrowed, *flags[:2])

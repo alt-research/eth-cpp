@@ -271,19 +271,50 @@ struct CheckpointWriter {
     const HistorySpace &space;
     Store pending;
     size_t buffered = 0;
+    const bool pipeline;
+    std::future<void> writing;
+
+    CheckpointWriter(Database &out, const HistorySpace &guard, unsigned jobs)
+        : db(out), space(guard), pipeline(jobs > 1 && sqlite3_threadsafe()) {}
 
     void flush() {
         if (pending.writes.empty())
             return;
+        // One private writer owns the destination connection until get().
+        // Always wait before checking space for the next durable transaction.
+        if (writing.valid())
+            writing.get();
         space.check();
-        std::vector<const Data::value_type *> rows;
-        rows.reserve(pending.writes.size());
-        for (const auto &row : pending.writes)
-            rows.push_back(&row);
-        db.save_snapshot_objects(rows, pending.code_writes);
+        auto save = [out = &db](const auto &values, const auto &markers) {
+            std::vector<const Data::value_type *> rows;
+            rows.reserve(values.size());
+            for (const auto &row : values)
+                rows.push_back(&row);
+            out->save_snapshot_objects(rows, markers);
+        };
+        if (pipeline) {
+            // Keep the original iteration order and reuse the original map's
+            // buckets for the following batch. Moving the map itself can change
+            // row order and therefore the byte digest of the portable database.
+            std::vector<Data::value_type> values;
+            values.reserve(pending.writes.size());
+            for (auto &[id, value] : pending.writes)
+                values.emplace_back(id, std::move(value));
+            writing = std::async(std::launch::async, save, std::move(values),
+                                 std::move(pending.code_writes));
+        } else {
+            save(pending.writes, pending.code_writes);
+        }
         pending.writes.clear();
         pending.code_writes.clear();
         buffered = 0;
+    }
+
+    void finish() {
+        flush();
+        // The final flush can be empty when the last object filled a batch.
+        if (writing.valid())
+            writing.get();
     }
 
     void add(const Hash &id, mpt::Role role, const bytes &raw) {
@@ -442,9 +473,9 @@ Json export_checkpoint(Database &source, const Header &head, const Json &spec,
                       {"stateRoot", hex_data(head.state_root)},
                       {"requiresStateSource", true}};
         } else {
-            CheckpointWriter writer{out, space, {}};
+            CheckpointWriter writer{out, space, jobs};
             result = audit_state(source, head, head.number, &writer);
-            writer.flush();
+            writer.finish();
         }
         space.check();
         out.install_history_base(source, head, id, overlay);

@@ -1135,10 +1135,17 @@ batches. It retains genesis, up to 256 recent headers for `BLOCKHASH`,
 their cumulative difficulties and up to seven recent block bodies and
 receipt sets for the ommer window and tip checks. It reopens the staged
 database, verifies the state a second time and publishes `chain.sqlite`
-only if both traversals agree. With `--jobs 8`, up to eight independent
-readers check the closed staging file. The initial copy still uses a single
-writer. Omitting `--jobs` uses one reader. An interrupted export can leave
-a staging directory. Choose a fresh destination for a retry.
+only if both traversals agree.
+
+With multiple jobs and a thread-safe SQLite build, a single writer commits
+one batch while the source traversal checks the next. The exporter waits
+for the writer before checking disk space for another commit and before
+installing the checkpoint headers. Each batch holds up to 16,384 distinct
+objects or stops when it reaches 4 MiB of object data. Write order and
+transaction boundaries are the same as with one job. With `--jobs 8`,
+up to eight independent readers then check the closed staging file.
+Omitting `--jobs` keeps both stages serial. An interrupted export can
+leave a staging directory. Choose a fresh destination for a retry.
 
 In a [Linux export comparison](checkpoint-export-0fb2f5b.json), eight
 readers finished faster in all four alternating pairs after warmup.
