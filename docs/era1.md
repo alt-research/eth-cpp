@@ -959,6 +959,15 @@ Reopening the overlay and walking the state verified 6,346,802 accounts
 and 12,164,341 storage slots. The overlay requires the block 4,177,919
 state source.
 
+At block 4,210,687 the client exported a standalone checkpoint. The
+[restore report](mainnet-restore-4210687.json) records both the
+2,553,815,468-byte compressed archive on disk and the 4,048,744,448-byte
+SQLite database restored to tmpfs. The restored bytes matched the
+original export's SHA-256. SQLite's quick check passed, and reopening
+the database reproduced the checkpoint ID, block hash, state root,
+total difficulty and full state walk. A fresh overlay on the restored
+database passed the same state walk before importing more blocks.
+
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
 throughput by 9.2% over commit `9e96d36` with 128-block commits. With one warm-up pair excluded,

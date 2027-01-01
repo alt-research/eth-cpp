@@ -1,0 +1,56 @@
+{
+  "source": "26606715233e9e9c0d9497c75af6dd64bfbce355",
+  "exporterSHA256": "3afe7687c5d5888d5a36881e1d890cd7e58c9d9b00ca705ab311ef119fd02cf8",
+  "checkpoint": {
+    "accountNodes": 8483327,
+    "accounts": 6346802,
+    "checkpointId": "0x7394d70f41a3832dba956c4d678455ece1a57a0f8a9130e736ef416cc7a8d44e",
+    "codeReferences": 1337272,
+    "databaseBytes": 4048744448,
+    "hash": "0x7f08431d2a4ee89ee50e50220ea2d195c32a7f3c0893c3aba70cef1999ef7c46",
+    "number": 4210687,
+    "objectBytes": 3211556639,
+    "stateRoot": "0x0f4e0a3e2b35a0a8f33e2fc30a9f0c6ecf8d8187162d910aada132bfc301ab76",
+    "storageNodes": 16191895,
+    "storageSlots": 12164341,
+    "totalDifficulty": "0x2ab88d84e7eb696f4b"
+  },
+  "reopened": {
+    "number": 4210687,
+    "hash": "0x7f08431d2a4ee89ee50e50220ea2d195c32a7f3c0893c3aba70cef1999ef7c46",
+    "stateRoot": "0x0f4e0a3e2b35a0a8f33e2fc30a9f0c6ecf8d8187162d910aada132bfc301ab76",
+    "totalDifficulty": "0x2ab88d84e7eb696f4b",
+    "checkpointId": "0x7394d70f41a3832dba956c4d678455ece1a57a0f8a9130e736ef416cc7a8d44e",
+    "checkpointNumber": 4210687
+  },
+  "reopenedStateAudit": {
+    "accountNodes": 8483327,
+    "accounts": 6346802,
+    "codeReferences": 1337272,
+    "hash": "0x7f08431d2a4ee89ee50e50220ea2d195c32a7f3c0893c3aba70cef1999ef7c46",
+    "number": 4210687,
+    "objectBytes": 3211556639,
+    "stateRoot": "0x0f4e0a3e2b35a0a8f33e2fc30a9f0c6ecf8d8187162d910aada132bfc301ab76",
+    "storageNodes": 16191895,
+    "storageSlots": 12164341
+  },
+  "stateAuditJobs": 8,
+  "databaseSHA256": "27c160659842bc825762e50d691c83b7b8fb783e1f881502d4fa834a88ef085c",
+  "prior": "mainnet-overlay-4210687.json",
+  "priorSHA256": "4322cbfa3fd8b3b4b73265c0376b7281a9f1bd3601b10a09e483fcdfb93098bb",
+  "cumulative": {
+    "number": 4210687,
+    "hash": "0x7f08431d2a4ee89ee50e50220ea2d195c32a7f3c0893c3aba70cef1999ef7c46",
+    "stateRoot": "0x0f4e0a3e2b35a0a8f33e2fc30a9f0c6ecf8d8187162d910aada132bfc301ab76",
+    "totalDifficulty": "0x2ab88d84e7eb696f4b",
+    "transactions": 50774972,
+    "ommers": 327804
+  },
+  "temporarySHA256": "085edf8d8a44ac1207a3018d36da5db7f45f35505c06ea22e4f11c021f403112",
+  "recoverySHA256": "59de0e27cca83f04faa4466a5dacd7b3b71e100131c57d488b4b4477145bcf02",
+  "compressedSHA256": "2184523e1b5e7be2a8e4c7a5acc50a255a77ad0371b0ef54c413d03425fd9143",
+  "compressedBytes": 2553815468,
+  "reopenedFromCompressed": true,
+  "sqliteQuickCheck": "ok",
+  "storage": "tmpfs"
+}
