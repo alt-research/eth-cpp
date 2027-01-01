@@ -161,6 +161,36 @@ The receipt comparison matched all 95 receipts and 242 logs at
 Block 896 included 11 type-6 transactions. Both comparisons used
 the native backend and requested the receipts by block hash.
 
+### Sync from public peers
+
+Use the same Bogota build or native backend as above. These commands
+select the current network's genesis, RPC, beacon API and Dora peer
+directory. The helper builds the RLPx transport from the pinned Geth
+checkout if needed. Use `--transport PATH` for an existing build.
+
+```sh
+python3 tools/orbit_sync.py build/eth-cpp --network hegota-devnet-1 --audit
+python3 tools/orbit_sync.py build/eth-cpp --network orb-devnet-2 --audit
+```
+
+The helper stores the databases under `.cache/hegota-devnet-1-node`
+and `.cache/orb-devnet-2-node`. Reuse the same directory to resume.
+The C++ `sync` and `audit` commands take the same `--network` value.
+To serve a synced database, pass `--devnet NAME` to `serve` together
+with its data directory and genesis file. The default network for
+the sync helper and the `--orbit` server alias remains Orbit 1.
+Only Orbit 1 has pinned discovery bootnodes for `--discv4`.
+
+On January 1 the [native Hegotá peer test](docs/hegota-devnet-1-peer-896.json)
+downloaded and executed blocks 1–896 over RLPx. The database audit
+matched every import row and the public RPC captures, including all
+90,239 transaction hashes in order. After reopening, the server returned
+the same 130 receipts as RPC for block 896. The test set all three local
+fork-choice labels to that block. At 14:11 UTC the public head was
+21,280 and the beacon API confirmed finality for block 21,206 at
+slot 21,279. Orbit 2 still reported genesis, so that run checked
+the allocation and database without downloading peer blocks.
+
 ## Historical Orbit devnet 1 peer sync
 
 ```sh

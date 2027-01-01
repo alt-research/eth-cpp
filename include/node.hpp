@@ -481,7 +481,7 @@ class Node {
     Node(const Json &spec, View chain_rlp, unsigned jobs);
     Node(const Json &spec, const std::string &archive_db, unsigned workers,
          const std::optional<Hash> &base = {}, const std::string &source_dir = {});
-    Node(const std::string &path, const Json &genesis, unsigned workers, bool orbit = false);
+    Node(const std::string &path, const Json &genesis, unsigned workers, std::string_view devnet = {});
     Hash submit_immediate(bytes wire) { return admit(std::move(wire), Admission::Immediate); }
     Json receipt(const Hash &hash) { return transaction(hash, Lookup::Receipt); }
     Hash sync_target() const;
@@ -533,6 +533,7 @@ void reorg_case(const Json &test);
 Json fixture_rpc(Node &, const Json &request);
 inline constexpr auto orbit_genesis =
     0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6_bytes32;
+Header start_public_devnet(Database &db, const Json &spec, std::string_view network);
 int sync_chain(int argc, char **argv);
 int audit_orbit(int argc, char **argv);
 int serve(int argc, char **argv);

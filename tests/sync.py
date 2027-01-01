@@ -78,7 +78,9 @@ def main():
             subprocess.run([args.client, "sync", "--genesis", args.genesis, "--cache", args.cache,
                             "--db", source / "chain.sqlite", "--hash", HEAD, "--height", "201"],
                            check=True, stdout=subprocess.DEVNULL)
-            opts = ["--orbit", "--p2p-port", "0", "--transport", args.transport]
+            # A named server and a replica using the original --orbit alias
+            # must negotiate the same chain and fork over RLPx.
+            opts = ["--devnet", "orb-devnet-1", "--p2p-port", "0", "--transport", args.transport]
             peer = nodes.enter_context(start(source, args.client, genesis, opts))
             assert peer("eth_getBlockByNumber", "latest", False)["hash"] == HEAD
             args.peers = root / "loopback.txt"
@@ -151,6 +153,12 @@ def main():
             assert reply["status"] == "VALID" and reply["inclusionListSatisfied"] is True, reply
             assert call("eth_blockNumber") == "0xc9"  # No new forkchoice yet.
             assert call("engine_forkchoiceUpdatedV5", fc, None)["payloadStatus"]["status"] == "VALID"
+        # Orbit 2 has the same chain ID. Reject reopening this verified Orbit 1
+        # database under its name, then confirm the original head is intact.
+        wrong = subprocess.run([args.client, "serve", "--devnet", "orb-devnet-2",
+                                "--genesis", args.genesis, "--data", root, "--port", "0"],
+                               capture_output=True, text=True, timeout=10)
+        assert wrong.returncode == 2 and "wrong genesis" in wrong.stderr, wrong
         with start(root, args.client, genesis, ["--orbit"]) as call:
             assert call("eth_getBlockByNumber", "latest", False)["hash"] == HEAD
             assert call("eth_getBlockByNumber", "earliest", False)["hash"] == GENESIS

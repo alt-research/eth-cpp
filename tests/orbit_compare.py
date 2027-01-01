@@ -311,9 +311,10 @@ class Comparison(unittest.TestCase):
             spec.write_text("{}")
             args = SimpleNamespace(client=root / "peer", data=root, verify_with=root / "replay",
                                    verify_data=root / "other", jobs=2, audit_jobs=3, commit_interval=32,
-                                   rpc_cache=None, cache=None)
+                                   rpc_cache=None, cache=None, network=orbit_sync.DEFAULT_NETWORK)
 
             def run(cmd, **options):
+                self.assertNotIn("--network", cmd)
                 if cmd[1] == "sync":
                     self.assertNotIn("--peers", cmd)
                     self.assertEqual(cmd[cmd.index("--db") + 1], args.verify_data / "chain.sqlite")
@@ -380,6 +381,84 @@ class Comparison(unittest.TestCase):
 
 
 class BeaconTest(unittest.TestCase):
+    def test_orbit_two_genesis_replay_without_peers(self):
+        name = "orb-devnet-2"
+        subdir, chain, _, anchor = public_devnet.NETWORKS[name]
+        origin = dict(number="0x0", slotNumber="0x0", stateRoot="root", hash=anchor)
+        report = dict(chainId=chain, genesis=anchor, finalized=origin, safe=origin, latest=origin,
+                      blocksAfterGenesis=0, transactions=0, gasUsed=0)
+        spec = b"{}"
+        network = (subdir, chain, public_devnet.digest(spec), anchor)
+        old_url = orbit_sync.orbit.RPC
+
+        def rpc(calls):
+            self.assertEqual(orbit_sync.orbit.RPC, "https://rpc.orb-devnet-2.ethpandaops.io/")
+            return [hex(chain) if method == "eth_chainId" else origin for method, _ in calls]
+
+        def run(cmd, **options):
+            self.assertIn(cmd[1], ("sync", "audit"))
+            self.assertEqual(cmd[cmd.index("--network") + 1], name)
+            self.assertNotIn("--transport", cmd)
+            self.assertNotIn("--peers", cmd)
+            return SimpleNamespace(stderr=json.dumps(report).encode())
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(public_devnet.NETWORKS, {name: network}), \
+                patch.object(orbit_sync.orbit, "download", return_value=spec) as download, \
+                patch.object(orbit_sync.orbit, "batch", side_effect=rpc), \
+                patch.object(orbit_sync.subprocess, "run", side_effect=run) as client, \
+                patch.object(orbit_sync.subprocess, "check_output", side_effect=AssertionError), \
+                redirect_stderr(StringIO()):
+            data = Path(tmp)
+            args = ["orbit_sync.py", "peer", "--network", name, "--data", tmp,
+                    "--verify-with", "second", "--verify-data", str(data / "other")]
+            with patch.object(sys, "argv", args):
+                orbit_sync.main()
+            self.assertEqual(orbit_sync.orbit.RPC, old_url)
+            download.assert_called_once_with(orbit_sync.pins(name)[2])
+            self.assertEqual([call.args[0][1] for call in client.call_args_list],
+                             ["sync", "sync", "audit", "audit"])
+            saved = json.loads((data / "synced.json").read_bytes())
+            self.assertEqual(saved["network"], name)
+            self.assertEqual(saved["beaconFinality"], {"status": "genesis"})
+            self.assertEqual(saved["rpcVerifiedThrough"], 0)
+            for change in (dict(genesis=orbit_sync.orbit.ANCHOR), dict(chainId=1),
+                           dict(network="hegota-devnet-1")):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "different network"):
+                    list(rpc_blocks(dict(saved, **change), network=name))
+
+    def test_hegota_network_routing(self):
+        name = "hegota-devnet-1"
+        _, chain, _, anchor = public_devnet.NETWORKS[name]
+        origin = dict(number="0x0", slotNumber="0x0", stateRoot="root", hash=anchor)
+        head = dict(number="0x1", slotNumber="0x2", stateRoot="state", hash="head")
+        with patch.object(orbit_sync.orbit, "batch") as batch:
+            batch.return_value = [hex(chain), origin, origin, head, head]
+            snap = orbit_sync.snapshot(name)
+            self.assertEqual(snap["chainId"], chain)
+            batch.return_value = [hex(chain), origin, origin, head, dict(head, hash="other")]
+            with self.assertRaisesRegex(ValueError, "forkchoice"):
+                orbit_sync.snapshot(name)
+        with patch.object(orbit_sync.orbit, "download", side_effect=OSError("unavailable")) as download:
+            with self.assertRaises(OSError):
+                orbit_sync.check_beacon(head, name)
+            download.assert_called_once_with(
+                "https://beacon.hegota-devnet-1.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/2")
+            for bad in (dict(origin, hash="other"), dict(origin, slotNumber="0x1")):
+                with self.assertRaisesRegex(ValueError, "invalid genesis"):
+                    orbit_sync.check_beacon(bad, name)
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(StringIO()):
+            args = ["orbit_sync.py", "client", "--network", name, "--discv4", "--data", tmp]
+            with patch.object(sys, "argv", args), patch.object(orbit_sync, "prepare") as prepare, \
+                    self.assertRaises(SystemExit):
+                orbit_sync.main()
+            prepare.assert_not_called()
+            options = SimpleNamespace(network=name, data=Path(tmp), transport="transport", peers=None,
+                                      discv4=False)
+            with patch.object(orbit_sync.orbit, "download", return_value=b"") as download, \
+                    self.assertRaisesRegex(ValueError, "no public EL"):
+                orbit_sync.prepare_peers(options)
+            download.assert_called_once_with("https://dora.hegota-devnet-1.ethpandaops.io/clients/execution")
+
     def test_devnet_target_arguments(self):
         args = ["public_devnet.py", "client", "--network", "orb-devnet-2", "--cache", ".", "--to"]
         for value in ("latest", "safe", "-1", "1.5", "0x12", ""):

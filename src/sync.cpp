@@ -1445,14 +1445,17 @@ static void import_row(std::ostream &out, const Header &h, size_t count) {
 // persisted canonical indexes and commitments. Full execution is done on
 // import and can be repeated from the raw cache into an empty database.
 int audit_orbit(int argc, char **argv) {
-    constexpr auto usage = "usage: eth-cpp audit DB GENESIS [--rows] [--jobs N]";
+    constexpr auto usage = "usage: eth-cpp audit DB GENESIS [--network DEVNET] [--rows] [--jobs N]";
     require(argc >= 4, usage);
     bool rows = false;
+    std::optional<std::string_view> network;
     unsigned jobs = 0;
     for (int i = 4; i < argc; ++i) {
         std::string_view option{argv[i]};
         if (option == "--rows" && !rows)
             rows = true;
+        else if (option == "--network" && !network && i + 1 < argc)
+            network = argv[++i];
         else if (option == "--jobs" && !jobs && i + 1 < argc) {
             const auto n = decimal(argv[++i]);
             require(n >= 1 && n <= 64, "jobs must be 1..64");
@@ -1463,8 +1466,8 @@ int audit_orbit(int argc, char **argv) {
     if (!jobs)
         jobs = 1;
     Database db(argv[2], true);
-    auto initial = db.start(Json::parse(read_file(argv[3])), true);
-    require(initial.hash == orbit_genesis, "wrong genesis");
+    auto initial = start_public_devnet(db, Json::parse(read_file(argv[3])),
+                                       network.value_or("orb-devnet-1"));
     auto head = db.header(db.tag("latest"));
     auto safe = db.header(db.tag("safe")), finalized = db.header(db.tag("finalized"));
     require(finalized.number <= safe.number && safe.number <= head.number &&
@@ -1578,6 +1581,7 @@ int audit_orbit(int argc, char **argv) {
 int sync_chain(int argc, char **argv) {
     std::signal(SIGPIPE, SIG_IGN);
     std::string spec, db_path, cache, peers, binary, source_dir;
+    std::string network = "orb-devnet-1";
     int64_t height = -1;
     int64_t max_blocks = Download::max_extension;
     uint64_t min_free_gib = 0;
@@ -1597,6 +1601,8 @@ int sync_chain(int argc, char **argv) {
         std::string value = argv[++i];
         if (key == "--genesis")
             spec = value;
+        else if (key == "--network")
+            network = value;
         else if (key == "--db")
             db_path = value;
         else if (key == "--cache")
@@ -1641,11 +1647,16 @@ int sync_chain(int argc, char **argv) {
     }
     require(!spec.empty() && !cache.empty() && !db_path.empty() && height >= 0 && target != Hash{} &&
                 binary.empty() == peers.empty(),
-            "usage: eth-cpp sync [--mainnet] --genesis FILE --db DB --cache DIR --height N --hash HASH "
+            "usage: eth-cpp sync [--mainnet | --network DEVNET] --genesis FILE --db DB --cache DIR "
+            "--height N --hash HASH "
             "[--transport PATH --peers FILE] [--safe HASH --finalized HASH] [--jobs N] "
             "[--connections N] [--commit-interval N] [--max-blocks N] [--min-free-gib N] [--progress] "
             "[--cache-mib N] [--checkpoint-id HASH [--state-source DIR]]");
     const bool mainnet = options.contains("--mainnet");
+    if (options.contains("--network")) {
+        require(!mainnet, "--network cannot be used with --mainnet");
+        require(!duplicate, "duplicate devnet sync option");
+    }
     const bool progress = options.contains("--progress");
     require(!progress || mainnet, "--progress requires --mainnet");
     require(!cache_mib || mainnet, "--cache-mib requires --mainnet");
@@ -1755,9 +1766,11 @@ int sync_chain(int argc, char **argv) {
         std::cout << result.dump() << '\n';
         return 0;
     }
-    auto genesis = db.start(config, true);
-    require(genesis.hash == orbit_genesis, "orb-devnet-1 genesis allocation mismatch");
+    auto genesis = start_public_devnet(db, config, network);
     Download dl{db, genesis, cache, binary, {}, 0, {}};
+    // Hegotá advertises a post-genesis timestamp fork. Negotiate with
+    // peers on either side using our actual verified head and schedule.
+    db.configuration(&dl.forks);
     dl.peers = wire::peer_list(peers);
     auto path = dl.headers(height, target);
     std::cerr << "verified " << path.size() << " headers to " << height << " " << hex_data(target)
@@ -1797,7 +1810,7 @@ int sync_chain(int argc, char **argv) {
     }
     require(parent.hash == target && parent.number == height, "target mismatch");
     db.choose(parent, safe, finalized);
-    std::cerr << "orb-devnet-1 head " << height << " " << hex_data(target) << ", executed "
+    std::cerr << network << " head " << height << " " << hex_data(target) << ", executed "
               << path.size() << " blocks, " << txs << " transactions, " << gas << " gas\n";
     return 0;
 }

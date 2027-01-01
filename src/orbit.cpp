@@ -121,10 +121,9 @@ Block rpc_block(const Json &j, const Chain &chain) {
 }
 } // namespace
 
-int orbit_replay(const std::string &genesis, const std::vector<std::string> &paths, unsigned jobs,
-                 std::string_view network, const std::vector<std::string> &samples, bool tip_receipts) {
-    // Keep the public JSON comparison independent of peer sync and its database.
-    require(!paths.empty(), "missing RPC genesis");
+Header start_public_devnet(Database &db, const Json &spec, std::string_view network) {
+    // The Orbit networks share a chain ID. Check the selected genesis before
+    // committing a new database, and check it again on every reopen.
     const bool hegota = network == "hegota-devnet-1";
     auto anchor = orbit_genesis;
     if (network == "orb-devnet-2")
@@ -133,12 +132,23 @@ int orbit_replay(const std::string &genesis, const std::vector<std::string> &pat
         anchor = 0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4_bytes32;
     else
         require(network == "orb-devnet-1", "unknown public devnet");
+    const auto &cfg = spec.at("config");
+    require(u64(cfg.at("chainId")) == (hegota ? 702633016 : 708091751) &&
+                u64(cfg.at("bogotaTime")) == (hegota ? 1798564140 : 0),
+            "unexpected devnet chain ID or Bogota activation");
+    for (auto key : {"shanghaiTime", "cancunTime", "pragueTime", "osakaTime", "bpo1Time",
+                     "bpo2Time", "amsterdamTime"})
+        require(u64(cfg.at(key)) == 0, "unexpected devnet fork activation");
+    return db.start(spec, !hegota, false, Hash{anchor});
+}
+
+int orbit_replay(const std::string &genesis, const std::vector<std::string> &paths, unsigned jobs,
+                 std::string_view network, const std::vector<std::string> &samples, bool tip_receipts) {
+    // Keep the public JSON comparison independent of peer sync and its database.
+    require(!paths.empty(), "missing RPC genesis");
     Database db("");
-    auto parent = db.start(Json::parse(read_file(genesis)), !hegota);
-    require(parent.hash == anchor, "devnet genesis allocation mismatch");
-    if (hegota)
-        require(db.chain.id == 702633016 && db.chain.bogota == 1798564140,
-                "expected hegota-devnet-1 configuration");
+    auto parent = start_public_devnet(db, Json::parse(read_file(genesis)), network);
+    const auto anchor = parent.hash;
     uint64_t txs = 0, gas = 0;
     for (size_t i = 0; i < paths.size(); ++i) {
         try {

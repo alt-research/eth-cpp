@@ -193,11 +193,9 @@ Json Database::block_json(const Block &b, size_t encoded_size, bool full, const 
         j["withdrawals"] = withdrawals(b.h);
     return j;
 }
-Node::Node(const std::string &path, const Json &spec, unsigned workers, bool orbit)
+Node::Node(const std::string &path, const Json &spec, unsigned workers, std::string_view devnet)
     : db(path), jobs(workers) {
-    auto first = db.start(spec, orbit);
-    if (orbit)
-        require(first.hash == orbit_genesis, "wrong Orbit allocation");
+    auto first = devnet.empty() ? db.start(spec) : start_public_devnet(db, spec, devnet);
     recover_pool();
     std::cerr << "chain " << db.chain.id << " genesis " << hex_data(first.hash) << " head "
               << hex_data(db.tag("latest")) << '\n';

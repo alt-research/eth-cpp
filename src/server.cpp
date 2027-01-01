@@ -524,7 +524,8 @@ int rpc_fixtures(int argc, char **argv) {
 }
 int serve(int argc, char **argv) {
     std::string data, genesis, secret, transport, peers, host_names, prefix = "eth_cpp_";
-    bool orbit = false, gossip = false, legacy_engine = false, testing = false;
+    std::string_view devnet;
+    bool gossip = false, legacy_engine = false, testing = false;
     bool loopback_admin = false, graph = false, graph_legacy = false, rpc_trace = false;
     std::optional<unsigned> local_bump;
     bool local_discovery = false, hive_discovery = false, archive = false;
@@ -581,14 +582,14 @@ int serve(int argc, char **argv) {
             gossip = true;
             continue;
         }
-        if (arg == "--orbit") {
-#ifndef ETHCPP_BOGOTA
-            const auto native = std::getenv("ETHCPP_NATIVE_BOGOTA");
-            if (!native || std::string_view{native} != "1")
-                throw Missing(
-                    "--orbit server requires -DBOGOTA=ON or experimental ETHCPP_NATIVE_BOGOTA=1");
-#endif
-            orbit = true;
+        if (arg == "--orbit" || arg == "--devnet") {
+            require(devnet.empty(), "choose only one --devnet or --orbit");
+            if (arg == "--orbit")
+                devnet = "orb-devnet-1";
+            else {
+                require(i + 1 < argc && *argv[i + 1], "missing --devnet name");
+                devnet = argv[++i];
+            }
             continue;
         }
         require(i + 1 < argc, "missing option value");
@@ -682,7 +683,18 @@ int serve(int argc, char **argv) {
             throw Invalid("unknown option " + arg);
     }
     require(port >= 0 && port <= 65535 && jobs && jobs <= 64 && !genesis.empty() && !data.empty(),
-            "usage: eth-cpp serve --data DIR --genesis FILE [--port PORT] [--jwt FILE] [--jobs N]");
+            "usage: eth-cpp serve --data DIR --genesis FILE [--devnet NAME | --orbit] "
+            "[--port PORT] [--jwt FILE] [--jobs N]");
+    if (!devnet.empty()) {
+        require(!archive && fixture.empty(),
+                "public devnet conflicts with --mainnet-archive or --fixture-chain");
+#ifndef ETHCPP_BOGOTA
+        const auto native = std::getenv("ETHCPP_NATIVE_BOGOTA");
+        if (!native || std::string_view{native} != "1")
+            throw Missing(
+                "devnet server requires -DBOGOTA=ON or experimental ETHCPP_NATIVE_BOGOTA=1");
+#endif
+    }
     if (!sync_default_ms)
         sync_default_ms = 2000;
     if (!sync_max_ms)
@@ -706,7 +718,7 @@ int serve(int argc, char **argv) {
     require(!checkpoint || archive, "--checkpoint-id requires --mainnet-archive");
     require(source_dir.empty() || checkpoint, "--state-source requires --checkpoint-id");
     if (archive) {
-        require(public_port > 0 && !testing && !orbit && !snap && !graph && !rpc_trace &&
+        require(public_port > 0 && !testing && !snap && !graph && !rpc_trace &&
                     !loopback_admin && !legacy_engine && !retain && secret.empty() &&
                     wallet_file.empty() && fixture.empty() && transport.empty() && peer_port < 0 &&
                     peers.empty() && trees.empty() && !local_discovery && !gossip && !builder_limit &&
@@ -717,21 +729,22 @@ int serve(int argc, char **argv) {
     }
     require(!trees.empty() || (peer_port >= 0 && !transport.empty() && peers.empty() && !gossip) ||
                 (peer_port < 0 && !gossip && peers.empty() && transport.empty()) ||
-                ((orbit || gossip || explicit_sync) && !peers.empty() && !transport.empty()),
-            "peer mode requires --sync, --orbit or --gossip with --peers FILE and --transport PATH");
+                ((!devnet.empty() || gossip || explicit_sync) && !peers.empty() && !transport.empty()),
+            "peer mode requires --sync, --devnet, --orbit or --gossip with --peers FILE and "
+            "--transport PATH");
     ServeSignals signals;
     std::unique_ptr<Node> instance;
     if (archive) {
         instance = std::make_unique<Node>(spec, data + "/chain.sqlite", jobs, checkpoint, source_dir);
     } else if (!fixture.empty()) {
-        require(testing && !orbit && (peers.empty() || gossip) && trees.empty() && !local_discovery &&
+        require(testing && (peers.empty() || gossip) && trees.empty() && !local_discovery &&
                     !snap && !retain && wallet_file.empty(),
                 "--fixture-chain requires --testing and isolated in-memory execution");
         auto raw = read_file(fixture);
         auto blocks = View{reinterpret_cast<const uint8_t *>(raw.data()), raw.size()};
         instance = std::make_unique<Node>(spec, blocks, jobs);
     } else {
-        instance = std::make_unique<Node>(data + "/chain.sqlite", spec, jobs, orbit);
+        instance = std::make_unique<Node>(data + "/chain.sqlite", spec, jobs, devnet);
     }
     auto &node = *instance;
     node.set_builder_gas_limit(builder_limit);

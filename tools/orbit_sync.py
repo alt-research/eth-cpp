@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync the published orb-devnet-1 chain from RLPx peers, anchored by fork choice."""
+"""Sync a pinned public devnet from RLPx peers, anchored by fork choice."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -15,11 +15,44 @@ import time
 
 import orbit
 
+DEFAULT_NETWORK = "orb-devnet-1"
 DORA = "https://dora.orb-devnet-1.ethpandaops.io/clients/execution"
 BEACON = "https://beacon.orb-devnet-1.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/"
 BOOTNODES = orbit.GENESIS.rsplit("/", 2)[0] + "/bootnodes.yaml"
 BOOTNODES_SHA256 = "41f37e52d8fee3f99d1e6e1c527e88814aa080c05259c0e751e862fe399cbd6f"
 GETH = Path(__file__).resolve().parents[1] / ".cache/refs/go-ethereum"
+
+
+def networks():
+    from public_devnet import NETWORKS
+    return (DEFAULT_NETWORK, *NETWORKS)
+
+
+def pins(network):
+    if network == DEFAULT_NETWORK:
+        return 708091751, orbit.ANCHOR, orbit.GENESIS, orbit.SPEC_SHA256
+    from public_devnet import NETWORKS, REVISION
+    name, chain, digest, anchor = NETWORKS[network]
+    url = (f"https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/{REVISION}/"
+           f"networks/{name}/config/network-config/genesis.json")
+    return chain, anchor, url, digest
+
+
+def network_flags(network):
+    return [] if network == DEFAULT_NETWORK else ["--network", network]
+
+
+def rpc_batch(network, calls):
+    if network == DEFAULT_NETWORK:
+        return orbit.batch(calls)
+    # orbit.batch is synchronous and uses a module-level endpoint. Restore
+    # it before returning any rows to a caller, including generator consumers.
+    previous = orbit.RPC
+    try:
+        orbit.RPC = f"https://rpc.{network}.ethpandaops.io/"
+        return orbit.batch(calls)
+    finally:
+        orbit.RPC = previous
 
 
 def peers(data):
@@ -55,11 +88,12 @@ def discover(transport):
     return nodes
 
 
-def snapshot():
+def snapshot(network=DEFAULT_NETWORK):
+    chain_id, anchor, _, _ = pins(network)
     method = "eth_getBlockByNumber"
-    chain, origin, final, safe, head = orbit.batch([("eth_chainId", [])] +
+    chain, origin, final, safe, head = rpc_batch(network, [("eth_chainId", [])] +
         [(method, [tag, False]) for tag in ("0x0", "finalized", "safe", "latest")])
-    if int(chain, 16) != 708091751 or origin["hash"] != orbit.ANCHOR:
+    if int(chain, 16) != chain_id or origin["hash"] != anchor or origin["number"] != "0x0":
         raise ValueError("wrong chain ID or genesis")
     def summary(block):
         return {k: block[k] for k in ("number", "hash", "stateRoot", "slotNumber")}
@@ -70,23 +104,36 @@ def snapshot():
     # Multiple tags can name the same block. Reject conflicting identities
     # before passing the fork choice to either execution database.
     by_height = {}
-    by_hash = {orbit.ANCHOR: 0}
+    if network != DEFAULT_NETWORK:
+        by_height[0] = summary(origin)
+    by_hash = {anchor: 0}
     for height, block in zip(heights, checkpoints):
         if (by_height.setdefault(height, block) != block or
                 by_hash.setdefault(block["hash"], height) != height or
-                (height == 0 and block["hash"] != orbit.ANCHOR)):
+                (height == 0 and block["hash"] != anchor)):
             raise ValueError("inconsistent forkchoice checkpoints")
-    return dict(observed=datetime.now(timezone.utc).isoformat(), genesis=orbit.ANCHOR,
+    snap = dict(observed=datetime.now(timezone.utc).isoformat(), genesis=anchor,
                 finalized=checkpoints[0], safe=checkpoints[1], latest=checkpoints[2])
+    if network != DEFAULT_NETWORK:
+        snap.update(network=network, chainId=chain_id)
+    return snap
 
 
 class BeaconPending(ValueError):
     """A matching envelope still lacks non-optimistic finalization."""
 
 
-def check_beacon(checkpoint):
+def check_beacon(checkpoint, network=DEFAULT_NETWORK):
     slot = int(checkpoint["slotNumber"], 16)
-    envelope = json.loads(orbit.download(BEACON + str(slot)))
+    if network != DEFAULT_NETWORK and checkpoint["number"] == "0x0":
+        if slot or checkpoint["hash"] != pins(network)[1]:
+            raise ValueError("invalid genesis checkpoint")
+        # The configured genesis allocation has no consensus payload envelope.
+        print("Using pinned genesis, no beacon payload at slot zero", file=sys.stderr)
+        return "genesis"
+    endpoint = BEACON if network == DEFAULT_NETWORK else (
+        f"https://beacon.{network}.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/")
+    envelope = json.loads(orbit.download(endpoint + str(slot)))
     payload = envelope["data"]["message"]["payload"]
     fields = (("block_hash", "hash"), ("state_root", "stateRoot"),
               ("block_number", "number"), ("slot_number", "slotNumber"))
@@ -105,9 +152,14 @@ def check_beacon(checkpoint):
           file=sys.stderr)
 
 
-def confirm_or_retry(checkpoint, attempt, rounds):
+def confirm_or_retry(snap, attempt, rounds):
+    checkpoint = snap["finalized"]
     try:
-        check_beacon(checkpoint)
+        if "network" in snap:
+            status = check_beacon(checkpoint, snap["network"])
+            snap["beaconFinality"] = {"status": status or "confirmed"}
+        else:
+            check_beacon(checkpoint)
         return True
     except BeaconPending as exc:
         if attempt + 1 >= rounds:
@@ -119,19 +171,20 @@ def confirm_or_retry(checkpoint, attempt, rounds):
 
 
 def tip_matches(snap, *, latest=False):
+    network = snap.get("network", DEFAULT_NETWORK)
     tip = snap["latest"]
     tags = [tip["number"]]
     if latest:
         tags.append("latest")
     try:
-        current = orbit.batch([("eth_getBlockByNumber", [tag, False]) for tag in tags])
+        current = rpc_batch(network, [("eth_getBlockByNumber", [tag, False]) for tag in tags])
     except orbit.MissingHeight as exc:
         # A shorter chain can temporarily have no block at our old tip.
         # Never treat a hole below the current head as a successful check.
         finalized = int(snap["finalized"]["number"], 16)
         if exc.height <= finalized:
             raise
-        head, = orbit.batch([("eth_getBlockByNumber", ["latest", False])])
+        head, = rpc_batch(network, [("eth_getBlockByNumber", ["latest", False])])
         if finalized <= int(head["number"], 16) < exc.height:
             return False
         raise
@@ -139,13 +192,18 @@ def tip_matches(snap, *, latest=False):
 
 
 def prepare(args):
+    _, _, genesis, digest = pins(args.network)
     args.data.mkdir(parents=True, exist_ok=True)
     spec = args.data / "genesis.json"
-    raw = spec.read_bytes() if spec.exists() else orbit.download(orbit.GENESIS)
-    if hashlib.sha256(raw).hexdigest() != orbit.SPEC_SHA256:
-        raise ValueError("incorrect orb-devnet-1 genesis file")
+    raw = spec.read_bytes() if spec.exists() else orbit.download(genesis)
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError(f"incorrect {args.network} genesis file")
     if not spec.exists():
         orbit.save(spec, raw)
+    return spec
+
+
+def prepare_peers(args):
     if not args.transport:
         args.transport = args.client.resolve().with_name("eth-rlpx")
         source = Path(__file__).resolve().parent / "geth/rlpx/main.go"
@@ -162,9 +220,11 @@ def prepare(args):
                        cwd=GETH, check=True)
     if not args.peers:
         args.peers = args.data / "peers.txt"
-        available = discover(args.transport) if args.discv4 else []
+        available = discover(args.transport) if args.discv4 and args.network == DEFAULT_NETWORK else []
+        dora = DORA if args.network == DEFAULT_NETWORK else (
+            f"https://dora.{args.network}.ethpandaops.io/clients/execution")
         try:
-            directory = peers(orbit.download(DORA))
+            directory = peers(orbit.download(dora))
             available.extend(node for node in directory if node not in available)
         except OSError:
             if not available:
@@ -172,7 +232,6 @@ def prepare(args):
         if not available:
             raise ValueError("no public EL listeners, supply --peers FILE")
         orbit.save(args.peers, ("\n".join(available) + "\n").encode())
-    return spec
 
 
 def separate_databases(primary, replay):
@@ -181,8 +240,9 @@ def separate_databases(primary, replay):
         raise ValueError("the verification database must be separate from the peer database")
 
 
-def audit_command(client, data, jobs):
-    command = [client.resolve(), "audit", data / "chain.sqlite", data / "genesis.json"]
+def audit_command(client, data, jobs, network=DEFAULT_NETWORK):
+    command = [client.resolve(), "audit", data / "chain.sqlite", data / "genesis.json",
+               *network_flags(network)]
     if jobs > 1:
         command.extend(["--jobs", str(jobs)])
     return command
@@ -205,7 +265,7 @@ def verify_replay(args, snap, spec):
         orbit.save(replay_spec, spec.read_bytes())
 
     tip = snap["latest"]
-    command = [args.verify_with.resolve(), "sync", "--db", replay / "chain.sqlite",
+    command = [args.verify_with.resolve(), "sync", *network_flags(args.network), "--db", replay / "chain.sqlite",
                "--genesis", replay_spec, "--cache", args.cache or args.data / "blocks",
                "--height", str(int(tip["number"], 16)), "--hash", tip["hash"],
                "--safe", snap["safe"]["hash"], "--finalized", snap["finalized"]["hash"],
@@ -215,9 +275,11 @@ def verify_replay(args, snap, spec):
 
     def audit(client, data, output):
         with output.open("wb") as rows:
-            result = subprocess.run([*audit_command(client, data, args.audit_jobs), "--rows"],
+            result = subprocess.run([*audit_command(client, data, args.audit_jobs, args.network), "--rows"],
                                     check=True, stdout=rows, stderr=subprocess.PIPE)
         report = json.loads(result.stderr)
+        if report["chainId"] != pins(args.network)[0]:
+            raise ValueError(f"{data} disagrees with chain ID")
         for name in ("genesis", "finalized", "safe", "latest"):
             if snap[name] != report[name]:
                 raise ValueError(f"{data} disagrees with {name}")
@@ -238,7 +300,7 @@ def verify_replay(args, snap, spec):
         with first.open() as a, second.open() as b, redirect_stdout(sys.stderr):
             try:
                 fingerprint = compare_orbit.compare_rpc(report, a, b, args.rpc_cache,
-                                                        save=args.rpc_cache is not None)
+                                                        save=args.rpc_cache is not None, network=args.network)
             except (compare_orbit.RpcMismatch, orbit.MissingHeight) as exc:
                 if isinstance(exc, orbit.MissingHeight) and exc.height <= int(snap["finalized"]["number"], 16):
                     raise
@@ -257,7 +319,8 @@ def verify_replay(args, snap, spec):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path)
-    p.add_argument("--data", type=Path, default=Path(".cache/orbit-node"))
+    p.add_argument("--network", choices=networks(), default=DEFAULT_NETWORK)
+    p.add_argument("--data", type=Path, help="database directory, defaults to a network-specific path")
     p.add_argument("--cache", type=Path, help="hash-indexed raw blocks, defaults to DATA/blocks")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--audit-jobs", type=int, default=1,
@@ -277,6 +340,10 @@ def main():
                    help="publish a provisional Snap target while the second execution runs")
     p.add_argument("--rounds", type=int, default=6, help="bounded catch-up attempts")
     args = p.parse_args()
+    if args.data is None:
+        args.data = Path(".cache/orbit-node" if args.network == DEFAULT_NETWORK else f".cache/{args.network}-node")
+    if args.discv4 and args.network != DEFAULT_NETWORK:
+        p.error("--discv4 has pinned bootnodes only for orb-devnet-1")
     if not 1 <= args.audit_jobs <= 64:
         p.error("expected 1 to 64 audit jobs")
     if not 1 <= args.jobs <= 64 or args.rounds < 1:
@@ -298,23 +365,26 @@ def main():
         separate_databases(args.data, args.verify_data)
     spec = prepare(args)
     for attempt in range(args.rounds):
-        snap = snapshot()
+        snap = snapshot(args.network)
         tip = snap["latest"]
         number = int(tip["number"], 16)
         print(f"{snap['observed']} targeting {number} {tip['hash']}", file=sys.stderr)
         # sync commits the finalized label even when no blocks need importing
         # or the live head moves before we can recheck it.
-        if not confirm_or_retry(snap["finalized"], attempt, args.rounds):
+        if not confirm_or_retry(snap, attempt, args.rounds):
             continue
-        cmd = [args.client.resolve(), "sync", "--genesis", spec, "--cache", args.cache or args.data / "blocks",
-               "--db", args.data / "chain.sqlite", "--transport", args.transport, "--peers", args.peers,
+        cmd = [args.client.resolve(), "sync", *network_flags(args.network), "--genesis", spec,
+               "--cache", args.cache or args.data / "blocks", "--db", args.data / "chain.sqlite",
                "--connections", str(args.connections), "--commit-interval", str(args.commit_interval),
                "--jobs", str(args.jobs), "--height", str(number), "--hash", tip["hash"],
                "--safe", snap["safe"]["hash"], "--finalized", snap["finalized"]["hash"]]
+        if number or args.network == DEFAULT_NETWORK:
+            prepare_peers(args)
+            cmd.extend(["--transport", args.transport, "--peers", args.peers])
         subprocess.run(cmd, check=True)
         if tip_matches(snap, latest=True):
             snap["rechecked"] = datetime.now(timezone.utc).isoformat()
-            if not confirm_or_retry(snap["finalized"], attempt, args.rounds):
+            if not confirm_or_retry(snap, attempt, args.rounds):
                 continue
             if args.verify_with:
                 if args.stage_snap:
@@ -330,7 +400,9 @@ def main():
                     continue
             elif args.audit:
                 result = json.loads(subprocess.check_output(
-                    audit_command(args.client, args.data, args.audit_jobs)))
+                    audit_command(args.client, args.data, args.audit_jobs, args.network)))
+                if result["chainId"] != pins(args.network)[0]:
+                    raise ValueError("database disagrees with chain ID")
                 for name in ("genesis", "finalized", "safe", "latest"):
                     if snap[name] != result[name]:
                         raise ValueError("database disagrees with " + name)

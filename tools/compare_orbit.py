@@ -7,13 +7,19 @@ from pathlib import Path
 import tempfile
 import time
 
-import orbit
+import orbit_sync
 
 
-def rpc_blocks(snapshot, cache=None, staging=None):
-    """Use cached finalized RPC captures when available. Query the rest by height."""
-    if snapshot["chainId"] != 708091751 or snapshot["genesis"] != orbit.ANCHOR:
+def check_network(snapshot, network):
+    chain_id, anchor, _, _ = orbit_sync.pins(network)
+    if (snapshot["chainId"] != chain_id or snapshot["genesis"] != anchor or
+            snapshot.get("network", network) != network):
         raise ValueError("snapshot belongs to a different network")
+
+
+def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT_NETWORK):
+    """Use cached finalized RPC captures when available. Query the rest by height."""
+    check_network(snapshot, network)
     total = snapshot["blocksAfterGenesis"]
     finalized = int(snapshot["finalized"]["number"], 16)
     queried = False
@@ -38,7 +44,7 @@ def rpc_blocks(snapshot, cache=None, staging=None):
             if queried:
                 time.sleep(0.35)
             calls = [("eth_getBlockByNumber", [hex(n), False]) for n in missing]
-            fetched = dict(zip(missing, orbit.batch(calls), strict=True))
+            fetched = dict(zip(missing, orbit_sync.rpc_batch(network, calls), strict=True))
             queried = True
         for height in range(start, end):
             if height not in cached:
@@ -148,16 +154,16 @@ def compare(snapshot, first, second, blocks=None):
     return fingerprint.hexdigest()
 
 
-def compare_rpc(snapshot, first, second, cache=None, save=False):
+def compare_rpc(snapshot, first, second, cache=None, save=False, *, network=orbit_sync.DEFAULT_NETWORK):
     if not save:
-        return compare(snapshot, first, second, rpc_blocks(snapshot, cache))
+        return compare(snapshot, first, second, rpc_blocks(snapshot, cache, network=network))
     # Public RPC returns transaction hashes here. orbit.py's replay cache
     # holds full transactions, so keep the two formats separate.
     checked = cache / "checked-headers"
     checked.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=checked) as scratch:
         staging = Path(scratch)
-        digest = compare(snapshot, first, second, rpc_blocks(snapshot, cache, staging))
+        digest = compare(snapshot, first, second, rpc_blocks(snapshot, cache, staging, network=network))
         # Never publish a response before both replays and the snapshot agree.
         for path in staging.iterdir():
             path.replace(checked / path.name)
@@ -169,6 +175,7 @@ if __name__ == "__main__":
     p.add_argument("snapshot", type=Path)
     p.add_argument("first", type=Path)
     p.add_argument("second", type=Path)
+    p.add_argument("--network", choices=orbit_sync.networks(), default=orbit_sync.DEFAULT_NETWORK)
     p.add_argument("--check-rpc", action="store_true", help="also compare each height with public Orbit RPC")
     p.add_argument("--rpc-cache", type=Path, help="reuse finalized captures from tools/orbit.py")
     p.add_argument("--save-finalized", action="store_true",
@@ -179,8 +186,10 @@ if __name__ == "__main__":
     if args.rpc_cache and not args.check_rpc:
         p.error("--rpc-cache requires --check-rpc")
     snapshot = json.loads(args.snapshot.read_bytes())
+    if args.network != orbit_sync.DEFAULT_NETWORK or "network" in snapshot:
+        check_network(snapshot, args.network)
     with args.first.open() as first, args.second.open() as second:
         if args.check_rpc:
-            compare_rpc(snapshot, first, second, args.rpc_cache, args.save_finalized)
+            compare_rpc(snapshot, first, second, args.rpc_cache, args.save_finalized, network=args.network)
         else:
             compare(snapshot, first, second)

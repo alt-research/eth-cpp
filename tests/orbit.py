@@ -72,7 +72,7 @@ def main():
         genesis["gasLimit"] = "0xbebc201"
         changed.write_text(json.dumps(genesis))
         wrong = run(["orbit", "--genesis", changed] + blocks[:2])
-        if wrong.returncode == 0 or "allocation mismatch" not in wrong.stderr:
+        if wrong.returncode == 0 or "wrong genesis" not in wrong.stderr:
             raise RuntimeError("unrecognized genesis accepted")
         node = run(["serve", "--genesis", spec, "--data", folder, "--port", "0"])
         errors = {"use --orbit to verify the Orbit allocation", "Bogota requires -DBOGOTA=ON"}

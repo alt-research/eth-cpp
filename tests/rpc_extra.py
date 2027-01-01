@@ -22,6 +22,44 @@ from prune import head as set_head, proposal, submit
 from wallet import AUTH, DEV_FILE, LEGACY
 
 
+def public_devnets(directory):
+    directory.mkdir()
+    spec = directory / "genesis.json"
+    data = directory / "node"
+    genesis = fork_genesis()
+    genesis["config"].update(chainId=708091751, bogotaTime=0,
+                             depositContractAddress="0x00000000219ab540356cbb839cbe05303d7705fa")
+    spec.write_text(json.dumps(genesis))
+
+    def reject(message, *flags):
+        result = subprocess.run([sys.argv[1], "serve", "--genesis", spec, "--data", data,
+                                 "--port", "0", *flags], env=dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"),
+                                capture_output=True, text=True, timeout=5)
+        assert result.returncode == 2 and message in result.stderr, result
+        assert not (data / "jwt.hex").exists()
+
+    orbit = ("--devnet", "orb-devnet-2")
+    hegota = ("--devnet", "hegota-devnet-1")
+    reject("missing --devnet name", "--devnet")
+    reject("missing --devnet name", "--devnet", "")
+    reject("choose only one", "--orbit", *orbit)
+    reject("choose only one", *orbit, "--orbit")
+    reject("choose only one", *orbit, *hegota)
+    reject("public devnet conflicts", *orbit, "--mainnet-archive")
+    reject("public devnet conflicts", "--testing", "--fixture-chain", spec, *hegota)
+    reject("unknown public devnet", "--devnet", "orb-devnet-99")
+    reject("unexpected devnet chain ID", *hegota)
+    # Matching chain IDs and schedules must never admit a different allocation.
+    reject("wrong genesis", "--orbit")
+    reject("wrong genesis", "--devnet", "orb-devnet-1")
+    reject("wrong genesis", *orbit)
+    genesis["config"].update(chainId=702633016, bogotaTime=1798564140)
+    spec.write_text(json.dumps(genesis))
+    reject("wrong genesis", *hegota)
+    with closing(sqlite3.connect(data / "chain.sqlite")) as db:
+        assert db.execute("SELECT count(*) FROM kv").fetchone() == (0,)
+
+
 def listener_ports(directory):
     # Even when another listener allows port sharing, the two RPC servers
     # must never join it. Each process needs an independent data directory.
@@ -2112,6 +2150,7 @@ if __name__ == "__main__":
         exact_estimates(Path(folder) / "estimates-amsterdam", amsterdam=True)
         overrides(Path(folder) / "overrides")
         amsterdam(Path(folder) / "amsterdam")
+        public_devnets(Path(folder) / "public-devnets")
         listener_ports(Path(folder) / "listener-ports")
         rpc_notifications(Path(folder) / "notifications")
         graceful_shutdown(Path(folder) / "shutdown")

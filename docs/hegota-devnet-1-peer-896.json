@@ -1,0 +1,78 @@
+{
+  "audit": {
+    "blocksAfterGenesis": 896,
+    "chainId": 702633016,
+    "finalized": {
+      "hash": "0xf4d8760900979da8ec5861f06066692bf617954c683867b2baca92307b29210c",
+      "number": "0x380",
+      "slotNumber": "0x380",
+      "stateRoot": "0xdb413fa9ffec090752ea85f6c1119e9191adea0f5a74e727ee97a34f4f213568"
+    },
+    "gasUsed": 11281227782,
+    "genesis": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+    "keccak256OfOrderedBlockHashes": "0xc193c8ba31684f49ccac9df0882c3b1944a919b63d1f037b98fa283859f86eea",
+    "latest": {
+      "hash": "0xf4d8760900979da8ec5861f06066692bf617954c683867b2baca92307b29210c",
+      "number": "0x380",
+      "slotNumber": "0x380",
+      "stateRoot": "0xdb413fa9ffec090752ea85f6c1119e9191adea0f5a74e727ee97a34f4f213568"
+    },
+    "safe": {
+      "hash": "0xf4d8760900979da8ec5861f06066692bf617954c683867b2baca92307b29210c",
+      "number": "0x380",
+      "slotNumber": "0x380",
+      "stateRoot": "0xdb413fa9ffec090752ea85f6c1119e9191adea0f5a74e727ee97a34f4f213568"
+    },
+    "sha256OfOrderedTransactionHashes": "0x6473b5096876117fed1db02fa013a19b801c992fe5b53249919279419fbd2a86",
+    "transactions": 90239,
+    "digest": "9bfa263ecf8fc0070e4a5d9a18dbf01e0d7846d39e790049448ed1a25e99c4c4"
+  },
+  "receiptCount": 130,
+  "receiptsSHA256": "ba68cd8d1cb391aaa6c68ed1fb86b8f1458ec3c1acdcb797a13d91ba45809d9f",
+  "observed": {
+    "observed": "2027-01-01T14:11:39.737287+00:00",
+    "genesis": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+    "finalized": {
+      "number": "0x52d6",
+      "hash": "0xd171144887a9d2ecb8a3315ee4ec1c815f0a455c83646afa62eb696095eae534",
+      "stateRoot": "0xcbc8180a32971b2d079dad8dc04b30c920726e7fe07a5e521b98e532360173a2",
+      "slotNumber": "0x531f"
+    },
+    "safe": {
+      "number": "0x52f6",
+      "hash": "0xc3f3922dff5b6acd759653ab61a881b10f2061a625a7438bd236bca768a0908c",
+      "stateRoot": "0xa0de3a5cb59031c844013fc2b8bc2e2fab8f342b1fc99e9440c57b063a53cf43",
+      "slotNumber": "0x533f"
+    },
+    "latest": {
+      "number": "0x5320",
+      "hash": "0x31d75f8b816c571bf0388291e426566729a0221cec51f4f673cfaff2d8de18a6",
+      "stateRoot": "0xdd0a01074d4c20429396d17bfbf08d7d02fd5f0c2428cb88a0391ac34d2c50dd",
+      "slotNumber": "0x5369"
+    },
+    "network": "hegota-devnet-1",
+    "chainId": 702633016
+  },
+  "sourceBase": "fb3faa735a6430d6dabaf329719dd222da07823e",
+  "sourcePatchSHA256": "1137fe2304f51bcbe49a7ec5c286d96d9bd33304ee7dd56f0d7b9a0316cb2428",
+  "clientSHA256": "7920a77a5b356965090a2e3d22fc52bd42d8e29430237167ce713848dfa17ebd",
+  "transportSHA256": "3272ca040e7bf39b9ccf89ed599c005de0ce887fa3abe6876006213bb3fe5572",
+  "transportGethRevision": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+  "genesis": {
+    "hash": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+    "sha256": "405a95f387c2381e54e4a0b8eb4b40408d9baec1e5c61c7f66a71877859064e1",
+    "url": "https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/b796790f986737f3c8541eaf0f2171c2e4fd3980/networks/hegota/devnet-1/config/network-config/genesis.json"
+  },
+  "beaconFinality": {
+    "status": "confirmed",
+    "slot": 21279,
+    "finalized": true,
+    "executionOptimistic": false
+  },
+  "network": "hegota-devnet-1",
+  "rpcVerifiedThrough": 896,
+  "receiptBlock": 896,
+  "backend": "native",
+  "connections": 3,
+  "jobs": 5
+}
