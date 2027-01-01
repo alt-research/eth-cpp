@@ -1,0 +1,50 @@
+{
+  "beaconFinality": {
+    "status": "genesis"
+  },
+  "chainId": 708091751,
+  "clientSHA256": "e18530a3bee3eb5e372aacfd1dc035b1764f1911d881deba48dd5ef40d2df810",
+  "genesis": {
+    "hash": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+    "sha256": "5de46c76dfba20c646c525ebca1ed778725db12410ecb1edb8cc403e3c50aac8",
+    "url": "https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/b796790f986737f3c8541eaf0f2171c2e4fd3980/networks/orb/devnet-2/config/network-config/genesis.json"
+  },
+  "headerBodySamples": {
+    "finalized": {
+      "hash": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+      "number": "0x0",
+      "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "sha256": "ac2939e4ea274a636aba779ca35925a857268d4f3bba86bb9a2713924cfa0b5b",
+      "slotNumber": "0x0",
+      "stateRoot": "0xbaa979a95060ad383f95f5e61e76055fccec5ef42c52e3ac14427ca291f2c7b3",
+      "transactions": 0
+    },
+    "latest": {
+      "hash": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+      "number": "0x0",
+      "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "sha256": "ac2939e4ea274a636aba779ca35925a857268d4f3bba86bb9a2713924cfa0b5b",
+      "slotNumber": "0x0",
+      "stateRoot": "0xbaa979a95060ad383f95f5e61e76055fccec5ef42c52e3ac14427ca291f2c7b3",
+      "transactions": 0
+    }
+  },
+  "jobs": 4,
+  "network": "orb-devnet-2",
+  "observed": "2027-01-01T13:25:43.008886+00:00",
+  "prefix": {
+    "executedBlocks": 0,
+    "gasUsed": 0,
+    "genesisVerified": true,
+    "orderedFileDigestsSHA256": "69ae910815b4ff566ba1bee01c899a02ab8e2d02243ac95151e1e184f7d3f0a1",
+    "tip": {
+      "hash": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+      "number": "0x0",
+      "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "slotNumber": "0x0",
+      "stateRoot": "0xbaa979a95060ad383f95f5e61e76055fccec5ef42c52e3ac14427ca291f2c7b3"
+    },
+    "transactions": 0
+  },
+  "rpc": "https://rpc.orb-devnet-2.ethpandaops.io/"
+}

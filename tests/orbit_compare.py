@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from compare_orbit import compare, compare_rpc, rpc_blocks
 import orbit_finality
 import orbit_sync
+import public_devnet
 
 
 class Comparison(unittest.TestCase):
@@ -379,6 +380,34 @@ class Comparison(unittest.TestCase):
 
 
 class BeaconTest(unittest.TestCase):
+    def test_orbit_networks_share_chain_id_but_not_genesis(self):
+        name = "orb-devnet-2"
+        _, chain, _, anchor = public_devnet.NETWORKS[name]
+        genesis = dict(hash=anchor, number="0x0", parentHash="zero", stateRoot="state")
+        with patch.object(public_devnet.orbit, "batch") as batch:
+            batch.return_value = [hex(chain), genesis, genesis, genesis, genesis]
+            self.assertEqual(public_devnet.snapshot(name, 0), (genesis,) * 3)
+            old = dict(genesis, hash=orbit_sync.orbit.ANCHOR)
+            batch.return_value = [hex(chain), old, old, old, old]
+            with self.assertRaisesRegex(ValueError, "genesis mismatch"):
+                public_devnet.snapshot(name, 0)
+
+    def test_public_devnet_requires_finalized_prefix(self):
+        name = "hegota-devnet-1"
+        _, chain, _, anchor = public_devnet.NETWORKS[name]
+        origin = dict(hash=anchor, number="0x0", parentHash="zero", stateRoot="state")
+        head = dict(hash="head", number="0x1", parentHash=anchor, stateRoot="root")
+        with patch.object(public_devnet.orbit, "batch") as batch:
+            batch.return_value = [hex(chain), origin, origin, head, head]
+            with self.assertRaisesRegex(ValueError, "beyond finality"):
+                public_devnet.snapshot(name, 1)
+            batch.return_value = [hex(chain), origin, head, head, dict(head, stateRoot="other")]
+            with self.assertRaisesRegex(ValueError, "conflicting RPC"):
+                public_devnet.snapshot(name, 1)
+        with patch.object(orbit_sync, "check_beacon", side_effect=orbit_sync.BeaconPending("optimistic")):
+            with self.assertRaises(orbit_sync.BeaconPending):
+                public_devnet.beacon(dict(head, slotNumber="0x1"))
+
     def test_snapshot_rejects_conflicting_forkchoice_tags(self):
         origin = dict(hash=orbit_sync.orbit.ANCHOR, number="0x0")
         head = dict(hash="head", number="0x20", slotNumber="0x24", stateRoot="state")

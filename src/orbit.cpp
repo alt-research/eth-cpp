@@ -121,12 +121,24 @@ Block rpc_block(const Json &j, const Chain &chain) {
 }
 } // namespace
 
-int orbit_replay(const std::string &genesis, const std::vector<std::string> &paths, unsigned jobs) {
+int orbit_replay(const std::string &genesis, const std::vector<std::string> &paths, unsigned jobs,
+                 std::string_view network, const std::vector<std::string> &samples) {
     // Keep the public JSON comparison independent of peer sync and its database.
+    require(!paths.empty(), "missing RPC genesis");
+    const bool hegota = network == "hegota-devnet-1";
+    auto anchor = orbit_genesis;
+    if (network == "orb-devnet-2")
+        anchor = 0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc_bytes32;
+    else if (hegota)
+        anchor = 0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4_bytes32;
+    else
+        require(network == "orb-devnet-1", "unknown public devnet");
     Database db("");
-    auto parent = db.start(Json::parse(read_file(genesis)), true);
-    constexpr auto anchor = orbit_genesis;
-    require(parent.hash == anchor, "orb-devnet-1 genesis allocation mismatch");
+    auto parent = db.start(Json::parse(read_file(genesis)), !hegota);
+    require(parent.hash == anchor, "devnet genesis allocation mismatch");
+    if (hegota)
+        require(db.chain.id == 702633016 && db.chain.bogota == 1798564140,
+                "expected hegota-devnet-1 configuration");
     uint64_t txs = 0, gas = 0;
     for (size_t i = 0; i < paths.size(); ++i) {
         try {
@@ -135,7 +147,7 @@ int orbit_replay(const std::string &genesis, const std::vector<std::string> &pat
             auto &h = block.h;
             if (!i) {
                 require(h.hash == anchor && block.txs.empty() && h.withdrawals.empty(),
-                        "orb-devnet-1 RPC genesis mismatch");
+                        "devnet RPC genesis mismatch");
             } else {
                 auto history = db.history(parent);
                 auto state = db.state();
@@ -156,8 +168,20 @@ int orbit_replay(const std::string &genesis, const std::vector<std::string> &pat
             return 1;
         }
     }
-    std::cerr << "orb-devnet-1: genesis and " << parent.number << " blocks matched, " << txs
-              << " transactions, " << gas << " gas (experimental Orbit replay)\n";
+    std::cerr << network << ": genesis and " << parent.number << " blocks matched, " << txs
+              << " transactions, " << gas << " gas\n";
+    // Samples can be ahead of the executed prefix. Check the signed envelopes
+    // and body commitments without changing the execution head.
+    for (const auto &path : samples) {
+        const auto b = rpc_block(Json::parse(read_file(path)), db.chain);
+        require(b.h.ommers_hash == EmptyListHash && ordered_root(b.txs) == b.h.tx_root &&
+                    withdrawal_root(b.h.withdrawals) == b.h.withdrawal_root,
+                "sample body commitment mismatch");
+        if (!b.h.number)
+            require(b.h.hash == anchor, "sample genesis mismatch");
+        std::cerr << "checked header and body at " << b.h.number << " " << hex_data(b.h.hash)
+                  << "\n";
+    }
     return 0;
 }
 } // namespace eth

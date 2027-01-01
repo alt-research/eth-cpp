@@ -109,7 +109,34 @@ from a stopped archive and keep the returned ID separately. The original
 archive retains historical RPC access. The new database supports forward
 execution and audits from its retained base.
 
-## Sync the Orbit devnet
+## Check the public Orbit and Hegotá devnets
+
+The [public devnet runner](tools/public_devnet.py) uses the genesis files
+from the [pinned ethPandaOps configuration](https://github.com/ethpandaops/ethereum-devnets/tree/b796790f986737f3c8541eaf0f2171c2e4fd3980/networks).
+Run on a Linux test machine with the Bogota build or export
+`ETHCPP_NATIVE_BOGOTA=1` for the native backend.
+
+```sh
+python3 tools/public_devnet.py build/eth-cpp --network orb-devnet-2 --cache .cache/live --to 0
+python3 tools/public_devnet.py build/eth-cpp --network hegota-devnet-1 --cache .cache/live --to 16
+```
+
+`--to` sets the last finalized block to execute from genesis. Zero only
+checks genesis. The runner separately samples the latest and finalized
+blocks, recomputes header hashes, checks signed transaction envelopes
+and body roots, and rechecks both hashes by height. These samples do
+not execute the intervening blocks. The report records beacon finality
+separately. The two Orbit networks share a chain ID and have distinct
+genesis hashes. Keep their databases separate.
+
+On January 1, 2027 at 13:25 UTC, the [Orbit 2 RPC](docs/orb-devnet-2-0.json)
+reported genesis as both latest and finalized. The client reproduced
+the genesis hash. On [Hegotá 1](docs/hegota-devnet-1-16.json), it executed
+blocks 1–16 with 1,638 transactions and checked the headers and bodies
+of blocks 20,982 and 21,050. The beacon API confirmed finality for
+20,982 at slot 21,055 with optimistic execution disabled.
+
+## Historical Orbit devnet 1 peer sync
 
 ```sh
 cmake -S . -B build -DBOGOTA=ON -DNATIVE=ON

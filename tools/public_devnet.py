@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Execute a finalized public devnet prefix and separately check two live block samples."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+import orbit
+import orbit_sync
+
+REVISION = "b796790f986737f3c8541eaf0f2171c2e4fd3980"
+NETWORKS = {
+    "orb-devnet-2": ("orb/devnet-2", 708091751,
+                     "5de46c76dfba20c646c525ebca1ed778725db12410ecb1edb8cc403e3c50aac8",
+                     "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc"),
+    "hegota-devnet-1": ("hegota/devnet-1", 702633016,
+                        "405a95f387c2381e54e4a0b8eb4b40408d9baec1e5c61c7f66a71877859064e1",
+                        "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4"),
+}
+BY_NUMBER = "eth_getBlockByNumber"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def encode(block):
+    return json.dumps(block, sort_keys=True, separators=(",", ":")).encode()
+
+
+def identity(block):
+    return {k: block[k] for k in ("number", "hash", "parentHash", "stateRoot")} | (
+        {"slotNumber": block["slotNumber"]} if "slotNumber" in block else {})
+
+
+def snapshot(network, last):
+    _, chain_id, _, anchor = NETWORKS[network]
+    chain, origin, final, head, end = orbit.batch(
+        [("eth_chainId", [])] + [(BY_NUMBER, [tag, False])
+                                for tag in ("0x0", "finalized", "latest", hex(last))])
+    if int(chain, 16) != chain_id or origin["number"] != "0x0" or origin["hash"] != anchor:
+        raise ValueError("RPC chain ID or genesis mismatch")
+    if not last == int(end["number"], 16) <= int(final["number"], 16) <= int(head["number"], 16):
+        raise ValueError("inconsistent head or requested prefix beyond finality")
+    heights, hashes = {}, {}
+    for block in (origin, end, final, head):
+        number, key = int(block["number"], 16), block["hash"]
+        if (heights.setdefault(number, identity(block)) != identity(block) or
+                hashes.setdefault(key, number) != number):
+            raise ValueError("conflicting RPC block identities")
+    return end, final, head
+
+
+def beacon(final):
+    if int(final["number"], 16) == 0:
+        return dict(status="genesis")
+    if final.get("slotNumber") is None:
+        return dict(status="unavailable", reason="RPC missing slotNumber")
+    try:
+        orbit_sync.check_beacon(final)
+    except OSError as exc:
+        return dict(status="unavailable", reason=str(exc)[:200])
+    # A conflicting, optimistic or unfinalized envelope is a hard failure.
+    return dict(status="confirmed", slot=int(final["slotNumber"], 16),
+                finalized=True, executionOptimistic=False)
+
+
+def prefix(root, last, anchor, end):
+    root.mkdir(parents=True, exist_ok=True)
+    paths = [root / f"{i:06d}.json" for i in range(last + 1)]
+    missing = [i for i, path in enumerate(paths) if not path.exists()]
+    for offset in range(0, len(missing), 4):
+        batch = missing[offset:offset + 4]
+        rows = orbit.batch([(BY_NUMBER, [hex(n), True]) for n in batch])
+        for n, block in zip(batch, rows):
+            if int(block["number"], 16) != n:
+                raise ValueError(f"wrong RPC height for {n}")
+            orbit.save(paths[n], encode(block))
+        time.sleep(0.35)
+
+    # Recheck every link even for an entirely cached run. The client verifies
+    # the encoded headers, bodies and execution against the pinned allocation.
+    expected = []
+    sequence = hashlib.sha256()
+    parent = None
+    for n, path in enumerate(paths):
+        raw = path.read_bytes()
+        block = json.loads(raw)
+        if (int(block["number"], 16) != n or
+                (block["parentHash"] != parent if n else block["hash"] != anchor) or
+                (n == last and identity(block) != identity(end))):
+            raise ValueError(f"cached prefix disagrees with canonical chain at {n}")
+        parent = block["hash"]
+        sequence.update(hashlib.sha256(raw).digest())
+        expected.append((n, parent, len(block["transactions"]), int(block["gasUsed"], 16)))
+    return paths, expected, sequence.hexdigest()
+
+
+def samples(root, final, head):
+    snapshots = (final, head)
+    rows = orbit.batch([("eth_getBlockByHash", [b["hash"], True]) for b in snapshots])
+    result, paths = {}, []
+    for tag, header, block in zip(("finalized", "latest"), snapshots, rows):
+        if identity(block) != identity(header):
+            raise ValueError(f"{tag} sample differs from observed header")
+        raw = encode(block)
+        path = root / f"{tag}-{digest(raw)}.json"
+        orbit.save(path, raw)
+        paths.append(path)
+        result[tag] = dict(identity(block), transactions=len(block["transactions"]), sha256=digest(raw))
+    return result, paths
+
+
+def run(args):
+    name, chain, spec_sha, anchor = NETWORKS[args.network]
+    root = args.cache.resolve() / args.network
+    root.mkdir(parents=True, exist_ok=True)
+    spec = root / "genesis.json"
+    url = (f"https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/{REVISION}/"
+           f"networks/{name}/config/network-config/genesis.json")
+    raw = spec.read_bytes() if spec.exists() else orbit.download(url)
+    if digest(raw) != spec_sha or int(str(json.loads(raw)["config"]["chainId"]), 0) != chain:
+        raise ValueError("genesis file does not match pinned network")
+    if not spec.exists():
+        orbit.save(spec, raw)
+
+    end, _, _ = snapshot(args.network, args.to)
+    blocks, expected, sequence = prefix(root / "blocks", args.to, anchor, end)
+    # The first download may take a while. Snapshot the live tags again, then
+    # fetch full blocks by immutable hash rather than resolving either tag twice.
+    target, final, head = snapshot(args.network, args.to)
+    observed = datetime.now(timezone.utc).isoformat()
+    if identity(target) != identity(end):
+        raise ValueError("finalized target changed during capture")
+    checks, paths = samples(root, final, head)
+    confirmation = beacon(final)
+    client = args.client.resolve()
+    cmd = [client, "orbit", "--network", args.network, "--jobs", str(args.jobs), "--genesis", spec,
+           "--sample", paths[0], "--sample", paths[1], *blocks]
+    process = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+    if process.returncode:
+        raise ValueError(f"orbit replay exited with status {process.returncode}")
+    pattern = r"^(\d+) (0x[0-9a-f]{64}) matched, (\d+) transactions, (\d+) gas$"
+    matched = [(int(n), h, int(t), int(g)) for n, h, t, g in
+               re.findall(pattern, process.stdout, re.MULTILINE)]
+    if matched != expected:
+        raise ValueError("client replay output does not match the complete prefix")
+    # The head may advance. The observed block must still be canonical.
+    pins = (target, final, head)
+    current = orbit.batch([(BY_NUMBER, [b["number"], False]) for b in pins])
+    if any(identity(a) != identity(b) for a, b in zip(pins, current)):
+        raise ValueError("canonical block changed during replay")
+    return dict(network=args.network, chainId=chain, rpc=orbit.RPC, observed=observed,
+                genesis=dict(hash=anchor, url=url, sha256=spec_sha),
+                clientSHA256=digest(client.read_bytes()), jobs=args.jobs,
+                prefix=dict(genesisVerified=True, executedBlocks=args.to, tip=identity(target),
+                            transactions=sum(t for _, _, t, _ in expected[1:]),
+                            gasUsed=sum(g for _, _, _, g in expected[1:]),
+                            orderedFileDigestsSHA256=sequence),
+                headerBodySamples=checks, beaconFinality=confirmation)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("client", type=Path)
+    parser.add_argument("--network", choices=NETWORKS, required=True)
+    parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--to", type=int, required=True, help="last finalized height to execute, inclusive")
+    parser.add_argument("--jobs", type=int, default=4)
+    args = parser.parse_args()
+    if args.to < 0 or not 1 <= args.jobs <= 64:
+        parser.error("need a nonnegative target and 1 to 64 jobs")
+    orbit.RPC = f"https://rpc.{args.network}.ethpandaops.io/"
+    orbit_sync.BEACON = (f"https://beacon.{args.network}.ethpandaops.io/"
+                         "eth/v1/beacon/execution_payload_envelopes/")
+    print(json.dumps(run(args), sort_keys=True, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        sys.exit(str(exc))

@@ -24,6 +24,8 @@ int run(int argc, char **argv) {
     if (cmd == "serve")
         return serve(argc, argv);
     std::vector<std::string> paths;
+    std::vector<std::string> samples;
+    std::string_view devnet = "orb-devnet-1";
     unsigned jobs = 1;
     Chain c;
     std::string genesis;
@@ -32,8 +34,12 @@ int run(int argc, char **argv) {
     for (int i = 2; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--network" && i + 1 < argc) {
-            require(cmd != "orbit", "orbit requires the orb-devnet-1 genesis");
-            c = Chain::network(argv[++i]);
+            if (cmd == "orbit")
+                devnet = argv[++i];
+            else
+                c = Chain::network(argv[++i]);
+        } else if (cmd == "orbit" && arg == "--sample" && i + 1 < argc) {
+            samples.emplace_back(argv[++i]);
         } else if (arg == "--genesis" && i + 1 < argc) {
             genesis = argv[++i];
             if (cmd != "orbit") {
@@ -54,9 +60,10 @@ int run(int argc, char **argv) {
             paths.push_back(arg);
     }
     if (cmd == "orbit") {
-        require(!batch && !genesis.empty() && paths.size() >= 2,
-                "usage: eth-cpp orbit --genesis genesis.json [--jobs N] BLOCK0.json BLOCK1.json ...");
-        return orbit_replay(genesis, paths, jobs);
+        require(!batch && !genesis.empty() && !paths.empty(),
+                "usage: eth-cpp orbit --genesis genesis.json [--network DEVNET] [--jobs N] "
+                "[--sample BLOCK.json] BLOCK0.json [BLOCK1.json ...]");
+        return orbit_replay(genesis, paths, jobs, devnet, samples);
     }
     if (cmd == "fixtures" && paths.size() == 1)
         return fixtures(paths[0], jobs, mode);

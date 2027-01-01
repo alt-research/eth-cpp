@@ -139,7 +139,9 @@ struct ReplayInput {
     Report run(const Chain &, unsigned jobs);
 };
 ReplayInput read_witness(const std::string &, const Chain &, unsigned jobs);
-int orbit_replay(const std::string &genesis, const std::vector<std::string> &blocks, unsigned jobs);
+int orbit_replay(const std::string &genesis, const std::vector<std::string> &blocks, unsigned jobs,
+                 std::string_view network = "orb-devnet-1",
+                 const std::vector<std::string> &samples = {});
 enum class FixtureMode { Direct, EngineRpc, EngineSync };
 int fixtures(const std::string &, unsigned jobs, FixtureMode);
 } // namespace eth
