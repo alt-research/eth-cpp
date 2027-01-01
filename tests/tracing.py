@@ -926,6 +926,10 @@ def check_prefix(folder):
     os.environ["ETHCPP_LEGACY_LOGS"] = "1"
     with start(folder, genesis=extended_genesis()) as rpc:
         old = rpc("eth_getLogs", {"blockHash": block["blockHash"]})
+        legacy = rpc("eth_getBlockReceipts", block["blockHash"])
+        assert [log for row in legacy for log in row["logs"]] == old
+        timed = rpc("erigon_getBlockReceiptsByBlockHash", block["blockHash"])
+        assert [log for row in timed for log in row["logs"]] == logs
         for row in logs:
             del row["blockTimestamp"]
         assert old == logs

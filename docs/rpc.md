@@ -455,6 +455,14 @@ empty block returns `[]`. An unknown hash returns `null` and a known
 noncanonical hash returns `-32603`. The response allows up to 10,000
 transaction groups and 10,000 logs.
 
+[`erigon_getBlockReceiptsByBlockHash`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/erigon_receipts.go#L405-L451)
+accepts one lowercase 32-byte block hash. It returns receipts in
+transaction order, or `[]` for an empty block. Each log includes
+`blockTimestamp` even with `ETHCPP_LEGACY_LOGS=1`. Fork choice is checked
+before serving a cached response. Unknown and noncanonical hashes return
+`-32000`, and pruned history returns `4444`. To query a retained side
+branch, use `eth_getBlockReceipts` with a `blockHash` selector instead.
+
 [`erigon_getLatestLogs`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/erigon_receipts.go#L192-L403)
 takes a filter and an [options object](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/filters/api.go#L73-L85).
 Use a canonical `blockHash` or an inclusive range of heights, `earliest`

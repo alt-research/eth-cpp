@@ -18,6 +18,7 @@
 #include "trace.hpp"
 #include <evmone/delegation.hpp>
 #include <charconv>
+#include <cstdlib>
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -1944,19 +1945,41 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         auto b = db.block(id);
         return render(b, db.receipts(id), details ? bytes{} : db.senders(b));
     }
-    if (method == "eth_getBlockReceipts") {
+    if (method == "eth_getBlockReceipts" || method == "erigon_getBlockReceiptsByBlockHash") {
         require(params.size() == 1, "expected one block");
-        if (params[0] == "pending") {
+        const bool erigon = method == "erigon_getBlockReceiptsByBlockHash";
+        if (!erigon && params[0] == "pending") {
             auto sample = pending_block();
             return receipt_list(sample.block, sample.result.encoded_receipts(), sample.result.senders);
         }
-        auto id = resolve_tag(params.at(0));
-        if (!db.receipts_available(id))
+        const auto id = erigon ? rpc_hash(params[0]) : resolve_tag(params[0]);
+        if (erigon) {
+            // Check fork choice before consulting a cached reply. Erigon's
+            // own regression asserts the spelling of both diagnostics.
+            if (!db.has(id))
+                throw RpcError(-32000, "block not found " + str(params[0]).substr(2));
+            const auto height = db.header(id).number;
+            if (db.canonical(height) != id)
+                throw RpcError(-32000, "the hash " + str(params[0]) + " is not cannonical");
+            if (!db.body_available(id) || !db.receipts_available(id))
+                throw RpcError(4444, "Pruned history unavailable");
+        } else if (!db.receipts_available(id))
             return nullptr;
-        if (encoded && !db.historical_archive)
+        // Erigon always includes the embedding block's timestamp, even
+        // when the compatibility switch removes it from cached eth_ logs.
+        const auto *legacy = erigon ? std::getenv("ETHCPP_LEGACY_LOGS") : nullptr;
+        const bool add_time = legacy && std::string_view(legacy) == "1";
+        if (encoded && !db.historical_archive && !add_time)
             return db.block_reply(id, true, *encoded);
         auto b = db.block(id);
-        return receipt_list(b, db.receipts(id), db.senders(b));
+        auto rows = receipt_list(b, db.receipts(id), db.senders(b));
+        if (add_time) {
+            const auto timestamp = qty(uint64_t(b.h.timestamp));
+            for (auto &row : rows)
+                for (auto &log : row.at("logs"))
+                    log["blockTimestamp"] = timestamp;
+        }
+        return rows;
     }
     if (method == "eth_getUncleCountByBlockNumber" || method == "eth_getUncleCountByBlockHash" ||
         method == "eth_getUncleByBlockNumberAndIndex" || method == "eth_getUncleByBlockHashAndIndex") {

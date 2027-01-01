@@ -472,6 +472,7 @@ def fee_retention(directory):
         # Missing receipt history takes precedence over a negative bloom,
         # even when a later block in the requested range is available.
         rpc("erigon_getLogsByHash", pivot, error=4444)
+        rpc("erigon_getBlockReceiptsByBlockHash", pivot, error=4444)
         rpc("erigon_getLogs", {}, error=4444)
         # Erigon resolves earliest to the oldest retained block. The
         # resulting single-block range still lacks its receipt history.
@@ -1150,6 +1151,11 @@ def log_reorg(directory):
         assert branches[first]["reward"] != branches[second]["reward"]
         by_hash = {tip: (rpc("eth_getBlockByHash", tip, True), rpc("eth_getBlockReceipts", tip))
                    for tip in (first, second)}
+        canonical_receipts = "erigon_getBlockReceiptsByBlockHash"
+        assert rpc(canonical_receipts, origin) == []
+        assert rpc(canonical_receipts, ZERO, error=-32000)["message"] == "block not found " + ZERO[2:]
+        for args in ((), ("pending",), (dict(blockHash=first),), (first, False)):
+            rpc(canonical_receipts, *args, error=-32602)
         # Warm both heights, replace them at the same numbers, then rewind.
         for tip, expected in ((first, a), (second, b), (first, a)):
             set_head(rpc, tip)
@@ -1162,6 +1168,11 @@ def log_reorg(directory):
                 assert rpc("eth_getBlockReceipts", selector) == by_hash[tip][1]
             assert rpc("eth_getBlockByHash", old, True) == by_hash[old][0]
             assert rpc("eth_getBlockReceipts", {"blockHash": old}) == by_hash[old][1]
+            rows = rpc(canonical_receipts, tip)
+            assert rows == by_hash[tip][1] and rows[0]["logs"] == expected[-2:]
+            assert all(log["blockTimestamp"] == "0x18" for log in rows[0]["logs"])
+            error = rpc(canonical_receipts, old, error=-32000)
+            assert error["message"] == f"the hash {old} is not cannonical"
             rpc("eth_getBlockReceipts", {"blockHash": old, "requireCanonical": True}, error=-32000)
             assert rpc(*history) == branches[tip]
             assert rpc("eth_maxPriorityFeePerGas") == branches[tip]["reward"][-1][1]
@@ -2104,6 +2115,7 @@ def websocket_checks(directory):
             assert clients[0]("ots_getInternalOperations", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_hasCode", SENDER)["result"] is False
             genesis = clients[0]("erigon_getBlockByTimestamp", 0, False)["result"]
+            assert clients[0]("erigon_getBlockReceiptsByBlockHash", genesis["hash"])["result"] == []
             for name in ("erigon_getHeaderByNumber", "ots_getHeaderByNumber"):
                 assert clients[0](name, 0)["result"]["hash"] == genesis["hash"]
             assert clients[0]("erigon_getHeaderByHash", genesis["hash"])["result"]["number"] == "0x0"

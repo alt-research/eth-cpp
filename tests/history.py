@@ -695,6 +695,7 @@ def archive(client, work):
         assert rpc('debug_getRawReceipts', '0x1') == rpc('eth_getBlockReceipts', '0x1') == []
         assert rpc('eth_getTransactionReceipt', '0x' + '00' * 32) is None
         assert rpc('erigon_getLogsByHash', first['hash']) == []
+        assert rpc('erigon_getBlockReceiptsByBlockHash', first['hash']) == []
         assert rpc('erigon_getLatestLogs', {}, dict(logCount=1)) == []
         assert rpc('erigon_getLogs', {}) == []
         assert rpc('eth_getLogs', dict(fromBlock='earliest', toBlock='latest')) == []
