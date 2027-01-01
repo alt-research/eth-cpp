@@ -1002,6 +1002,27 @@ nice -n 8 python3 tools/compare.py --rounds 4 --reference-name "$ref" \
   --batch --shard-both --jobs 4 --cpus 0,1,2,3 build/eth-cpp "$exe" "${files[@]}"
 ```
 
+### Measuring replay CPU and memory per client
+
+On Linux, add `--resources` to either command with the current
+[comparison runner](../tools/compare.py). It collects `wait4` counters
+for each child separately and checks the same ordered block results.
+The `resources` arrays follow the timed rounds in `seconds`. Both omit
+the warm-up.
+
+* `cpu_seconds` sums worker user and system time. It excludes the Python
+  runner and can exceed elapsed time with concurrent workers.
+* `max_process_rss_kib` is the largest individual worker peak. Concurrent
+  peaks can occur at different times, so this cannot establish the job's
+  total peak memory use.
+* `workers` records those measurements by shard in CPU-list order, with
+  major page faults and Linux block I/O counts (`inputs` and `outputs`).
+  Unsharded runs have one entry.
+
+Resource collection captures stdout and stderr in temporary files.
+Compare timings collected in the same mode on the same filesystem.
+The earlier replay reports include elapsed time only for each client.
+
 ## Bogota frame tracing
 
 The LEVM [trace adapter](../cmake/LevmOverrides.cmake) now reads frame
