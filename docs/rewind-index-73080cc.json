@@ -1,0 +1,1891 @@
+{
+  "source": "73080cc1f4814aaed051cdf927f8cacc9ad21b60",
+  "storage": "tmpfs, SQLite page counts for rewind and reattachment",
+  "cpus": [
+    11,
+    12,
+    13,
+    14
+  ],
+  "hashes": {
+    "build/libexecution.a": "ef5d80aec2135c4ae650d74f83c70b0ec678667dc0fe98a8d1df5abbe34d8244",
+    "perf298/database.cpp": "6aaa426f982a4cc9936b0edf59063bbefafb26158ff3cbeaadba59d8a9acf3c3",
+    "perf298/fork_bench.cpp": "96a65e9c111b99ab6457d009edafc3846274dac13279e587638dbd01934e399d",
+    "build296/saved/src/database.cpp": "49fe6d1927cf859510692ebf94537ba317dba716bd10055909cf39e0bb3eae0e",
+    "perf298/run.py": "322c70dc4ca4ea496dda412efd9649b0922cdacea83da6d2be93269e267acb6d"
+  },
+  "forkHelpers": {
+    "prior": "928c603098dde8d07d61f1700c159ea43f02341ebbe91d6403b24641fd59db4f",
+    "candidate": "268d7b105d01e3a9eaa7f5f6752a2c14eeae43f06c5d6f075d21125ff5014d2b"
+  },
+  "0": {
+    "reference": [
+      "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+      [
+        271,
+        "569b88de0584ed36f14f5f371174ee8c630f564aaaa72303847f4b2e9414f02f"
+      ]
+    ],
+    "warmup": {
+      "candidate": {
+        "cpu": 0.041444,
+        "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+        "logicalChanges": 384,
+        "outputBytes": 0,
+        "pagesWritten": 384,
+        "shared": 0,
+        "switches": 128,
+        "transactions": 128,
+        "wall": 0.041430671,
+        "bytes": 75776
+      },
+      "prior": {
+        "cpu": 0.061363,
+        "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+        "logicalChanges": 16768,
+        "outputBytes": 0,
+        "pagesWritten": 2607,
+        "shared": 0,
+        "switches": 128,
+        "transactions": 128,
+        "wall": 0.061350759,
+        "bytes": 79872
+      }
+    },
+    "samples": [
+      {
+        "prior": {
+          "cpu": 0.062245,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.062232883,
+          "bytes": 79872
+        },
+        "candidate": {
+          "cpu": 0.040502,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.040484455,
+          "bytes": 75776
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.04058,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.040568053,
+          "bytes": 75776
+        },
+        "prior": {
+          "cpu": 0.061695,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061682869,
+          "bytes": 79872
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.061291,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061276077,
+          "bytes": 79872
+        },
+        "candidate": {
+          "cpu": 0.041207,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.04119148,
+          "bytes": 75776
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.041402,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.041424465,
+          "bytes": 75776
+        },
+        "prior": {
+          "cpu": 0.062046,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.06204736,
+          "bytes": 79872
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.06171,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061699697,
+          "bytes": 79872
+        },
+        "candidate": {
+          "cpu": 0.040493,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.04051554,
+          "bytes": 75776
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.041468,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.041453003,
+          "bytes": 75776
+        },
+        "prior": {
+          "cpu": 0.062849,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.062860605,
+          "bytes": 79872
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.061989,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061976202,
+          "bytes": 79872
+        },
+        "candidate": {
+          "cpu": 0.04083,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.041153303,
+          "bytes": 75776
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.041146,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.04116359,
+          "bytes": 75776
+        },
+        "prior": {
+          "cpu": 0.061431,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.06141968,
+          "bytes": 79872
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.061445,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061424353,
+          "bytes": 79872
+        },
+        "candidate": {
+          "cpu": 0.040984,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.040970214,
+          "bytes": 75776
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.041854,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.041900279,
+          "bytes": 75776
+        },
+        "prior": {
+          "cpu": 0.061435,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061422223,
+          "bytes": 79872
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.06251,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.062523783,
+          "bytes": 79872
+        },
+        "candidate": {
+          "cpu": 0.04125,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.041245866,
+          "bytes": 75776
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.041172,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 384,
+          "outputBytes": 0,
+          "pagesWritten": 384,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.041159088,
+          "bytes": 75776
+        },
+        "prior": {
+          "cpu": 0.060989,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2607,
+          "shared": 0,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.060977006,
+          "bytes": 79872
+        }
+      }
+    ],
+    "summary": {
+      "wall": {
+        "prior": 0.061691283,
+        "candidate": 0.041161339000000005,
+        "paired": 1.5026138984422852,
+        "wins": 12,
+        "low": 1.4659144155102166,
+        "high": 1.5372044158677696
+      },
+      "cpu": {
+        "prior": 0.0617025,
+        "candidate": 0.041159,
+        "paired": 1.507318773327655,
+        "wins": 12,
+        "low": 1.4678405887131456,
+        "high": 1.536837687027801
+      },
+      "bytes": {
+        "prior": 79872.0,
+        "candidate": 75776.0,
+        "paired": 1.054054054054054,
+        "wins": 12,
+        "low": 1.054054054054054,
+        "high": 1.054054054054054
+      },
+      "pagesWritten": {
+        "prior": 2607.0,
+        "candidate": 384.0,
+        "paired": 6.7890625,
+        "wins": 12,
+        "low": 6.7890625,
+        "high": 6.7890625
+      },
+      "logicalChanges": {
+        "prior": 16768.0,
+        "candidate": 384.0,
+        "paired": 43.666666666666664,
+        "wins": 12,
+        "low": 43.666666666666664,
+        "high": 43.666666666666664
+      }
+    }
+  },
+  "64": {
+    "reference": [
+      "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+      [
+        207,
+        "522eabb752a48e978cc8e7e79fec45ca827d3b4bbc6c0335a6c6b7b623426de5"
+      ]
+    ],
+    "warmup": {
+      "candidate": {
+        "cpu": 0.043142,
+        "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+        "logicalChanges": 8576,
+        "outputBytes": 0,
+        "pagesWritten": 768,
+        "shared": 64,
+        "switches": 128,
+        "transactions": 128,
+        "wall": 0.043129668,
+        "bytes": 69632
+      },
+      "prior": {
+        "cpu": 0.061517,
+        "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+        "logicalChanges": 16768,
+        "outputBytes": 0,
+        "pagesWritten": 2558,
+        "shared": 64,
+        "switches": 128,
+        "transactions": 128,
+        "wall": 0.061506697,
+        "bytes": 73728
+      }
+    },
+    "samples": [
+      {
+        "prior": {
+          "cpu": 0.062895,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.062882077,
+          "bytes": 73728
+        },
+        "candidate": {
+          "cpu": 0.043283,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.043270614,
+          "bytes": 69632
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.043239,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.043224962,
+          "bytes": 69632
+        },
+        "prior": {
+          "cpu": 0.061676,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061663021,
+          "bytes": 73728
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.062442,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.062428258,
+          "bytes": 73728
+        },
+        "candidate": {
+          "cpu": 0.044061,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.044045172,
+          "bytes": 69632
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.04301,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.043019884,
+          "bytes": 69632
+        },
+        "prior": {
+          "cpu": 0.061113,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061100661,
+          "bytes": 73728
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.063675,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.063725243,
+          "bytes": 73728
+        },
+        "candidate": {
+          "cpu": 0.043303,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.043333186,
+          "bytes": 69632
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.043727,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.043714755,
+          "bytes": 69632
+        },
+        "prior": {
+          "cpu": 0.069803,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.069793005,
+          "bytes": 73728
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.061342,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061329157,
+          "bytes": 73728
+        },
+        "candidate": {
+          "cpu": 0.043168,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.043463851,
+          "bytes": 69632
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.044671,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.044684548,
+          "bytes": 69632
+        },
+        "prior": {
+          "cpu": 0.061684,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061680407,
+          "bytes": 73728
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.062228,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.062215946,
+          "bytes": 73728
+        },
+        "candidate": {
+          "cpu": 0.044235,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.044222012,
+          "bytes": 69632
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.043085,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.043071927,
+          "bytes": 69632
+        },
+        "prior": {
+          "cpu": 0.062066,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.062101445,
+          "bytes": 73728
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.062358,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.062371945,
+          "bytes": 73728
+        },
+        "candidate": {
+          "cpu": 0.046871,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.046878459,
+          "bytes": 69632
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.043685,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 8576,
+          "outputBytes": 0,
+          "pagesWritten": 768,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.043683795,
+          "bytes": 69632
+        },
+        "prior": {
+          "cpu": 0.061981,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2558,
+          "shared": 64,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.061967824,
+          "bytes": 73728
+        }
+      }
+    ],
+    "summary": {
+      "wall": {
+        "prior": 0.0621586955,
+        "candidate": 0.043573823,
+        "paired": 1.419421439710559,
+        "wins": 12,
+        "low": 1.3305033128328727,
+        "high": 1.5965548703178138
+      },
+      "cpu": {
+        "prior": 0.062147,
+        "candidate": 0.043494000000000005,
+        "paired": 1.4209542083753517,
+        "wins": 12,
+        "low": 1.3304175289624713,
+        "high": 1.596336359686235
+      },
+      "bytes": {
+        "prior": 73728.0,
+        "candidate": 69632.0,
+        "paired": 1.0588235294117647,
+        "wins": 12,
+        "low": 1.0588235294117647,
+        "high": 1.0588235294117647
+      },
+      "pagesWritten": {
+        "prior": 2558.0,
+        "candidate": 768.0,
+        "paired": 3.3307291666666665,
+        "wins": 12,
+        "low": 3.3307291666666665,
+        "high": 3.3307291666666665
+      },
+      "logicalChanges": {
+        "prior": 16768.0,
+        "candidate": 8576.0,
+        "paired": 1.955223880597015,
+        "wins": 12,
+        "low": 1.955223880597015,
+        "high": 1.955223880597015
+      }
+    }
+  },
+  "128": {
+    "reference": [
+      "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+      [
+        143,
+        "170bb19c6b745da4ab8455584029b74a7fc23daf48bea4d0948e31e05fce6cda"
+      ]
+    ],
+    "warmup": {
+      "candidate": {
+        "cpu": 0.044534,
+        "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+        "logicalChanges": 16768,
+        "outputBytes": 0,
+        "pagesWritten": 1024,
+        "shared": 128,
+        "switches": 128,
+        "transactions": 128,
+        "wall": 0.044522535,
+        "bytes": 59392
+      },
+      "prior": {
+        "cpu": 0.059064,
+        "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+        "logicalChanges": 16768,
+        "outputBytes": 0,
+        "pagesWritten": 2175,
+        "shared": 128,
+        "switches": 128,
+        "transactions": 128,
+        "wall": 0.059043975,
+        "bytes": 65536
+      }
+    },
+    "samples": [
+      {
+        "prior": {
+          "cpu": 0.059003,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.058992062,
+          "bytes": 65536
+        },
+        "candidate": {
+          "cpu": 0.045542,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.045854583,
+          "bytes": 59392
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.044519,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.044542392,
+          "bytes": 59392
+        },
+        "prior": {
+          "cpu": 0.058489,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.058526056,
+          "bytes": 65536
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.058462,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.058475751,
+          "bytes": 65536
+        },
+        "candidate": {
+          "cpu": 0.044686,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.044674397,
+          "bytes": 59392
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.045413,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.045466253,
+          "bytes": 59392
+        },
+        "prior": {
+          "cpu": 0.059301,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.059314157,
+          "bytes": 65536
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.060253,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.06024224,
+          "bytes": 65536
+        },
+        "candidate": {
+          "cpu": 0.045046,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.045032157,
+          "bytes": 59392
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.04484,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.044849974,
+          "bytes": 59392
+        },
+        "prior": {
+          "cpu": 0.059884,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.059870396,
+          "bytes": 65536
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.059953,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.059941131,
+          "bytes": 65536
+        },
+        "candidate": {
+          "cpu": 0.045556,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.045578337,
+          "bytes": 59392
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.044854,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.044841511,
+          "bytes": 59392
+        },
+        "prior": {
+          "cpu": 0.058303,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.058361027,
+          "bytes": 65536
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.058259,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.058525869,
+          "bytes": 65536
+        },
+        "candidate": {
+          "cpu": 0.04616,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.046147498,
+          "bytes": 59392
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.045192,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.045181161,
+          "bytes": 59392
+        },
+        "prior": {
+          "cpu": 0.060665,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.060676488,
+          "bytes": 65536
+        }
+      },
+      {
+        "prior": {
+          "cpu": 0.059069,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.059058691,
+          "bytes": 65536
+        },
+        "candidate": {
+          "cpu": 0.044717,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.044704479,
+          "bytes": 59392
+        }
+      },
+      {
+        "candidate": {
+          "cpu": 0.046093,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 1024,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.046081455,
+          "bytes": 59392
+        },
+        "prior": {
+          "cpu": 0.059536,
+          "head": "0x1588f494d0af075af328307280545e8b7c2850482229c9c9e892fb2dea784f33",
+          "logicalChanges": 16768,
+          "outputBytes": 0,
+          "pagesWritten": 2175,
+          "shared": 128,
+          "switches": 128,
+          "transactions": 128,
+          "wall": 0.059562436,
+          "bytes": 65536
+        }
+      }
+    ],
+    "summary": {
+      "wall": {
+        "prior": 0.059186424,
+        "candidate": 0.045106659,
+        "paired": 1.3114363214028328,
+        "wins": 12,
+        "low": 1.2682349322600328,
+        "high": 1.3429599119863256
+      },
+      "cpu": {
+        "prior": 0.059185,
+        "candidate": 0.045119000000000006,
+        "paired": 1.3110415383640839,
+        "wins": 12,
+        "low": 1.2621100519930675,
+        "high": 1.34238360771818
+      },
+      "bytes": {
+        "prior": 65536.0,
+        "candidate": 59392.0,
+        "paired": 1.103448275862069,
+        "wins": 12,
+        "low": 1.103448275862069,
+        "high": 1.103448275862069
+      },
+      "pagesWritten": {
+        "prior": 2175.0,
+        "candidate": 1024.0,
+        "paired": 2.1240234375,
+        "wins": 12,
+        "low": 2.1240234375,
+        "high": 2.1240234375
+      },
+      "logicalChanges": {
+        "prior": 16768.0,
+        "candidate": 16768.0,
+        "paired": 1.0,
+        "wins": 0,
+        "low": 1.0,
+        "high": 1.0
+      }
+    }
+  },
+  "freshHelpers": {
+    "prior": "1b3a6ecb3f33915e33d1b8cbcf4999fb3c85b1a3a113248a863e43aa5f1c221e",
+    "candidate": "f61216966c107918cbad810cd09f2a574db63542f8eb8a86e1575046172011e1"
+  },
+  "fresh": {
+    "reference": [
+      "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      [
+        16961,
+        "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+      ]
+    ],
+    "warmup": {
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.052185999999999864,
+          "wall": 0.05324196399999997
+        },
+        "close": {
+          "cpu": 0.004999,
+          "wall": 0.005000717
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5279280000000002,
+          "wall": 0.525983626
+        },
+        "total": {
+          "cpu": 0.590599,
+          "wall": 0.587574036
+        },
+        "transactions": 612,
+        "cpu": 0.590599,
+        "wall": 0.587574036,
+        "bytes": 16666624
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.05229199999999987,
+          "wall": 0.05330356300000005
+        },
+        "close": {
+          "cpu": 0.005074,
+          "wall": 0.005076446
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5258210000000004,
+          "wall": 0.5238510499999999
+        },
+        "total": {
+          "cpu": 0.588609,
+          "wall": 0.585510727
+        },
+        "transactions": 612,
+        "cpu": 0.588609,
+        "wall": 0.585510727,
+        "bytes": 16666624
+      }
+    },
+    "samples": [
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.052505999999999955,
+            "wall": 0.053610297999999966
+          },
+          "close": {
+            "cpu": 0.005186,
+            "wall": 0.00518965
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5287890000000003,
+            "wall": 0.5267873569999997
+          },
+          "total": {
+            "cpu": 0.59205,
+            "wall": 0.588968933
+          },
+          "transactions": 612,
+          "cpu": 0.59205,
+          "wall": 0.588968933,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05701299999999998,
+            "wall": 0.058132680000000055
+          },
+          "close": {
+            "cpu": 0.005122,
+            "wall": 0.005124476
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.7157259999999998,
+            "wall": 0.709903668
+          },
+          "total": {
+            "cpu": 0.783912,
+            "wall": 0.776779664
+          },
+          "transactions": 612,
+          "cpu": 0.783912,
+          "wall": 0.776779664,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05259699999999992,
+            "wall": 0.05369633400000004
+          },
+          "close": {
+            "cpu": 0.005125,
+            "wall": 0.00512789
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.530719,
+            "wall": 0.5284752480000003
+          },
+          "total": {
+            "cpu": 0.594022,
+            "wall": 0.590665038
+          },
+          "transactions": 612,
+          "cpu": 0.594022,
+          "wall": 0.590665038,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05359099999999995,
+            "wall": 0.054605206
+          },
+          "close": {
+            "cpu": 0.005528,
+            "wall": 0.00553114
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5367339999999992,
+            "wall": 0.5349839990000005
+          },
+          "total": {
+            "cpu": 0.60142,
+            "wall": 0.598503291
+          },
+          "transactions": 612,
+          "cpu": 0.60142,
+          "wall": 0.598503291,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05249999999999995,
+            "wall": 0.053502949999999945
+          },
+          "close": {
+            "cpu": 0.005217,
+            "wall": 0.005220364
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5323300000000005,
+            "wall": 0.5309177090000002
+          },
+          "total": {
+            "cpu": 0.595674,
+            "wall": 0.59316328
+          },
+          "transactions": 612,
+          "cpu": 0.595674,
+          "wall": 0.59316328,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05195999999999997,
+            "wall": 0.05300269299999997
+          },
+          "close": {
+            "cpu": 0.005157,
+            "wall": 0.005159644
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5375129999999995,
+            "wall": 0.5357788089999999
+          },
+          "total": {
+            "cpu": 0.600116,
+            "wall": 0.597249543
+          },
+          "transactions": 612,
+          "cpu": 0.600116,
+          "wall": 0.597249543,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05188099999999993,
+            "wall": 0.05291887200000006
+          },
+          "close": {
+            "cpu": 0.005049,
+            "wall": 0.005052342
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5235270000000006,
+            "wall": 0.5218036080000004
+          },
+          "total": {
+            "cpu": 0.585937,
+            "wall": 0.582993193
+          },
+          "transactions": 612,
+          "cpu": 0.585937,
+          "wall": 0.582993193,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05196899999999992,
+            "wall": 0.05298868400000002
+          },
+          "close": {
+            "cpu": 0.004893,
+            "wall": 0.004896508
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.517298,
+            "wall": 0.5167927199999997
+          },
+          "total": {
+            "cpu": 0.579492,
+            "wall": 0.577886988
+          },
+          "transactions": 612,
+          "cpu": 0.579492,
+          "wall": 0.577886988,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05078699999999988,
+            "wall": 0.051749710000000046
+          },
+          "close": {
+            "cpu": 0.005076,
+            "wall": 0.005078697
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5092699999999997,
+            "wall": 0.5075717659999996
+          },
+          "total": {
+            "cpu": 0.570275,
+            "wall": 0.567473977
+          },
+          "transactions": 612,
+          "cpu": 0.570275,
+          "wall": 0.567473977,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05107099999999998,
+            "wall": 0.05212815100000003
+          },
+          "close": {
+            "cpu": 0.004913,
+            "wall": 0.00491653
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5105410000000004,
+            "wall": 0.5088263519999997
+          },
+          "total": {
+            "cpu": 0.571988,
+            "wall": 0.569109575
+          },
+          "transactions": 612,
+          "cpu": 0.571988,
+          "wall": 0.569109575,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.054002000000000015,
+            "wall": 0.055049969000000025
+          },
+          "close": {
+            "cpu": 0.005078,
+            "wall": 0.005080895
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5389470000000004,
+            "wall": 0.5376706690000003
+          },
+          "total": {
+            "cpu": 0.603653,
+            "wall": 0.601179888
+          },
+          "transactions": 612,
+          "cpu": 0.603653,
+          "wall": 0.601179888,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05565299999999995,
+            "wall": 0.056681975999999995
+          },
+          "close": {
+            "cpu": 0.005185,
+            "wall": 0.005187942
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5423449999999999,
+            "wall": 0.5409850480000004
+          },
+          "total": {
+            "cpu": 0.608973,
+            "wall": 0.606322228
+          },
+          "transactions": 612,
+          "cpu": 0.608973,
+          "wall": 0.606322228,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.054468999999999934,
+            "wall": 0.05553899300000005
+          },
+          "close": {
+            "cpu": 0.005236,
+            "wall": 0.005239826
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.544058,
+            "wall": 0.5425668310000004
+          },
+          "total": {
+            "cpu": 0.609516,
+            "wall": 0.60681727
+          },
+          "transactions": 612,
+          "cpu": 0.609516,
+          "wall": 0.60681727,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05370900000000001,
+            "wall": 0.05468085199999994
+          },
+          "close": {
+            "cpu": 0.005316,
+            "wall": 0.005340444
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5419369999999997,
+            "wall": 0.5404457609999997
+          },
+          "total": {
+            "cpu": 0.6066,
+            "wall": 0.60401959
+          },
+          "transactions": 612,
+          "cpu": 0.6066,
+          "wall": 0.60401959,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.053681999999999945,
+            "wall": 0.05462880100000005
+          },
+          "close": {
+            "cpu": 0.005389,
+            "wall": 0.005391694
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5439079999999998,
+            "wall": 0.5424659760000002
+          },
+          "total": {
+            "cpu": 0.608705,
+            "wall": 0.606083633
+          },
+          "transactions": 612,
+          "cpu": 0.608705,
+          "wall": 0.606083633,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05416800000000005,
+            "wall": 0.055172023999999986
+          },
+          "close": {
+            "cpu": 0.005285,
+            "wall": 0.005287835
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5416159999999998,
+            "wall": 0.5401815880000002
+          },
+          "total": {
+            "cpu": 0.606638,
+            "wall": 0.604065464
+          },
+          "transactions": 612,
+          "cpu": 0.606638,
+          "wall": 0.604065464,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.053884999999999926,
+            "wall": 0.05495197299999998
+          },
+          "close": {
+            "cpu": 0.005252,
+            "wall": 0.005255355
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5422260000000001,
+            "wall": 0.5407522769999997
+          },
+          "total": {
+            "cpu": 0.607009,
+            "wall": 0.604337053
+          },
+          "transactions": 612,
+          "cpu": 0.607009,
+          "wall": 0.604337053,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05491199999999996,
+            "wall": 0.05593044200000001
+          },
+          "close": {
+            "cpu": 0.005485,
+            "wall": 0.005488613
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.544564,
+            "wall": 0.5425912920000003
+          },
+          "total": {
+            "cpu": 0.610625,
+            "wall": 0.607472966
+          },
+          "transactions": 612,
+          "cpu": 0.610625,
+          "wall": 0.607472966,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.0543389999999999,
+            "wall": 0.05533443000000006
+          },
+          "close": {
+            "cpu": 0.005391,
+            "wall": 0.005394472
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.542779,
+            "wall": 0.540708939
+          },
+          "total": {
+            "cpu": 0.608191,
+            "wall": 0.604975622
+          },
+          "transactions": 612,
+          "cpu": 0.608191,
+          "wall": 0.604975622,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05417799999999992,
+            "wall": 0.055181586
+          },
+          "close": {
+            "cpu": 0.005225,
+            "wall": 0.005228235
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.542870000000001,
+            "wall": 0.5408108909999999
+          },
+          "total": {
+            "cpu": 0.607923,
+            "wall": 0.604714041
+          },
+          "transactions": 612,
+          "cpu": 0.607923,
+          "wall": 0.604714041,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05494699999999996,
+            "wall": 0.05596652599999997
+          },
+          "close": {
+            "cpu": 0.005865,
+            "wall": 0.005867945
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5522950000000004,
+            "wall": 0.5496643769999999
+          },
+          "total": {
+            "cpu": 0.618888,
+            "wall": 0.615040914
+          },
+          "transactions": 612,
+          "cpu": 0.618888,
+          "wall": 0.615040914,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05437699999999994,
+            "wall": 0.05554353400000003
+          },
+          "close": {
+            "cpu": 0.005166,
+            "wall": 0.005170415
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5369749999999999,
+            "wall": 0.5349327129999999
+          },
+          "total": {
+            "cpu": 0.602247,
+            "wall": 0.598986037
+          },
+          "transactions": 612,
+          "cpu": 0.602247,
+          "wall": 0.598986037,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05305099999999989,
+            "wall": 0.054051103
+          },
+          "close": {
+            "cpu": 0.005188,
+            "wall": 0.005190961
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5308100000000002,
+            "wall": 0.5290503239999993
+          },
+          "total": {
+            "cpu": 0.594738,
+            "wall": 0.591797774
+          },
+          "transactions": 612,
+          "cpu": 0.594738,
+          "wall": 0.591797774,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05304399999999983,
+            "wall": 0.054033332
+          },
+          "close": {
+            "cpu": 0.005354,
+            "wall": 0.005357657
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5334320000000005,
+            "wall": 0.531481041
+          },
+          "total": {
+            "cpu": 0.597367,
+            "wall": 0.594281375
+          },
+          "transactions": 612,
+          "cpu": 0.597367,
+          "wall": 0.594281375,
+          "bytes": 16666624
+        }
+      }
+    ],
+    "summary": {
+      "wall": {
+        "prior": 0.6012843775000001,
+        "candidate": 0.6000829624999999,
+        "paired": 0.9983468287795567,
+        "wins": 5,
+        "low": 0.7582187849346169,
+        "high": 1.0268034244678061
+      },
+      "cpu": {
+        "prior": 0.6040289999999999,
+        "candidate": 0.60295,
+        "paired": 0.998282265440708,
+        "wins": 5,
+        "low": 0.755250589351866,
+        "high": 1.0276315199577581
+      },
+      "bytes": {
+        "prior": 16666624.0,
+        "candidate": 16666624.0,
+        "paired": 1.0,
+        "wins": 0,
+        "low": 1.0,
+        "high": 1.0
+      }
+    }
+  },
+  "sampledPeakBytes": 46313472,
+  "dateUTC": "2027-01-01",
+  "workload": "128 rewind and reattach cycles per sample. Each cycle selects genesis then the other stored sibling. The fresh control imports 600 blocks.",
+  "order": "One warmup pair, then 12 timed pairs with alternating order starting with prior.",
+  "host": "Shared Linux Intel Xeon x86-64 VM, 32 vCPUs",
+  "durability": "SQLite WAL FULL, 2048 byte pages"
+}

@@ -277,9 +277,39 @@ hashing the returned witnesses and checking the reopened state.
 ## Transaction locations across reorganizations
 
 The client keeps detached transaction locations and checks the current
-canonical block before returning them. When reattaching a branch it can
-now skip an unchanged location or update a moved transaction in place.
-Direct head extensions and historical imports retain their old write path.
+canonical block before returning them. On SQLite builds with UPSERT,
+it skips unchanged locations and updates moved transactions in place. This
+works when fork choice first rewinds to an ancestor and then selects a
+stored branch in a separate call. Historical imports keep their original
+write path.
+
+### Rewind and reattach in separate calls
+
+The [Linux trial](rewind-index-73080cc.json) compared the database at
+`73080cc` with the updated write statement. The [benchmark](../tools/rewind_bench.cpp)
+repeated 128 cycles of selecting genesis and attaching the other stored
+sibling. Each sibling had 128 synthetic transaction entries. Reversing
+the order on the second branch changed every shared transaction's
+position and owner.
+
+| Shared entries | Median ms before → after | Median paired speedup (range) | Faster pairs | SQLite page writes before → after |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 61.69 → 41.16 | 1.503× (1.466–1.537) | 12/12 | 2,607 → 384 |
+| 64 | 62.16 → 43.57 | 1.419× (1.331–1.597) | 12/12 | 2,558 → 768 |
+| 128 | 59.19 → 45.11 | 1.311× (1.268–1.343) | 12/12 | 2,175 → 1,024 |
+
+Both helpers used CPUs 11–14 on a shared VM, 2 KiB pages, WAL with
+full synchronization and fresh tmpfs databases. Each series discarded
+one warm-up pair and alternated the order of 12 timed pairs. The timer
+covered fork choice. The helpers checked the reopened head and transaction
+positions. Each database passed SQLite integrity checks and matched its
+counterpart's ordered key-value digest. The page counts measure SQLite
+cache writes. Physical disk performance remains unmeasured here.
+
+Fresh imports of Geth's 600-block fixture showed no clear speedup.
+The new build won 5/12 pairs with a median ratio of 0.998× (0.758–1.027).
+
+### Direct branch switches
 
 The [Linux experiment](reorg-index-c14de73.json) alternated two stored
 sibling blocks 128 times per trial on tmpfs. Each sibling contained 128

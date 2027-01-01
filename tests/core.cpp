@@ -544,8 +544,7 @@ void reattached_transaction_tests() {
     const auto b = save(1, genesis.h.hash, {right, shared});
     // Reattach both stored branches. Shared transactions change position
     // and owner, but branch-specific rows have their original location.
-    for (auto *chosen : {&a, &b, &a, &b}) {
-        db.choose(chosen->h, {}, {});
+    auto verify = [&](const Block *chosen) {
         for (size_t i = 0; i < chosen->txs.size(); ++i) {
             std::optional<size_t> index;
             require(db.transaction_block(transaction_id(chosen->txs[i]), &index) == chosen->h.hash &&
@@ -554,6 +553,24 @@ void reattached_transaction_tests() {
         }
         require(db.transaction_block(transaction_id(chosen == &a ? right : left)) == Hash{},
                 "detached transaction still canonical");
+    };
+    for (auto *chosen : {&a, &b, &a, &b}) {
+        db.choose(chosen->h, {}, {});
+        verify(chosen);
+    }
+    // A rewind and a later extension arrive in separate fork-choice calls.
+    // Reattach both the same branch and a sibling with a moved transaction.
+    auto *prior = &b;
+    for (auto *chosen : {&b, &a, &b}) {
+        const auto rewind = db.choose(genesis.h, {}, {});
+        require(rewind.previous == prior->h.hash && rewind.detached == prior->txs,
+                "wrong transaction set after rewind");
+        for (const auto &tx : prior->txs)
+            require(db.transaction_block(transaction_id(tx)) == Hash{}, "rewound transaction visible");
+        const auto attach = db.choose(chosen->h, {}, {});
+        require(attach.previous == genesis.h.hash && attach.detached.empty(), "wrong reattachment");
+        verify(chosen);
+        prior = chosen;
     }
 }
 

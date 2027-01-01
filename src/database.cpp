@@ -1461,12 +1461,10 @@ Database::Choice Database::apply_choice(const Header &head, const Hash &safe, co
     else
         transact(begin_write);
     try {
-        // A reorg can reattach a previously canonical block. Detached
-        // transaction locations remain on disk; transaction_block checks
-        // their owner against the canonical height. Keep exact rows and
-        // update changed or legacy locations in place on branch switches.
-        auto *const index_write =
-            !historical_archive && common.number < previous.number ? upsert : nullptr;
+        // A rewind keeps detached transaction locations on disk. A later
+        // extension can reattach them even when this choice removes no
+        // blocks. Keep exact locations and repair changed or legacy rows.
+        auto *const index_write = historical_archive ? nullptr : upsert;
         auto number = head.number;
         for (const auto &id : path) {
             const auto n = number--;
