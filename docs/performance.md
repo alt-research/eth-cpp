@@ -1391,6 +1391,27 @@ and then with `--sync-geth`. The first default trial used the original
 driver, before adding the optional experiment. Startup and reopen checks
 stay outside both timers.
 
+### Persistent import retest at b08162f
+
+The [eight alternating pairs](geth-persistent-import-b08162f.json) on
+January 1, 2027 used the same three logical CPUs and disk-backed storage
+on a shared Linux VM. Each client imported the same 600 blocks and 612
+transactions into a fresh database. The driver discarded one warmup
+pair and checked canonical data after reopening every database.
+
+| Default write policy | Median elapsed | Median CPU | Submission elapsed | Fork choice elapsed |
+| --- | ---: | ---: | ---: | ---: |
+| C++ | 2.288 s | 0.842 s | 1.635 s | 0.636 s |
+| Geth | 0.954 s | 1.608 s | 0.868 s | 0.076 s |
+
+Geth finished sooner in all eight pairs. C++ consumed less process CPU
+in all eight. The write policies differ as described above. These
+measurements include storage latency and do not isolate EVM throughput.
+Use the portable Release build at `b08162f` with `-DBOGOTA=OFF -DNATIVE=OFF`
+and the import driver with `--pairs 8 --jobs 3 --work-dir` pointing to
+persistent storage. The build used the source changes from `b08162f`
+on an archive with the embedded revision `fdb9dd69`.
+
 ### Building an Engine response once
 
 The [fork choice comparison](engine-forkchoice-50acb7d.json) used the
