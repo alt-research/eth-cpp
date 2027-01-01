@@ -512,7 +512,7 @@ def check_verified_reads(directory):
             assert rpc("engine_newPayloadWithWitnessV3", child, [], ZERO) == hot
 
 
-def check_witness_writes(directory):
+def check_payload_writes(directory, with_witness):
     from contextlib import closing
     import sqlite3
     from prune import proposal, submit
@@ -524,7 +524,8 @@ def check_witness_writes(directory):
         block = proposal(rpc, parent, 1, amount=0)
         assert block["transactions"] == [RAW]
         suffix = bytes.fromhex(submit(rpc, block)[2:])
-    witness = ("engine_newPayloadWithWitnessV3", block, [], ZERO)
+    method = "engine_newPayloadWithWitnessV3" if with_witness else "engine_newPayloadV3"
+    request = (method, block, [], ZERO)
 
     def contents():
         with closing(sqlite3.connect(path)) as db:
@@ -543,9 +544,11 @@ def check_witness_writes(directory):
               BEGIN INSERT INTO changed VALUES(NEW.k); END;
         """)
     with start(directory) as rpc:
-        expected = rpc(*witness)
-        assert expected["status"] == "VALID" and expected["witness"].startswith("0x")
-        assert rpc(*witness) == expected
+        expected = rpc(*request)
+        assert expected["status"] == "VALID" and expected["latestValidHash"] == block["blockHash"]
+        if with_witness:
+            assert expected["witness"].startswith("0x")
+        assert rpc(*request) == expected
     assert contents() == good
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT count(*) FROM changed").fetchone() == (0,)
@@ -558,7 +561,7 @@ def check_witness_writes(directory):
     damaged = contents()
     assert damaged != good
     with start(directory) as rpc:
-        rpc(*witness, error=-32603)
+        rpc(*request, error=-32603)
         assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == parent
     assert contents() == damaged
     with closing(sqlite3.connect(path)) as db:
@@ -566,7 +569,7 @@ def check_witness_writes(directory):
         db.execute("DELETE FROM kv WHERE k=?", (keys[0],))
         db.commit()
     with start(directory) as rpc:
-        assert rpc(*witness) == expected
+        assert rpc(*request) == expected
     assert contents() == good
 
 
@@ -2217,8 +2220,9 @@ if __name__ == "__main__":
         check_pending_forkchoice(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_verified_reads(Path(folder))
-    with tempfile.TemporaryDirectory() as folder:
-        check_witness_writes(Path(folder))
+    for with_witness in (False, True):
+        with tempfile.TemporaryDirectory() as folder:
+            check_payload_writes(Path(folder), with_witness)
     with tempfile.TemporaryDirectory() as folder:
         check_engine_transitions(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

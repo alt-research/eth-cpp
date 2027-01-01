@@ -31,6 +31,40 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Resubmitting known payloads after restart
+
+After the in-memory validation cache is lost, an Engine retry can
+execute the same block again. C++ now compares the validated records
+with their stored values and skips identical writes. It still repairs
+missing and changed records in one transaction. The [Engine tests](../tests/engine.py)
+force an error on the last repair and check rollback for both ordinary
+and witness requests.
+
+The [persistent import trials](geth-retry-7e74355.json) compared this
+change alone against `7e74355` on a shared Linux VM. Both used SQLite
+WAL with FULL synchronization, CPUs 9–11 and three workers. Each pair
+used warm inputs and fresh databases for the 600-block Geth fixture.
+After one warm-up pair, the order alternated for 12 pairs.
+
+| Operation | Previous median | Updated median | Updated wins |
+| --- | ---: | ---: | ---: |
+| Initial import and close | 1,576 ms | 1,599 ms | 3/12 |
+| Resubmit 600 payloads after reopen and close | 907 ms | 320 ms | 12/12 |
+
+Retry throughput improved by a median 2.879× per pair (2.797–3.027×).
+The elapsed sample standard deviation fell from 16.8 to 6.0 ms and
+median CPU time fell from 551 to 320 ms. Linux charged 46,600,192
+output bytes to the previous helper during resubmission and zero to
+the updated helper in every run. Initial import was slightly slower,
+with a paired throughput ratio of 0.995×.
+
+For the retry measurement the [helper](../tools/geth_import_bench.cpp)
+reopens the database, repeats ordinary `newPayload` requests and checks
+each status and latest valid hash. Run it with `retry` after the worker
+count. The timed samples used a dedicated variant of the helper with
+the same checks. All runs agreed on the ordered digest of the returned
+hashes and all 16,961 database rows. SQLite integrity checks passed.
+
 ## Encoding ordinary receipts
 
 Following [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/common/types/receipt.rs#L297-L351)

@@ -27,7 +27,8 @@ struct Timer {
 int main(int argc, char **argv) try {
     using namespace eth;
     require(argc == 5 || argc == 6,
-            "expected genesis, payloads, fresh directory, workers and optional page size, normal or witness");
+            "expected genesis, payloads, fresh directory, workers and optional page size, normal, "
+            "retry or witness");
     const auto spec = Json::parse(std::ifstream(argv[1]));
     const auto messages = Json::parse(std::ifstream(argv[2]));
     require(messages.is_array() && messages.size() > 1, "missing payloads");
@@ -36,7 +37,8 @@ int main(int argc, char **argv) try {
     require(workers > 0 && workers <= 64 && std::filesystem::create_directory(dir),
             "expected 1..64 workers and a new database directory");
     const auto file = (dir / "chain.sqlite").string();
-    const bool revalidate = argc == 6 && std::string_view(argv[5]) == "witness";
+    const bool retry = argc == 6 && std::string_view(argv[5]) == "retry";
+    const bool revalidate = retry || (argc == 6 && std::string_view(argv[5]) == "witness");
     const bool periodic = argc == 6 && std::string_view(argv[5]) == "normal";
     if (argc == 6 && !revalidate && !periodic) {
         // Materialize the empty database before the node switches to WAL.
@@ -87,7 +89,7 @@ int main(int argc, char **argv) try {
     if (revalidate) {
         // Linux accounts output in 512-byte units. Reopen outside both timers.
 #ifndef __linux__
-        throw Invalid("witness output accounting requires Linux");
+        throw Invalid("resubmission output accounting requires Linux");
 #endif
         auto output = [] {
             rusage usage{};
@@ -96,7 +98,7 @@ int main(int argc, char **argv) try {
         };
         node = open();
         auto writesBefore = output();
-        Timer witnessed, finish;
+        Timer resubmit, finish;
         size_t encodedBytes = 0;
         bytes commitments;
         commitments.reserve((messages.size() - 1) * 32);
@@ -104,26 +106,27 @@ int main(int argc, char **argv) try {
             const auto &msg = messages.at(i);
             const auto &name = str(msg.at("method"));
             require(name.starts_with("engine_newPayloadV"), "expected newPayload");
-            const auto method = std::string("engine_newPayloadWithWitnessV") + name.back();
+            const auto method = retry ? std::string(name)
+                                      : std::string("engine_newPayloadWithWitnessV") + name.back();
             const auto &params = msg.at("params");
             const auto &expected = params.at(0);
             Json response;
-            witnessed.run([&] { response = node->request(method, params); });
+            resubmit.run([&] { response = node->request(method, params); });
             require(response.at("status") == "VALID" &&
                         response.at("latestValidHash") == expected.at("blockHash"),
-                    "witness submission failed");
-            const auto &hex = str(response.at("witness"));
-            require(hex.starts_with("0x") && hex.size() > 2, "missing witness");
-            const auto witness = unhex(hex);
-            encodedBytes += witness.size();
-            const auto hash = digest(witness);
+                    "payload resubmission failed");
+            const auto &hex = str(response.at(retry ? "latestValidHash" : "witness"));
+            require(hex.starts_with("0x") && hex.size() > 2, "missing result bytes");
+            const auto encoded = unhex(hex);
+            encodedBytes += encoded.size();
+            const auto hash = digest(encoded);
             commitments.append(hash.bytes, 32);
         }
         finish.run([&] { node.reset(); });
         recheck = {{"requests", messages.size() - 1}, {"bytes", encodedBytes},
-                   {"digest", hex_data(digest(commitments))}, {"submit", witnessed.result()},
+                   {"digest", hex_data(digest(commitments))}, {"submit", resubmit.result()},
                    {"close", finish.result()}, {"fsOutputBytes", output() - writesBefore},
-                   {"wall", witnessed.wall + finish.wall}, {"cpu", witnessed.cpu + finish.cpu}};
+                   {"wall", resubmit.wall + finish.wall}, {"cpu", resubmit.cpu + finish.cpu}};
     }
     node = open();
     auto tip = node->request("eth_getBlockByNumber", Json::array({"latest", false})).at("hash");

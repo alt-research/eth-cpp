@@ -1300,11 +1300,10 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
     if (prune_arrivals)
         prune_arrivals->push_back(h.hash);
     auto persist = [&] {
-        // Witness requests and changed inclusion lists must re-execute
-        // known payloads. Keep identical block records in place on those
-        // paths. Missing or different values still get inserted or repaired.
-        auto *const records =
-            !historical_archive && h.number > 0 && (s.code_reads || inclusion) ? upsert : nullptr;
+        // Restart or validation-cache eviction can also cause full execution
+        // of a known payload. Leave identical records in place while still
+        // inserting missing rows and repairing changed bytes.
+        auto *const records = !historical_archive && h.number > 0 ? upsert : nullptr;
         execution_rows(
             b, result, s,
             [&](const auto &k, View v) { put(k.row(), v, k.row().front() == 's' ? upsert : records); },
