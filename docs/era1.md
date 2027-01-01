@@ -855,6 +855,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 516 | [4,235,263](mainnet-overlay-4235263.json) | 772,570 | 617 | 8,809 |
 | 517 | [4,243,455](mainnet-overlay-4243455.json) | 1,021,887 | 744 | 8,936 |
 | 518 | [4,251,647](mainnet-overlay-4251647.json) | 1,081,112 | 800 | 8,992 |
+| 519 | [4,259,839](mainnet-overlay-4259839.json) | 880,444 | 706 | 8,898 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -983,9 +984,10 @@ the database passed SQLite's quick check and reproduced the full state
 walk and block identity. This export was held in temporary memory.
 The last durable recovery point was at block **4,210,687**.
 
-The overlay on the temporary export reached **4,251,647**. The cumulative
-audit covered 55,445,433 transactions and 331,513 ommers. The reopened
-state contained 7,062,700 accounts and 13,317,533 storage slots.
+The replay reproduced the receipt at 4,251,647 before advancing the
+temporary overlay to **4,259,839**. The cumulative audit covered
+56,325,877 transactions and 332,219 ommers. The reopened state contained
+7,199,286 accounts and 13,628,488 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
