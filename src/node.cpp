@@ -366,7 +366,9 @@ static unsigned payload_arguments(const Json &params, unsigned version, const Ch
         version = 1;
     auto withdrawals = j.find("withdrawals");
     const bool has_withdrawals = withdrawals != j.end() && withdrawals->is_array();
-    if (version <= 2 && rule.rev < R::CANCUN) {
+    // Cancun specifies a timestamp gate for newPayloadV2 only. V1 always
+    // requires the Paris shape, even when its timestamp is out of range.
+    if (version == 1 || (version == 2 && rule.rev < R::CANCUN)) {
         require(params.size() == 1 && !supplied(j, "blobGasUsed") && !supplied(j, "excessBlobGas"),
                 "invalid pre-Cancun payload parameters");
         require(version == 1 ? !supplied(j, "withdrawals") : has_withdrawals, "Invalid withdrawals");

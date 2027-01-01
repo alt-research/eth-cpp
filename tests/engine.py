@@ -1040,6 +1040,18 @@ def check_engine_transitions(directory):
             "block timestamp 36 is after the first unsupported milestone: CANCUN at timestamp 36")
         cancun = rpc(get3, pid)["executionPayload"]
         rpc(new2, cancun, error=-38005)
+        # V1 rejects newer fields independently of timestamp. V2 instead
+        # reaches the Cancun fork gate with a well-encoded V3 payload.
+        for method, tail in ((new1, ()), ("engine_newPayloadWithWitnessV1", ()),
+                             ("engine_executeStatelessPayloadV1", (witness,))):
+            rpc(method, cancun, *tail, error=-32602)
+            for timestamp in (paris["timestamp"], shanghai["timestamp"], cancun["timestamp"]):
+                sample = dict(paris, timestamp=timestamp)
+                for key in ("withdrawals", "blobGasUsed", "excessBlobGas"):
+                    rpc(method, dict(sample, **{key: cancun[key]}), *tail, error=-32602)
+            absent = dict(paris, timestamp=cancun["timestamp"], withdrawals=None,
+                          blobGasUsed=None, excessBlobGas=None)
+            rpc(method, absent, *tail, error=-38005)
         # V1/V2 parse one payload before reporting an unsupported fork.
         # A valid wire quantity can exceed this backend's execution range.
         for method, old in ((new1, paris), (new2, shanghai)):
