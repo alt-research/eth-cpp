@@ -342,7 +342,7 @@ the canonical transaction without the wrapper.
 
 By default `eth_accounts` returns an empty array. [Development wallet mode](wallet.md) adds `eth_sign`, `eth_signTransaction` and `eth_sendTransaction` to the JWT-authenticated Engine port only. For externally signed transactions use `eth_sendRawTransaction`. The fee recipient comes from the consensus client per proposal, so `eth_coinbase` returns the zero address. The block's `miner` field identifies the actual recipient.
 
-Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlock`, `debug_traceBlockByHash`, `debug_traceBlockByNumber` and the [Parity trace methods](parity.md) on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
+Use `--rpc-trace` to expose `debug_traceCall`, `debug_traceTransaction`, `debug_traceBlock`, `debug_traceBlockByHash`, `debug_traceBlockByNumber`, [post-transaction account queries](tracing.md#account-state-after-a-transaction) and the [Parity trace methods](parity.md) on the local application port. The default permits those calls only with an Engine JWT. `--graphql` independently enables [GraphQL](graphql.md). Both options require `--rpc-port`. Tracing can tie up the server while execution runs.
 
 ## Tracing a raw block
 
