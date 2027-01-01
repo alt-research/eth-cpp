@@ -63,11 +63,18 @@ Calls and signed transactions start from the selected block's post-state. Omit t
 The [Reth positional arguments](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-api/src/trace.rs#L18-L51) apply account overrides once before the first call. Each `stateDiff` describes the next transition from that point. Block overrides apply to the whole sequence. Use `null` to skip an optional argument. The same fields as `eth_call` apply, including precompile relocation and a 256-bit `blobBaseFee`.
 
 Both methods also accept [Erigon’s configuration object](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc.go#L102-L147)
-in place of the account map. It supports `stateOverrides` and
-`blockOverrides`. A separate block argument is allowed when the
+in place of the account map. It supports `stateOverrides`,
+`blockOverrides` and `tracerConfig`. A separate block argument is allowed when the
 object omits block overrides or sets them to `null`. Mixing account
 addresses and configuration fields, specifying block overrides twice
 or using unknown options returns `-32602`.
+
+For `trace_call` and `trace_callMany`, pass
+[`{"tracerConfig":{"includePrecompiles":true}}`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/trace_adhoc_test.go#L3973-L3985)
+to include nested precompile calls in the flat `trace` for every call in
+the request. By default the tracer omits ordinary nested `CALL` and
+`STATICCALL` rows targeting precompiles and numbers the remaining
+children consecutively. Top-level calls remain visible in both modes.
 
 This call returns the overridden block number, 999, as a 32-byte word.
 

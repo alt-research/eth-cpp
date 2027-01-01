@@ -11,6 +11,17 @@ namespace {
 struct CallOverrides {
     const Json *state = nullptr;
     const Json *block = nullptr;
+    bool include_precompiles = false;
+
+    // Accept Go's case-insensitive field spellings at both levels.
+    static std::string option_name(const std::string &key) {
+        require(key.size() <= 64, "unknown field in trace settings");
+        auto name = key;
+        for (auto &ch : name)
+            if (ch >= 'A' && ch <= 'Z')
+                ch = char(ch + 'a' - 'A');
+        return name;
+    }
 
     CallOverrides(const Json &args, size_t index) {
         if (args.size() > index + 1 && !args.at(index + 1).is_null())
@@ -21,6 +32,7 @@ struct CallOverrides {
         require(config.is_object(), "expected trace overrides");
         bool addresses = false;
         const Json *nested = nullptr;
+        const Json *tracer = nullptr;
         for (auto &[key, value] : config.items()) {
             // Positional maps also accept unprefixed addresses. The
             // account decoder checks their width and hex digits.
@@ -28,23 +40,30 @@ struct CallOverrides {
                 addresses = true;
                 continue;
             }
-            // Go's JSON field matching also accepts StateOverrides and
-            // BlockOverrides. Reject ambiguous case-variant duplicates.
-            require(key.size() <= 64, "unknown field in trace settings");
-            auto name = key;
-            for (auto &ch : name)
-                if (ch >= 'A' && ch <= 'Z')
-                    ch = char(ch + 'a' - 'A');
-            if (name != "stateoverrides" && name != "blockoverrides")
+            auto name = option_name(key);
+            if (name != "stateoverrides" && name != "blockoverrides" && name != "tracerconfig")
                 throw Invalid("unknown field " + Json(key).dump() + " in trace settings");
-            auto &field = name == "stateoverrides" ? state : nested;
+            auto &field = name == "stateoverrides" ? state : name == "blockoverrides" ? nested : tracer;
             require(!field, "duplicate trace override field");
             field = &value;
         }
         if (addresses) {
-            require(!state && !nested, "override object mixes account addresses with configuration fields");
+            require(!state && !nested && !tracer,
+                    "override object mixes account addresses with configuration fields");
             state = &config;
             return;
+        }
+        if (tracer && !tracer->is_null()) {
+            require(tracer->is_object(), "expected tracerConfig object");
+            bool seen = false;
+            for (auto &[key, value] : tracer->items()) {
+                if (option_name(key) != "includeprecompiles")
+                    throw Invalid("unknown field " + Json(key).dump() + " in tracerConfig");
+                require(!seen, "duplicate includePrecompiles field");
+                require(value.is_boolean(), "expected boolean includePrecompiles");
+                include_precompiles = value.get<bool>();
+                seen = true;
+            }
         }
         if (state && state->is_null())
             state = nullptr;
@@ -387,7 +406,8 @@ Json parity_result(World &world, const Header &h, const Hash &id, size_t index,
     if (opts.state_diff)
         result["stateDiff"] = state_changes(world, changes);
     if (opts.trace) {
-        auto rows = flat_trace(h, id, index, tree, {{"convertParityErrors", true}});
+        auto rows = flat_trace(h, id, index, tree,
+                               {{"convertParityErrors", true}, {"includePrecompiles", opts.include_precompiles}});
         for (auto &row : rows) {
             if (!row.contains("result"))
                 row["result"] = nullptr;
@@ -530,6 +550,7 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
             TraceBudget::check();
             auto h = header;
             auto opts = trace_options(entry.at(1), vm_budget);
+            opts.include_precompiles = overrides.include_precompiles;
             auto &call = entry.at(0);
             Transaction tx{};
             bytes wire;

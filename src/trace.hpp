@@ -112,6 +112,7 @@ struct ParityOptions {
     size_t &vm_budget;
     bool trace = false, state_diff = false, located = false, vm_trace = false;
     uint64_t *remaining_gas = nullptr;
+    bool include_precompiles = false;
 };
 Json parity_result(World &, const Header &, const Hash &, size_t, const ParityOptions &,
                    const StateDiff &, uint64_t, Json);

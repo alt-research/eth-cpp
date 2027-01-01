@@ -130,6 +130,24 @@ def check_parity_overrides(rpc, *, opcodes=True):
         one = rpc("trace_call", *entry, "latest", config, positional)
         assert one["output"] == word(expected)
         assert rpc("trace_callMany", [entry], "latest", config, positional) == [one]
+    # Erigon TestTraceCallConfigAcceptsKnownTracerConfigMember. Keep the
+    # ordinary sibling and renumber it when the identity call is omitted.
+    nested = {number: {"code": "0x" + subcall(IDENTITY, 0) + subcall(DEST, 0) + "00"},
+              DEST: {"code": "0x00"}}
+    entry = [dict(read, gas="0x20000"), ["trace"]]
+    for config, children in (
+            ({"tracerConfig": {"includePrecompiles": True}}, [IDENTITY, DEST]),
+            ({"TracerConfig": {"IncludePrecompiles": True}}, [IDENTITY, DEST]),
+            ({"tracerConfig": {"includePrecompiles": False}}, [DEST]),
+            ({"tracerConfig": {}}, [DEST]), ({"tracerConfig": None}, [DEST]), ({}, [DEST])):
+        config["stateOverrides"] = nested
+        one = rpc("trace_call", *entry, "latest", config)
+        pair = rpc("trace_callMany", [entry, entry], "latest", config)
+        for result in [one, *pair]:
+            root, *calls = result["trace"]
+            assert root["subtraces"] == len(children)
+            assert [row["action"]["to"] for row in calls] == children
+            assert [row["traceAddress"] for row in calls] == [[i] for i in range(len(children))]
     bad_configs = [
         ({**reader, "stateOverrides": reader}, None),
         ({"stateOverrides": reader, "blockOverrides": env}, env),
@@ -141,6 +159,12 @@ def check_parity_overrides(rpc, *, opcodes=True):
         ({"stateOverrides": {number: {"state": {}, "stateDiff": {}}}}, None),
         ({"blockOverrides": {"slotNumber": "0x1"}}, None),
         ({"stateOverrides": reader, "tracerConfig": {"includePrecompile": True}}, None),
+        ({"tracerConfig": []}, None),
+        ({"tracerConfig": {"includePrecompiles": "true"}}, None),
+        ({"tracerConfig": {"includePrecompiles": True, "unknown": False}}, None),
+        ({"tracerConfig": {"includePrecompiles": False, "IncludePrecompiles": True}}, None),
+        ({"tracerConfig": None, "TracerConfig": {}}, None),
+        ({**reader, "tracerConfig": {}}, None),
     ]
     bad_configs.append(({"stateOverrides": {number[2:]: {"code": "0x00"}}}, None))
     for address in ("0xcafe", number[:-1] + "g", number + "00"):
