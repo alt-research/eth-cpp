@@ -1205,6 +1205,10 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness, bool 
     // reconstructs full blobs, so a sampler's custody set cannot narrow it.
     if (params.size() == 3 && !params.at(2).is_null())
         wire::Custody::from_json(params.at(2));
+    // Zero is a valid DATA encoding but cannot identify a chain head.
+    // As in eth-rattle, leave any outstanding sync target untouched.
+    if (head == Hash{})
+        return choice_response(status("INVALID", nullptr, "Head hash value is invalid."));
     if (auto bad = invalid_ancestor(head)) {
         if (sync_target() == head)
             wanted = nullptr;
@@ -1217,7 +1221,6 @@ Json Node::choose(const Json &params, unsigned version, bool with_witness, bool 
     const auto h = db.find_header(head);
     if (!h || (h->number < db.state_floor && h->number >= db.header(db.tag("finalized")).number &&
                h->number >= db.snapshot_replay_floor())) {
-        require(head != Hash{}, "zero head");
         if (sync_target() != head) {
             sync_start = sync_current = db.header(db.tag("latest")).number;
             sync_height.reset();

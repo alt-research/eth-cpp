@@ -162,6 +162,42 @@ def check_database_pages(directory):
             assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
 
 
+def check_wal_sync(directory):
+    from contextlib import closing
+    from prune import head, proposal, submit
+    import sqlite3
+
+    for options in (["off"], ["normal", "--wal-sync", "full"],
+                    ["normal", "--mainnet-archive"], ["normal", "--fixture-chain", "unused"]):
+        failed = subprocess.run([sys.argv[1], "serve", "--data", directory, "--genesis",
+                                 Path(__file__).with_name("genesis.json"), "--wal-sync", *options],
+                                capture_output=True, text=True, timeout=10)
+        assert failed.returncode and "--wal-sync" in failed.stderr, failed
+    path = directory / "chain.sqlite"
+    # SIGKILL exercises SQLite WAL recovery while the OS stays up.
+    with tempfile.TemporaryFile(mode="w+") as log:
+        with start(directory, extra=["--wal-sync", "normal"], kill_on_exit=True, stderr=log) as rpc:
+            parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            tx = rpc("eth_sendRawTransaction", RAW)
+            tip = submit(rpc, proposal(rpc, parent, 1, amount=0))
+            head(rpc, tip, tip)
+            receipt = rpc("eth_getTransactionReceipt", tx)
+            assert receipt["blockHash"] == tip
+        log.seek(0)
+        assert "--wal-sync normal can lose" in log.read()
+    assert Path(str(path) + "-wal").stat().st_size > 0
+    for options in ([], ["--wal-sync", "full"]):
+        with tempfile.TemporaryFile(mode="w+") as log:
+            with start(directory, extra=options, stderr=log) as rpc:
+                for tag in ("latest", "safe", "finalized"):
+                    assert rpc("eth_getBlockByNumber", tag, False)["hash"] == tip
+                assert rpc("eth_getTransactionReceipt", tx) == receipt
+            log.seek(0)
+            assert "--wal-sync normal" not in log.read()
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+
+
 def check_receipt_fork(directory):
     # Repeated writes to the same slot span the switch from intermediate
     # state roots to status receipts. The contract returns each new value.
@@ -1054,6 +1090,9 @@ def check_engine_transitions(directory):
         assert bad["status"] == "INVALID" and bad["latestValidHash"] is None
         assert rpc(new3, cancun, [], ZERO)["status"] == "SYNCING"
         assert rpc(fcu3, head, None)["payloadStatus"]["status"] == "SYNCING"
+        # A well-formed but invalid zero head must not supersede the
+        # deferred Cancun choice when its ancestors subsequently arrive.
+        assert rpc(fcu3, fc(ZERO), None)["payloadStatus"]["status"] == "INVALID"
         assert rpc(new2, shanghai)["status"] == "SYNCING"
         assert rpc(new2, paris)["status"] == "VALID"
         assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == cancun["blockHash"]
@@ -1085,6 +1124,25 @@ def check_attribute_versions(directory):
     with patch.dict(os.environ, ETHCPP_NATIVE_BOGOTA="1"), start(
             directory, genesis=spec, keep_alive=True) as rpc:
         state = fc(rpc("eth_getBlockByNumber", "latest", False)["hash"])
+        # The zero sentinel is allowed for safe and finalized, never for head.
+        # Wire errors precede the verdict; attribute contents are only checked
+        # after a successful fork choice.
+        for family, last in (("forkchoiceUpdated", 5), ("forkchoiceUpdatedWithWitness", 4)):
+            for version in range(1, last + 1):
+                method = f"engine_{family}V{version}"
+                invalid = dict(status="INVALID", latestValidHash=None,
+                               validationError="Head hash value is invalid.")
+                if version == 5:
+                    invalid["inclusionListSatisfied"] = None
+                for args in ((), (None,), ({"timestamp": "bad"},)):
+                    assert rpc(method, fc(ZERO), *args) == dict(payloadStatus=invalid, payloadId=None)
+                for field in state:
+                    rpc(method, dict(fc(ZERO), **{field: "0x00"}), None, error=-32602)
+                rpc(method, fc(ZERO), False, error=-32602)
+                if version >= 4:
+                    rpc(method, fc(ZERO), None, "0x01", error=-32602)
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == state["headBlockHash"]
+        assert rpc("eth_syncing") is False
         # V2 accepts V1 before Shanghai. Cancun through Osaka share V3.
         for slot, version in enumerate((1, 2, 3, 3, 3, 4, 5), 1):
             fields = attrs(slot, [])
@@ -2143,6 +2201,8 @@ def check_history(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check_database_pages(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_wal_sync(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_receipt_fork(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

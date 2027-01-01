@@ -27,7 +27,7 @@ struct Timer {
 int main(int argc, char **argv) try {
     using namespace eth;
     require(argc == 5 || argc == 6,
-            "expected genesis, payloads, fresh directory, workers and optional page size or witness");
+            "expected genesis, payloads, fresh directory, workers and optional page size, normal or witness");
     const auto spec = Json::parse(std::ifstream(argv[1]));
     const auto messages = Json::parse(std::ifstream(argv[2]));
     require(messages.is_array() && messages.size() > 1, "missing payloads");
@@ -37,7 +37,8 @@ int main(int argc, char **argv) try {
             "expected 1..64 workers and a new database directory");
     const auto file = (dir / "chain.sqlite").string();
     const bool revalidate = argc == 6 && std::string_view(argv[5]) == "witness";
-    if (argc == 6 && !revalidate) {
+    const bool periodic = argc == 6 && std::string_view(argv[5]) == "normal";
+    if (argc == 6 && !revalidate && !periodic) {
         // Materialize the empty database before the node switches to WAL.
         const std::string page(argv[5]);
         require(page == "1024" || page == "2048" || page == "4096" || page == "8192",
@@ -52,6 +53,8 @@ int main(int argc, char **argv) try {
     }
     auto open = [&] { return std::make_unique<Node>(file, spec, workers); };
     auto node = open();
+    if (periodic)
+        node->enable_periodic_wal();
     Timer submit, choose, close, total;
     total.run([&] {
         // Entry zero describes the genesis already installed by Node.
@@ -145,6 +148,8 @@ int main(int argc, char **argv) try {
         {"total", total.result()}};
     if (revalidate)
         report["recheck"] = std::move(recheck);
+    if (periodic)
+        report["walSync"] = "normal";
     std::cout << report.dump() << '\n';
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

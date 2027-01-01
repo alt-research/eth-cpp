@@ -147,6 +147,7 @@ class Database {
     ~Database();
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;
+    void enable_periodic_wal();
     Chain chain;
     bool historical_archive = false;
     std::weak_ptr<EventLog> events;
@@ -461,6 +462,7 @@ class Node {
     std::pair<Header, Store> state_at(const Json &, PrunedState = PrunedState::Legacy);
 
   public:
+    void enable_periodic_wal() { db.enable_periodic_wal(); }
     void enable_pruning(uint64_t retain, uint64_t interval = 0) {
         retain_states = retain;
         prune_interval = interval;

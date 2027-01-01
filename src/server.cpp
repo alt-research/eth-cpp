@@ -547,6 +547,7 @@ int serve(int argc, char **argv) {
     std::string_view devnet;
     bool gossip = false, legacy_engine = false, testing = false;
     bool loopback_admin = false, graph = false, graph_legacy = false, rpc_trace = false;
+    std::string_view wal_sync;
     std::optional<unsigned> local_bump;
     bool local_discovery = false, hive_discovery = false, archive = false;
     std::optional<Hash> checkpoint;
@@ -618,7 +619,11 @@ int serve(int argc, char **argv) {
             data = value;
         else if (arg == "--genesis")
             genesis = value;
-        else if (arg == "--checkpoint-id") {
+        else if (arg == "--wal-sync") {
+            require(wal_sync.empty(), "duplicate --wal-sync");
+            wal_sync = value;
+            require(wal_sync == "full" || wal_sync == "normal", "expected --wal-sync full or normal");
+        } else if (arg == "--checkpoint-id") {
             require(!checkpoint, "duplicate --checkpoint-id");
             checkpoint = parse_checkpoint_id(value);
         } else if (arg == "--state-source") {
@@ -708,7 +713,9 @@ int serve(int argc, char **argv) {
     }
     require(port >= 0 && port <= 65535 && jobs && jobs <= 64 && !genesis.empty() && !data.empty(),
             "usage: eth-cpp serve --data DIR --genesis FILE [--devnet NAME | --orbit] "
-            "[--port PORT] [--jwt FILE] [--jobs N]");
+            "[--port PORT] [--jwt FILE] [--jobs N] [--wal-sync full|normal]");
+    require(wal_sync.empty() || (!archive && fixture.empty()),
+            "--wal-sync requires a writable on-disk node");
     if (!devnet.empty()) {
         require(!archive && fixture.empty(),
                 "public devnet conflicts with --mainnet-archive or --fixture-chain");
@@ -769,6 +776,11 @@ int serve(int argc, char **argv) {
         instance = std::make_unique<Node>(spec, blocks, jobs);
     } else {
         instance = std::make_unique<Node>(data + "/chain.sqlite", spec, jobs, devnet);
+        if (wal_sync == "normal") {
+            instance->enable_periodic_wal();
+            std::cerr << "warning: --wal-sync normal can lose recent blocks, fork choice and pending "
+                         "transactions after a system crash or power loss\n";
+        }
     }
     auto &node = *instance;
     node.set_builder_gas_limit(builder_limit);

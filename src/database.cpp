@@ -205,6 +205,22 @@ void Database::check(int code) {
 void Database::sql(const char *q) {
     check(sqlite3_exec(db, q, nullptr, nullptr, nullptr));
 }
+void Database::enable_periodic_wal() {
+    // Connection-local and opt-in. Genesis and startup recovery run with FULL.
+    require(db && write && !historical_archive && sqlite3_get_autocommit(db),
+            "periodic synchronization requires a live writer");
+    auto setting = [&](const char *pragma) {
+        sqlite3_stmt *raw = nullptr;
+        check(sqlite3_prepare_v2(db, pragma, -1, &raw, nullptr));
+        std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> statement(raw, sqlite3_finalize);
+        if (sqlite3_step(raw) != SQLITE_ROW || !sqlite3_column_text(raw, 0))
+            throw Missing("cannot read SQLite WAL settings");
+        return std::string(reinterpret_cast<const char *>(sqlite3_column_text(raw, 0)));
+    };
+    require(setting("PRAGMA main.journal_mode") == "wal", "periodic synchronization requires WAL");
+    sql("PRAGMA main.synchronous=NORMAL");
+    require(setting("PRAGMA main.synchronous") == "1", "cannot enable periodic synchronization");
+}
 Database::Database(const std::string &path, bool read_only, Layout layout) {
     try {
         int flags = read_only ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;

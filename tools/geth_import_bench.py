@@ -15,6 +15,8 @@ Node::request with JSON objects and SQLite WAL. Language runtimes, indexes,
 fsync behavior and cache policy differ. By default there are no extra sync
 calls. The separate --sync-geth experiment adds two timed Pebble WAL barriers
 per block. This does not change Geth's handling of safe and finalized labels.
+Use --cpp-wal-sync normal to time periodic synchronization in the C++ helper.
+This changes its power-loss guarantees and leaves the baseline unchanged.
 This synthetic corpus includes a very large receipt and cannot rank clients
 for general workloads. HTTP, startup and post-run checks are outside timing.
 """
@@ -56,6 +58,7 @@ def main():
     parser.add_argument("--work-dir", type=Path, default=Path.cwd())
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--pairs", type=int, default=5)
+    parser.add_argument("--cpp-wal-sync", choices=("full", "normal"), default="full")
     args = parser.parse_args()
     if not 1 <= args.jobs <= 64 or args.pairs < 1:
         parser.error("expected 1..64 workers and at least one pair")
@@ -84,7 +87,11 @@ def main():
                     cmd = [commands[name], genesis, payloads, Path(trial) / "db", str(args.jobs)]
                     if name == "geth" and args.sync_geth:
                         cmd.append("--sync-writes")
+                    if name == "cpp" and args.cpp_wal_sync == "normal":
+                        cmd.append("normal")
                     result = json.loads(subprocess.check_output(cmd))
+                if name == "cpp":
+                    check("C++ WAL synchronization", result.pop("walSync", "full"), args.cpp_wal_sync)
                 if name == "geth":
                     check("Geth WAL barriers", result.pop("walBarriers"),
                           2 * expected["blocks"] if args.sync_geth else 0)
@@ -98,6 +105,7 @@ def main():
                        for k in ("cpu", "wall")}
                for phase in ("submit", "choose", "close", "total")} for name in commands}
     mode = {"gethWalBarriersPerBlock": 2 if args.sync_geth else 0} if not args.baseline else {}
+    mode["cppWalSync"] = args.cpp_wal_sync
     print(json.dumps(dict(geth=pin, jobs=args.jobs, pairs=args.pairs, **expected, **mode,
                           medianSeconds=medians, samplesSeconds=samples), indent=2))
 

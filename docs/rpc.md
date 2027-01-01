@@ -97,6 +97,12 @@ can be absent, `null` or an object. Other types, malformed forkchoice hashes
 and duplicate forkchoice state fields return `-32602` before the head,
 checkpoints or sync target can change.
 
+A correctly encoded all-zero `headBlockHash` returns `INVALID` with
+null `latestValidHash` and `payloadId`, including on witness requests.
+Like [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/fork_choice.rs#L1247-L1254),
+the client leaves any pending sync target in place. Zero remains valid
+for an unspecified safe or finalized hash.
+
 The node checks fields inside the attributes object after applying a valid
 choice. Malformed or duplicate fields, including withdrawal fields, then
 return `-38003` and leave the new head in place. An unknown head can return
