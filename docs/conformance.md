@@ -1,5 +1,17 @@
 # Execution conformance and cross-client tests
 
+At [c0a7e65](linux-eest-c0a7e65.json), each Linux backend passed
+24 CTest targets, 925,991 execution-spec cases and 432,746 overlapping
+strict Engine RPC checks. Neither fixture run skipped a case. Both
+outputs matched [faedd39](linux-eest-faedd39.json) byte for byte.
+
+Both prior builds returned `-32601` for the new Erigon receipt query.
+The updated builds passed the [fork choice and retention checks](../tests/rpc_extra.py),
+the [legacy log timestamp check](../tests/tracing.py) and a read-only
+[mainnet archive query](../tests/history.py). The [trie regression](../tests/core.cpp)
+checks compact leaf reads and proofs for every key length from zero
+through 64 nibbles.
+
 At [faedd39](linux-eest-faedd39.json), native and LEVM each passed
 all 24 CTest targets, 925,991 execution-spec cases and 432,746
 overlapping strict Engine RPC checks. The fixture runs skipped no
