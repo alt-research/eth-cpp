@@ -759,6 +759,14 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 21:46 | [2,020](docs/orb-devnet-2-peer-2020.json) | 310,389 | 1,602 | 6,912 | [1,909](docs/orb-devnet-2-finality-1909.json) |
 | 21:53 | [2,055](docs/orb-devnet-2-peer-2055.json) | 316,082 | 1,101 | 4,700 | [2,020](docs/orb-devnet-2-finality-2020.json) |
 | 22:06 | [2,119](docs/orb-devnet-2-peer-2119.json) | 328,254 | 1,416 | 6,032 | [2,055](docs/orb-devnet-2-finality-2055.json) |
+| 23:19 | [2,485](docs/orb-devnet-2-peer-2485.json) | 385,472 | 1,436 | 6,336 | [2,119](docs/orb-devnet-2-finality-2119.json) |
+
+At 23:19 UTC, native execution and LEVM at `a5a3215` agreed on 366 new
+blocks, 57,218 transactions and 16,284,833,950 gas. The public RPC
+matched the full ordered transaction history through 2,485. Both databases
+also matched RPC receipts by height and hash over the last eight blocks
+and at finalized block 2,393. The separate receipt audit from genesis
+timed out while extending the verified prefix beyond block 994.
 
 At 22:06 UTC, build `8cce2e2` advanced both databases from 2,055 to
 2,119 over peer sync and replay. The two execution paths agreed on
