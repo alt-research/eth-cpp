@@ -1,0 +1,247 @@
+{
+  "sourceTree": "058743259cc4b4cd469e7b396ea3e57651d12814",
+  "build": "Linux x86-64, NATIVE Release, BOGOTA off, sccache",
+  "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+  "fixtures": [
+    "3791e3ccd92c76b6ee273cc3243a69d93bd609a8d0a7695f9cbdc6a63dcb1d7f",
+    "87f1ec9e77cdedf205837f11fcc7f7d9cc6a7f23b506869e927743a2aacbe105"
+  ],
+  "helpers": {
+    "ON": "26bb93d37d2494cd374213378e78b24ae29951514146ac80436f9e87966071e0",
+    "OFF": "ea8fbd90edf2e9f48fb790ad8a85d5ab29854bf0b0600306de29f9fee3f1ea69"
+  },
+  "start": "2027-01-01T23:20:19Z",
+  "pairs": 12,
+  "warmups": 1,
+  "workers": 3,
+  "cpus": [
+    11,
+    12,
+    13,
+    14
+  ],
+  "storage": "fresh tmpfs WAL, 2 KiB pages, FULL, 4096 frames",
+  "blocks": 600,
+  "transactions": 612,
+  "kvRows": 16961,
+  "rows": [
+    {
+      "OFF": {
+        "wallMs": 586.992711,
+        "cpuMs": 590.106,
+        "peakRSSKiB": 50068,
+        "bytes": 16666624
+      },
+      "ON": {
+        "wallMs": 513.085331,
+        "cpuMs": 516.217,
+        "peakRSSKiB": 50176,
+        "bytes": 16666624
+      }
+    },
+    {
+      "ON": {
+        "wallMs": 522.691567,
+        "cpuMs": 525.7579999999999,
+        "peakRSSKiB": 50096,
+        "bytes": 16666624
+      },
+      "OFF": {
+        "wallMs": 583.3044990000001,
+        "cpuMs": 586.408,
+        "peakRSSKiB": 50156,
+        "bytes": 16666624
+      }
+    },
+    {
+      "OFF": {
+        "wallMs": 591.958855,
+        "cpuMs": 595.294,
+        "peakRSSKiB": 50128,
+        "bytes": 16666624
+      },
+      "ON": {
+        "wallMs": 520.3158,
+        "cpuMs": 523.443,
+        "peakRSSKiB": 50288,
+        "bytes": 16666624
+      }
+    },
+    {
+      "ON": {
+        "wallMs": 522.370943,
+        "cpuMs": 525.494,
+        "peakRSSKiB": 50112,
+        "bytes": 16666624
+      },
+      "OFF": {
+        "wallMs": 584.11248,
+        "cpuMs": 587.208,
+        "peakRSSKiB": 50064,
+        "bytes": 16666624
+      }
+    },
+    {
+      "OFF": {
+        "wallMs": 584.1749130000001,
+        "cpuMs": 587.121,
+        "peakRSSKiB": 50232,
+        "bytes": 16666624
+      },
+      "ON": {
+        "wallMs": 519.588544,
+        "cpuMs": 522.701,
+        "peakRSSKiB": 50356,
+        "bytes": 16666624
+      }
+    },
+    {
+      "ON": {
+        "wallMs": 519.910173,
+        "cpuMs": 522.9359999999999,
+        "peakRSSKiB": 50108,
+        "bytes": 16666624
+      },
+      "OFF": {
+        "wallMs": 596.383291,
+        "cpuMs": 599.573,
+        "peakRSSKiB": 49800,
+        "bytes": 16666624
+      }
+    },
+    {
+      "OFF": {
+        "wallMs": 592.466827,
+        "cpuMs": 595.504,
+        "peakRSSKiB": 50316,
+        "bytes": 16666624
+      },
+      "ON": {
+        "wallMs": 514.401556,
+        "cpuMs": 517.562,
+        "peakRSSKiB": 50044,
+        "bytes": 16666624
+      }
+    },
+    {
+      "ON": {
+        "wallMs": 514.5398570000001,
+        "cpuMs": 517.7429999999999,
+        "peakRSSKiB": 49876,
+        "bytes": 16666624
+      },
+      "OFF": {
+        "wallMs": 592.412959,
+        "cpuMs": 595.499,
+        "peakRSSKiB": 50108,
+        "bytes": 16666624
+      }
+    },
+    {
+      "OFF": {
+        "wallMs": 587.259806,
+        "cpuMs": 590.401,
+        "peakRSSKiB": 49968,
+        "bytes": 16666624
+      },
+      "ON": {
+        "wallMs": 534.255255,
+        "cpuMs": 537.3050000000001,
+        "peakRSSKiB": 50304,
+        "bytes": 16666624
+      }
+    },
+    {
+      "ON": {
+        "wallMs": 518.699283,
+        "cpuMs": 521.905,
+        "peakRSSKiB": 50124,
+        "bytes": 16666624
+      },
+      "OFF": {
+        "wallMs": 586.184179,
+        "cpuMs": 589.2429999999999,
+        "peakRSSKiB": 50112,
+        "bytes": 16666624
+      }
+    },
+    {
+      "OFF": {
+        "wallMs": 594.270748,
+        "cpuMs": 597.3119999999999,
+        "peakRSSKiB": 50096,
+        "bytes": 16666624
+      },
+      "ON": {
+        "wallMs": 513.17863,
+        "cpuMs": 516.193,
+        "peakRSSKiB": 50116,
+        "bytes": 16666624
+      }
+    },
+    {
+      "ON": {
+        "wallMs": 526.133207,
+        "cpuMs": 529.079,
+        "peakRSSKiB": 50040,
+        "bytes": 16666624
+      },
+      "OFF": {
+        "wallMs": 591.525704,
+        "cpuMs": 594.551,
+        "peakRSSKiB": 49672,
+        "bytes": 16666624
+      }
+    }
+  ],
+  "kvSha256": "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a",
+  "warmup": {
+    "ON": {
+      "wallMs": 512.705055,
+      "cpuMs": 515.86,
+      "peakRSSKiB": 50296,
+      "bytes": 16666624
+    },
+    "OFF": {
+      "wallMs": 586.097545,
+      "cpuMs": 589.054,
+      "peakRSSKiB": 49868,
+      "bytes": 16666624
+    }
+  },
+  "summary": {
+    "wallMs": {
+      "off": 589.3927550000001,
+      "on": 519.7493585,
+      "low": 1.099212034891449,
+      "median": 1.1338977852165968,
+      "high": 1.158019280732715,
+      "wins": 12
+    },
+    "cpuMs": {
+      "off": 592.476,
+      "on": 522.8185,
+      "low": 1.0988191064665318,
+      "median": 1.1331448105278092,
+      "high": 1.1571485858971353,
+      "wins": 12
+    },
+    "peakRSSKiB": {
+      "off": 50102.0,
+      "on": 50114.0,
+      "low": 0.9926458832933653,
+      "median": 0.998444861062241,
+      "high": 1.0054352170090322,
+      "wins": 3
+    },
+    "bytes": {
+      "off": 16666624.0,
+      "on": 16666624.0,
+      "low": 1.0,
+      "median": 1.0,
+      "high": 1.0,
+      "wins": 0
+    }
+  },
+  "end": "2027-01-01T23:20:44Z"
+}

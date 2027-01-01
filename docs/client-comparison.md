@@ -444,6 +444,31 @@ The persistence and sync comparisons above used different inputs.
 
 ## Peer serving
 
+### Native Linux peer serving at 6b38b8c
+
+The [28 paired trials](peer-wire-6b38b8c.json) compared native eth-cpp
+with Geth `3c308e7` on CPUs 8–15 of a shared Linux VM. The
+[driver](../tools/peer_serve_bench.py) alternated providers over warm
+loopback connections in two 14-pair sessions with opposite starting
+orders. Each pair ran two passes over the same 600-block fixture.
+All 39 reply digests matched.
+
+| Service | C++ units/s | Geth units/s | Paired speed, median (middle 50%) | C++ wins |
+| --- | ---: | ---: | ---: | ---: |
+| ETH headers | 131,527 | 109,350 | 1.215× (1.184–1.258) | 28/28 |
+| ETH bodies | 179,018 | 146,316 | 1.207× (1.183–1.239) | 28/28 |
+| Snap block access lists | 74,637 | 64,011 | 1.166× (1.126–1.208) | 28/28 |
+| Snap bytecodes | 63,261 | 62,090 | 1.003× (0.932–1.114) | 14/28 |
+| Snap storage slots | 566,929 | 266,017 | 2.093× (2.039–2.355) | 28/28 |
+| Snap accounts | 35,018 | 16,841 | 2.036× (1.923–2.177) | 28/28 |
+| ETH receipts | 12,194 | 6,580 | 1.911× (1.662–2.043) | 28/28 |
+| Mixed MiB/s | 155.01 | 90.71 | 1.772× (1.585–1.873) | 28/28 |
+
+Receipts accounted for 92.8% of reply bytes. The mixed rate depends
+heavily on that weighting. Neither client consistently served bytecodes
+faster. This run recorded wire times and payloads only. It cannot rank
+live sync throughput, CPU cost or memory use.
+
 ### Linux with verified block access lists
 
 In the December 31 [Linux run against Geth](peer-wire-bal-fe4ade2.json),

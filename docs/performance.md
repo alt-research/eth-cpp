@@ -21,11 +21,10 @@ block building, CPU, memory, import, archive size, peer serving and all
   favored C++ on 17. Full blocks and block receipts both improved.
 * [Engine requests](geth-engine.md) took less time in C++ in 12/12 pairs
   for both two-call block imports and proposals with an empty pool.
-* [ETH/72 and Snap/2 serving](client-comparison.md#linux-with-verified-block-access-lists)
-  on Linux favored C++ on all seven median rates. The block access list
-  cache improved that workload by 1.485× over the previous C++ build.
-  Against Geth, C++ achieved 1.813× on the mixture, where receipts
-  accounted for 92.8% of bytes.
+* [ETH/72 and Snap/2 serving](client-comparison.md#native-linux-peer-serving-at-6b38b8c)
+  at `6b38b8c` favored C++ in all 28 pairs on six services. Snap bytecode
+  requests split the wins evenly. C++ achieved 1.772× Geth's rate on
+  the mixture, which was dominated by receipts.
 
 The latest disk comparison ran on Linux. The historical HTTP and Engine
 runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tests.
@@ -51,6 +50,19 @@ the connection usable. The tests also exercise dirty page spills,
 savepoint rollback, readers holding older snapshots, 4 KiB databases
 and recovery with stock SQLite after abrupt process exit. These checks
 do not simulate physical power loss.
+
+In the [Linux tmpfs comparison at 37ddcb2](wal-batching-37ddcb2.json),
+batching cut median wall time from 589.4 to 519.7 ms and CPU time from
+592.5 to 522.8 ms. It won all 12 pairs at a median 1.134× speedup
+(range 1.099–1.158×). Median peak RSS was 50,102 KiB with batching off
+and 50,114 KiB with it on.
+
+Both native builds imported the same 600-block Geth fixture with three
+workers on CPUs 11–14. After a warm-up we alternated order, using fresh
+SQLite databases with FULL synchronization and 2 KiB pages. Integrity
+checks, all 16,961 key-value rows and the final head matched. Geth
+supplied the fixture. This comparison measures two C++ write paths on
+RAM-backed storage. The persistent-disk comparison remains open.
 
 ## Serving stored block bodies
 
