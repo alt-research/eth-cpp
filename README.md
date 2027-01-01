@@ -509,6 +509,7 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 19:07 | [22,751](docs/hegota-devnet-1-peer-22751.json) | 2,694,773 | 582 | 1,345 | — |
 | 19:11 | [22,773](docs/hegota-devnet-1-peer-22773.json) | 2,697,457 | 597 | 1,326 | [22,698](docs/hegota-devnet-1-finality-22698.json) |
 | 19:16 | [22,796](docs/hegota-devnet-1-peer-22796.json) | 2,700,190 | 588 | 1,346 | [22,710](docs/hegota-devnet-1-finality-22710.json) |
+| 19:26 | [22,845](docs/hegota-devnet-1-peer-22845.json) | 2,705,909 | 659 | 1,521 | [22,728](docs/hegota-devnet-1-finality-22728.json) |
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -694,11 +695,12 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 19:07 | [1,228](docs/orb-devnet-2-peer-1228.json) | 174,367 | 1,062 | 4,606 | — |
 | 19:11 | [1,251](docs/orb-devnet-2-peer-1251.json) | 178,497 | 1,493 | 6,497 | [1,175](docs/orb-devnet-2-finality-1175.json) |
 | 19:16 | [1,273](docs/orb-devnet-2-peer-1273.json) | 183,035 | 1,893 | 8,371 | [1,187](docs/orb-devnet-2-finality-1187.json) |
+| 19:26 | [1,323](docs/orb-devnet-2-peer-1323.json) | 191,678 | 1,524 | 6,500 | [1,206](docs/orb-devnet-2-finality-1206.json) |
 
-The 18:58 run fetched 12 blocks over ETH/72 from a public peer.
-Native execution and LEVM agreed on 2,116 new transactions and
-574,720,510 gas. Both matched the RPC head by hash. The beacon API
-confirmed block 1,117 as finalized at slot 1,119.
+The 19:26 run fetched 50 blocks over ETH/72 from a public peer.
+Native execution and LEVM agreed on 8,643 new transactions and
+2,491,193,079 gas. Both matched the RPC head by hash. The beacon API
+confirmed block 1,245 as finalized at slot 1,247.
 
 Two [public Snap/2 downloads](docs/peers.md#orbit-devnet-2) independently
 reached the same head. After restarting offline, both replicas matched
