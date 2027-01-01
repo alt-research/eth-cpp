@@ -943,7 +943,11 @@ A second run from 4,136,959 reproduced the four preceding epoch reports
 byte for byte before completing [epoch 509](mainnet-overlay-4177919.json).
 Through **4,177,919**, the audit covered 47,890,848 transactions and
 324,921 ommers. The reopened state walk verified 5,871,847 accounts and
-11,475,240 storage slots.
+11,475,240 storage slots. The [portable checkpoint](mainnet-portable-4177919.json)
+occupied 3,793,973,248 bytes on persistent storage. A separate copy
+read back from disk matched the export's SHA-256 and reopened with the
+same block hash, state root, total difficulty and checkpoint ID. The
+full state walk on that copy reproduced the overlay counts.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
