@@ -423,6 +423,12 @@ five blocks matched 596 receipts and 1,329 logs. Finalized block 22,194
 matched another 124 receipts. The [beacon follow-up](docs/hegota-devnet-1-finality-22173.json)
 confirmed finality for block 22,173 at slot 22,250.
 
+At 17:34 UTC [native peer sync](docs/hegota-devnet-1-peer-22290.json)
+matched 2,640,345 transaction hashes through block 22,290. The last
+five blocks matched 579 receipts and 1,316 logs. Finalized block 22,225
+matched another 137 receipts. The [beacon follow-up](docs/hegota-devnet-1-finality-22210.json)
+confirmed finality for block 22,210 at slot 22,287.
+
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
 It matched 2,519,562 transactions and checked all 137 receipts and 332
@@ -534,6 +540,12 @@ At 17:28 UTC [both builds](docs/orb-devnet-2-peer-737.json) matched
 matched 1,069 receipts and 4,462 logs. Finalized block 669 was empty.
 The [beacon follow-up](docs/orb-devnet-2-finality-643.json) confirmed
 finality for block 643 at slot 645.
+
+At 17:34 UTC [both builds](docs/orb-devnet-2-peer-763.json) matched
+93,981 transaction hashes through block 763. The last eight blocks
+matched 1,429 receipts and 5,968 logs. Finalized block 669 was empty.
+The [beacon follow-up](docs/orb-devnet-2-finality-682.json) confirmed
+finality for block 682 at slot 684.
 
 Two [public Snap/2 downloads](docs/peers.md#orbit-devnet-2) independently
 reached the same head. After restarting offline, both replicas matched
