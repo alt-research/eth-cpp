@@ -1,5 +1,17 @@
 # Execution conformance and cross-client tests
 
+At [0efe173](linux-eest-0efe173.json), native and LEVM each passed all
+24 CTest targets, 925,991 execution-spec cases and 432,746 overlapping
+strict Engine RPC checks. The fixture runs skipped no cases. Free-space
+checks paused the jobs between suites. After resuming, both builds
+produced byte-identical fixture output to [73080cc](linux-eest-73080cc.json).
+
+On both earlier builds, retrying an executed Bogota payload with an
+identical inclusion list after pruning returned `SYNCING` and lost a
+negative verdict. Both updated builds passed the [retry test](../tests/inclusion.py)
+with `VALID` and `inclusionListSatisfied: false`. A changed list still
+requires the parent state.
+
 At [73080cc](linux-eest-73080cc.json), native and LEVM each passed
 24 CTest targets, 925,991 execution-spec cases and 432,746 overlapping
 strict Engine RPC checks. Neither fixture run skipped a case. Both
