@@ -4,6 +4,7 @@
 #include "rpc_fields.hpp"
 #include "parity.hpp"
 #include "parity_vm.hpp"
+#include <algorithm>
 #include <cstdlib>
 #include <ostream>
 #include "bogota.hpp"
@@ -258,7 +259,7 @@ std::string describe(evmc_status_code status) {
         return evmc_status_code_to_string(status);
     }
 }
-void finish(Json &frame, int64_t used, evmc_status_code status, View out) {
+void finish(Json &frame, int64_t used, evmc_status_code status, View out, bool keep_create_target) {
     frame["gasUsed"] = qty(used);
     if (!out.empty())
         frame["output"] = hex_data(out);
@@ -269,7 +270,7 @@ void finish(Json &frame, int64_t used, evmc_status_code status, View out) {
             if (auto reason = unpack_revert(out); reason && !reason->empty())
                 frame["revertReason"] = std::move(*reason);
         }
-        if (frame.at("type") == "CREATE" || frame.at("type") == "CREATE2")
+        if (!keep_create_target && (frame.at("type") == "CREATE" || frame.at("type") == "CREATE2"))
             frame.erase("to");
     }
 }
@@ -508,11 +509,13 @@ class Trace final : public RefundTracer {
         if (offset < st.memory.size())
             std::copy_n(st.memory.end() - st.memory.size() + offset,
                         std::min(size, st.memory.size() - offset), data.begin());
-        if (reads) {
-            auto target =
+        Address target{};
+        if (reads || keep_create_target) {
+            target =
                 create2 ? compute_create2_address(op.address, intx::be::store<Bytes32>(s[-3]), data)
                         : compute_create_address(op.address, st.host.get_nonce(st.msg->recipient));
-            reads->note(target);
+            if (reads)
+                reads->note(target);
         }
         if (!top) {
             frames.back().value["calls"].push_back(
@@ -524,6 +527,8 @@ class Trace final : public RefundTracer {
                  {"gasUsed", "0x0"},
                  {"error",
                   insufficient ? "insufficient balance for transfer" : "nonce uint64 overflow"}});
+            if (keep_create_target)
+                frames.back().value.at("calls").back()["to"] = hex_data(target);
         }
     }
     // CALL and CALLCODE check the endowment inside the VM, after charging
@@ -811,7 +816,7 @@ class Trace final : public RefundTracer {
                 (addr == 0x0000000000000000000000000000000000000011_address && m.input_size != 128))
                 child.value["error"] = "invalid input length";
         }
-        finish(child.value, m.gas - r.gas_left, r.status_code, output);
+        finish(child.value, m.gas - r.gas_left, r.status_code, output, keep_create_target);
         if (frame_calls) {
             child.value["stateGasReservoir"] = qty(m.state_gas);
             // Parity reports signed subcall usage. The debug flat tracer
@@ -929,6 +934,7 @@ class Trace final : public RefundTracer {
 
   public:
     AccessRecorder *reads = nullptr;
+    bool keep_create_target = false;
     Trace(const Transaction &tx, const Json &opts, Revision rev, TraceExecution execution)
         : reference(execution.reference), frame_usage(execution.frame_usage), revision(rev),
           bogota(execution.bogota), frame_tx(!execution.frame.empty()) {
@@ -1153,7 +1159,8 @@ class Trace final : public RefundTracer {
             // A failed frame may coexist with successful independent frames.
             // The aggregate call wrapper itself neither reverts nor returns data.
             creation_error(root, r.status);
-            finish(root.value, r.gas_used, frame_tx ? EVMC_SUCCESS : r.status, output);
+            finish(root.value, r.gas_used, frame_tx ? EVMC_SUCCESS : r.status, output,
+                   keep_create_target);
             // Compare the aggregate before synthesizing frame rows. Their
             // individual failures need not revert the entire transaction.
             if (reference) {
@@ -1189,9 +1196,10 @@ class Trace final : public RefundTracer {
     }
 };
 } // namespace
-Json trace_tx(World &world, const Header &h, History &history, const Transaction &tx,
-              const BlobParams &blobs, const Json &opts, bool apply, size_t *base, const Hash &id,
-              size_t index, TraceExecution execution) {
+static Json trace_tx_impl(World &world, const Header &h, History &history, const Transaction &tx,
+                          const BlobParams &blobs, const Json &opts, bool apply, size_t *base,
+                          const Hash &id, size_t index, TraceExecution execution,
+                          bool keep_create_target) {
     TraceBudget::check();
     TransactionProperties props{};
     if (execution.frame.empty()) {
@@ -1223,6 +1231,7 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
     Interpreter exec;
     AccessRecorder reads(world);
     auto &trace = Trace::install(exec.vm, tx, mux || prestate ? capture : opts, h.rev, execution);
+    trace.keep_create_target = keep_create_target;
     if (base)
         trace.set_log_index(*base);
     if (children.contains("4byteTracer"))
@@ -1321,6 +1330,12 @@ Json trace_tx(World &world, const Header &h, History &history, const Transaction
         }
     }
     return out.is_null() ? Json::object() : std::move(out);
+}
+
+Json trace_tx(World &world, const Header &h, History &history, const Transaction &tx,
+              const BlobParams &blobs, const Json &opts, bool apply, size_t *base, const Hash &id,
+              size_t index, TraceExecution execution) {
+    return trace_tx_impl(world, h, history, tx, blobs, opts, apply, base, id, index, execution, false);
 }
 
 // Reconstruct the pre-state of a transaction without tracing earlier calls.
@@ -1439,6 +1454,39 @@ void check_raw_trace(Database &db, const Header &parent, const Block &block) {
 }
 } // namespace
 
+#ifdef ETHCPP_BOGOTA
+// LEVM follows Geth's callTracer and clears the target on a failed creation.
+// Erigon records it on entry for Otterscan. Supplement only those addresses
+// and keep LEVM's result, checking the observer against the same call paths.
+static bool missing_create_target(const Json &frame) {
+    TraceBudget::check();
+    if (!frame.contains("to") && (frame.at("type") == "CREATE" || frame.at("type") == "CREATE2"))
+        return true;
+    auto calls = frame.find("calls");
+    return calls != frame.end() && std::any_of(calls->begin(), calls->end(), missing_create_target);
+}
+
+static void restore_create_targets(Json &frame, const Json &observed) {
+    TraceBudget::check();
+    const auto children = [](const Json &row) {
+        return row.contains("calls") ? row.at("calls").size() : 0;
+    };
+    if (frame.at("type") != observed.at("type") || frame.at("from") != observed.at("from") ||
+        children(frame) != children(observed))
+        throw RpcError(-32000, "Bogota trace call path mismatch");
+    if (!frame.contains("to") && (frame.at("type") == "CREATE" || frame.at("type") == "CREATE2")) {
+        if (!frame.contains("error") || !observed.contains("error") || !observed.contains("to") ||
+            frame.at("input") != observed.at("input") || frame.at("value") != observed.at("value") ||
+            frame.value("output", "0x") != observed.value("output", "0x"))
+            throw RpcError(-32000, "Bogota trace creation mismatch");
+        frame["to"] = observed.at("to");
+    } else if (frame.value("to", "") != observed.value("to", ""))
+        throw RpcError(-32000, "Bogota trace recipient mismatch");
+    for (size_t i = 0; i < children(frame); ++i)
+        restore_create_targets(frame.at("calls").at(i), observed.at("calls").at(i));
+}
+#endif
+
 // Otterscan lists frames in entry order. Our call tree already places a
 // SELFDESTRUCT at the end of its enclosing call, after any child calls.
 static Json otterscan_trace(Json &root, bool operations) {
@@ -1491,6 +1539,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     const bool revert_data = method == "ots_getTransactionError";
     const bool operations = method == "ots_getInternalOperations";
     const bool otterscan = revert_data || operations || method == "ots_traceTransaction";
+    const bool keep_create_target = otterscan && !revert_data;
     if (summary || otterscan)
         require(params.size() == 1, "expected one block or transaction");
     else
@@ -1590,12 +1639,22 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     size_t prior_logs = 0;
     TraceBudget::check();
     const auto prefix = std::span{block.txs}.first(start);
+#ifdef ETHCPP_BOGOTA
+    Json reference;
+#endif
     if (rules.bogota) {
 #ifdef ETHCPP_BOGOTA
         if (one && start == block.txs.size())
             throw RpcError(-32000, "transaction not found");
-        return finish(trace_bogota(store, history, parent.state_root, block, rules.blob, opts, nullptr,
-                                   one ? std::optional{start} : std::nullopt, summary));
+        auto tree = trace_bogota(store, history, parent.state_root, block, rules.blob, opts, nullptr,
+                                 one ? std::optional{start} : std::nullopt, summary);
+        if (!keep_create_target || !missing_create_target(tree))
+            return finish(std::move(tree));
+        reference = std::move(tree);
+        Block prior;
+        prior.h = h;
+        prior.txs.assign(prefix.begin(), prefix.end());
+        replay_bogota_prefix(store, parent.state_root, world, history, prior, start, rules.blob);
 #else
         prior_logs = replay_native_bogota(world, h, history, rules.blob, prefix);
 #endif
@@ -1621,8 +1680,18 @@ Json Node::trace_past(std::string_view method, const Json &params) {
             execution.frame = raw;
         } else
             tx = signed_transaction(raw, h.rev);
-        auto item =
-            trace_tx(world, h, history, tx, rules.blob, opts, !one, &prior_logs, hash, i, execution);
+#ifdef ETHCPP_BOGOTA
+        if (!reference.is_null())
+            execution.reference = &reference;
+#endif
+        auto item = trace_tx_impl(world, h, history, tx, rules.blob, opts, !one, &prior_logs, hash,
+                                  i, execution, keep_create_target);
+#ifdef ETHCPP_BOGOTA
+        if (!reference.is_null()) {
+            restore_create_targets(reference, item);
+            return finish(std::move(reference));
+        }
+#endif
         if (opts.value("tracer", "") == "flatCallTracer")
             item = flat_trace(h, hash, i, item, opts.value("tracerConfig", Json::object()));
         if (one)

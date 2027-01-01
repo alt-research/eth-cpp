@@ -57,7 +57,7 @@ def caller(op="f1", value=0, grant=1000, target="33"):
 
 
 def execute(client, bogota, code, child=None, balance=10, *, nested=None, raw=LOG_CALLS[0][1],
-            expected_error=None, expected_trace=None, operations=None, creation=None):
+            expected_error=None, expected_trace=None, operations=None, creation=None, failed_init=None):
     chain = genesis() if bogota else extended_genesis()
     chain["alloc"][LOG_CONTRACT].update(balance=hex(balance), code="0x" + code)
     if child is not None:
@@ -82,11 +82,21 @@ def execute(client, bogota, code, child=None, balance=10, *, nested=None, raw=LO
             if creation == 2:
                 material = "0xd694" + LOG_CONTRACT[2:] + "80"
             else:
-                init = rpc("web3_sha3", "0x600160010100")
+                init = rpc("web3_sha3", failed_init or "0x600160010100")
                 material = "0xff" + LOG_CONTRACT[2:] + ZERO[2:] + init[2:]
             dest = "0x" + rpc("web3_sha3", material)[-40:]
             actual = rpc(OPS, tx)
             assert actual == [{"type": creation, "from": LOG_CONTRACT, "to": dest, "value": "0x0"}], actual
+            if failed_init:
+                root, attempt = rpc(TRACE, tx)
+                kind = "CREATE" if creation == 2 else "CREATE2"
+                assert root["to"] == LOG_CONTRACT
+                assert attempt == {"type": kind, "depth": 1, "from": LOG_CONTRACT, "to": dest,
+                                   "value": "0x0", "input": failed_init, "output": "0x"}, attempt
+                debug = rpc("debug_traceTransaction", tx, dict(tracer="callTracer"))
+                frame, = debug["calls"]
+                assert frame["type"] == kind and frame["error"] == "execution reverted"
+                assert "to" not in frame and rpc(ERROR, tx) == "0x"
         logs = rpc("debug_traceTransaction", tx, dict(disableStack=True, disableStorage=True))
         single = rpc(TX, tx)
         assert check_block(rpc, block, "latest")["transactions"] == [single]
@@ -244,6 +254,13 @@ def state_gas(client):
             counts, _ = execute(client, bogota, code, raw=raw, creation=2 if name == "CREATE" else 3)
             assert counts[name] == (1, cost + overhead)
             assert counts["ADD"] == (1, 3) and counts["STOP"] == (2, 0)
+            # Erigon records the prospective recipient at entry even if
+            # initcode reverts. Geth's callTracer drops it on failure.
+            failed = "625f5ffd5f52" + salt + "6003601d5f" + op + "00"
+            counts, _ = execute(client, bogota, failed, raw=raw, creation=2 if name == "CREATE" else 3,
+                                failed_init="0x5f5ffd")
+            assert counts[name] == (1, (12000 if bogota else cost) + overhead)
+            assert counts["REVERT"] == (1, 0)
 
     # Account creation borrows from execution gas. A failed endowment or
     # reverted constructor gives it back before the parent resumes.
@@ -254,8 +271,6 @@ def state_gas(client):
     for target, spill in [("04", 183600), ("09", 0)]:
         counts, _ = execute(client, True, caller(value=1, target=target), raw=raw)
         assert counts["CALL"] == (1, 11400 + spill)
-    counts, _ = execute(client, True, "625f5ffd5f526003601d5ff000", raw=raw)
-    assert counts["CREATE"] == (1, 12002) and counts["REVERT"] == (1, 0)
     counts, _ = execute(client, True, "60015f555f5f5500", raw=raw)
     assert counts["SSTORE"] == (2, 110020)  # refill has a zero, never negative, step cost
 

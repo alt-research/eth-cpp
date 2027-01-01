@@ -17,8 +17,11 @@ frames in call entry order, starting at depth zero. Each frame contains
 `type`, `depth`, `from`, `to`, `value`, `input` and `output`, following
 [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/otterscan.rs#L436-L468).
 `STATICCALL` and `DELEGATECALL` have a null value. Child revert bytes
-remain visible when the parent succeeds. A failed creation with no
-destination in the call trace uses the zero address. The method has
+remain visible when the parent succeeds. For a reverted `CREATE` or
+`CREATE2`, the trace includes the attempted destination. Ordinary
+`callTracer` results still omit that destination. When LEVM omits it,
+the client replays from the same prestate and checks the call paths
+and failed creation before filling in the address. The method has
 the same access controls as `ots_getTransactionError` and uses the
 full call trace budget.
 
@@ -28,8 +31,7 @@ It returns an empty array for missing or pending transactions. Following
 it omits the outer transaction and emits `type`, `from`, `to` and `value`
 for nested value transfers (0), self-destructs (1), CREATE (2) and
 CREATE2 (3). Entries describe attempts in execution order, including
-reverted transfers. A failed creation can have a zero destination as
-described above.
+reverted transfers and attempted contract deployments.
 
 `ots_getTransactionError` takes one transaction hash. Following
 [Reth's Otterscan implementation](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/otterscan.rs#L159-L169),
