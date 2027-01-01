@@ -1,7 +1,7 @@
 """Offline checks for peer-import row and Orbit RPC comparison."""
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from copy import deepcopy
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 import gzip
 import hashlib
@@ -35,6 +35,42 @@ class Comparison(unittest.TestCase):
     def check(self, *blocks):
         with redirect_stdout(StringIO()):
             compare(self.snapshot, StringIO(self.rows), StringIO(self.rows), iter(blocks))
+
+    def test_rpc_compression(self):
+        orbit = orbit_sync.orbit
+        calls = [("eth_chainId", []), ("eth_blockNumber", [])]
+        raw = json.dumps([{"id": 1, "result": "0x1"}, {"id": 0, "result": "0x2"}]).encode()
+
+        def query(data, encoding=None, length=None):
+            reply = BytesIO(data)
+            reply.headers = {}
+            if length is not None:
+                reply.headers["Content-Length"] = str(length)
+            if encoding is not None:
+                reply.headers["Content-Encoding"] = encoding
+            with patch.object(orbit.urllib.request, "urlopen", return_value=reply) as fetch:
+                rows = orbit.batch(calls)
+                self.assertEqual(fetch.call_args.args[0].get_header("Accept-encoding"), "gzip")
+                return rows
+
+        packed = gzip.compress(raw)
+        for data, encoding in ((raw, None), (raw, "identity"), (packed, "GZip")):
+            self.assertEqual(query(data, encoding, len(data)), ["0x2", "0x1"])
+        with self.assertRaisesRegex(ValueError, "invalid gzip"):
+            query(packed[:-1], "gzip")
+        with self.assertRaisesRegex(ValueError, "invalid gzip"):
+            query(packed[:-8] + bytes(8), "gzip")
+        with self.assertRaisesRegex(ValueError, "incomplete RPC"):
+            query(packed, "gzip", len(packed) + 1)
+        with self.assertRaisesRegex(ValueError, "unsupported RPC"):
+            query(raw, "br")
+        with patch.object(orbit, "MAX_CAPTURE_BYTES", 100):
+            with self.assertRaisesRegex(ValueError, "oversized RPC"):
+                query(raw + b" " * 100)
+            with self.assertRaisesRegex(ValueError, "oversized compressed"):
+                query(gzip.compress(raw + b" " * 100), "gzip")
+        with self.assertRaisesRegex(ValueError, "duplicate RPC"):
+            query(gzip.compress(raw.replace(b'"id": 1', b'"id": 0')), "gzip")
 
     def test_invalid_audit_jobs(self):
         for value in ("0", "-1", "65"):

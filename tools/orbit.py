@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -17,13 +18,48 @@ GENESIS = ("https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/"
            "e6e9b85df258ad1d7903bd76199bbf8cf2eba274/networks/orb/devnet-1/config/network-config/genesis.json")
 SPEC_SHA256 = "87995aeb28021a00f8024a15edd565eb08cf026892ea474b8912b3939cf1965a"
 ANCHOR = "0x71bcf39917c62c8e80f6c63101812fa44dec06ce0482c1c48d8b63ab1d104eb6"
+MAX_CAPTURE_BYTES = 512 << 20  # Same decompressed limit as the C++ read_file.
+
+
+def read_bounded(stream, label):
+    chunks = []
+    size = 0
+    while chunk := stream.read(1 << 20):
+        size += len(chunk)
+        if size > MAX_CAPTURE_BYTES:
+            raise ValueError(f"oversized {label}")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def read_gzip(stream, label):
+    # Read through the trailer to check the CRC even when a complete JSON
+    # document was available before the last compressed chunk.
+    try:
+        with gzip.GzipFile(fileobj=stream, mode="rb") as decoded:
+            return read_bounded(decoded, f"compressed capture: {label}")
+    except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
+        raise ValueError(f"invalid gzip capture: {label}") from exc
 
 
 def download(url, data=None):
     request = urllib.request.Request(url, data, {"Content-Type": "application/json",
                                                "User-Agent": "eth-cpp-orbit-check/1"})
+    if data is not None:
+        request.add_header("Accept-Encoding", "gzip")
     with urllib.request.urlopen(request, timeout=60) as response:
-        return response.read()
+        if data is None:
+            return response.read()
+        # Bound both wire and decoded bytes. A sized HTTPResponse.read()
+        # can return a short body without raising IncompleteRead.
+        encoding = response.headers.get("Content-Encoding", "identity").lower().strip()
+        if encoding not in ("identity", "gzip"):
+            raise ValueError("unsupported RPC content encoding")
+        body = read_bounded(response, "RPC response")
+        length = response.headers.get("Content-Length")
+        if length is not None and int(length) != len(body):
+            raise ValueError("incomplete RPC response")
+        return read_gzip(io.BytesIO(body), "RPC") if encoding == "gzip" else body
 
 
 class MissingHeight(ValueError):
@@ -72,26 +108,13 @@ def capture_path(root, height):
     return archive if archive.is_file() else path
 
 
-MAX_CAPTURE_BYTES = 512 << 20  # Same decompressed limit as the C++ read_file.
-
-
 def capture_bytes(path):
     if path.suffix != ".gz":
         return path.read_bytes()
     # Read to EOF to check the gzip trailer. Never replace a damaged archive
     # with freshly fetched RPC data or hash the compressed representation.
-    chunks = []
-    size = 0
-    try:
-        with gzip.open(path, "rb") as stream:
-            while chunk := stream.read(1 << 20):
-                size += len(chunk)
-                if size > MAX_CAPTURE_BYTES:
-                    raise ValueError(f"oversized compressed capture: {path}")
-                chunks.append(chunk)
-    except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
-        raise ValueError(f"invalid gzip capture: {path}") from exc
-    return b"".join(chunks)
+    with path.open("rb") as stream:
+        return read_gzip(stream, path)
 
 
 def capture(folder, last, offline):
