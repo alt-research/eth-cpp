@@ -235,7 +235,10 @@ the fork check. A boolean, odd-length hex string or non-hex digit yields
 `-32602`. The fork check still precedes the presence and RLP checks,
 so an absent list or `"0x01"` on an unsupported fork yields `-38005`.
 [Engine requests](../src/rpc_input.hpp) reject duplicate JSON members
-on payload import and stateless execution with `-32602`. The parser
+with `-32602`, except for the deferred forkchoice attribute checks described above.
+As with [Ethrex's authenticated request decoder](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/rpc.rs#L477-L501),
+two `params` fields cannot select a payload. An ambiguous `engine_getPayload`
+request leaves the proposal open to incoming transactions. The parser
 compares decoded names, including escaped spellings, and handles each
 member of a batch independently. See the
 [eth-rattle request checks](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/engine/src/lib.rs#L219-L337)

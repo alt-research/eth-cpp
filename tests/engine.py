@@ -1660,7 +1660,30 @@ def check_concurrent_proposals(directory):
 
         ids = list(workers.map(build, range(1, 6)))
         assert len(set(ids)) == len(ids)
+
+        # Last-key-wins parsing would freeze ids[1] before the late offer.
+        # The valid sibling must still freeze ids[0] independently.
+        def request(i, method, args):
+            return json.dumps(dict(jsonrpc="2.0", id=i, method=method, params=args))
+
+        ambiguous = [
+            ("engine_getPayloadV3", [ids[1]]),
+            ("engine_getPayloadBodiesByHashV2", [[origin]]),
+            ("engine_getPayloadBodiesByRangeV1", ["0x1", "0x1"]),
+            ("engine_getBlobsV1", [[ZERO]]),
+            ("engine_hasBlobs", [[ZERO]]),
+            ("engine_getInclusionListV1", []),
+            ("engine_exchangeCapabilities", [[]]),
+        ]
+        batch = [request(i, method, args).replace('"params":', r'"p\u0061rams":[], "params":')
+                 for i, (method, args) in enumerate(ambiguous)]
+        batch.append(request(len(batch), "engine_getPayloadV3", [ids[0]]))
+        replies = rpc.post("[" + ",".join(batch) + "]")
+        assert [r["id"] for r in replies] == list(range(len(batch))), replies
+        for reply in replies[:-1]:
+            assert "result" not in reply and reply["error"]["code"] == -32602, reply["id"]
         first = get(ids[0])
+        assert first == replies[-1]["result"]["executionPayload"]
         assert first["transactions"] == []
         assert get("0x" + ids[0][2:].upper()) == first
         rpc("eth_sendRawTransaction", RAW)

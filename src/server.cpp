@@ -385,17 +385,21 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             method != "erigon_getLogsByHash" && method != "testing_buildBlockV1" &&
             method != "testing_commitBlockV1")
             throw RpcError(-32601, "Method not found");
-        if (repeated != RpcInput::Duplicate::None &&
-            (method.starts_with("engine_newPayload") ||
-             method.starts_with("engine_executeStatelessPayload")))
-            throw RpcError(-32602, "Duplicate payload member");
-        if (repeated != RpcInput::Duplicate::None &&
-            method == "engine_exchangeTransitionConfigurationV1")
-            throw RpcError(-32602, "Duplicate transition configuration member");
-        if (repeated != RpcInput::Duplicate::None && method == "engine_getClientVersionV1")
-            throw RpcError(-32602, "Duplicate client identity member");
-        if (repeated == RpcInput::Duplicate::Request && method.starts_with("engine_forkchoiceUpdated"))
-            throw RpcError(-32602, "Duplicate forkchoice member");
+        if (repeated != RpcInput::Duplicate::None && method.starts_with("engine_")) {
+            if (method.starts_with("engine_newPayload") ||
+                method.starts_with("engine_executeStatelessPayload"))
+                throw RpcError(-32602, "Duplicate payload member");
+            if (method == "engine_exchangeTransitionConfigurationV1")
+                throw RpcError(-32602, "Duplicate transition configuration member");
+            if (method == "engine_getClientVersionV1")
+                throw RpcError(-32602, "Duplicate client identity member");
+            // Reject ambiguous reads before getPayload can freeze a build.
+            // Only forkchoice defers errors in its second argument.
+            if (!method.starts_with("engine_forkchoiceUpdated"))
+                throw RpcError(-32602, "Duplicate Engine request member");
+            if (repeated == RpcInput::Duplicate::Request)
+                throw RpcError(-32602, "Duplicate forkchoice member");
+        }
         static const Json empty = Json::array();
         auto args = req.find("params");
         const auto &params = args == req.end() ? empty : *args;
