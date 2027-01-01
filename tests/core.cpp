@@ -1895,6 +1895,28 @@ void raw_trie_tests() {
     Store s;
     auto apply = [&](const Hash &root, std::vector<Edit> edits) { return update_raw(s, root, edits); };
 
+    // The odd flag occupies a nibble that must not participate in path matching.
+    for (size_t length = 0; length <= 64; ++length) {
+        bytes key(length, 0);
+        for (size_t i = 0; i < length; ++i)
+            key[i] = uint8_t((length + i) % 16);
+        const bytes value{0x83};
+        const auto id = apply(EMPTY_MPT_HASH, {{key, value}});
+        std::vector<bytes> proof;
+        require(lookup(s, id, key) == value && lookup_raw(s, id, key, &proof) == value &&
+                    proof.size() == 1 && digest(proof.front()) == id,
+                "compact leaf lookup");
+        if (!key.empty()) {
+            auto sibling = key;
+            sibling.back() ^= 1;
+            require(lookup(s, id, sibling).empty() && lookup_raw(s, id, View{key}.substr(0, length - 1)).empty(),
+                    "compact leaf mismatch");
+            const auto split = apply(id, {{sibling, {0x40}}});
+            require(lookup(s, split, key) == value && lookup_raw(s, split, sibling) == bytes{0x40},
+                    "compact extension lookup");
+        }
+    }
+
     // ethereum/tests TrieTests/trietest.json, branch-value-update.
     const bytes abc{'a', 'b', 'c'}, abcd{'a', 'b', 'c', 'd'};
     const Edit short_key{nibbles(abc), abc}, long_key{nibbles(abcd), abcd};

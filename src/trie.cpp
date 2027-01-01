@@ -252,7 +252,7 @@ bytes find_value(Store &s, const Hash &root, View path, std::vector<bytes> *proo
             path.remove_prefix(1);
             continue;
         }
-        mpt::ParsedNode<RawKeys> node(raw);
+        mpt::ParsedNode<RawKeys, false> node(raw);
         if (node.branch) {
             if (RawKeys && path.empty())
                 return bytes(take(node.tail).payload);
@@ -263,14 +263,22 @@ bytes find_value(Store &s, const Hash &root, View path, std::vector<bytes> *proo
                 return {};
             raw = resolve(s, ref);
         } else {
-            if (!path.starts_with(node.path))
+            if (path.size() < node.path || (node.leaf && path.size() != node.path))
                 return {};
-            path.remove_prefix(node.path.size());
-            if (node.leaf) {
-                if (!path.empty())
-                    return {};
-                return bytes(take(node.tail).payload);
+            // The validated compact string ends immediately before the second
+            // RLP item. ParsedNode bounds it to 33 bytes, including its flag.
+            const auto size = 1 + node.path / 2;
+            const auto packed = raw.substr(raw.size() - node.tail.size() - size, size);
+            uint8_t expanded[66];
+            for (size_t i = 0; i < packed.size(); ++i) {
+                expanded[2 * i] = packed[i] >> 4;
+                expanded[2 * i + 1] = packed[i] & 15;
             }
+            if (!path.starts_with(View{expanded + (2 - (node.path & 1)), node.path}))
+                return {};
+            path.remove_prefix(node.path);
+            if (node.leaf)
+                return bytes(take(node.tail).payload);
             raw = resolve(s, node.tail);
         }
     }

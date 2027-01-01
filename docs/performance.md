@@ -31,6 +31,45 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Looking up compact trie paths
+
+For a read, the trie can compare a leaf or extension with the requested
+key without allocating a string for its path. The C++ lookup now checks
+the length first, expands the validated bytes into a 66-byte local buffer
+and takes a view past the flags. This follows the byte expansion in
+[Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/common/trie/nibbles.rs#L18-L44)
+and the handling of odd lengths in
+[Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/trie/encoding.go#L82-L96).
+
+The [paired Linux trials](trie-lookup-faedd39.json) changed only the trie
+object linked against `faedd39`. The [driver](../tools/trie_lookup_bench.cpp)
+checked present and absent keys of lengths 0–64 nibbles with four value
+sizes and compared the digest of all proof nodes. Timed batches used
+96-byte values in a warm in-memory trie on logical CPU 11 of a shared VM.
+Both versions agreed on roots, proof digest and every retrieved value.
+
+| Keys | Reads per batch | Prior median | Updated median | Paired speedup (range) | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 300,000 | 121.98 ms | 101.22 ms | 1.205× (1.165–1.240) | 12/12 |
+| 64 | 150,000 | 127.68 ms | 116.85 ms | 1.092× (1.073–1.138) | 12/12 |
+| 4,096 | 75,000 | 97.24 ms | 90.13 ms | 1.084× (0.940–1.158) | 11/12 |
+
+**Full imports showed no consistent improvement.** With three workers
+on CPUs 11–14, median elapsed time including close went from 586.89 to
+581.41 ms. The paired median speedup was 1.003× (0.986–1.031), with
+6 wins in 12 pairs. Median CPU time went from 590.02 to 584.61 ms.
+Each fresh 16,666,624-byte SQLite database passed integrity checks and
+matched the same head and all 16,961 ordered entries after 600 synthetic
+Geth blocks and 612 transactions. This used FULL synchronization on
+tmpfs. Persistent storage and other clients were outside this trial.
+
+For both trials, skip one warm-up pair then alternate the order of
+12 timed pairs. Use the Release compile and link commands for
+`geth-import-bench` with the lookup driver for the first trial and
+[the import driver](../tools/geth_import_bench.cpp) for the second.
+Link the updated trie object before the original `libexecution.a` for
+the candidate. The report records wall and process CPU times in seconds.
+
 ## Reading one account after a transaction
 
 For [`debug_accountAt`](tracing.md#account-state-after-a-transaction),

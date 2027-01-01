@@ -1,0 +1,1591 @@
+{
+  "source": "faedd3959a358046b74350eb0f287d1afda0af0f",
+  "storage": "tmpfs, FULL WAL fresh live import using 3 workers",
+  "cpus": [
+    11,
+    12,
+    13,
+    14
+  ],
+  "hashes": {
+    "prior/libexecution.a": "473077c7812153c851dc30a3ac24c78553cd0d9e70aa54261beb0e7eabd72129",
+    "candidate/trie.cpp": "560ae512aefccfbb0922678af1f3938ffd917b4927057576f6168597adf01491",
+    "candidate/lookup.cpp": "d73fe281be38aa7aec5bd0e6fac1a79b29ef6206483da05acf3ebef3f0e67323",
+    "prior/src/trie_node.hpp": "86d90bbeba86b60bc91ae824daad2d9e5305933e7085a375cb95d7a449ff4093",
+    "prior/tools/geth_import_bench.cpp": "b1703ac381a9553f6d18ffb7bfdfc653ce232d54528f3ae074bdbc588d1db6d3",
+    "prior/src/trie.cpp": "658777e265ccb09b42bb525d3f41897d61dd91028dddedb2730711bf4b10cd9d",
+    "candidate/run.py": "0e5582f29f6f30361586494ac606f98cbd5ea8fab143930115610c2a1e9dcc44"
+  },
+  "lookupHelpers": {
+    "prior": "6b93fdc0c41984970082a59741635cdda9b6779003bf5622d7c34a374bc2ad65",
+    "candidate": "834c2b219d608d2b608415950b3971d4f2d09bc3e942ecfa52e079ae0dee8334"
+  },
+  "lookups": {
+    "reference": [
+      "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd",
+      [
+        "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+        0,
+        1,
+        300000
+      ],
+      [
+        "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+        4725053,
+        64,
+        150000
+      ],
+      [
+        "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+        153507219,
+        4096,
+        75000
+      ]
+    ],
+    "warmup": {
+      "candidate": {
+        "1": {
+          "count": 1,
+          "cpu": 0.100899,
+          "reads": 300000,
+          "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+          "sum": 0,
+          "wall": 0.100934628
+        },
+        "4096": {
+          "count": 4096,
+          "cpu": 0.089394,
+          "reads": 75000,
+          "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+          "sum": 153507219,
+          "wall": 0.089408718
+        },
+        "64": {
+          "count": 64,
+          "cpu": 0.116995,
+          "reads": 150000,
+          "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+          "sum": 4725053,
+          "wall": 0.117208663
+        },
+        "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+      },
+      "prior": {
+        "1": {
+          "count": 1,
+          "cpu": 0.121951,
+          "reads": 300000,
+          "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+          "sum": 0,
+          "wall": 0.121975071
+        },
+        "4096": {
+          "count": 4096,
+          "cpu": 0.099204,
+          "reads": 75000,
+          "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+          "sum": 153507219,
+          "wall": 0.099218411
+        },
+        "64": {
+          "count": 64,
+          "cpu": 0.129462,
+          "reads": 150000,
+          "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+          "sum": 4725053,
+          "wall": 0.129495486
+        },
+        "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+      }
+    },
+    "samples": [
+      {
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.122802,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.122837629
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.096065,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.096079728
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.127651,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.127691903
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.10104,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101064686
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.089584,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.089606881
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.118979,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.118992794
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.101189,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101202151
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.091255,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.091268273
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.117071,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.11710838
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.121756,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.121792194
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.099982,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.100021018
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.128306,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.128369368
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.122489,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.122506018
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.101327,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.10135218
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.127668,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.12768259
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.101356,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101398318
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.092441,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.09245514
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.117185,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.117217817
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.101159,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101197676
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.09077,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.090784275
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.116309,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.116321827
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.121829,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.121844449
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.099501,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.099544134
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.127095,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.127154201
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.122095,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.12211191
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.097266,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.09730122
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.12744,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.127455278
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.101156,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101217754
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.089087,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.089102359
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.116238,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.11625021
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.101203,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101225998
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.102858,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.102922184
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.116645,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.116666067
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.122243,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.122281349
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.09676,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.096776265
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.12774,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.12777743
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.121758,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.121792338
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.095891,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.095905604
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.127481,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.127525444
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.101558,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101581176
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.089093,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.089106681
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.116864,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.116900692
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.100971,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.100983557
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.089051,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.089099259
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.117266,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.117316055
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.125197,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.12523449
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.097559,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.097584924
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.127671,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.127686033
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.121749,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.121777303
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.096277,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.096290898
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.132839,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.13287419
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.104476,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.104490523
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.090711,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.090725288
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.116724,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.116794957
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.101244,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101256963
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.089594,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.089617881
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.116423,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.116436183
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.121776,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.121811778
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.096099,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.096112941
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.126839,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.126852142
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.122134,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.12218971
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.097106,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.097185827
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.127288,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.127351381
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.101111,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101124189
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.090319,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.090332431
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.11695,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.116972069
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      },
+      {
+        "candidate": {
+          "1": {
+            "count": 1,
+            "cpu": 0.101466,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.101500329
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.089913,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.089926727
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.116511,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.116543244
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        },
+        "prior": {
+          "1": {
+            "count": 1,
+            "cpu": 0.121798,
+            "reads": 300000,
+            "root": "0x156d5322a9c8ed2854e4e9c2bee83240bc80349588ce4d18949fdfcce3b1d13f",
+            "sum": 0,
+            "wall": 0.121840658
+          },
+          "4096": {
+            "count": 4096,
+            "cpu": 0.103154,
+            "reads": 75000,
+            "root": "0xfbac63e5358ec1da5306d8c2fbba13632b045be7a69c9cc00df65efc3956b739",
+            "sum": 153507219,
+            "wall": 0.104115128
+          },
+          "64": {
+            "count": 64,
+            "cpu": 0.129721,
+            "reads": 150000,
+            "root": "0xf3c5f72bc9ad5d60b7a6f6804fd601f4a674b6732d627c882fa5f91b6a6507c8",
+            "sum": 4725053,
+            "wall": 0.129734371
+          },
+          "proof": "0x91c127933d4e287a2d3f64f35a3defb5c026d87086b4f2f24e3cfe66681788bd"
+        }
+      }
+    ],
+    "summary": {
+      "1-wall": {
+        "prior": 0.1219781795,
+        "candidate": 0.10122187599999999,
+        "paired": 1.2052259794142097,
+        "wins": 12,
+        "low": 1.1654387355301112,
+        "high": 1.240147343987893
+      },
+      "1-cpu": {
+        "prior": 0.121962,
+        "candidate": 0.10119600000000001,
+        "paired": 1.2056644539355872,
+        "wins": 12,
+        "low": 1.1653298365174776,
+        "high": 1.2399302770102307
+      },
+      "64-wall": {
+        "prior": 0.1276843115,
+        "candidate": 0.1168478245,
+        "paired": 1.092005581646583,
+        "wins": 12,
+        "low": 1.0731061832198006,
+        "high": 1.1376706102130762
+      },
+      "64-cpu": {
+        "prior": 0.12765949999999998,
+        "candidate": 0.116794,
+        "paired": 1.0917924610232914,
+        "wins": 12,
+        "low": 1.0728868119584127,
+        "high": 1.1380607244439878
+      },
+      "4096-wall": {
+        "prior": 0.0972435235,
+        "candidate": 0.090129579,
+        "paired": 1.084158569962006,
+        "wins": 11,
+        "low": 0.9402857696840168,
+        "high": 1.1577773535558566
+      },
+      "4096-cpu": {
+        "prior": 0.097186,
+        "candidate": 0.090116,
+        "paired": 1.0840557106326107,
+        "wins": 11,
+        "low": 0.9407143829356976,
+        "high": 1.147264577980937
+      }
+    }
+  },
+  "freshHelpers": {
+    "prior": "de66db792cbb7f8bdd965d8a68910bbef5287edacd1316862b1ffdd69f20543a",
+    "candidate": "fc667071518296e5bed7b238e50212c640c93d5a8e8a055becaff4ea056c55b1"
+  },
+  "fixtures": {
+    "fixture/genesis.json": "3791e3ccd92c76b6ee273cc3243a69d93bd609a8d0a7695f9cbdc6a63dcb1d7f",
+    "fixture/newpayload.json": "87f1ec9e77cdedf205837f11fcc7f7d9cc6a7f23b506869e927743a2aacbe105"
+  },
+  "fresh": {
+    "reference": [
+      "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      [
+        16961,
+        "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+      ]
+    ],
+    "warmup": {
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.050739999999999966,
+          "wall": 0.05172020000000009
+        },
+        "close": {
+          "cpu": 0.004728,
+          "wall": 0.004730679
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5111670000000001,
+          "wall": 0.5091684319999995
+        },
+        "total": {
+          "cpu": 0.572086,
+          "wall": 0.568924648
+        },
+        "transactions": 612,
+        "cpu": 0.572086,
+        "wall": 0.568924648,
+        "chooseWall": 0.05172020000000009,
+        "chooseCPU": 0.050739999999999966,
+        "bytes": 16666624
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.04982099999999992,
+          "wall": 0.050782152000000025
+        },
+        "close": {
+          "cpu": 0.004621,
+          "wall": 0.004623944
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5033220000000007,
+          "wall": 0.5012526660000004
+        },
+        "total": {
+          "cpu": 0.562925,
+          "wall": 0.5597384
+        },
+        "transactions": 612,
+        "cpu": 0.562925,
+        "wall": 0.5597384,
+        "chooseWall": 0.050782152000000025,
+        "chooseCPU": 0.04982099999999992,
+        "bytes": 16666624
+      }
+    },
+    "samples": [
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05257199999999988,
+            "wall": 0.053585722000000044
+          },
+          "close": {
+            "cpu": 0.004952,
+            "wall": 0.004954243
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.526967,
+            "wall": 0.5249723540000006
+          },
+          "total": {
+            "cpu": 0.590014,
+            "wall": 0.586831657
+          },
+          "transactions": 612,
+          "cpu": 0.590014,
+          "wall": 0.586831657,
+          "chooseWall": 0.053585722000000044,
+          "chooseCPU": 0.05257199999999988,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05134199999999993,
+            "wall": 0.05238842600000003
+          },
+          "close": {
+            "cpu": 0.004864,
+            "wall": 0.004866598
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5171810000000001,
+            "wall": 0.5152720290000001
+          },
+          "total": {
+            "cpu": 0.578778,
+            "wall": 0.57574509
+          },
+          "transactions": 612,
+          "cpu": 0.578778,
+          "wall": 0.57574509,
+          "chooseWall": 0.05238842600000003,
+          "chooseCPU": 0.05134199999999993,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05315399999999996,
+            "wall": 0.054235893000000014
+          },
+          "close": {
+            "cpu": 0.005085,
+            "wall": 0.005088804
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5253029999999999,
+            "wall": 0.5236088539999997
+          },
+          "total": {
+            "cpu": 0.589492,
+            "wall": 0.586521574
+          },
+          "transactions": 612,
+          "cpu": 0.589492,
+          "wall": 0.586521574,
+          "chooseWall": 0.054235893000000014,
+          "chooseCPU": 0.05315399999999996,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.051556999999999915,
+            "wall": 0.05251197000000003
+          },
+          "close": {
+            "cpu": 0.005775,
+            "wall": 0.005778079
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5241240000000006,
+            "wall": 0.5221964800000001
+          },
+          "total": {
+            "cpu": 0.58704,
+            "wall": 0.583884241
+          },
+          "transactions": 612,
+          "cpu": 0.58704,
+          "wall": 0.583884241,
+          "chooseWall": 0.05251197000000003,
+          "chooseCPU": 0.051556999999999915,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05121299999999988,
+            "wall": 0.05218476100000003
+          },
+          "close": {
+            "cpu": 0.005105,
+            "wall": 0.005108326
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5181199999999999,
+            "wall": 0.5162611689999999
+          },
+          "total": {
+            "cpu": 0.579839,
+            "wall": 0.576804479
+          },
+          "transactions": 612,
+          "cpu": 0.579839,
+          "wall": 0.576804479,
+          "chooseWall": 0.05218476100000003,
+          "chooseCPU": 0.05121299999999988,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05156999999999991,
+            "wall": 0.05256283799999994
+          },
+          "close": {
+            "cpu": 0.005087,
+            "wall": 0.005090049
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5254110000000003,
+            "wall": 0.523975922
+          },
+          "total": {
+            "cpu": 0.587507,
+            "wall": 0.584983331
+          },
+          "transactions": 612,
+          "cpu": 0.587507,
+          "wall": 0.584983331,
+          "chooseWall": 0.05256283799999994,
+          "chooseCPU": 0.05156999999999991,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.051239999999999876,
+            "wall": 0.05221460399999996
+          },
+          "close": {
+            "cpu": 0.004864,
+            "wall": 0.004866933
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5113410000000002,
+            "wall": 0.5095036079999999
+          },
+          "total": {
+            "cpu": 0.572846,
+            "wall": 0.569805324
+          },
+          "transactions": 612,
+          "cpu": 0.572846,
+          "wall": 0.569805324,
+          "chooseWall": 0.05221460399999996,
+          "chooseCPU": 0.051239999999999876,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05261499999999989,
+            "wall": 0.05362619400000003
+          },
+          "close": {
+            "cpu": 0.005117,
+            "wall": 0.005119991
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5274490000000001,
+            "wall": 0.5252656849999995
+          },
+          "total": {
+            "cpu": 0.590785,
+            "wall": 0.587460166
+          },
+          "transactions": 612,
+          "cpu": 0.590785,
+          "wall": 0.587460166,
+          "chooseWall": 0.05362619400000003,
+          "chooseCPU": 0.05261499999999989,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.053564999999999925,
+            "wall": 0.054687351999999946
+          },
+          "close": {
+            "cpu": 0.004962,
+            "wall": 0.004965956
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5316640000000002,
+            "wall": 0.5299176750000003
+          },
+          "total": {
+            "cpu": 0.596118,
+            "wall": 0.593064662
+          },
+          "transactions": 612,
+          "cpu": 0.596118,
+          "wall": 0.593064662,
+          "chooseWall": 0.054687351999999946,
+          "chooseCPU": 0.053564999999999925,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05153399999999989,
+            "wall": 0.052586421999999994
+          },
+          "close": {
+            "cpu": 0.004967,
+            "wall": 0.00496915
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.529009,
+            "wall": 0.5268564050000003
+          },
+          "total": {
+            "cpu": 0.591242,
+            "wall": 0.58795309
+          },
+          "transactions": 612,
+          "cpu": 0.591242,
+          "wall": 0.58795309,
+          "chooseWall": 0.052586421999999994,
+          "chooseCPU": 0.05153399999999989,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05115799999999992,
+            "wall": 0.052173365999999985
+          },
+          "close": {
+            "cpu": 0.004998,
+            "wall": 0.005001107
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5168990000000006,
+            "wall": 0.5149416599999997
+          },
+          "total": {
+            "cpu": 0.578481,
+            "wall": 0.575392947
+          },
+          "transactions": 612,
+          "cpu": 0.578481,
+          "wall": 0.575392947,
+          "chooseWall": 0.052173365999999985,
+          "chooseCPU": 0.05115799999999992,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.050955999999999856,
+            "wall": 0.05194676399999995
+          },
+          "close": {
+            "cpu": 0.004961,
+            "wall": 0.00496365
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5166590000000004,
+            "wall": 0.5149091540000003
+          },
+          "total": {
+            "cpu": 0.578006,
+            "wall": 0.575074285
+          },
+          "transactions": 612,
+          "cpu": 0.578006,
+          "wall": 0.575074285,
+          "chooseWall": 0.05194676399999995,
+          "chooseCPU": 0.050955999999999856,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.051370999999999944,
+            "wall": 0.05236881199999997
+          },
+          "close": {
+            "cpu": 0.004847,
+            "wall": 0.004849994
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5180719999999996,
+            "wall": 0.5162836060000001
+          },
+          "total": {
+            "cpu": 0.579733,
+            "wall": 0.576683812
+          },
+          "transactions": 612,
+          "cpu": 0.579733,
+          "wall": 0.576683812,
+          "chooseWall": 0.05236881199999997,
+          "chooseCPU": 0.051370999999999944,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05110799999999995,
+            "wall": 0.05218135999999996
+          },
+          "close": {
+            "cpu": 0.004945,
+            "wall": 0.00494775
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5147259999999991,
+            "wall": 0.5127720289999996
+          },
+          "total": {
+            "cpu": 0.576225,
+            "wall": 0.57313206
+          },
+          "transactions": 612,
+          "cpu": 0.576225,
+          "wall": 0.57313206,
+          "chooseWall": 0.05218135999999996,
+          "chooseCPU": 0.05110799999999995,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05215199999999995,
+            "wall": 0.05317980699999998
+          },
+          "close": {
+            "cpu": 0.00479,
+            "wall": 0.004793224
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5208289999999999,
+            "wall": 0.5187897040000001
+          },
+          "total": {
+            "cpu": 0.583319,
+            "wall": 0.580070283
+          },
+          "transactions": 612,
+          "cpu": 0.583319,
+          "wall": 0.580070283,
+          "chooseWall": 0.05317980699999998,
+          "chooseCPU": 0.05215199999999995,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05220399999999997,
+            "wall": 0.05321630499999999
+          },
+          "close": {
+            "cpu": 0.004994,
+            "wall": 0.004996805
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5193909999999998,
+            "wall": 0.5175153090000005
+          },
+          "total": {
+            "cpu": 0.582061,
+            "wall": 0.579006388
+          },
+          "transactions": 612,
+          "cpu": 0.582061,
+          "wall": 0.579006388,
+          "chooseWall": 0.05321630499999999,
+          "chooseCPU": 0.05220399999999997,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05353399999999993,
+            "wall": 0.054572864000000006
+          },
+          "close": {
+            "cpu": 0.00482,
+            "wall": 0.004822767
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5364309999999999,
+            "wall": 0.5347322579999996
+          },
+          "total": {
+            "cpu": 0.600523,
+            "wall": 0.597563282
+          },
+          "transactions": 612,
+          "cpu": 0.600523,
+          "wall": 0.597563282,
+          "chooseWall": 0.054572864000000006,
+          "chooseCPU": 0.05353399999999993,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05321599999999992,
+            "wall": 0.05428001599999997
+          },
+          "close": {
+            "cpu": 0.005077,
+            "wall": 0.005079826
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5351429999999999,
+            "wall": 0.5344362820000002
+          },
+          "total": {
+            "cpu": 0.599055,
+            "wall": 0.597590154
+          },
+          "transactions": 612,
+          "cpu": 0.599055,
+          "wall": 0.597590154,
+          "chooseWall": 0.05428001599999997,
+          "chooseCPU": 0.05321599999999992,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05142299999999991,
+            "wall": 0.05240828200000002
+          },
+          "close": {
+            "cpu": 0.00501,
+            "wall": 0.005013201
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5239410000000004,
+            "wall": 0.5219508650000004
+          },
+          "total": {
+            "cpu": 0.585891,
+            "wall": 0.582753542
+          },
+          "transactions": 612,
+          "cpu": 0.585891,
+          "wall": 0.582753542,
+          "chooseWall": 0.05240828200000002,
+          "chooseCPU": 0.05142299999999991,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05208799999999992,
+            "wall": 0.05310933
+          },
+          "close": {
+            "cpu": 0.005126,
+            "wall": 0.005127737
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5285650000000001,
+            "wall": 0.5266764509999994
+          },
+          "total": {
+            "cpu": 0.591352,
+            "wall": 0.588323778
+          },
+          "transactions": 612,
+          "cpu": 0.591352,
+          "wall": 0.588323778,
+          "chooseWall": 0.05310933,
+          "chooseCPU": 0.05208799999999992,
+          "bytes": 16666624
+        }
+      },
+      {
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05257499999999988,
+            "wall": 0.053635585000000006
+          },
+          "close": {
+            "cpu": 0.004837,
+            "wall": 0.004839583
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5270550000000008,
+            "wall": 0.5251354770000001
+          },
+          "total": {
+            "cpu": 0.590032,
+            "wall": 0.586953812
+          },
+          "transactions": 612,
+          "cpu": 0.590032,
+          "wall": 0.586953812,
+          "chooseWall": 0.053635585000000006,
+          "chooseCPU": 0.05257499999999988,
+          "bytes": 16666624
+        },
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.053242999999999985,
+            "wall": 0.05427213000000004
+          },
+          "close": {
+            "cpu": 0.005008,
+            "wall": 0.005010741
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5330090000000004,
+            "wall": 0.5312621059999988
+          },
+          "total": {
+            "cpu": 0.5969,
+            "wall": 0.593954038
+          },
+          "transactions": 612,
+          "cpu": 0.5969,
+          "wall": 0.593954038,
+          "chooseWall": 0.05427213000000004,
+          "chooseCPU": 0.053242999999999985,
+          "bytes": 16666624
+        }
+      },
+      {
+        "candidate": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.05175099999999996,
+            "wall": 0.052801081
+          },
+          "close": {
+            "cpu": 0.004902,
+            "wall": 0.00490493
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5181029999999999,
+            "wall": 0.5161948599999997
+          },
+          "total": {
+            "cpu": 0.580214,
+            "wall": 0.577200814
+          },
+          "transactions": 612,
+          "cpu": 0.580214,
+          "wall": 0.577200814,
+          "chooseWall": 0.052801081,
+          "chooseCPU": 0.05175099999999996,
+          "bytes": 16666624
+        },
+        "prior": {
+          "blocks": 600,
+          "choose": {
+            "cpu": 0.0530929999999999,
+            "wall": 0.05414633700000005
+          },
+          "close": {
+            "cpu": 0.005078,
+            "wall": 0.005080369
+          },
+          "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+          "submit": {
+            "cpu": 0.5303999999999998,
+            "wall": 0.5283242470000009
+          },
+          "total": {
+            "cpu": 0.594092,
+            "wall": 0.590879417
+          },
+          "transactions": 612,
+          "cpu": 0.594092,
+          "wall": 0.590879417,
+          "chooseWall": 0.05414633700000005,
+          "chooseCPU": 0.0530929999999999,
+          "bytes": 16666624
+        }
+      }
+    ],
+    "summary": {
+      "chooseWall": {
+        "prior": 0.05340101350000002,
+        "candidate": 0.05257462999999997,
+        "paired": 1.004493725998206,
+        "wins": 8,
+        "low": 0.9682143520712385,
+        "high": 1.039951948052293
+      },
+      "chooseCPU": {
+        "prior": 0.05238799999999993,
+        "candidate": 0.0515519999999999,
+        "paired": 1.0055608059143593,
+        "wins": 8,
+        "low": 0.9699552244421861,
+        "high": 1.0394108743742003
+      },
+      "wall": {
+        "prior": 0.5868927344999999,
+        "candidate": 0.5814119124999999,
+        "paired": 1.0030760622724597,
+        "wins": 6,
+        "low": 0.9860186580256591,
+        "high": 1.0309839891913681
+      },
+      "cpu": {
+        "prior": 0.590023,
+        "candidate": 0.584605,
+        "paired": 1.004269212968732,
+        "wins": 7,
+        "low": 0.9869482406167075,
+        "high": 1.0313155717243379
+      },
+      "bytes": {
+        "prior": 16666624.0,
+        "candidate": 16666624.0,
+        "paired": 1.0,
+        "wins": 0,
+        "low": 1.0,
+        "high": 1.0
+      }
+    }
+  },
+  "sampledPeakBytes": 46063616,
+  "rawSHA256": "dc032cbee28cb083abe67e87462fba085c58fe8b0534e4f74a16b8bac5ba694b"
+}
