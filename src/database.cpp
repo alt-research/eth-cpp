@@ -68,7 +68,22 @@ void execution_rows(const Block &b, const Result &result, const Store &s, Write 
         write(ExecutionKey('a', b.h.hash), result.bal);
 }
 } // namespace
-Chain Chain::from_config(const Json &cfg, bool orbit_test, uint64_t genesis_difficulty) {
+bool Chain::normalize_bogota_time(Json &cfg) {
+    // Ethrex ChainConfig accepts all five names for one activation. Reject
+    // duplicate fields even when their values agree, as serde does.
+    bool renamed = false;
+    for (auto key : {"hegotaTime", "hezeTime", "heze_time", "bogota_time"}) {
+        if (!cfg.contains(key))
+            continue;
+        require(!cfg.contains("bogotaTime"), "multiple Bogota activation fields");
+        cfg["bogotaTime"] = cfg.at(key);
+        cfg.erase(key);
+        renamed = true;
+    }
+    return renamed;
+}
+Chain Chain::from_config(Json cfg, bool orbit_test, uint64_t genesis_difficulty) {
+    normalize_bogota_time(cfg);
     Chain c;
     c.id = u64(cfg.at("chainId"));
     c.contracts = RequestContracts{c.id};
@@ -387,15 +402,16 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
     peer_bodies.reset();
     peer_access_lists.reset();
     config = spec.at("config");
+    const bool renamed = Chain::normalize_bogota_time(config);
     if (historical) {
-        auto cfg = spec.at("config");
+        auto cfg = config;
         cfg.erase("terminalTotalDifficulty");
         cfg.erase("londonBlock");
         cfg.erase("blobSchedule");
         chain = Chain::from_config(cfg);
-        chain.test_schedule(spec.at("config"));
+        chain.test_schedule(config);
     } else
-        chain = Chain::from_config(spec.at("config"), orbit_test, number(spec, "difficulty"));
+        chain = Chain::from_config(config, orbit_test, number(spec, "difficulty"));
     if (orbit_test)
         sql("PRAGMA cache_size=-262144; PRAGMA mmap_size=536870912; PRAGMA wal_autocheckpoint=8192;");
     else if (historical && !write)
@@ -427,7 +443,7 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
     if (chain.bogota && !orbit_test) {
         // Older Hegota testnets used a different pair of registration
         // contracts. An explicit schedule overrides genesis detection.
-        auto &cfg = spec.at("config");
+        const auto &cfg = config;
         if (cfg.contains("hegotaDevnet")) {
             auto version = u64(cfg.at("hegotaDevnet"));
             require(version <= 1, "unknown Hegota devnet");
@@ -446,7 +462,15 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
             chain.legacy_queues = old && !current;
         }
     }
-    auto text = spec.dump();
+    // Keep existing canonical fingerprints byte-for-byte. A DB that once
+    // ignored an alias must not silently reopen under a different fork.
+    auto text = [&] {
+        if (!renamed)
+            return spec.dump();
+        auto canonical_spec = spec;
+        canonical_spec["config"] = config;
+        return canonical_spec.dump();
+    }();
     auto fingerprint = keccak256({reinterpret_cast<const uint8_t *>(text.data()), text.size()});
     if (auto old = get("config")) {
         require(fixed<Hash>(*old) == fingerprint, "genesis or configuration mismatch");

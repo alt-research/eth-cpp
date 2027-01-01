@@ -40,6 +40,30 @@ def payload(rpc, block, listed):
                block["executionRequests"], listed)
 
 
+def fork_aliases(root):
+    # Ethrex chain_config_accepts_heze_and_bogota_aliases_for_hegota_time.
+    # Reopen the same database with each spelling, including the two names
+    # that would otherwise be invisible to the *Time fork-ID calculation.
+    expected = genesis()["config"]
+    reference = None
+    for key in ("bogotaTime", "hegotaTime", "hezeTime", "heze_time", "bogota_time"):
+        spec = genesis()
+        spec["config"][key] = spec["config"].pop("bogotaTime")
+        with start(root, genesis=spec, keep_alive=True) as rpc:
+            assert rpc("debug_chainConfig") == expected
+            config = rpc("eth_config")
+            assert config["next"]["activationTime"] == 12
+            assert config["current"]["forkId"] != config["next"]["forkId"]
+            first = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            rpc("engine_forkchoiceUpdatedV5", fc(first), dict(attrs(1, []), timestamp="0x1"),
+                error=-38005)
+            proposal = build(rpc, first, attrs(1, []))
+            assert payload(rpc, proposal, [])["status"] == "VALID"
+            if reference is None:
+                reference = config, proposal
+            assert (config, proposal) == reference
+
+
 def check(root):
     with start(root, genesis=genesis(), extra=["--builder-gas-limit", "60000000"]) as rpc:
         first = rpc("eth_getBlockByNumber", "latest", False)["hash"]
@@ -527,6 +551,7 @@ def selection(root):
 
 
 if __name__ == "__main__":
-    for test in [proposal_recovery, proposal_limits, selection, check, withdrawals, restart, retry, queued]:
+    for test in [proposal_recovery, proposal_limits, selection, fork_aliases, check, withdrawals,
+                 restart, retry, queued]:
         with tempfile.TemporaryDirectory() as path:
             test(Path(path))

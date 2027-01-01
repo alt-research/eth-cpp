@@ -100,6 +100,9 @@ void fork_schedule_tests() {
     for (auto key :
          {"cancunTime", "pragueTime", "osakaTime", "bpo1Time", "bpo2Time", "amsterdamTime"})
         reject({{"chainId", "0x1"}, {key, UINT64_MAX}}, "bad fork order");
+    for (auto key : {"hegotaTime", "hezeTime", "heze_time", "bogota_time"})
+        reject({{"chainId", 1}, {"bogotaTime", 0}, {key, 0}}, "multiple Bogota activation fields");
+    reject({{"chainId", 1}, {"hezeTime", 12}, {"hegotaTime", 24}}, "multiple Bogota activation fields");
     auto early = cfg;
     early["amsterdamTime"] = UINT64_MAX - 1;
     reject(early, "bad fork order");

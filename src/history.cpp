@@ -19,7 +19,8 @@ constexpr int64_t paris = 15'537'394;
 const auto terminal = intx::from_string<uint256>("58750000000000000000000");
 
 // Historical consensus comes from the network, not switches in the archive.
-void validate_config(const Json &cfg) {
+void validate_config(Json cfg) {
+    Chain::normalize_bogota_time(cfg);
     for (auto [name, height] :
          std::initializer_list<std::pair<const char *, uint64_t>>{{"chainId", 1},
                                                                   {"homesteadBlock", 1150000},

@@ -132,7 +132,8 @@ Header start_public_devnet(Database &db, const Json &spec, std::string_view netw
         anchor = 0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4_bytes32;
     else
         require(network == "orb-devnet-1", "unknown public devnet");
-    const auto &cfg = spec.at("config");
+    auto cfg = spec.at("config");
+    Chain::normalize_bogota_time(cfg);
     require(u64(cfg.at("chainId")) == (hegota ? 702633016 : 708091751) &&
                 u64(cfg.at("bogotaTime")) == (hegota ? 1798564140 : 0),
             "unexpected devnet chain ID or Bogota activation");

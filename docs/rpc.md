@@ -605,6 +605,18 @@ These read-only [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b
 * [`debug_getRawTransactions(block)`](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/debug.rs#L1331) returns signed transaction bytes in block order, including EIP-2718 type prefixes. It returns an empty array for an empty block or missing body.
 * [`debug_getRawExecutionRequests(block)`](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/methods/DebugGetRawExecutionRequests.java#L80-L123) returns nonempty EIP-7685 request groups in Engine order. It replays the block against its own parent's state and checks the result against the header. This requires a retained body and parent state. A pre-Prague block returns `null`, a Prague genesis returns `[]`, and `pending` selects the latest mined block. [Tests](../tests/engine.py) exercise side branches, canonical selection, restart and pruning.
 
+On the authenticated Engine listener,
+[`debug_chainConfig`](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/debug/chain_config.rs#L7-L24)
+takes no parameters and returns the configured genesis fields. Use
+`eth_config` to inspect derived fork IDs and active rules. The client
+recognizes [Ethrex’s five activation names](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/common/types/genesis.rs#L1730-L1749)
+and reports the time as `bogotaTime`. Use exactly one spelling when
+scheduling the fork. The other accepted spellings are `hegotaTime`,
+`hezeTime`, `heze_time` and `bogota_time`. They select the same fork ID
+and database fingerprint. If a prior release ignored an alias, opening
+that database now fails the configuration check. Replay the corrected
+schedule in a fresh directory and keep the old data for comparison.
+
 The authenticated Engine listener also accepts Reth’s
 [`debug_codeByHash(hash, block)`](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/debug.rs#L1073-L1085).
 Supply a 32-byte code hash. Omitting the block or passing `null` selects

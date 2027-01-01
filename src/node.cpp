@@ -1341,6 +1341,10 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         return bodies(params, false, v);
     if (auto v = version("engine_getPayloadBodiesByRangeV", '2'))
         return bodies(params, true, v);
+    if (method == "debug_chainConfig") {
+        require(params.empty(), "unexpected arguments");
+        return db.chain_config();
+    }
     if (method == "eth_config") {
         require(params.empty(), "unexpected arguments");
         return db.configuration();

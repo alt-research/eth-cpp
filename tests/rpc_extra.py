@@ -56,6 +56,12 @@ def public_devnets(directory):
     genesis["config"].update(chainId=702633016, bogotaTime=1798564140)
     spec.write_text(json.dumps(genesis))
     reject("wrong genesis", *hegota)
+    genesis["config"]["hegotaTime"] = genesis["config"].pop("bogotaTime")
+    spec.write_text(json.dumps(genesis))
+    reject("wrong genesis", *hegota)
+    genesis["config"]["hegotaTime"] += 1
+    spec.write_text(json.dumps(genesis))
+    reject("unexpected devnet chain ID or Bogota activation", *hegota)
     with closing(sqlite3.connect(data / "chain.sqlite")) as db:
         assert db.execute("SELECT count(*) FROM kv").fetchone() == (0,)
 
@@ -303,6 +309,9 @@ def protocol_version(directory):
     method = "eth_protocolVersion"
     with start(directory, genesis=genesis, keep_alive=True) as rpc:
         origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        assert rpc("debug_chainConfig") == genesis["config"]
+        rpc("debug_chainConfig", None, error=-32602)
+        rpc("debug_chainConfig", "latest", error=-32602)
         assert rpc(method) == "0x47"
         rpc(method, "latest", error=-32602)
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=TO,
@@ -316,6 +325,7 @@ def protocol_version(directory):
         for tip, expected in ((block["blockHash"], "0x48"), (origin, "0x47")):
             set_head(rpc, tip)
             assert rpc(method) == expected
+            assert rpc("debug_chainConfig") == genesis["config"]
 
 
 def fee_forks(directory):
@@ -1925,6 +1935,7 @@ def websocket_checks(directory):
             assert clients[0]("debug_unsubscribe", "0x1")["error"]["code"] == -32601
             assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
             assert clients[0]("debug_codeByHash", ZERO)["error"]["code"] == -32601
+            assert clients[0]("debug_chainConfig")["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
             method = "debug_getRawExecutionRequests"
             assert clients[0](method, "latest")["result"] == engine(method, "latest")
