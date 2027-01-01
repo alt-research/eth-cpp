@@ -13,6 +13,40 @@ from inclusion import genesis as fork_genesis
 from wallet import DEV_FILE, DYNAMIC, LEGACY
 
 
+def operations(post, head):
+    # Variables have operation-local scope, even through shared fragments.
+    doc = """
+        query Read($value:Long!, $show:Boolean!) { ...Header }
+        fragment Header on Query { block(number:$value) @include(if:$show) { hash } }
+        query Default($value:Long=0, $show:Boolean=true) { ...Header chainID }
+        query Balance($value:Address!) { block { account(address:$value) { address } } }
+        mutation Write($value:Bytes!) { sendRawTransaction(data:$value) }
+    """
+    assert post(doc, operation="Read", variables=dict(value=0, show=True)) == {
+        "block": {"hash": head}}
+    assert post(doc, operation="Default") == {"block": {"hash": head}, "chainID": "0x7a69"}
+    assert post(doc, operation="Default", variables=dict(show=False)) == {"chainID": "0x7a69"}
+    assert post(doc, operation="Balance", variables=dict(value=SENDER)) == {
+        "block": {"account": {"address": SENDER}}}
+    post(doc, operation="Read", variables=dict(show=True), status=400)
+    for name in (None, "", "read", False, ["Default"]):
+        post(doc, operation=name, status=400)
+    # No mutation may run before the entire document passes validation.
+    write = 'mutation Write {sendRawTransaction(data:"' + RAW + '")} '
+    for invalid in [
+        "{chainID}", "query Write{chainID}", "query Other{unknown}",
+        "query Other{block(number:$missing){hash}}", "query Other($flag:Boolean!){chainID}",
+        "query Other($x:Address!){block(number:$x){hash}}",
+        "query Other{chainID @skip(if:1)}", 'query Other{block(number:"0x00"){hash}}',
+        "query Other{...Bad} fragment Bad on Query{...Bad}",
+        "query Other{a:gasPrice a:chainID}",
+    ]:
+        post(write + invalid, operation="Write", status=400)
+    post("{chainID} " + write, operation="Write", status=400)
+    assert post(write + "query Read{chainID}", operation="Read") == {"chainID": "0x7a69"}
+    assert post("{pending{transactionCount}}") == {"pending": {"transactionCount": "0x0"}}
+
+
 def fragments(post, head):
     # Definitions can precede or follow the operation. The selection order
     # and the value of a directive must not leak fields from omitted spreads.
@@ -514,6 +548,7 @@ def test(root):
         assert public("admin_prune", [])["error"]["code"] == -32601
         header = rpc("eth_getBlockByNumber", "latest", False)
         assert post("{chainID syncing { currentBlock }}") == {"chainID": "0x7a69", "syncing": None}
+        operations(post, header["hash"])
         fragments(post, header["hash"])
         resolver_errors(post)
         variable_errors(post)
@@ -579,11 +614,11 @@ def test(root):
                        fragment Send on Mutation { sendRawTransaction(data:$tx) }""",
                     variables={"tx": RAW}) == {}
         assert post("{pending {transactionCount}}")["pending"]["transactionCount"] == "0x0"
-        tx = post(prefix + """fragment More on Mutation {
+        tx = post("query Other($tx:Long!){block(number:$tx){hash}} " + prefix + """fragment More on Mutation {
                    ... on Mutation { sendRawTransaction(data:$tx) }
                    sendRawTransaction(data:$tx)
                  }""",
-                  variables={"tx": RAW})["sendRawTransaction"]
+                  operation="Send", variables={"tx": RAW})["sendRawTransaction"]
         assert tx == rpc("eth_getTransactionByHash", tx)["hash"]
         assert post("{ pending{transactionCount transactions{hash from{address}}} }")["pending"] == {
             "transactionCount": "0x1", "transactions": [{"hash": tx, "from": {"address": SENDER}}]}

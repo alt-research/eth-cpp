@@ -228,9 +228,17 @@ struct Input {
 // key before binding arguments, so distinct variables cannot hide a conflict
 // and a repeated mutation is executed only once.
 class Parser {
+    struct Definition {
+        Text root;
+        std::string name;
+        size_t offset;
+        std::map<std::string, Variable> variables;
+        std::vector<Selection> fields;
+    };
     Text source, text;
     std::string op;
     size_t op_offset = 0;
+    bool selected = false;
     Json variables;
     std::map<std::string, Variable> declared;
     std::map<std::string, Fragment> fragments;
@@ -264,6 +272,10 @@ class Parser {
                                       use);
             }
             var.used = true;
+            // Validate references in every operation. Request variables
+            // belong only to the operation selected for execution.
+            if (!selected)
+                return;
             charge(var.bytes);
             v = var.value;
             input.literal = false;
@@ -524,7 +536,8 @@ class Parser {
             for (auto &[dir, condition] : f.directives.items()) {
                 auto flag = condition;
                 validate("Boolean!", flag);
-                omit |= (dir == "skip") == flag.get<bool>();
+                if (selected)
+                    omit |= (dir == "skip") == flag.get<bool>();
             }
             if (f.key.empty()) {
                 if (f.name.empty())
@@ -571,7 +584,8 @@ class Parser {
             for (auto &[k, v] : f.args.items()) {
                 const bool allow_negative = (type == "Query" && f.name == "block" && k == "number") ||
                                             (type == "Block" && k == "index");
-                validate(def.args.at(k), v, {.allow_negative = allow_negative, .errors = &errors});
+                validate(def.args.at(k), v,
+                         {.allow_negative = allow_negative, .errors = selected ? &errors : nullptr});
             }
             // Like Geth, omit fields whose arguments failed scalar conversion.
             // Continue validating every selection before resolving siblings.
@@ -603,12 +617,7 @@ class Parser {
             validate(type, fallback, {.allow_negative = true});
         }
         bool has_default = !fallback.is_null();
-        auto supplied = variables.find(key);
-        auto input = supplied == variables.end() ? std::move(fallback) : std::move(*supplied);
-        validate(type, input, {.literal = false, .variable = key, .offset = offset});
-        size_t bytes = input.dump().size();
-        declared.emplace(key,
-                         Variable{type, std::move(input), bytes, offset, name_offset, has_default});
+        declared.emplace(key, Variable{type, std::move(fallback), 0, offset, name_offset, has_default});
     }
 
   public:
@@ -620,8 +629,8 @@ class Parser {
         require(text.size() <= 131072 && variables.is_object(), "invalid query or variables");
     }
     Operation parse(const Json &request) {
-        Text root;
-        std::vector<Selection> operation;
+        std::vector<Definition> definitions;
+        std::set<std::string> names;
         for (skip(); !text.empty(); skip()) {
             require(++nodes <= 4096, "too many definitions");
             auto offset = source.size() - text.size();
@@ -634,33 +643,58 @@ class Parser {
                         "duplicate fragment");
                 continue;
             }
-            require(root.empty(), "expected one operation");
             require(kind == "query" || kind == "mutation", "expected a query or mutation");
-            op_offset = offset;
-            root = kind == "mutation" ? "Mutation" : "Query";
+            Text root = kind == "mutation" ? "Mutation" : "Query";
+            std::string key;
             skip();
             if (!text.starts_with('(') && !text.starts_with('{'))
-                op = name();
+                key = name();
+            require(names.empty() || (!key.empty() && !names.contains("")),
+                    "anonymous operation must be the only operation");
+            require(names.insert(key).second, "duplicate operation name");
+            declared.clear();
             if (eat('(')) {
                 do {
                     variable();
                 } while (!eat(')'));
             }
-            operation = selection(root);
+            definitions.push_back({root, std::move(key), offset, std::move(declared), selection(root)});
         }
-        require(!root.empty(), "missing operation");
+        require(!definitions.empty(), "missing operation");
+        Text requested;
         if (request.contains("operationName") && !request.at("operationName").is_null())
-            require(request.at("operationName") == op, "unknown operation");
-        Operation result{root, {}};
-        merge(result.fields, operation);
+            requested = str(request.at("operationName"));
+        require(definitions.size() == 1 || !requested.empty(), "operation name required");
+        Operation result{};
+        for (auto &def : definitions) {
+            op = std::move(def.name);
+            op_offset = def.offset;
+            declared = std::move(def.variables);
+            selected = requested.empty() || requested == op;
+            if (selected) {
+                for (auto &[key, var] : declared) {
+                    if (auto it = variables.find(key); it != variables.end())
+                        var.value = std::move(*it);
+                    validate(var.type, var.value,
+                             {.literal = false, .variable = key, .offset = var.offset});
+                    var.bytes = var.value.dump().size();
+                }
+            }
+            // Fragment expansion and input limits are shared by the document.
+            Operation current{def.root, {}};
+            merge(current.fields, def.fields);
+            bind(current.root, current.fields, current.errors);
+            for (const auto &[name, var] : declared)
+                if (!var.used)
+                    throw ValidationError(source.substr(0, var.offset),
+                                          "Variable \"$" + name + "\" is never used" +
+                                              (op.empty() ? "" : " in operation \"" + op + "\"") + ".");
+            if (selected)
+                result = std::move(current);
+        }
+        require(!result.root.empty(), "unknown operation");
         for (const auto &[_, frag] : fragments)
             require(frag.used, "unused fragment");
-        bind(root, result.fields, result.errors);
-        for (const auto &[name, var] : declared)
-            if (!var.used)
-                throw ValidationError(source.substr(0, var.offset),
-                                      "Variable \"$" + name + "\" is never used" +
-                                          (op.empty() ? "" : " in operation \"" + op + "\"") + ".");
         return result;
     }
 };

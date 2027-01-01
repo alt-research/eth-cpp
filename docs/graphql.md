@@ -26,14 +26,29 @@ upper and lower case in literals and variables. For example, a block hash
 with uppercase digits resolves to the same block as its lowercase form.
 
 The supported [Ethereum GraphQL](https://eips.ethereum.org/EIPS/eip-1767)
-subset includes one operation per request, variables, aliases, nested
+subset includes named operations, variables, aliases, nested
 selections, named and inline fragments, `__typename`, `@include` and `@skip`.
 Subscriptions and schema introspection are outside this implementation.
 Validation and execution errors return HTTP 400 with an errors array. Limits
 include a 512 KiB request, 128 KiB query, 128 blocks per range, 1,024 RPC
 reads and eight simulations. Parsing and fragment expansion each have a
 4,096 node budget. Expanded selections allow 15 levels, 256 response keys
-per selection set and 16 MiB of argument data across the operation.
+per selection set and 16 MiB of argument data across the document.
+
+When a document contains multiple operations, give each a unique name
+and pass `operationName` in the JSON request, as in
+[Geth's HTTP handler](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/graphql/service.go#L52-L108).
+The client checks fields, fragment references and variable types in
+every operation. Only the selected operation receives the supplied
+variables and runs its resolvers. For example, this request reads the
+head without requiring a signed transaction or submitting one.
+
+```json
+{
+  "query": "query Head { block { number } } mutation Send($tx:Bytes!) { sendRawTransaction(data:$tx) }",
+  "operationName": "Head"
+}
+```
 
 Both `logs` and `block.logs` accept a single address or topic in a list
 position. For example, `topics: [A, B]` matches two consecutive positions,
