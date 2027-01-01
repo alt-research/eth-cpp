@@ -2,8 +2,8 @@
 
 **At `156fa01`, C++ won all 24 stateless replay pairs against Ethrex,
 eth-rattle and Geth. Geth won all 24 persistent imports with the clients'
-default write policies.** A C++ experiment with periodic synchronization
-beat Geth in 12/12 imports with the larger checkpoint interval.
+default write policies.** The optional periodic WAL mode at `7e74355`
+beat default Geth in 12/12 imports with different durability guarantees.
 There is no measured winner for sustained mainnet sync.
 
 Read each row separately. A speed ratio above 1 means C++ was faster.
@@ -156,12 +156,37 @@ This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
 
+### Configurable synchronization at 7e74355
+
+One C++ executable now supports both modes. In the [Linux retest](geth-wal-7e74355.json),
+Geth won 12/12 imports at default settings. C++ won 12/12 against default
+Geth with `--wal-sync normal`, with a median paired speedup of 1.129×.
+Periodic synchronization can lose recent commits during a power failure.
+The default remains `full`.
+
+| Configuration | Median elapsed | Sample SD | Median CPU | Median peak RSS, KiB | Output, 512-byte blocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C++ full | 1,605 ms | 23 ms | 702 ms | 73,596 | 183,448 |
+| C++ normal | 724 ms | 7 ms | 601 ms | 73,596 | 173,920 |
+| Geth default | 820 ms | 21 ms | 1,369 ms | 153,808 | 44,888 |
+| Geth with two additional WAL barriers per block | 2,174 ms | 48 ms | 1,592 ms | 153,168 | 68,560 |
+
+The benchmark rotated four configurations on CPUs 9–11 of the same
+shared Linux VM, using three workers and fresh directories on the
+same persistent disk. It discarded one warm-up round. Each import
+processed 600 synthetic blocks and 612 transactions, including
+fork choice and shutdown in the timer. Mainnet checkpoint export ran
+on separate CPUs in memory. The two C++ modes passed integrity checks
+and matched all 16,961 ordered database entries after reopening.
+The [driver](../tools/geth_import_bench.py) accepts `--cpp-wal-sync normal`.
+The results do not establish equivalent crash recovery or live sync speed.
+
 ### Periodic synchronization experiment at 156fa01
 
 **Default Geth won 24/24 disk imports against default C++.** A separate
 C++ experiment with periodic synchronization and 4,096-page checkpoints
 beat default Geth in 12/12 rounds. The experiment changes what can be
-lost in a power failure. The shipped client retains full synchronization.
+lost in a power failure. This revision used full synchronization.
 
 The [pinned Geth adapter](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/ethdb/pebble/pebble.go#L316-L323)
 uses asynchronous writes and a 500 KiB WAL sync threshold.

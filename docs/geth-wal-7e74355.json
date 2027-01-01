@@ -1,0 +1,2294 @@
+{
+  "cppWalSync": {
+    "prior": "full",
+    "candidate": "normal"
+  },
+  "storage": "GCP root volume, fresh directories, warm input",
+  "cpu": [
+    9,
+    10,
+    11
+  ],
+  "jobs": 3,
+  "hashes": {
+    "prior": "73c97c192364e9f2a7a50e571fb8c778a4d63d9fddaad5eb1874716cc6985ca8",
+    "candidate": "73c97c192364e9f2a7a50e571fb8c778a4d63d9fddaad5eb1874716cc6985ca8",
+    "geth": "7879c53f8ed7252cf3b0e49fc37f4e0d38d3bdba1155de82bc45da5c7176a0b7",
+    "gethSync": "7879c53f8ed7252cf3b0e49fc37f4e0d38d3bdba1155de82bc45da5c7176a0b7"
+  },
+  "samples": [
+    {
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.091499,
+          "wall": 0.39474149300000044
+        },
+        "close": {
+          "cpu": 0.006258,
+          "wall": 0.014881153
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6018730000000002,
+          "wall": 1.1887600169999981
+        },
+        "total": {
+          "cpu": 0.705509,
+          "wall": 1.601869157
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.05518899999999991,
+          "wall": 0.07374790900000008
+        },
+        "close": {
+          "cpu": 0.007049,
+          "wall": 0.022389023
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5397509999999998,
+          "wall": 0.6317526689999994
+        },
+        "total": {
+          "cpu": 0.607037,
+          "wall": 0.730874003
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.6789013809999999,
+          "cpu": 0.24859400000000123
+        },
+        "close": {
+          "wall": 0.002049513,
+          "cpu": 0.0011710000000000331
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.493028857000001,
+          "cpu": 1.4403750000000004
+        },
+        "total": {
+          "wall": 2.174422362,
+          "cpu": 1.694944
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 157308,
+        "dbBytes": 4083191
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.070372737,
+          "cpu": 0.11652499999999764
+        },
+        "close": {
+          "wall": 0.007907874,
+          "cpu": 0.006676999999999822
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7737055419999996,
+          "cpu": 1.3134160000000006
+        },
+        "total": {
+          "wall": 0.852283913,
+          "cpu": 1.439959
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 175928,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.05417599999999996,
+          "wall": 0.07204711699999994
+        },
+        "close": {
+          "cpu": 0.007476,
+          "wall": 0.02030656
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5384169999999997,
+          "wall": 0.6260578879999995
+        },
+        "total": {
+          "cpu": 0.604959,
+          "wall": 0.721318102
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.059700323000000034,
+          "cpu": 0.10366999999999695
+        },
+        "close": {
+          "wall": 0.006968044,
+          "cpu": 0.0012530000000001706
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7860297630000009,
+          "cpu": 1.3300340000000015
+        },
+        "total": {
+          "wall": 0.852996962,
+          "cpu": 1.4386640000000002
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 188752,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09079300000000003,
+          "wall": 0.37703940900000005
+        },
+        "close": {
+          "cpu": 0.006529,
+          "wall": 0.015552381
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.604565,
+          "wall": 1.160093786999999
+        },
+        "total": {
+          "cpu": 0.707814,
+          "wall": 1.556159825
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.6779394320000004,
+          "cpu": 0.2193300000000012
+        },
+        "close": {
+          "wall": 0.002126141,
+          "cpu": 0.0009900000000000464
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4749283820000014,
+          "cpu": 1.3892879999999985
+        },
+        "total": {
+          "wall": 2.15541976,
+          "cpu": 1.615614
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 154228,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.06261101100000004,
+          "cpu": 0.09188500000000062
+        },
+        "close": {
+          "wall": 0.006453855,
+          "cpu": 0.0011769999999999836
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7697401009999995,
+          "cpu": 1.326055999999997
+        },
+        "total": {
+          "wall": 0.839103154,
+          "cpu": 1.42388
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 155824,
+        "dbBytes": 4083191
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.6846860840000002,
+          "cpu": 0.2371440000000018
+        },
+        "close": {
+          "wall": 0.002028484,
+          "cpu": 0.0011970000000001146
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4234722310000008,
+          "cpu": 1.3662489999999992
+        },
+        "total": {
+          "wall": 2.110616019,
+          "cpu": 1.611636
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 149752,
+        "dbBytes": 4083191
+      },
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.0541599999999999,
+          "wall": 0.07298226600000002
+        },
+        "close": {
+          "cpu": 0.007578,
+          "wall": 0.024058819
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5370199999999995,
+          "wall": 0.6268812609999999
+        },
+        "total": {
+          "cpu": 0.603774,
+          "wall": 0.726818444
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08871400000000003,
+          "wall": 0.39327541400000016
+        },
+        "close": {
+          "cpu": 0.006488,
+          "wall": 0.017505334
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5824310000000007,
+          "wall": 1.163144917000002
+        },
+        "total": {
+          "cpu": 0.683331,
+          "wall": 1.577282451
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      }
+    },
+    {
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7058516049999998,
+          "cpu": 0.1907739999999974
+        },
+        "close": {
+          "wall": 0.001913644,
+          "cpu": 0.0009429999999999161
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4252180429999992,
+          "cpu": 1.3022309999999981
+        },
+        "total": {
+          "wall": 2.133369878,
+          "cpu": 1.4974759999999998
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 133240,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09170500000000005,
+          "wall": 0.40187088300000007
+        },
+        "close": {
+          "cpu": 0.006835,
+          "wall": 0.017460314
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5979780000000003,
+          "wall": 1.1816550850000007
+        },
+        "total": {
+          "cpu": 0.702267,
+          "wall": 1.604360042
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183456,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.070482228,
+          "cpu": 0.11450100000000135
+        },
+        "close": {
+          "wall": 0.007480389,
+          "cpu": 0.005821999999999994
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7510577039999995,
+          "cpu": 1.2588199999999998
+        },
+        "total": {
+          "wall": 0.829369391,
+          "cpu": 1.3850419999999999
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 156140,
+        "dbBytes": 4083191
+      },
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.05242099999999991,
+          "wall": 0.07178748900000002
+        },
+        "close": {
+          "cpu": 0.007184,
+          "wall": 0.023845498
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5227080000000005,
+          "wall": 0.6139686580000004
+        },
+        "total": {
+          "cpu": 0.587196,
+          "wall": 0.712478704
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173928,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      }
+    },
+    {
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08968400000000006,
+          "wall": 0.3939365519999999
+        },
+        "close": {
+          "cpu": 0.00657,
+          "wall": 0.016813908
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5828010000000001,
+          "wall": 1.1661677610000014
+        },
+        "total": {
+          "cpu": 0.684588,
+          "wall": 1.580192125
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.05393299999999992,
+          "wall": 0.07320596500000004
+        },
+        "close": {
+          "cpu": 0.007384,
+          "wall": 0.024524055
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5186520000000002,
+          "wall": 0.6116835470000009
+        },
+        "total": {
+          "cpu": 0.585026,
+          "wall": 0.712333359
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7214150700000007,
+          "cpu": 0.20859600000000017
+        },
+        "close": {
+          "wall": 0.002034093,
+          "cpu": 0.0009449999999999736
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4779910640000007,
+          "cpu": 1.3890640000000014
+        },
+        "total": {
+          "wall": 2.201862602,
+          "cpu": 1.60345
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 156380,
+        "dbBytes": 4083191
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.05376290900000004,
+          "cpu": 0.08549799999999862
+        },
+        "close": {
+          "wall": 0.006758171,
+          "cpu": 0.0018219999999999903
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7392114560000002,
+          "cpu": 1.2476940000000012
+        },
+        "total": {
+          "wall": 0.800021261,
+          "cpu": 1.3386010000000002
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 149948,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.05358899999999996,
+          "wall": 0.07171454300000005
+        },
+        "close": {
+          "cpu": 0.0077,
+          "wall": 0.024270882
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5292560000000002,
+          "wall": 0.6240526469999998
+        },
+        "total": {
+          "cpu": 0.595497,
+          "wall": 0.722902821
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.05176881399999998,
+          "cpu": 0.06789600000000004
+        },
+        "close": {
+          "wall": 0.006992221,
+          "cpu": 0.0012309999999999821
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7548935859999995,
+          "cpu": 1.2867
+        },
+        "total": {
+          "wall": 0.813937626,
+          "cpu": 1.360371
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 147480,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09228900000000008,
+          "wall": 0.41040111099999954
+        },
+        "close": {
+          "cpu": 0.006535,
+          "wall": 0.016347445
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5974290000000004,
+          "wall": 1.1957251929999997
+        },
+        "total": {
+          "cpu": 0.702013,
+          "wall": 1.625929452
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7002900719999995,
+          "cpu": 0.22392200000000084
+        },
+        "close": {
+          "wall": 0.002105583,
+          "cpu": 0.0010850000000000026
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4419535090000009,
+          "cpu": 1.3480109999999996
+        },
+        "total": {
+          "wall": 2.144761898,
+          "cpu": 1.57628
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 181556,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.053061947000000054,
+          "cpu": 0.08062300000000132
+        },
+        "close": {
+          "wall": 0.007844842,
+          "cpu": 0.0012339999999999574
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.723755041000001,
+          "cpu": 1.2248569999999999
+        },
+        "total": {
+          "wall": 0.784949993,
+          "cpu": 1.310401
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 135344,
+        "dbBytes": 4083191
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7136690610000003,
+          "cpu": 0.24506700000000253
+        },
+        "close": {
+          "wall": 0.002169377,
+          "cpu": 0.001148000000000149
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.463107200999999,
+          "cpu": 1.3785529999999986
+        },
+        "total": {
+          "wall": 2.179352106,
+          "cpu": 1.633224
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 154376,
+        "dbBytes": 4083191
+      },
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.05365399999999998,
+          "wall": 0.07339230400000003
+        },
+        "close": {
+          "cpu": 0.007364,
+          "wall": 0.025261243
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5305040000000001,
+          "wall": 0.622881185
+        },
+        "total": {
+          "cpu": 0.596368,
+          "wall": 0.724368037
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.093297,
+          "wall": 0.39921195900000056
+        },
+        "close": {
+          "cpu": 0.007013,
+          "wall": 0.016049006
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6031580000000001,
+          "wall": 1.1894039769999993
+        },
+        "total": {
+          "cpu": 0.709254,
+          "wall": 1.608065068
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      }
+    },
+    {
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7305870870000003,
+          "cpu": 0.23225900000000152
+        },
+        "close": {
+          "wall": 0.002095611,
+          "cpu": 0.0009230000000000071
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4794280949999992,
+          "cpu": 1.373271000000004
+        },
+        "total": {
+          "wall": 2.212538176,
+          "cpu": 1.6130440000000001
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 154868,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09253499999999995,
+          "wall": 0.4169901440000003
+        },
+        "close": {
+          "cpu": 0.006644,
+          "wall": 0.017477744
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5992309999999995,
+          "wall": 1.198418434999999
+        },
+        "total": {
+          "cpu": 0.704179,
+          "wall": 1.636342443
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.069224249,
+          "cpu": 0.11833800000000014
+        },
+        "close": {
+          "wall": 0.007026621,
+          "cpu": 0.0011980000000000324
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7538917499999992,
+          "cpu": 1.2717200000000013
+        },
+        "total": {
+          "wall": 0.830443546,
+          "cpu": 1.3962160000000001
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 136468,
+        "dbBytes": 4083191
+      },
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.05361399999999992,
+          "wall": 0.07215276599999994
+        },
+        "close": {
+          "cpu": 0.007443,
+          "wall": 0.023166784
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5345170000000007,
+          "wall": 0.6270890539999996
+        },
+        "total": {
+          "cpu": 0.600543,
+          "wall": 0.725331457
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      }
+    },
+    {
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09052899999999993,
+          "wall": 0.40780355399999985
+        },
+        "close": {
+          "cpu": 0.007077,
+          "wall": 0.01799347
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5874310000000001,
+          "wall": 1.1829450200000013
+        },
+        "total": {
+          "cpu": 0.690725,
+          "wall": 1.612096222
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.054261999999999894,
+          "wall": 0.07371230299999999
+        },
+        "close": {
+          "cpu": 0.006961,
+          "wall": 0.024769574
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5286629999999999,
+          "wall": 0.6182936260000004
+        },
+        "total": {
+          "cpu": 0.595008,
+          "wall": 0.719701555
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7119592949999999,
+          "cpu": 0.211923
+        },
+        "close": {
+          "wall": 0.00209882,
+          "cpu": 0.0010580000000000034
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4589707589999998,
+          "cpu": 1.333434000000001
+        },
+        "total": {
+          "wall": 2.173460288,
+          "cpu": 1.549933
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 136084,
+        "dbBytes": 4083191
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.06457792099999995,
+          "cpu": 0.10248900000000082
+        },
+        "close": {
+          "wall": 0.007095202,
+          "cpu": 0.0012410000000000476
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7426706999999991,
+          "cpu": 1.2629829999999984
+        },
+        "total": {
+          "wall": 0.814636897,
+          "cpu": 1.37033
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 154316,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.05414699999999995,
+          "wall": 0.07627998200000005
+        },
+        "close": {
+          "cpu": 0.006938,
+          "wall": 0.020970973
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5360109999999998,
+          "wall": 0.6330557330000002
+        },
+        "total": {
+          "cpu": 0.602064,
+          "wall": 0.733206304
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173928,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.06457553899999999,
+          "cpu": 0.10461299999999926
+        },
+        "close": {
+          "wall": 0.007090781,
+          "cpu": 0.0012240000000001139
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7530625430000003,
+          "cpu": 1.2578860000000005
+        },
+        "total": {
+          "wall": 0.825009472,
+          "cpu": 1.366967
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 160764,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09095000000000002,
+          "wall": 0.4067151909999992
+        },
+        "close": {
+          "cpu": 0.006688,
+          "wall": 0.016264924
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5976599999999995,
+          "wall": 1.194476744999999
+        },
+        "total": {
+          "cpu": 0.701022,
+          "wall": 1.620839067
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7511515570000001,
+          "cpu": 0.23313699999999946
+        },
+        "close": {
+          "wall": 0.002111711,
+          "cpu": 0.0009770000000000056
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.5081722820000003,
+          "cpu": 1.3263050000000018
+        },
+        "total": {
+          "wall": 2.261821927,
+          "cpu": 1.565783
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 142932,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.06307020300000003,
+          "cpu": 0.09537800000000142
+        },
+        "close": {
+          "wall": 0.007207696,
+          "cpu": 0.0013369999999999216
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7333990489999997,
+          "cpu": 1.2421670000000005
+        },
+        "total": {
+          "wall": 0.803959388,
+          "cpu": 1.343098
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 147444,
+        "dbBytes": 4083191
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7360048500000004,
+          "cpu": 0.2245660000000019
+        },
+        "close": {
+          "wall": 0.002147384,
+          "cpu": 0.0009339999999999904
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4920611040000007,
+          "cpu": 1.3505460000000016
+        },
+        "total": {
+          "wall": 2.230616173,
+          "cpu": 1.580513
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 152108,
+        "dbBytes": 4083191
+      },
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.053665999999999894,
+          "wall": 0.07200448999999995
+        },
+        "close": {
+          "cpu": 0.007465,
+          "wall": 0.022106747
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5349510000000004,
+          "wall": 0.6246585949999998
+        },
+        "total": {
+          "cpu": 0.601143,
+          "wall": 0.721768349
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08955699999999994,
+          "wall": 0.4068645330000002
+        },
+        "close": {
+          "cpu": 0.006565,
+          "wall": 0.014555326
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5855039999999997,
+          "wall": 1.1809711339999998
+        },
+        "total": {
+          "cpu": 0.687281,
+          "wall": 1.605801297
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      }
+    },
+    {
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.6806276500000008,
+          "cpu": 0.21609099999999726
+        },
+        "close": {
+          "wall": 0.001979624,
+          "cpu": 0.0009259999999999824
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4164424660000006,
+          "cpu": 1.3176629999999985
+        },
+        "total": {
+          "wall": 2.099441515,
+          "cpu": 1.5414480000000002
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 137448,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09249299999999985,
+          "wall": 0.39903162899999967
+        },
+        "close": {
+          "cpu": 0.006819,
+          "wall": 0.016031544
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5926449999999994,
+          "wall": 1.1712654259999993
+        },
+        "total": {
+          "cpu": 0.697782,
+          "wall": 1.589866361
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 183448,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.06902253799999997,
+          "cpu": 0.1206909999999987
+        },
+        "close": {
+          "wall": 0.006927634,
+          "cpu": 0.005605000000000082
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.727065175999999,
+          "cpu": 1.2273890000000007
+        },
+        "total": {
+          "wall": 0.803291684,
+          "cpu": 1.356954
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 153300,
+        "dbBytes": 4083191
+      },
+      "candidate": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.054834999999999925,
+          "wall": 0.07324487699999992
+        },
+        "close": {
+          "cpu": 0.007781,
+          "wall": 0.022747979
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5384580000000003,
+          "wall": 0.6328673790000001
+        },
+        "total": {
+          "cpu": 0.606002,
+          "wall": 0.73173381
+        },
+        "transactions": 612,
+        "walSync": "normal",
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "layout": {
+          "kv": [
+            2525,
+            589982
+          ],
+          "pending_remote": [
+            1,
+            2040
+          ],
+          "pending_tx": [
+            1,
+            2040
+          ],
+          "sqlite_autoindex_kv_1": [
+            371,
+            94261
+          ],
+          "sqlite_autoindex_pending_tx_1": [
+            1,
+            2040
+          ],
+          "sqlite_schema": [
+            1,
+            1374
+          ]
+        },
+        "fsOutputBlocks": 173920,
+        "peakKiB": 73596,
+        "dbBytes": 16699392
+      }
+    }
+  ],
+  "warmup": {
+    "gethSync": {
+      "blocks": 600,
+      "choose": {
+        "wall": 0.6703776509999998,
+        "cpu": 0.23926999999999887
+      },
+      "close": {
+        "wall": 0.001914733,
+        "cpu": 0.0009799999999999809
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "submit": {
+        "wall": 1.426292353999999,
+        "cpu": 1.3282820000000002
+      },
+      "total": {
+        "wall": 2.099045843,
+        "cpu": 1.572512
+      },
+      "transactions": 612,
+      "walBarriers": 1200,
+      "fsOutputBlocks": 68560,
+      "peakKiB": 136784,
+      "dbBytes": 4083191
+    },
+    "prior": {
+      "blocks": 600,
+      "choose": {
+        "cpu": 0.09015299999999996,
+        "wall": 0.3952259209999998
+      },
+      "close": {
+        "cpu": 0.006606,
+        "wall": 0.015050044
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "submit": {
+        "cpu": 0.5956599999999999,
+        "wall": 1.184296910000001
+      },
+      "total": {
+        "cpu": 0.698215,
+        "wall": 1.59808047
+      },
+      "transactions": 612,
+      "audit": [
+        16961,
+        "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+      ],
+      "layout": {
+        "kv": [
+          2525,
+          589982
+        ],
+        "pending_remote": [
+          1,
+          2040
+        ],
+        "pending_tx": [
+          1,
+          2040
+        ],
+        "sqlite_autoindex_kv_1": [
+          371,
+          94261
+        ],
+        "sqlite_autoindex_pending_tx_1": [
+          1,
+          2040
+        ],
+        "sqlite_schema": [
+          1,
+          1374
+        ]
+      },
+      "fsOutputBlocks": 183448,
+      "peakKiB": 73596,
+      "dbBytes": 16699392
+    },
+    "geth": {
+      "blocks": 600,
+      "choose": {
+        "wall": 0.057613448000000046,
+        "cpu": 0.09057900000000002
+      },
+      "close": {
+        "wall": 0.007593519,
+        "cpu": 0.003994000000000053
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "submit": {
+        "wall": 0.7584187159999999,
+        "cpu": 1.2929889999999995
+      },
+      "total": {
+        "wall": 0.823918364,
+        "cpu": 1.390784
+      },
+      "transactions": 612,
+      "walBarriers": 0,
+      "fsOutputBlocks": 44888,
+      "peakKiB": 166436,
+      "dbBytes": 4083191
+    },
+    "candidate": {
+      "blocks": 600,
+      "choose": {
+        "cpu": 0.054732999999999886,
+        "wall": 0.07404058399999991
+      },
+      "close": {
+        "cpu": 0.007516,
+        "wall": 0.02318859
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "submit": {
+        "cpu": 0.5414100000000004,
+        "wall": 0.6329706689999994
+      },
+      "total": {
+        "cpu": 0.608685,
+        "wall": 0.733101729
+      },
+      "transactions": 612,
+      "walSync": "normal",
+      "audit": [
+        16961,
+        "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+      ],
+      "layout": {
+        "kv": [
+          2525,
+          589982
+        ],
+        "pending_remote": [
+          1,
+          2040
+        ],
+        "pending_tx": [
+          1,
+          2040
+        ],
+        "sqlite_autoindex_kv_1": [
+          371,
+          94261
+        ],
+        "sqlite_autoindex_pending_tx_1": [
+          1,
+          2040
+        ],
+        "sqlite_schema": [
+          1,
+          1374
+        ]
+      },
+      "fsOutputBlocks": 173920,
+      "peakKiB": 73596,
+      "dbBytes": 16699392
+    }
+  },
+  "prior": {
+    "wall": {
+      "median": 1.6050806695,
+      "sd": 0.022560071773796885,
+      "low": 1.556159825,
+      "high": 1.636342443
+    },
+    "cpu": {
+      "median": 0.7015175,
+      "sd": 0.00916467025105684,
+      "low": 0.683331,
+      "high": 0.709254
+    },
+    "submitCPU": {
+      "median": 0.5975444999999999,
+      "sd": 0.007979504607923835,
+      "low": 0.5824310000000007,
+      "high": 0.604565
+    },
+    "rss": {
+      "median": 73596.0,
+      "sd": 0.0,
+      "low": 73596,
+      "high": 73596
+    },
+    "db": {
+      "median": 16699392.0,
+      "sd": 0.0,
+      "low": 16699392,
+      "high": 16699392
+    },
+    "blocksWritten": {
+      "median": 183448.0,
+      "sd": 2.309401076758503,
+      "low": 183448,
+      "high": 183456
+    },
+    "vsCandidate": {
+      "median": 2.2191440981353594,
+      "sd": 0.03386158443125811,
+      "low": 2.1573835741612926,
+      "high": 2.2559926599185123
+    },
+    "candidateWins": 12
+  },
+  "candidate": {
+    "wall": {
+      "median": 0.723635429,
+      "sd": 0.006743026848093634,
+      "low": 0.712333359,
+      "high": 0.733206304
+    },
+    "cpu": {
+      "median": 0.600843,
+      "sd": 0.0071163792435394255,
+      "low": 0.585026,
+      "high": 0.607037
+    },
+    "submitCPU": {
+      "median": 0.5347340000000005,
+      "sd": 0.006624335177619913,
+      "low": 0.5186520000000002,
+      "high": 0.5397509999999998
+    },
+    "rss": {
+      "median": 73596.0,
+      "sd": 0.0,
+      "low": 73596,
+      "high": 73596
+    },
+    "db": {
+      "median": 16699392.0,
+      "sd": 0.0,
+      "low": 16699392,
+      "high": 16699392
+    },
+    "blocksWritten": {
+      "median": 173920.0,
+      "sd": 3.113995776646092,
+      "low": 173920,
+      "high": 173928
+    },
+    "vsCandidate": {
+      "median": 1.0,
+      "sd": 0.0,
+      "low": 1.0,
+      "high": 1.0
+    },
+    "candidateWins": 0
+  },
+  "geth": {
+    "wall": {
+      "median": 0.8198231844999999,
+      "sd": 0.021190108074739474,
+      "low": 0.784949993,
+      "high": 0.852996962
+    },
+    "cpu": {
+      "median": 1.3686485,
+      "sd": 0.04076230021639874,
+      "low": 1.310401,
+      "high": 1.439959
+    },
+    "submitCPU": {
+      "median": 1.2609014999999992,
+      "sd": 0.0361211072613764,
+      "low": 1.2248569999999999,
+      "high": 1.3300340000000015
+    },
+    "rss": {
+      "median": 153808.0,
+      "sd": 15028.625143271413,
+      "low": 135344,
+      "high": 188752
+    },
+    "db": {
+      "median": 4083191.0,
+      "sd": 0.0,
+      "low": 4083191,
+      "high": 4083191
+    },
+    "blocksWritten": {
+      "median": 44888.0,
+      "sd": 0.0,
+      "low": 44888,
+      "high": 44888
+    },
+    "vsCandidate": {
+      "median": 1.1289194193212198,
+      "sd": 0.029150492237137567,
+      "low": 1.0836342203210714,
+      "high": 1.1825531060913261
+    },
+    "candidateWins": 12
+  },
+  "gethSync": {
+    "wall": {
+      "median": 2.173941325,
+      "sd": 0.04826747177593079,
+      "low": 2.099441515,
+      "high": 2.261821927
+    },
+    "cpu": {
+      "median": 1.5919815000000002,
+      "sd": 0.05054683089450096,
+      "low": 1.4974759999999998,
+      "high": 1.694944
+    },
+    "submitCPU": {
+      "median": 1.3583975000000004,
+      "sd": 0.03804761823748601,
+      "low": 1.3022309999999981,
+      "high": 1.4403750000000004
+    },
+    "rss": {
+      "median": 153168.0,
+      "sd": 12892.477731631188,
+      "low": 133240,
+      "high": 181556
+    },
+    "db": {
+      "median": 4083191.0,
+      "sd": 0.0,
+      "low": 4083191,
+      "high": 4083191
+    },
+    "blocksWritten": {
+      "median": 68560.0,
+      "sd": 0.0,
+      "low": 68560,
+      "high": 68560
+    },
+    "vsCandidate": {
+      "median": 3.001459138517223,
+      "sd": 0.07057152815122227,
+      "low": 2.869132854473405,
+      "high": 3.0910564192740546
+    },
+    "candidateWins": 12
+  }
+}

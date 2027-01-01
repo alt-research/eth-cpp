@@ -11,10 +11,10 @@ block building, CPU, memory, import, archive size, peer serving and all
   at `156fa01`. The [earlier run](#portable-replay-at-b0a747a) recorded 24 of 24
   on a different VM. Both sides used one process per assigned CPU.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
-  finished sooner in Geth in all 24 rounds with default write policies
-  on a synthetic 600-block chain. An experimental C++ build with periodic
-  WAL synchronization at 4,096 pages took 752 ms versus 881 ms in Geth.
-  This changes power-loss recovery and remains an experiment.
+  at `7e74355` finished sooner in Geth in all 12 rounds with default write
+  policies on a synthetic 600-block chain. Optional periodic WAL
+  synchronization took 724 ms in C++ versus 820 ms in default Geth.
+  This changes power-loss recovery.
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
   latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
   favored C++ on 17. Full blocks and block receipts both improved.
