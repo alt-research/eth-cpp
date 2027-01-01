@@ -1,4 +1,5 @@
 #include "peer.hpp"
+#include "storage_rpc.hpp"
 #include "trie_node.hpp"
 
 namespace eth {
@@ -211,6 +212,35 @@ bytes nodes(Store &s, const Hash &root, View groups, uint64_t budget) {
     return out;
 }
 } // namespace
+
+Json StoragePage::read(Store &store, const Hash &state_root) const {
+    Json result{{"storage", nullptr}, {"nextKey", nullptr}};
+    const auto record = read_account(store, state_root, account);
+    if (!record || record->storage == EMPTY_MPT_HASH)
+        return result;
+    // Use the same ordered traversal as Snap. One extra leaf supplies an
+    // inclusive continuation cursor, including when the requested size is zero.
+    Range range(store, record->storage, origin, last_key(), soft_limit, false, limit + 1);
+    auto &rows = result["storage"] = Json::object();
+    View entries = range.entries;
+    while (!entries.empty()) {
+        auto pair = sublist(entries);
+        Hash key;
+        require(rlp::decode(pair, key), "bad storage path");
+        if (rows.size() == limit) {
+            result["nextKey"] = hex_data(key);
+            break;
+        }
+        auto value = take(pair);
+        uint256 word;
+        require(!value.is_list && pair.empty() && rlp::decode(value.payload, word) &&
+                    value.payload.empty() && word != 0,
+                "bad storage value");
+        // Hashed tries do not retain slot preimages.
+        rows[hex_data(key)] = {{"key", nullptr}, {"value", hex_data(intx::be::store<Bytes32>(word))}};
+    }
+    return result;
+}
 
 // Repeated hashes keep their positions, including after an intervening
 // miss. Within a reply, use offsets that survive output reallocations.

@@ -10,6 +10,28 @@ state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
 `ETHCPP_NATIVE_BOGOTA=1` when serving with the experimental
 [C++ backend](frames.md) built with `-DBOGOTA=OFF`.
 
+## Storage before a transaction
+
+`debug_storageRangeAt(block, txIndex, address, startKey, maxResult)`
+returns contract storage immediately before a transaction. Use the
+authenticated endpoint or enable `--rpc-trace`. The index and page size
+are JSON integers. As in [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/state_accessor.go#L231-L315),
+index zero also works for an empty non-genesis block. The client needs
+the block body and retained parent state. It applies the block's initial
+system calls and earlier transactions in a private state, discarding the
+writes after the query.
+
+Start with `"0x"`. Each page returns up to 1,024 entries ordered by the
+Keccak hash of the 32-byte slot. A short start key is a prefix, padded
+on the right with zeros. Pass the returned `nextKey` unchanged to include
+that key on the next page. A null cursor ends the scan. A page size of
+zero returns just the cursor and an empty map for a nonempty trie.
+
+The [result format](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/api_debug.go#L247-L323)
+uses the hashed slots as keys in `storage`. Each entry has a 32-byte
+`value` and a null `key` because the trie stores no slot preimages.
+An account with no storage returns null for both `storage` and `nextKey`.
+
 ## Otterscan transaction traces and revert data
 
 `ots_getContractCreator` accepts a contract address and returns the

@@ -81,6 +81,14 @@ def test_deploy_over_storage(client):
         # Reopen the database to check actual persisted state and replay.
         with start(chain, client, spec, keep_alive=True) as rpc:
             assert rpc("eth_getBlockByNumber", "latest", False) == head
+            # Prefix replay must see the cleared slots of the first CREATE
+            # and the original storage of the second, reverted CREATE.
+            keys = [rpc("web3_sha3", f"0x{j:064x}") for j in range(4)]
+            for index, target, values in ((0, targets[0], seeded), (1, targets[0], (0, 0, 9, 0)),
+                                          (2, targets[1], seeded)):
+                rows = {k: dict(key=None, value=f"0x{n:064x}") for k, n in zip(keys, values) if n}
+                page = rpc("debug_storageRangeAt", head["hash"], index, target, "0x", 4)
+                assert page == dict(storage=rows, nextKey=None), (index, page)
             for i, target in enumerate(targets):
                 success = i in committed
                 assert rpc("eth_getBalance", target, "latest") == "0x7"

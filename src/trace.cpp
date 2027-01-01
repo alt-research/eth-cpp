@@ -2,6 +2,7 @@
 #include "trace.hpp"
 #include "opcode_gas.hpp"
 #include "rpc_fields.hpp"
+#include "storage_rpc.hpp"
 #include "parity.hpp"
 #include "parity_vm.hpp"
 #include <algorithm>
@@ -1535,12 +1536,15 @@ static Json otterscan_trace(Json &root, bool operations) {
 }
 
 Json Node::trace_past(std::string_view method, const Json &params) {
+    std::optional<StoragePage> page;
     const bool summary = opcode_gas_method(method);
     const bool revert_data = method == "ots_getTransactionError";
     const bool operations = method == "ots_getInternalOperations";
     const bool otterscan = revert_data || operations || method == "ots_traceTransaction";
     const bool keep_create_target = otterscan && !revert_data;
-    if (summary || otterscan)
+    if (method == "debug_storageRangeAt")
+        page.emplace(params);
+    else if (summary || otterscan)
         require(params.size() == 1, "expected one block or transaction");
     else
         require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
@@ -1554,7 +1558,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         request.raw_block();
     const bool one = otterscan || method == "debug_traceTransaction" ||
                      method == "trace_transactionOpcodeGas";
-    const bool pending = (method == "debug_traceBlockByNumber" || method == "trace_blockOpcodeGas") &&
+    const bool pending = (page || method == "debug_traceBlockByNumber" || method == "trace_blockOpcodeGas") &&
                          params.at(0) == "pending";
     Hash id{}, wanted_tx{};
     if (one) {
@@ -1582,7 +1586,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         }
         throw RpcError(-32000, one ? "transaction not found" : "block not found");
     }
-    if ((summary || otterscan) && !pending && db.header(id).number && !db.body_available(id))
+    if ((page || summary || otterscan) && !pending && db.header(id).number && !db.body_available(id))
         throw RpcError(-32000, "block body unavailable");
     // Replay from the parent. The candidate post-state already includes
     // the entire pool prefix and would apply its transactions twice.
@@ -1620,7 +1624,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     if (supplied && !db.has(h.parent_hash))
         throw RpcError(-32000, "parent block not found");
     auto parent = db.header(h.parent_hash);
-    if (otterscan)
+    if (otterscan || page)
         require_retained_state(parent);
     if (supplied)
         check_raw_trace(db, parent, block);
@@ -1633,6 +1637,11 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     World world(store, parent.state_root);
     auto history = db.history(parent);
     size_t start = 0;
+    if (page) {
+        if (page->index && page->index >= block.txs.size())
+            throw RpcError(-32000, "transaction index out of range");
+        start = page->index;
+    }
     if (one)
         while (start < block.txs.size() && transaction_id(block.txs[start]) != wanted_tx)
             ++start;
@@ -1644,6 +1653,10 @@ Json Node::trace_past(std::string_view method, const Json &params) {
 #endif
     if (rules.bogota) {
 #ifdef ETHCPP_BOGOTA
+        if (page) {
+            replay_bogota_prefix(store, parent.state_root, world, history, block, start, rules.blob);
+            return TraceBudget::finish(page->read(store, world.commit()));
+        }
         if (one && start == block.txs.size())
             throw RpcError(-32000, "transaction not found");
         auto tree = trace_bogota(store, history, parent.state_root, block, rules.blob, opts, nullptr,
@@ -1660,6 +1673,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
 #endif
     } else
         prior_logs = replay_prefix(world, h, history, rules.blob, prefix);
+    if (page)
+        return TraceBudget::finish(page->read(store, world.commit()));
     auto results = Json::array();
     size_t budget = TraceBudget::response_limit();
     if (!one) {

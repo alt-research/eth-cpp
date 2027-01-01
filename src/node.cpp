@@ -643,6 +643,18 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         }
         try {
             require(payload_blobs_match(b), "blob versioned hashes");
+            if (syncing) {
+                // Paris newPayload step 6: an unavailable parent cannot
+                // make an undecodable transaction eligible for deferral.
+                // Normal imports already decode during execution. The V6
+                // inclusion list is a separate, deliberately tolerant input.
+                for (const auto &raw : b.txs) {
+                    if (raw.front() == 6 && db.chain.at(b.h.timestamp).bogota)
+                        frame_info(raw);
+                    else
+                        require(decode_transaction(raw).has_value(), "invalid transaction encoding");
+                }
+            }
         } catch (const Invalid &e) {
             return status("INVALID", nullptr, e.what());
         }
@@ -1605,7 +1617,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
     }
     if (method == "ots_getTransactionError" || method == "ots_traceTransaction" ||
         method == "ots_getInternalOperations" ||
-        method == "debug_traceTransaction" ||
+        method == "debug_traceTransaction" || method == "debug_storageRangeAt" ||
         method == "debug_traceBlockByNumber" ||
         method == "debug_traceBlockByHash" || method == "debug_traceBlock" || opcode_gas_method(method))
         return trace_past(method, params);

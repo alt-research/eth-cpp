@@ -776,6 +776,75 @@ def check_authorization_refund(rpc, *, amsterdam=False):
     assert trace(signed) == result
 
 
+def check_storage_range(folder):
+    from frame import rlp
+    from peer_packets import data
+
+    spec = extended_genesis()
+    # Each signed call increments slot zero. It starts at 127 to cross the
+    # one-byte RLP boundary and make the transaction position observable.
+    # LOG0 covers literal bytes on either side of 0x80. LOG1 exercises
+    # the short/long RLP length boundaries in the same signed receipt.
+    code = "5f546001015f55" + "607f5f5360015fa0" + "60805f5360015fa0"
+    code += "".join(f"3361{width:04x}5fa1" for width in (0, 55, 56, 255, 256))
+    spec["alloc"][LOG_CONTRACT].update(code="0x" + code,
+                                      storage={"0x0": "0x7f", "0x1": "0x1234", "0x2": "0xff"})
+    method = "debug_storageRangeAt"
+    with start(folder, genesis=spec, keep_alive=True) as rpc:
+        genesis = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        rpc(method, genesis, 0, LOG_CONTRACT, "0x", 1, error=-32000)
+        for _, raw in LOG_CALLS:
+            rpc("eth_sendRawTransaction", raw)
+        attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=DEST,
+                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+        choice = rpc("engine_forkchoiceUpdatedV3", fc(genesis), attrs)
+        block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
+        assert block["transactions"] == [raw for _, raw in LOG_CALLS]
+        assert rpc("engine_newPayloadV3", block, [], ZERO)["status"] == "VALID"
+        head = block["blockHash"]
+
+        def word(n):
+            return "0x%064x" % n
+
+        receipts = rpc("eth_getBlockReceipts", head)
+        encoded = []
+        for receipt, (sender, _) in zip(receipts, LOG_CALLS):
+            address = data(LOG_CONTRACT)
+            logs = [[address, [], b"\x7f"], [address, [], b"\x80"]]
+            logs += [[address, [data(sender).rjust(32, b"\0")], (b"\x80" + bytes(n))[:n]]
+                     for n in (0, 55, 56, 255, 256)]
+            raw = rlp([1, int(receipt["cumulativeGasUsed"], 16), data(receipt["logsBloom"]), logs])
+            encoded.append("0x" + raw.hex())
+        assert len(encoded) == 2 and rpc("debug_getRawReceipts", head) == encoded
+        keys = [rpc("web3_sha3", word(i)) for i in range(3)]
+        ordered = sorted(keys)
+        for index in (0, 1):
+            rows = {k: dict(key=None, value=word(v))
+                    for k, v in zip(keys, (127 + index, 0x1234, 255))}
+            assert rpc(method, head, index, LOG_CONTRACT, "0x", 3) == dict(storage=rows, nextKey=None)
+            cursor = "0x"
+            for i, k in enumerate(ordered):
+                reply = rpc(method, head, index, LOG_CONTRACT, cursor, 1)
+                assert reply["storage"] == {k: rows[k]}
+                cursor = reply["nextKey"]
+                assert cursor == (ordered[i + 1] if i < 2 else None)
+            assert rpc(method, head, index, LOG_CONTRACT, ordered[1][:6], 0) == dict(
+                storage={}, nextKey=ordered[1])
+        assert rpc(method, head, 1, EMPTY, "0x", 1) == dict(storage=None, nextKey=None)
+        assert rpc(method, head, 1, LOG_CONTRACT, "0x" + "ff" * 32, 1) == dict(storage={}, nextKey=None)
+        selector = dict(blockHash=head, requireCanonical=True)
+        rpc(method, selector, 0, LOG_CONTRACT, "0x", 1, error=-32000)
+        rpc("engine_forkchoiceUpdatedV3", fc(head), None)
+        assert rpc(method, selector, 1, LOG_CONTRACT, "0x", 1024) == rpc(
+            method, "0x1", 1, LOG_CONTRACT, "0x", 3)
+        for index, key, count in ((0, "0x0", 1), (0, word(0) + "00", 1), (0, "0x", 1025),
+                                  (0, "0x", -1), (-1, "0x", 2), ("0x0", "0x", 1)):
+            rpc(method, "latest", index, LOG_CONTRACT, key, count, error=-32602)
+        rpc(method, "latest", 2, LOG_CONTRACT, "0x", 1, error=-32000)
+        assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, "earliest") == word(127)
+        assert rpc("eth_getStorageAt", LOG_CONTRACT, ZERO, "latest") == word(129)
+
+
 def check_prefix(folder):
     with start(folder, genesis=extended_genesis(), keep_alive=True) as rpc:
         genesis = rpc("eth_getBlockByNumber", "latest", False)["hash"]
@@ -868,3 +937,5 @@ if __name__ == "__main__":
         check_keccak_block(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_prefix(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_storage_range(Path(folder))

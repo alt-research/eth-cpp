@@ -876,6 +876,21 @@ def check_later_envelopes(rpc, early):
                 check(block, -38005, suffix=[["0x", "0x01", "0x9999"]])
 
 
+def payload_with_transaction(rpc, block, header, raw):
+    from ancestor import change
+    from peer_packets import data, encode, group
+
+    # One leaf keyed by RLP(0) = 0x80, prefixed by the even leaf flag.
+    # Replace the transactions root before hashing the header, so a bad
+    # transaction cannot pass this regression via a stale block hash.
+    value = raw if len(raw) == 1 and raw[0] < 128 else encode(raw)
+    leaf = group(encode(b"\x20\x80"), value)
+    root = rpc("web3_sha3", "0x" + leaf.hex())
+    updated, _ = change(rpc, (block, data(header)), 4, "transactionsRoot", root)
+    del updated["transactionsRoot"]
+    return dict(updated, transactions=["0x" + raw.hex()])
+
+
 def check_engine_transitions(directory):
     # V2 accepts either pre- or post-Shanghai payloads depending on timestamp.
     # In V3 structural errors must take precedence over unsupported forks.
@@ -1015,12 +1030,25 @@ def check_engine_transitions(directory):
             status="VALID", latestValidHash=cancun["blockHash"], validationError=None)
         rpc(new3, dict(cancun, parentBeaconBlockRoot=ZERO), [], ZERO, error=-32602)
         assert rpc(new3, cancun, [], ZERO)["status"] == "VALID"
+        header = rpc("debug_getRawHeader", cancun["blockHash"])
+        paris_header = rpc("debug_getRawHeader", paris["blockHash"])
+        assert payload_with_transaction(rpc, paris, paris_header, bytes.fromhex(RAW[2:])) == paris
 
     # An unknown parent must not defer the versioned hash check. A corrected
     # submission can be queued and completed as soon as the ancestors arrive.
     with tempfile.TemporaryDirectory() as folder, \
             start(Path(folder), genesis=spec, keep_alive=True) as rpc:
         head = fc(cancun["blockHash"])
+        # Nonempty malformed legacy and typed envelopes cannot wait for
+        # parent state. Even the blob hash list can be well formed while
+        # the remainder of its signed transaction is missing.
+        from peer_packets import group
+        for raw in (b"\xc0", b"\x02", b"\x03" + group(b"\x80" * 10, group())):
+            malformed = payload_with_transaction(rpc, cancun, header, raw)
+            for method in (new3, "engine_newPayloadWithWitnessV3"):
+                assert rpc(method, malformed, [], ZERO) == dict(
+                    status="INVALID", latestValidHash=None, validationError="invalid transaction encoding")
+        assert rpc("debug_getBadBlocks") == []
         rpc(fcu3, dict(head, safeBlockHash="0x01"), None, error=-32602)
         bad = rpc(new3, cancun, [ZERO], ZERO)
         assert bad["status"] == "INVALID" and bad["latestValidHash"] is None
@@ -1382,6 +1410,21 @@ def check_deferred_access_lists(directory, version):
         # Bind each malformed byte string to its own real header. A stale
         # hash would fail the commitment check before reaching BAL decoding.
         header = src("debug_getRawHeader", head)
+        # Distinguish a malformed committed transaction from malformed
+        # inclusion-list bytes, which must remain tolerable under EIP-7805.
+        # The type-6 prefix is well formed but the required frame list is empty.
+        raw = b"\x02"
+        if version == 6:
+            raw = b"\x06" + group(b"\x01", group(), b"\x80", encode(data(TO)), group(), group(), group())
+        malformed = payload_with_transaction(rpc, child, header, raw)
+        for method in (submit, f"engine_newPayloadWithWitnessV{version}"):
+            bad = rpc(method, malformed, *rest)
+            assert bad["status"] == "INVALID" and bad["latestValidHash"] is None, bad
+            assert ("frame" if version == 6 else "transaction") in bad["validationError"]
+            assert "witness" not in bad
+            if version == 6:
+                assert bad["inclusionListSatisfied"] is None
+                assert rpc(method, child, *rest[:-1], ["0x02"])["status"] == "SYNCING"
         digest = src("web3_sha3", child["blockAccessList"])[2:]
         assert header.count(digest) == 1 and child["blockAccessList"] != "0xc0"
 

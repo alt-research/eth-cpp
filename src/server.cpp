@@ -364,7 +364,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
               (debug_subscription || parity_method(method) || method == "ots_getTransactionError" ||
                method == "ots_traceTransaction" || method == "ots_getInternalOperations" ||
                method == "ots_getContractCreator" ||
-               method == "debug_traceCall" ||
+               method == "debug_traceCall" || method == "debug_storageRangeAt" ||
                method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
                method == "debug_traceBlockByNumber" || method == "debug_traceBlock")) &&
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&

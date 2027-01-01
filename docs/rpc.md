@@ -141,6 +141,14 @@ At a Cancun timestamp a missing state root, malformed withdrawal or extra
 argument returns `-32602`. A well-formed older payload returns `-38005`,
 even when its base fee exceeds this execution backend's range.
 
+Before returning `SYNCING` for an unavailable parent or pruned parent
+state, the client checks the signed transaction encodings committed by
+the header. A malformed transaction returns `INVALID` with a null
+`latestValidHash` and never enters the deferred queue. This follows
+[Paris step 6](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#L164-L179)
+and [Ethrex's payload decoding](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L1957-L1974).
+The separate V6 inclusion list still tolerates malformed entries.
+
 If a queued Bogota payload fails to save after its parent commits,
 a successful `engine_newPayloadV6` retry replaces the queued inclusion
 list for that block. The client then processes waiting descendants.

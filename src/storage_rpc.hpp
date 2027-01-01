@@ -1,7 +1,40 @@
 #pragma once
 #include "core.hpp"
+#include <algorithm>
 
 namespace eth {
+// The address schema allows mixed-case digits but requires the 0x prefix.
+// Check the width before decoding any caller-supplied data.
+inline Address state_address(const Json &account) {
+    const auto &hex = str(account);
+    require(hex.size() == 42 && hex.starts_with("0x"), "invalid address");
+    return field<Address>(account);
+}
+
+struct Store;
+struct StoragePage {
+    Address account;
+    Hash origin{};
+    uint64_t index, limit;
+
+    explicit StoragePage(const Json &params) {
+        require(params.size() == 5 && params[1].is_number_unsigned() &&
+                    params[4].is_number_unsigned(),
+                "expected block, transaction index, address, start key and result count");
+        index = params[1].get<uint64_t>();
+        limit = params[4].get<uint64_t>();
+        require(limit <= 1024, "storage range exceeds 1024 entries");
+        account = state_address(params[2]);
+        const auto &key = str(params[3]);
+        require(key.starts_with("0x") && key.size() <= 66 && key.size() % 2 == 0,
+                "invalid storage start key");
+        // The cursor is a prefix of the hashed trie path, not a slot number.
+        auto start = data_of(params[3]);
+        std::copy(start.begin(), start.end(), origin.bytes);
+    }
+    Json read(Store &, const Hash &state_root) const;
+};
+
 // execution-apis bytesMax32 permits 0..64 hex digits, including leading
 // zeros and odd lengths. Keep the fast byte decoder for full-width keys.
 inline Bytes32 storage_slot(const Json &value, bool describe_error = true) {
@@ -25,14 +58,6 @@ inline Bytes32 storage_slot(const Json &value, bool describe_error = true) {
             why += ": " + value.dump();
         throw Invalid(why);
     }
-}
-
-// The address schema allows mixed-case digits but requires the 0x prefix.
-// Check the width before decoding any caller-supplied data.
-inline Address state_address(const Json &account) {
-    const auto &hex = str(account);
-    require(hex.size() == 42 && hex.starts_with("0x"), "invalid address");
-    return field<Address>(account);
 }
 
 struct StorageRequest {
