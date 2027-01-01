@@ -1,0 +1,610 @@
+{
+  "cpu": 12,
+  "benchmarkSHA256": "b92e918cfa157a4693d0a5695944d05e854adf5bb278cc98fc4808fd9a133678",
+  "archiveSHA256": "473077c7812153c851dc30a3ac24c78553cd0d9e70aa54261beb0e7eabd72129",
+  "binarySHA256": "58429539a7968c65ebe0899ff5b3e640ca94b6ffe39e854e11abafca4896d838",
+  "samples": [
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024686,
+        "elapsed": 0.024686758
+      },
+      "pair": -1,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008578,
+        "elapsed": 0.008579195
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024626,
+        "elapsed": 0.024627633
+      },
+      "pair": 0,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008517,
+        "elapsed": 0.008517887
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024609,
+        "elapsed": 0.02461019
+      },
+      "pair": 1,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008452,
+        "elapsed": 0.008452736
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024628,
+        "elapsed": 0.025447993
+      },
+      "pair": 2,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008459,
+        "elapsed": 0.008459452
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024528,
+        "elapsed": 0.024529911
+      },
+      "pair": 3,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.00853,
+        "elapsed": 0.008530244
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024538,
+        "elapsed": 0.024539401
+      },
+      "pair": 4,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.00847,
+        "elapsed": 0.008470275
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024542,
+        "elapsed": 0.024543711
+      },
+      "pair": 5,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008472,
+        "elapsed": 0.008472518
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024611,
+        "elapsed": 0.025372435
+      },
+      "pair": 6,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008458,
+        "elapsed": 0.008459116
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024531,
+        "elapsed": 0.024533484
+      },
+      "pair": 7,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008496,
+        "elapsed": 0.008571284
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024831,
+        "elapsed": 0.024906155
+      },
+      "pair": 8,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008534,
+        "elapsed": 0.008533764
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024844,
+        "elapsed": 0.025681547
+      },
+      "pair": 9,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008496,
+        "elapsed": 0.008574357
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.024673,
+        "elapsed": 0.024756413
+      },
+      "pair": 10,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008573,
+        "elapsed": 0.008573164
+      }
+    },
+    {
+      "dirtyAccounts": 1,
+      "full": {
+        "cpu": 0.02489,
+        "elapsed": 0.024890183
+      },
+      "pair": 11,
+      "peakKiB": 21720,
+      "rounds": 2048,
+      "selected": {
+        "cpu": 0.008468,
+        "elapsed": 0.008530309
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.074128,
+        "elapsed": 0.074995604
+      },
+      "pair": -1,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017615,
+        "elapsed": 0.017684719
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073151,
+        "elapsed": 0.073225947
+      },
+      "pair": 0,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017435,
+        "elapsed": 0.018234192
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.07322,
+        "elapsed": 0.073225023
+      },
+      "pair": 1,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017299,
+        "elapsed": 0.017300783
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073328,
+        "elapsed": 0.074143317
+      },
+      "pair": 2,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017355,
+        "elapsed": 0.017355767
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073241,
+        "elapsed": 0.07403689
+      },
+      "pair": 3,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017315,
+        "elapsed": 0.017382207
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073288,
+        "elapsed": 0.073657194
+      },
+      "pair": 4,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017421,
+        "elapsed": 0.018195352
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073104,
+        "elapsed": 0.073110696
+      },
+      "pair": 5,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017324,
+        "elapsed": 0.017325627
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073277,
+        "elapsed": 0.074093851
+      },
+      "pair": 6,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017322,
+        "elapsed": 0.01734022
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073184,
+        "elapsed": 0.073968009
+      },
+      "pair": 7,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017366,
+        "elapsed": 0.017429969
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073567,
+        "elapsed": 0.073572395
+      },
+      "pair": 8,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017531,
+        "elapsed": 0.018414897
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073512,
+        "elapsed": 0.073516843
+      },
+      "pair": 9,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017365,
+        "elapsed": 0.017427034
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073565,
+        "elapsed": 0.074468434
+      },
+      "pair": 10,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017339,
+        "elapsed": 0.017339359
+      }
+    },
+    {
+      "dirtyAccounts": 16,
+      "full": {
+        "cpu": 0.073374,
+        "elapsed": 0.074227256
+      },
+      "pair": 11,
+      "peakKiB": 21720,
+      "rounds": 512,
+      "selected": {
+        "cpu": 0.017353,
+        "elapsed": 0.017458018
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.131669,
+        "elapsed": 0.132571549
+      },
+      "pair": -1,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033084,
+        "elapsed": 0.033087025
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.13164,
+        "elapsed": 0.132522554
+      },
+      "pair": 0,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033698,
+        "elapsed": 0.034511129
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.132361,
+        "elapsed": 0.133173215
+      },
+      "pair": 1,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033501,
+        "elapsed": 0.033798901
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.13176,
+        "elapsed": 0.132632416
+      },
+      "pair": 2,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033504,
+        "elapsed": 0.033507091
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.133286,
+        "elapsed": 0.134182082
+      },
+      "pair": 3,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033636,
+        "elapsed": 0.034498619
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.131646,
+        "elapsed": 0.132467914
+      },
+      "pair": 4,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033527,
+        "elapsed": 0.033528949
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.131827,
+        "elapsed": 0.132652766
+      },
+      "pair": 5,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033523,
+        "elapsed": 0.033586018
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.131995,
+        "elapsed": 0.133652648
+      },
+      "pair": 6,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033613,
+        "elapsed": 0.033914929
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.132155,
+        "elapsed": 0.132980203
+      },
+      "pair": 7,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033861,
+        "elapsed": 0.033862004
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.131773,
+        "elapsed": 0.132671301
+      },
+      "pair": 8,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033615,
+        "elapsed": 0.03442086
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.133144,
+        "elapsed": 0.134005051
+      },
+      "pair": 9,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.034011,
+        "elapsed": 0.034012682
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.132591,
+        "elapsed": 0.133666835
+      },
+      "pair": 10,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033934,
+        "elapsed": 0.03393438
+      }
+    },
+    {
+      "dirtyAccounts": 128,
+      "full": {
+        "cpu": 0.132415,
+        "elapsed": 0.13325648
+      },
+      "pair": 11,
+      "peakKiB": 21720,
+      "rounds": 128,
+      "selected": {
+        "cpu": 0.033788,
+        "elapsed": 0.034659882
+      }
+    }
+  ],
+  "summary": {
+    "1": {
+      "elapsed": [
+        0.024692023,
+        0.0085240655,
+        2.904312782079373,
+        2.862288077258903,
+        3.008231857099018,
+        12
+      ],
+      "cpu": [
+        0.0246185,
+        0.008484,
+        2.9033519509018584,
+        2.8754982415005865,
+        2.9393008974964574,
+        12
+      ]
+    },
+    "16": {
+      "elapsed": [
+        0.07381260149999999,
+        0.017404620500000002,
+        4.23809725952368,
+        3.9952650834810535,
+        4.2947627994783435,
+        12
+      ],
+      "cpu": [
+        0.0732825,
+        0.017354,
+        4.226748966745612,
+        4.195640952107829,
+        4.242747563296615,
+        12
+      ]
+    },
+    "128": {
+      "elapsed": [
+        0.13307670900000002,
+        0.0339246545,
+        3.9394175971022722,
+        3.839994744883599,
+        3.9583387289574015,
+        12
+      ],
+      "cpu": [
+        0.132075,
+        0.0336255,
+        3.9233160473747484,
+        3.9028676058001825,
+        3.9625995956713043,
+        12
+      ]
+    }
+  }
+}

@@ -28,6 +28,8 @@ The first method rebuilds only the selected account's modified storage
 trie in scratch memory. The bytecode query skips trie reconstruction.
 The [regression test](../tests/tracing.py) checks intermediate storage
 roots, sender nonces and a withdrawal to an initially absent account.
+The [account benchmark](performance.md#reading-one-account-after-a-transaction)
+compares the storage work with committing the entire replayed state.
 
 ## Storage before a transaction
 

@@ -31,6 +31,39 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Reading one account after a transaction
+
+For [`debug_accountAt`](tracing.md#account-state-after-a-transaction),
+the replay only needs one account's storage root. In `faedd39`,
+`World::account_record` built that root in scratch memory. It finished
+sooner in all 36 timed pairs than calling `World::commit` and reading the
+account back from the resulting state trie in the same binary.
+
+| Changed accounts | Rounds per sample | Full commit | Selected account | Paired speedup (range) | CPU speedup |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2,048 | 24.692 ms | 8.524 ms | 2.904× (2.862–3.008) | 2.903× |
+| 16 | 512 | 73.813 ms | 17.405 ms | 4.238× (3.995–4.295) | 4.227× |
+| 128 | 128 | 133.077 ms | 33.925 ms | 3.939× (3.840–3.958) | 3.923× |
+
+The [driver](../tools/account_preview_bench.cpp) seeds 512 accounts with
+one slot each. Each timed round creates a private store and world on that
+in-memory parent, applies the same nonce and storage changes, reads one
+rotating account and checks its fields against a committed reference.
+The selected path also checks that it published no writes.
+
+The Linux x86-64 run used logical CPU 12 on a shared VM. To reproduce,
+use the Release compile and link commands for `geth-import-bench` with
+the driver in place of the benchmark translation unit and the same
+`libexecution.a`. Pin the process with `taskset -c 12`. Each width has
+one warm-up pair (index −1) and 12 timed pairs with alternating order.
+Times are medians per sample. Speedups are medians of paired full over
+selected times. Peak RSS for the combined process was 21,720 KiB.
+The [raw samples](account-preview.json) record seconds and process CPU
+seconds. Each summary array gives both medians, the median, minimum and
+maximum paired ratios, and the selected path's win count.
+This measures account extraction within one build. It excludes EVM
+execution, disk and HTTP and gives no cross-client RPC comparison.
+
 ## Resubmitting known payloads after restart
 
 After the in-memory validation cache is lost, an Engine retry can
