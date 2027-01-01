@@ -1,0 +1,71 @@
+{
+  "dateUTC": "2027-01-01",
+  "source": "1dd729d7a73aabe480366a5b94c75c526dfb4e0a",
+  "platform": "Linux x86-64",
+  "backends": {
+    "native": {
+      "binarySHA256": "3970ffa995e236af18061f46e71cba7a8c1dc9d880ff4515b4e54eb691d1f57e",
+      "ctestPassed": 24,
+      "release": {
+        "passed": 925991,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32"
+      },
+      "v21Strict": {
+        "passed": 167388,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "d37b0791e238bc1558a041cc09f97ad4d369389a144c5bf5cafddb22b833febf"
+      },
+      "hegota1Strict": {
+        "passed": 265358,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "592eff0213c982e5f0fa0cf1a670879567686ea4f30b712d9d19b7f01b049cbc"
+      }
+    },
+    "levm": {
+      "binarySHA256": "7f39b875e1b8db809d55e1e0b4eb4138573b35a3745e01a2317929390248af2a",
+      "ctestPassed": 24,
+      "release": {
+        "passed": 925991,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32"
+      },
+      "v21Strict": {
+        "passed": 167388,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "d37b0791e238bc1558a041cc09f97ad4d369389a144c5bf5cafddb22b833febf"
+      },
+      "hegota1Strict": {
+        "passed": 265358,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "592eff0213c982e5f0fa0cf1a670879567686ea4f30b712d9d19b7f01b049cbc"
+      }
+    }
+  },
+  "fixtures": {
+    "v21": {
+      "transaction_tests": 750,
+      "blockchain_tests_sync": 18,
+      "blockchain_tests_engine_reorg": 416,
+      "state_tests": 83559,
+      "blockchain_tests_engine": 83694,
+      "blockchain_tests_engine_x": 83694,
+      "blockchain_tests": 104901
+    },
+    "hegota1": {
+      "transaction_tests": 960,
+      "blockchain_tests_sync": 27,
+      "blockchain_tests_engine_reorg": 512,
+      "state_tests": 135241,
+      "blockchain_tests_engine": 132679,
+      "blockchain_tests_engine_x": 132679,
+      "blockchain_tests": 166861
+    }
+  }
+}

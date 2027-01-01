@@ -1,5 +1,11 @@
 # Execution conformance and cross-client tests
 
+At [1dd729d](linux-eest-1dd729d.json), native and Ethrex LEVM each
+passed 24 CTest targets, 925,991 execution-spec cases and 432,746
+overlapping strict Engine RPC checks. Neither backend skipped a case.
+The storage reserve interrupted the runner between the two strict
+suites. Both resumed with the Hegotá suite on the same verified binaries.
+
 The native C++ build and the Ethrex LEVM build each passed **925,991 execution-spec case runs** across two pinned releases on a Linux x86-64 dev VM at [2660671](linux-2660671.json). That count includes overlapping releases and two encodings of Engine tests. The external client checks below have outstanding failures. The results establish coverage of specific fixtures. Complete feature parity remains open.
 
 [Machine-readable results](conformance.json) include method counts, every eth-rattle test outcome, the Reth and legacy failures, Erigon gas comparisons and a Linux peer import. [Source pins](../references.lock) identify the 28 reference checkouts. The [Orbit report](orbit.md) covers live sync. [Performance](performance.md) reports separate benchmarks.
