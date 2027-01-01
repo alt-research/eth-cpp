@@ -1,5 +1,12 @@
 # Execution conformance and cross-client tests
 
+At [54b0910](linux-eest-54b0910.json), the native and Ethrex LEVM builds
+each passed 24 CTest targets and all 925,991 execution-spec cases.
+Both repeated 432,746 of those cases with strict Engine RPC comparisons.
+Neither run skipped a case. The fixture summaries matched the previous
+[4dca630 run](linux-eest-4dca630.json) byte for byte. Both builds also
+passed the 13,766-row [mainnet history checks](../tests/history.py).
+
 At [4dca630](linux-eest-4dca630.json), the native and LEVM Linux builds
 each passed 24 CTest targets and 925,991 execution-spec cases, including
 568,959 Hegotá cases. The 432,746 strict Engine RPC checks repeated a
