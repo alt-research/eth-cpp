@@ -24,6 +24,12 @@ and [`web3_clientVersion`](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace
 Omit `params` or send `[]`. Extra positional arguments, including a single
 `null` in the array, return `-32602`.
 
+While a forkchoice update is waiting for an unknown head, `eth_syncing`
+reports the local height as `highestBlock` until headers establish the
+target height. All three [sync progress fields](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/client.yaml)
+are hexadecimal quantities. Equal heights can occur during this wait.
+The method returns `false` once the pending choice clears.
+
 ## JSON-RPC notifications and batches
 
 The HTTP and WebSocket listeners follow [JSON-RPC 2.0 notification rules](https://www.jsonrpc.org/specification#notification).

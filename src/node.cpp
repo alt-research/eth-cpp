@@ -1522,11 +1522,11 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         require(params.empty(), "no parameters expected");
         if (wanted.is_null())
             return false;
-        // FCU supplies only a hash. Until we have the headers there is no
-        // trusted target height. Never report a peer's advertised range.
+        // FCU supplies only a hash. Until headers establish the target,
+        // report the local height rather than a peer's advertised range.
         return Json{{"startingBlock", qty(sync_start)},
                     {"currentBlock", qty(sync_current)},
-                    {"highestBlock", sync_height ? Json(qty(*sync_height)) : Json(nullptr)}};
+                    {"highestBlock", qty(sync_height.value_or(sync_current))}};
     }
     if (method == "eth_blockNumber") {
         require(params.empty(), "no parameters expected");

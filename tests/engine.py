@@ -480,7 +480,7 @@ def check_pending_forkchoice(directory):
         assert rpc(method, fc(parent), None) == dict(payloadId=None, payloadStatus=dict(
             status="SYNCING", latestValidHash=None, validationError=None))
         pending = rpc("eth_syncing")
-        assert pending and pending["highestBlock"] is None
+        assert pending == dict(startingBlock="0x0", currentBlock="0x0", highestBlock="0x0")
         # Bad argument types must not replace the deferred choice. Submitting
         # its payload below still advances the head without another FCU.
         rpc(method, fc(alternate), [], error=-32602)
@@ -505,6 +505,7 @@ def check_pending_forkchoice(directory):
         assert rpc(method, fc(parent, parent), None)["payloadStatus"]["status"] == "VALID"
         target = fc(second["blockHash"], parent)
         assert rpc(method, target, None)["payloadStatus"]["status"] == "SYNCING"
+        assert rpc("eth_syncing") == dict(startingBlock="0x1", currentBlock="0x1", highestBlock="0x1")
         rejected(fc(alternate, origin), -38006, "Too deep reorg")
         # Ignoring a finalized ancestor must not build or replace the newer target.
         stale = rpc(method, fc(origin), attrs(15))
