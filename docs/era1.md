@@ -845,6 +845,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 506 | [4,153,343](mainnet-overlay-4153343.json) | 667,266 | 673 | 8,865 |
 | 507 | [4,161,535](mainnet-overlay-4161535.json) | 802,050 | 710 | 8,902 |
 | 508 | [4,169,727](mainnet-overlay-4169727.json) | 832,264 | 885 | 9,077 |
+| 509 | [4,177,919](mainnet-overlay-4177919.json) | 822,941 | 782 | 8,974 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -937,7 +938,12 @@ The next overlay resumed from that checkpoint and reached **4,169,727**.
 The audit covered 47,067,907 transactions and 324,139 ommers from
 genesis. The reopened state contained 5,744,764 accounts and 11,302,421
 storage slots. The free-space check stopped this run before epoch 509.
-The last persistent checkpoint remains at 4,136,959.
+
+A second run from 4,136,959 reproduced the four preceding epoch reports
+byte for byte before completing [epoch 509](mainnet-overlay-4177919.json).
+Through **4,177,919**, the audit covered 47,890,848 transactions and
+324,921 ommers. The reopened state walk verified 5,871,847 accounts and
+11,475,240 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
