@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 import time
 
+import orbit
 import orbit_sync
 
 
@@ -21,7 +22,7 @@ def check_network(snapshot, network):
 
 def read_capture(path):
     """Discard transaction bodies before passing a finalized capture between processes."""
-    block = json.loads(path.read_bytes())
+    block = json.loads(orbit.capture_bytes(path))
     if isinstance(block, dict) and isinstance(block.get("transactions"), list):
         # Preserve the shape so validation unwraps exactly one object level,
         # including when a malformed capture has a non-string hash.
@@ -46,7 +47,7 @@ def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT
         while end <= total and len(missing) < 16 and len(cached) < 256:
             if cache and end <= finalized:
                 for folder in ("checked-headers", "blocks"):
-                    path = cache / folder / f"{end:06d}.json"
+                    path = orbit.capture_path(cache / folder, end)
                     if path.is_file():
                         cached[end] = path
                         break
@@ -74,7 +75,7 @@ def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT
                 if decoded is not None and path.parent.name == "blocks":
                     block = next(decoded)
                 else:
-                    block = json.loads(path.read_bytes())
+                    block = json.loads(orbit.capture_bytes(path))
                 # Only compact full captures when both local audits supply
                 # the ordered digest. The staged files stay private until
                 # every RPC transaction hash has been checked against it.
@@ -85,7 +86,7 @@ def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT
                     hashes = [tx.get("hash") if isinstance(tx, dict) else tx
                               for tx in block["transactions"]]
                     header = dict(block, transactions=hashes)
-                    (staging / path.name).write_text(json.dumps(header, separators=(",", ":")))
+                    (staging / f"{height:06d}.json").write_text(json.dumps(header, separators=(",", ":")))
             yield block
         start = end
 

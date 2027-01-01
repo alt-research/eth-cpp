@@ -246,6 +246,13 @@ With `--audit-jobs` above one, up to four workers decode cached full
 blocks. The parent process checks each height and updates the transaction
 digest in order. This leaves the number of public RPC calls unchanged.
 
+The replay and audit tools also accept gzip archives such as
+`blocks/000640.json.gz` and `checked-headers/000640.json.gz`. Plain
+`.json` files take precedence. The checks use the decompressed bytes.
+Replaying the first 2,048 Hegotá blocks with 1,989 compressed captures
+reproduced the [original prefix digest](docs/hegota-devnet-1-2048.json)
+and all 227,538 transactions. Keep raw peer `.rlp` files uncompressed.
+
 To verify each height against RPC and a second execution, add
 `--verify-with SECOND_BINARY --verify-data SEPARATE_DIRECTORY` to the
 sync command. Once the replay has recorded `rpcVerifiedThrough`, you

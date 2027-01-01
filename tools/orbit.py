@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Capture a finalized orb-devnet-1 prefix from public RPC and replay it locally."""
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zlib
 
 RPC = "https://rpc.orb-devnet-1.ethpandaops.io/"
 GENESIS = ("https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/"
@@ -61,6 +63,37 @@ def save(path, data):
     Path(f.name).replace(path)
 
 
+def capture_path(root, height):
+    """Prefer the original during archival. Fresh downloads always use .json."""
+    path = root / f"{height:06d}.json"
+    if path.is_file():
+        return path
+    archive = path.with_suffix(".json.gz")
+    return archive if archive.is_file() else path
+
+
+MAX_CAPTURE_BYTES = 512 << 20  # Same decompressed limit as the C++ read_file.
+
+
+def capture_bytes(path):
+    if path.suffix != ".gz":
+        return path.read_bytes()
+    # Read to EOF to check the gzip trailer. Never replace a damaged archive
+    # with freshly fetched RPC data or hash the compressed representation.
+    chunks = []
+    size = 0
+    try:
+        with gzip.open(path, "rb") as stream:
+            while chunk := stream.read(1 << 20):
+                size += len(chunk)
+                if size > MAX_CAPTURE_BYTES:
+                    raise ValueError(f"oversized compressed capture: {path}")
+                chunks.append(chunk)
+    except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
+        raise ValueError(f"invalid gzip capture: {path}") from exc
+    return b"".join(chunks)
+
+
 def capture(folder, last, offline):
     root = folder / "blocks"
     root.mkdir(parents=True, exist_ok=True)
@@ -70,7 +103,7 @@ def capture(folder, last, offline):
         raise ValueError("genesis file differs from pinned orb-devnet-1 config")
     if not spec.exists():
         save(spec, source)
-    paths = [root / f"{i:06d}.json" for i in range(last + 1)]
+    paths = [capture_path(root, i) for i in range(last + 1)]
     if not offline:
         method = "eth_getBlockByNumber"
         chain, origin, finalized, end = batch([("eth_chainId", []), (method, ["0x0", False]),
@@ -81,7 +114,7 @@ def capture(folder, last, offline):
             raise ValueError("requested range is beyond the RPC's finalized height")
         print(f"orb-devnet-1 RPC finalized height {int(finalized['number'], 16)}, "
               f"target {last} {end['hash']}", file=sys.stderr)
-        needed = [i for i, p in enumerate(paths) if not p.exists()]
+        needed = [i for i, p in enumerate(paths) if p.suffix == ".json" and not p.exists()]
         for i in range(0, len(needed), 4):
             heights = needed[i:i + 4]
             rows = batch([(method, [hex(n), True]) for n in heights])
@@ -90,7 +123,7 @@ def capture(folder, last, offline):
                     raise ValueError(f"RPC returned wrong height for {height}")
                 save(paths[height], json.dumps(block, separators=(",", ":")).encode())
             time.sleep(0.35)
-        if json.loads(paths[-1].read_bytes())["hash"] != end["hash"]:
+        if json.loads(capture_bytes(paths[-1]))["hash"] != end["hash"]:
             raise ValueError("cached tip differs from public RPC")
     return spec, paths
 

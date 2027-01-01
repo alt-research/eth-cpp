@@ -3,6 +3,7 @@ from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
+import gzip
 import hashlib
 import json
 import sys
@@ -335,6 +336,70 @@ class Comparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "recorded digest"):
                 compare(dict(snap, auditRowsSha256="bad"), StringIO(self.rows), None,
                         iter([self.origin, one, self.two]))
+
+    def test_gzip_rpc_capture_still_checks_hashes_and_finality(self):
+        tx = "0x" + "17" * 32
+        digest = "0x" + hashlib.sha256(bytes.fromhex(tx[2:])).hexdigest()
+        snap = dict(self.snapshot, chainId=708091751, sha256OfOrderedTransactionHashes=digest)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(orbit_sync.orbit, "ANCHOR", "genesis"), \
+                patch.object(orbit_sync.orbit, "batch", return_value=[self.two]) as batch, \
+                redirect_stdout(StringIO()):
+            cache = Path(tmp)
+            full = cache / "blocks"
+            full.mkdir()
+            checked = cache / "checked-headers"
+            (full / "000000.json").write_text(json.dumps(dict(self.origin, transactions=[])))
+            block = dict(self.one, transactions=[dict(hash=tx, input="0x1234")])
+            archive = full / "000001.json.gz"
+            archive.write_bytes(gzip.compress(json.dumps(block).encode()))
+            (full / "000002.json.gz").write_bytes(b"unfinalized archive must not be read")
+            expected = compare_rpc(snap, StringIO(self.rows), None, cache, True)
+            bad = dict(snap, sha256OfOrderedTransactionHashes="0x" + "00" * 32)
+            with self.assertRaisesRegex(ValueError, "ordered RPC"):
+                compare_rpc(bad, StringIO(self.rows), StringIO(self.rows), cache, True, jobs=2)
+            self.assertFalse(list(checked.iterdir()))
+            self.assertEqual(compare_rpc(snap, StringIO(self.rows), StringIO(self.rows),
+                                         cache, True, jobs=2), expected)
+            plain = checked / "000001.json"
+            self.assertEqual(json.loads(plain.read_bytes())["transactions"], [tx])
+            compact = checked / "000001.json.gz"
+            compact.write_bytes(gzip.compress(plain.read_bytes()))
+            plain.unlink()
+            archive.write_bytes(b"the checked header takes precedence")
+            self.assertEqual(compare_rpc(snap, StringIO(self.rows), StringIO(self.rows), cache), expected)
+            compact.write_bytes(compact.read_bytes()[:-1])
+            with self.assertRaisesRegex(ValueError, "invalid gzip"):
+                compare_rpc(snap, StringIO(self.rows), StringIO(self.rows), cache)
+            self.assertTrue(all(call.args[0] == [("eth_getBlockByNumber", ["0x2", False])]
+                                for call in batch.call_args_list))
+
+    def test_gzip_prefix_preserves_original_bytes_and_link_checks(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(orbit_sync.orbit, "batch") as batch:
+            root = Path(tmp)
+            origin = dict(self.origin, transactions=[], gasUsed="0x0")
+            (root / "000000.json").write_text(json.dumps(origin))
+            path = root / "000001.json"
+            raw = json.dumps(self.one, indent=1).encode() + b"\n"
+            path.write_bytes(raw)
+            archive = root / "000001.json.gz"
+            archive.write_bytes(b"prefer the original")
+            before = public_devnet.prefix(root, 1, "genesis", self.one)
+            self.assertEqual(before[0][-1], path)
+            archive.write_bytes(gzip.compress(raw))
+            path.unlink()
+            after = public_devnet.prefix(root, 1, "genesis", self.one)
+            self.assertEqual(after[0][-1], archive)
+            self.assertEqual(after[1:], before[1:])
+            with patch.object(orbit_sync.orbit, "MAX_CAPTURE_BYTES", len(raw) - 1):
+                with self.assertRaisesRegex(ValueError, "oversized"):
+                    public_devnet.prefix(root, 1, "genesis", self.one)
+            archive.write_bytes(gzip.compress(json.dumps(dict(self.one, parentHash="wrong")).encode()))
+            with self.assertRaisesRegex(ValueError, "canonical chain"):
+                public_devnet.prefix(root, 1, "genesis", self.one)
+            archive.write_bytes(gzip.compress(raw)[:-4])
+            with self.assertRaisesRegex(ValueError, "invalid gzip"):
+                public_devnet.prefix(root, 1, "genesis", self.one)
+            batch.assert_not_called()
 
     def test_parallel_capture_order_and_failure(self):
         ids = ["0x" + byte * 32 for byte in ("17", "28")]

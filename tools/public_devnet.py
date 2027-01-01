@@ -90,8 +90,8 @@ def prefix(root, last, anchor, end, *, volatile=None):
     # Head replays must never trust or populate the persistent cache above
     # finality. The caller supplies a new temporary directory for that suffix.
     stable, scratch = volatile if volatile is not None else (last, root)
-    paths = [(root if i <= stable else scratch) / f"{i:06d}.json" for i in range(last + 1)]
-    missing = [i for i, path in enumerate(paths) if not path.exists()]
+    paths = [orbit.capture_path(root if i <= stable else scratch, i) for i in range(last + 1)]
+    missing = [i for i, path in enumerate(paths) if path.suffix == ".json" and not path.exists()]
     for offset in range(0, len(missing), 4):
         batch = missing[offset:offset + 4]
         rows = orbit.batch([(BY_NUMBER, [hex(n), True]) for n in batch])
@@ -107,7 +107,7 @@ def prefix(root, last, anchor, end, *, volatile=None):
     sequence = hashlib.sha256()
     parent = None
     for n, path in enumerate(paths):
-        raw = path.read_bytes()
+        raw = orbit.capture_bytes(path)
         block = json.loads(raw)
         if (int(block["number"], 16) != n or
                 (block["parentHash"] != parent if n else block["hash"] != anchor) or
@@ -264,7 +264,8 @@ def run(args):
         raise ValueError(f"orbit replay exited with status {process.returncode}")
     check_output(process.stdout, expected)
     if args.check_receipts:
-        extra["targetReceipts"] = check_receipts(target, json.loads(blocks[-1].read_bytes()), process.stdout)
+        extra["targetReceipts"] = check_receipts(target, json.loads(orbit.capture_bytes(blocks[-1])),
+                                                 process.stdout)
     # The head may advance. The observed block must still be canonical.
     pins = (target, final, head)
     current = orbit.batch([(BY_NUMBER, [b["number"], False]) for b in pins])

@@ -82,11 +82,11 @@ def run(args):
             root / "blocks", height, anchor, target, volatile=(int(final["number"], 16), Path(temp)))
         for tag in ("finalized", "safe", "latest"):
             pin = snap[tag]
-            block = json.loads(paths[int(pin["number"], 16)].read_bytes())
+            block = json.loads(orbit.capture_bytes(paths[int(pin["number"], 16)]))
             if any(block[k] != v for k, v in pin.items()):
                 raise ValueError(f"captured prefix disagrees with {tag} checkpoint")
         output, hashes = replay(args, spec, paths, expected)
-        receipts = verify_tip(target, json.loads(paths[-1].read_bytes()), output)
+        receipts = verify_tip(target, json.loads(orbit.capture_bytes(paths[-1])), output)
     orbit_sync.check_beacon(final, net)
     snap.update(rechecked=datetime.now(timezone.utc).isoformat(),
                 beaconFinality=dict(status=status, slot=int(final["slotNumber"], 16)),
