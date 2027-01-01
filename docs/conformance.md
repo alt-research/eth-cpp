@@ -1,5 +1,16 @@
 # Execution conformance and cross-client tests
 
+At [faedd39](linux-eest-faedd39.json), native and LEVM each passed
+all 24 CTest targets, 925,991 execution-spec cases and 432,746
+overlapping strict Engine RPC checks. The fixture runs skipped no
+cases and matched [07dea48](linux-eest-07dea48.json) byte for byte.
+
+Both prior builds returned method not found (`-32601`) for the new
+[account replay test](../tests/tracing.py). Both updated builds passed
+the intermediate storage, nonce, code and withdrawal checks and the
+[Bogota replay tests](../tests/bogota_tracing.py). These test expected
+RPC results against local block execution. They do not measure Reth.
+
 At [07dea48](linux-eest-07dea48.json), each Linux backend passed 24 CTest
 targets, 925,991 execution-spec cases and 432,746 overlapping strict
 Engine RPC checks. Neither fixture run skipped a case. Both outputs
