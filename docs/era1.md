@@ -976,6 +976,12 @@ The restored overlay reached **4,243,455**. The cumulative audit covered
 54,364,321 transactions and 330,713 ommers. Reopening the overlay
 verified 6,909,206 accounts and 13,020,445 storage slots.
 
+The [standalone export at 4,243,455](mainnet-portable-4243455.json)
+occupied 4,368,478,208 bytes. After reopening without its state source,
+the database passed SQLite's quick check and reproduced the full state
+walk and block identity. This export was held in temporary memory.
+The last durable recovery point was at block **4,210,687**.
+
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
 throughput by 9.2% over commit `9e96d36` with 128-block commits. With one warm-up pair excluded,
