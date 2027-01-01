@@ -1,11 +1,14 @@
 # Execution conformance and cross-client tests
 
-At [6b46bc4](linux-eest-6b46bc4.json), the native and Ethrex LEVM builds
+At [6f49a81](linux-eest-6f49a81.json), the native and Ethrex LEVM builds
 each passed all 24 CTest targets and all 925,991 execution-spec cases
-across the two releases below. Both repeated the 432,746 Engine and
+across the two releases below. Both repeated the overlapping 432,746 Engine and
 Engine X cases through strict JSON-RPC with zero failures or skips.
 The two builds produced identical test summaries and agreed on the
-pinned Ethrex guest vectors and cached Hoodi block 1,265,656.
+pinned Ethrex guest vectors and cached Hoodi block 1,265,656. The release
+and strict suite output hashes match [6b46bc4](linux-eest-6b46bc4.json).
+The Engine integration tests also cover the new 1,024-body limit,
+duplicate hashes and rejection of oversized batches.
 
 At [c8bd979](ethrex-vectors-c8bd979.json), both Linux builds passed
 24 CTest targets and returned identical results on the pinned Ethrex
