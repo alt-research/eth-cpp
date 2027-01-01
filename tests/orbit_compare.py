@@ -1,5 +1,5 @@
 """Offline checks for peer-import row and Orbit RPC comparison."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
@@ -311,7 +311,8 @@ class Comparison(unittest.TestCase):
             spec.write_text("{}")
             args = SimpleNamespace(client=root / "peer", data=root, verify_with=root / "replay",
                                    verify_data=root / "other", jobs=2, audit_jobs=3, commit_interval=32,
-                                   rpc_cache=None, cache=None, network=orbit_sync.DEFAULT_NETWORK)
+                                   rpc_cache=None, cache=None, network=orbit_sync.DEFAULT_NETWORK,
+                                   check_receipts=False)
 
             def run(cmd, **options):
                 self.assertNotIn("--network", cmd)
@@ -381,6 +382,69 @@ class Comparison(unittest.TestCase):
 
 
 class BeaconTest(unittest.TestCase):
+    def test_receipt_check_requires_audit(self):
+        with patch.object(sys, "argv", ["orbit_sync.py", "client", "--check-receipts"]), \
+                patch.object(orbit_sync, "prepare") as prepare, redirect_stderr(StringIO()), \
+                self.assertRaises(SystemExit):
+            orbit_sync.main()
+        prepare.assert_not_called()
+
+    def test_reopened_devnet_receipts(self):
+        name = "hegota-devnet-1"
+        chain, anchor, _, _ = orbit_sync.pins(name)
+        args = SimpleNamespace(network=name, client="peer", data="first", verify_with="replay",
+                               verify_data="second")
+        genesis = dict(hash=anchor, number="0x0", slotNumber="0x0", stateRoot="root", parentHash="zero",
+                       gasUsed="0x0", logsBloom="0x" + "00" * 256, receiptsRoot="empty", transactions=[])
+        head = dict(genesis, hash="head", number="0x1", slotNumber="0x1", parentHash=anchor,
+                    gasUsed="0x20", receiptsRoot="receipts", transactions=["tx"])
+        body = dict(head, transactions=[dict(hash="tx", type="0x6", frames=[{}])])
+        snap = dict(network=name, chainId=chain, latest=head, finalized=genesis)
+        frame = dict(status="0x1", gasUsed="0x24", executionGasUsed="0x20", stateGasUsed="0x4", logs=[])
+        rows = [dict(type="0x6", status="0x1", gasUsed="0x24", cumulativeGasUsed="0x24",
+                     transactionHash="tx", transactionIndex="0x0", blockHash="head", blockNumber="0x1",
+                     payer="0x" + "ab" * 20, frameReceipts=[frame], logs=[], logsBloom=head["logsBloom"])]
+
+        def reader(client, data, network):
+            self.assertEqual(network, name)
+            def call(method, *params):
+                if method == "eth_chainId":
+                    return hex(chain)
+                if method == "eth_getBlockByNumber":
+                    return snap[params[0]]
+                self.assertEqual(method, "eth_getBlockReceipts")
+                return rows if params[0] in ("head", "0x1") else []
+            return nullcontext(call)
+
+        original = [head, body, rows, rows]
+        tail = [[genesis, genesis, [], []], [head]]
+        with patch.object(orbit_sync, "receipt_reader", side_effect=reader) as opened, \
+                patch.object(orbit_sync, "rpc_batch") as rpc:
+            rpc.side_effect = [original, *tail]
+            evidence = orbit_sync.verify_receipts(args, snap)
+            self.assertEqual(evidence["databases"], 2)
+            self.assertEqual(opened.call_count, 2)
+            self.assertEqual(evidence["latest"]["sha256"], public_devnet.digest(public_devnet.encode(rows)))
+            self.assertEqual(evidence["finalized"]["count"], 0)
+            self.assertEqual(rpc.call_args_list[0].args[1][-2:],
+                             [("eth_getBlockReceipts", ["head"]), ("eth_getBlockReceipts", ["0x1"])])
+            args.verify_with = None
+            for bad in ([head, body, None, rows], [head, body, rows, []],
+                        [dict(head, hash="other"), body, rows, rows],
+                        [head, body, rows, [dict(rows[0], status="0x0")]],
+                        [head, body, [dict(rows[0], frameReceipts=[])], rows]):
+                rpc.side_effect = [bad, *tail]
+                with self.assertRaises(ValueError):
+                    orbit_sync.verify_receipts(args, snap)
+            rpc.side_effect = [original, tail[0], [dict(head, hash="replacement")]]
+            with self.assertRaisesRegex(ValueError, "canonical head"):
+                orbit_sync.verify_receipts(args, snap)
+            # Even agreement between two incomplete rows cannot pass.
+            del frame["stateGasUsed"]
+            rpc.side_effect = [original, *tail]
+            with self.assertRaisesRegex(ValueError, "incomplete frame"):
+                orbit_sync.verify_receipts(args, snap)
+
     def test_orbit_two_genesis_replay_without_peers(self):
         name = "orb-devnet-2"
         subdir, chain, _, anchor = public_devnet.NETWORKS[name]

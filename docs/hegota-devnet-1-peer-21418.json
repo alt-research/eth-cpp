@@ -1,0 +1,56 @@
+{
+  "observed": "2027-01-01T14:39:13.152970+00:00",
+  "genesis": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+  "finalized": {
+    "hash": "0x1b7784a9cf797d4122d279f3df6d916df275434caacc7a8e5edb0d1a746f9dec",
+    "number": "0x5356",
+    "slotNumber": "0x539f",
+    "stateRoot": "0x938c0f06e84b4c34c9335444c3e49ed4c5b688a4cbd9083a4a8b55b495b842cb"
+  },
+  "safe": {
+    "hash": "0x925d6d4c1433305fa2fc19098fe3e055e6e4dccf07998aeae8891af84b8504eb",
+    "number": "0x5376",
+    "slotNumber": "0x53bf",
+    "stateRoot": "0x9726452ea8cdb7070c7892938ae2d4f09428e600f306f9632c7d701a45b30e9c"
+  },
+  "latest": {
+    "hash": "0x7e8c7a7d09ba78031d81cb9836e982a5ebd9ac10cd08d94873950c45de5cdb0d",
+    "number": "0x53aa",
+    "slotNumber": "0x53f3",
+    "stateRoot": "0x8fa74aba1ff23cb45f08bba8ff7dea9f5fe5d7609ea8a2bdb625fa4cd161e9c8"
+  },
+  "network": "hegota-devnet-1",
+  "chainId": 702633016,
+  "beaconFinality": {
+    "status": "confirmed"
+  },
+  "rechecked": "2027-01-01T14:39:19.116981+00:00",
+  "blocksAfterGenesis": 21418,
+  "gasUsed": 377128777949,
+  "keccak256OfOrderedBlockHashes": "0xe81850c3702301f0fb204cda490ea7d2d92fdc5cc5fbc68c7952ea394c88aef2",
+  "sha256OfOrderedTransactionHashes": "0xe8d5cfd64b43194f16c836a61aa8277681a30e918903c9331522f3732d312488",
+  "transactions": 2537036,
+  "receiptChecks": {
+    "databases": 1,
+    "latest": {
+      "number": "0x53aa",
+      "hash": "0x7e8c7a7d09ba78031d81cb9836e982a5ebd9ac10cd08d94873950c45de5cdb0d",
+      "receiptsRoot": "0x6b66adb3c3f3b3885290eed7ced62edba35db553bb21f0a5b58961188ac993e1",
+      "count": 121,
+      "logs": 294,
+      "cumulativeGasUsed": 20103947,
+      "matchedExecution": true,
+      "sha256": "240a2b392be768e39d4c56c0fe1902e4c5a1576db31b78b7ab1fe556c7139b0d"
+    },
+    "finalized": {
+      "number": "0x5356",
+      "hash": "0x1b7784a9cf797d4122d279f3df6d916df275434caacc7a8e5edb0d1a746f9dec",
+      "receiptsRoot": "0x0d656c7362864a9f124e00b55b3f4e6cb0dbc1ba93e5f395b5187157d9d4f876",
+      "count": 117,
+      "logs": 260,
+      "cumulativeGasUsed": 21880494,
+      "matchedExecution": true,
+      "sha256": "8903436e0d318882c8e881e4800a2bdc2e27aea759824271bf4463d3fd955c2d"
+    }
+  }
+}

@@ -176,8 +176,8 @@ directory. The helper builds the RLPx transport from the pinned Geth
 checkout if needed. Use `--transport PATH` for an existing build.
 
 ```sh
-python3 tools/orbit_sync.py build/eth-cpp --network hegota-devnet-1 --audit
-python3 tools/orbit_sync.py build/eth-cpp --network orb-devnet-2 --audit
+python3 tools/orbit_sync.py build/eth-cpp --network hegota-devnet-1 --audit --check-receipts
+python3 tools/orbit_sync.py build/eth-cpp --network orb-devnet-2 --audit --check-receipts
 ```
 
 The helper stores the databases under `.cache/hegota-devnet-1-node`
@@ -187,6 +187,13 @@ To serve a synced database, pass `--devnet NAME` to `serve` together
 with its data directory and genesis file. The default network for
 the sync helper and the `--orbit` server alias remains Orbit 1.
 Only Orbit 1 has pinned discovery bootnodes for `--discv4`.
+
+With `--check-receipts`, the sync helper reopens each audited database
+and compares the latest and finalized receipts with the public RPC by
+both hash and height. It checks all fields including nested frame logs.
+The helper records counts and digests in `synced.json` only after
+checking that the observed head remains canonical. Use this flag with
+`--audit` or a second execution.
 
 To verify each height against RPC and a second execution, add
 `--verify-with SECOND_BINARY --verify-data SEPARATE_DIRECTORY` to the
@@ -226,6 +233,22 @@ height matched local execution, as did the individual lookups for all
 10 frame transactions. The block hash lookup omitted the payer and
 frame receipts for those transactions and failed comparison. At block
 4,096 both methods matched all 138 receipts.
+
+The [second execution through 8,192](docs/hegota-devnet-1-dual-8192.json)
+matched all 965,446 transaction hashes in order and the 117 receipts
+at that height. The [beacon API](docs/hegota-devnet-1-finality-8192.json)
+confirmed block 8,192 at slot 8,209.
+
+The native client reached the [Hegotá 1 public head at block
+21,402](docs/hegota-devnet-1-peer-21402.json) from genesis over RLPx.
+Every import row matched the reopened database audit. A [subsequent
+sync](docs/hegota-devnet-1-peer-21418.json) caught up to the 14:39 UTC
+head at block 21,418 on January 1, 2027. The audit covered 2,537,036
+transactions and 377,128,777,949 gas. Both receipt lookup methods
+matched all 121 receipts at the head and 117 at the beacon-confirmed
+finalized block 21,334. The [Orbit 2 check](docs/orb-devnet-2-peer-genesis.json)
+at the same time found only genesis. Both databases matched the pinned
+allocation and empty receipt list.
 
 ## Historical Orbit devnet 1 peer sync
 

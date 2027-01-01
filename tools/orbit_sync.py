@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Sync a pinned public devnet from RLPx peers, anchored by fork choice."""
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import ipaddress
@@ -8,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import subprocess
 import sys
 import tempfile
@@ -248,6 +250,102 @@ def audit_command(client, data, jobs, network=DEFAULT_NETWORK):
     return command
 
 
+@contextmanager
+def receipt_reader(client, data, network):
+    """Reopen an audited DB with only an authenticated ephemeral loopback listener."""
+    from geth_rpc_bench import Endpoint
+
+    if not (data / "chain.sqlite").is_file():
+        raise ValueError("missing audited database")
+    with tempfile.TemporaryDirectory() as tmp:
+        secret = Path(tmp) / "jwt.hex"
+        key = os.urandom(32)
+        orbit.save(secret, ("0x" + key.hex()).encode())
+        flags = ["--orbit"] if network == DEFAULT_NETWORK else ["--devnet", network]
+        cmd = [client.resolve(), "serve", "--data", data, "--genesis", data / "genesis.json",
+               "--port", "0", "--jwt", secret, *flags]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                if not select.select([proc.stdout], [], [], 60)[0]:
+                    raise ValueError("receipt reader startup timed out")
+                match = re.fullmatch(r"listening 127\.0\.0\.1:(\d+)", proc.stdout.readline().strip())
+                if not match:
+                    raise ValueError("receipt reader did not start")
+                endpoint = Endpoint(int(match[1]), key)
+                try:
+                    yield endpoint.call
+                finally:
+                    endpoint.conn.close()
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    raise
+            if proc.returncode:
+                raise subprocess.CalledProcessError(proc.returncode, cmd)
+
+
+def verify_receipts(args, snap):
+    from public_devnet import compare_receipts, identity
+
+    # Pin each unique block once, including an empty genesis. Both public
+    # lookup forms must work, even when one omits frame receipt fields.
+    captures = {}
+    for tag in ("latest", "finalized"):
+        tip = snap[tag]
+        key = tip["hash"]
+        if key in captures:
+            continue
+        header, body, hashed, numbered = rpc_batch(args.network, [
+            ("eth_getBlockByNumber", [tip["number"], False]), ("eth_getBlockByHash", [key, True]),
+            ("eth_getBlockReceipts", [key]), ("eth_getBlockReceipts", [tip["number"]])])
+        txs = body["transactions"]
+        if (any(header[k] != tip[k] for k in ("hash", "number", "stateRoot", "slotNumber")) or
+                identity(header) != identity(body) or
+                any(header[k] != body[k] for k in ("receiptsRoot", "logsBloom", "gasUsed")) or
+                header["transactions"] != [tx["hash"] for tx in txs]):
+            raise ValueError(f"{tag} receipt block disagrees with audit or canonical RPC")
+        if (not isinstance(hashed, list) or len(hashed) != len(txs) or
+                not isinstance(numbered, list) or len(numbered) != len(txs)):
+            raise ValueError(f"{tag} receipts unavailable or incomplete")
+        captures[key] = header, txs, hashed, numbered
+
+    nodes = [(args.client, args.data)]
+    if args.verify_with:
+        nodes.append((args.verify_with, args.verify_data))
+    evidence = {"databases": len(nodes)}
+    for client, data in nodes:
+        with receipt_reader(client, data, args.network) as call:
+            if call("eth_chainId") != hex(snap["chainId"]):
+                raise ValueError("receipt reader chain ID mismatch")
+            for tag in ("latest", "finalized"):
+                tip = snap[tag]
+                header, txs, hashed, numbered = captures[tip["hash"]]
+                local = call("eth_getBlockByNumber", tag, False)
+                if (not local or identity(local) != identity(header) or
+                        any(local[k] != header[k] for k in ("receiptsRoot", "logsBloom", "gasUsed", "transactions"))):
+                    raise ValueError(f"reopened {tag} block differs from pinned RPC")
+                rows = call("eth_getBlockReceipts", tip["hash"])
+                result = compare_receipts(header, txs, rows, hashed)
+                compare_receipts(header, txs, rows, numbered)
+                compare_receipts(header, txs, call("eth_getBlockReceipts", tip["number"]), numbered)
+                for tx, row in zip(txs, rows):
+                    if tx["type"] == "0x6":
+                        frames = row["frameReceipts"]
+                        fields = {"status", "executionGasUsed", "stateGasUsed", "gasUsed", "logs"}
+                        if (not re.fullmatch(r"0x[0-9a-f]{40}", row["payer"]) or not frames or
+                                len(frames) != len(tx["frames"]) or
+                                any(not isinstance(f, dict) or not fields <= f.keys() or
+                                    not isinstance(f["logs"], list) for f in frames)):
+                            raise ValueError("incomplete frame receipts")
+                evidence[tag] = result
+    if not tip_matches(snap):
+        raise ValueError("canonical head changed during receipt comparison")
+    return evidence
+
+
 def verify_replay(args, snap, spec):
     """Replay the downloaded branch on a second client and check both canonical histories."""
     from concurrent.futures import ThreadPoolExecutor
@@ -309,6 +407,8 @@ def verify_replay(args, snap, spec):
                 raise
         if not tip_matches(snap):
             return False
+        if args.check_receipts:
+            snap["receiptChecks"] = verify_receipts(args, snap | report)
         first.replace(args.data / "verified.rows")
         snap.update(report)
         snap["matchingImportRowsSha256"] = fingerprint
@@ -333,6 +433,8 @@ def main():
     sources.add_argument("--peers", type=Path, help="one complete enode or ENR per line, defaults to Dora")
     p.add_argument("--transport", type=Path, help="already built eth-rlpx executable")
     p.add_argument("--audit", action="store_true", help="recheck the saved canonical chain and report totals")
+    p.add_argument("--check-receipts", action="store_true",
+                   help="compare reopened latest and finalized receipts with public RPC after audit")
     p.add_argument("--verify-with", type=Path, help="independent replay client, plus per-height RPC checks")
     p.add_argument("--verify-data", type=Path, help="separate replay database directory")
     p.add_argument("--rpc-cache", type=Path, help="reuse and save checked finalized RPC blocks")
@@ -352,6 +454,8 @@ def main():
         p.error("expected 1 to 8 connections and 1 to 256 blocks per commit")
     if bool(args.verify_with) != bool(args.verify_data):
         p.error("--verify-with and --verify-data must be set together")
+    if args.check_receipts and not (args.audit or args.verify_with):
+        p.error("--check-receipts requires --audit or --verify-with")
     if args.rpc_cache and not args.verify_with:
         p.error("--rpc-cache requires --verify-with")
     if args.stage_snap and not args.verify_with:
@@ -407,6 +511,8 @@ def main():
                     if snap[name] != result[name]:
                         raise ValueError("database disagrees with " + name)
                 snap.update(result)
+                if args.check_receipts:
+                    snap["receiptChecks"] = verify_receipts(args, snap)
                 print(f"Audited {result['blocksAfterGenesis']} blocks after genesis, "
                       f"{result['transactions']} transactions, {result['gasUsed']} gas", file=sys.stderr)
             orbit.save(args.data / "synced.json", (json.dumps(snap, indent=2) + "\n").encode())
