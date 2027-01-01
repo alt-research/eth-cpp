@@ -1412,6 +1412,39 @@ and the import driver with `--pairs 8 --jobs 3 --work-dir` pointing to
 persistent storage. The build used the source changes from `b08162f`
 on an archive with the embedded revision `fdb9dd69`.
 
+### Importing the same blocks on RAM-backed storage
+
+On January 1, 2027 the [RAM-backed import runs](geth-ram-import-a9e7d38.json)
+used the C++ sources at `a9e7d38` and Geth `3c308e7c` on a shared Intel Xeon
+Linux VM. All helpers used logical CPUs 20–22, three workers, fresh
+databases on tmpfs and the same 600 Geth blocks with 612 transactions.
+We rotated the four runs in each round to balance execution order and
+excluded one warmup round. Each helper checked all canonical headers,
+receipt counts, roots and historical state after reopening. The C++ runs
+also matched the digest of all 16,961 ordered database rows.
+
+| Helper | Elapsed, median ± sample SD | Median CPU | Median peak RSS | Median stored bytes |
+| --- | ---: | ---: | ---: | ---: |
+| C++ (`prior`) | 0.620 ± 0.017 s | 0.624 s | 73,468 KiB | 16,687,104 |
+| Geth (`geth`) | 0.992 ± 0.031 s | 1.781 s | 156,016 KiB | 4,083,191 |
+| Geth with 1,200 extra WAL barriers (`gethSync`) | 1.024 ± 0.025 s | 1.788 s | 165,986 KiB | 4,083,191 |
+| C++ trial grouping three state writes (`triple`) | 0.621 ± 0.015 s | 0.625 s | 73,468 KiB | 16,687,104 |
+
+The median paired Geth-to-C++ time ratio was **1.57×** (range 1.52–1.65×).
+C++ finished earlier in all 12 pairs and used more storage. The state
+write trial won only three pairs against the existing C++ implementation,
+so we kept the original writer. Peak RSS covers the whole process, including
+reopen checks. Stored bytes sum file lengths after close.
+
+The helpers retain their own cache and write policies. Geth used the
+hash-based archive configuration above and C++ used 2 KiB SQLite pages
+with FULL synchronization. The host had insufficient spare disk for a
+new persistent comparison. **These timings exclude physical disk latency**
+and do not supersede the disk-backed results. To repeat the comparison
+on Linux, use the three-worker import driver above with `--pairs 12`
+and a fresh tmpfs work directory. Run the additional barrier variant
+with `--sync-geth`.
+
 ### Building an Engine response once
 
 The [fork choice comparison](engine-forkchoice-50acb7d.json) used the
