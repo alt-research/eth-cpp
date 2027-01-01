@@ -296,6 +296,10 @@ bool archive_method(std::string_view method) {
                                                  "eth_getBlockByHash",
                                                  "eth_getHeaderByHash",
                                                  "eth_getHeaderByNumber",
+                                                 "erigon_getBlockByTimestamp",
+                                                 "erigon_getHeaderByHash",
+                                                 "erigon_getHeaderByNumber",
+                                                 "ots_getHeaderByNumber",
                                                  "eth_getBlockTransactionCountByNumber",
                                                  "eth_getBlockTransactionCountByHash",
                                                  "eth_getTransactionByBlockNumberAndIndex",
@@ -376,6 +380,8 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             method != "ots_getBlockTransactions" &&
             method != "ots_getBlockDetails" && method != "ots_getBlockDetailsByHash" &&
             method != "erigon_getLogs" && method != "erigon_getLatestLogs" &&
+            method != "erigon_getBlockByTimestamp" && method != "erigon_getHeaderByHash" &&
+            method != "erigon_getHeaderByNumber" && method != "ots_getHeaderByNumber" &&
             method != "erigon_getLogsByHash" && method != "testing_buildBlockV1" &&
             method != "testing_commitBlockV1")
             throw RpcError(-32601, "Method not found");

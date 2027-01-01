@@ -16,6 +16,7 @@
 #include "graphql.hpp"
 #include "trace.hpp"
 #include <evmone/delegation.hpp>
+#include <charconv>
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -239,6 +240,52 @@ Hash numbered_block(Database &db, const Json &j) {
     if (j == "earliest")
         return db.canonical(0);
     return canonical_height(db, j);
+}
+uint64_t erigon_timestamp(const Json &value) {
+    if (value.is_number_unsigned())
+        return value.get<uint64_t>();
+    require(value.is_string(), "expected timestamp");
+    std::string_view text = str(value);
+    const bool hex = text.starts_with("0x") || text.starts_with("0X");
+    if (hex) {
+        text.remove_prefix(2);
+        require(text.size() <= 1 || text.front() != '0', "leading zero in timestamp");
+    }
+    uint64_t timestamp = 0;
+    const auto end = text.data() + text.size();
+    const auto parsed = std::from_chars(text.data(), end, timestamp, hex ? 16 : 10);
+    require(parsed.ec == std::errc{} && parsed.ptr == end, "invalid timestamp");
+    return timestamp;
+}
+Hash block_by_timestamp(Database &db, uint64_t timestamp) {
+    // Erigon selects the first canonical block at or after the timestamp,
+    // clamping both ends. Timestamps occupy all 64 bits even on signed hosts.
+    auto id = db.tag("latest");
+    const auto head = db.header(id);
+    if (uint64_t(head.timestamp) <= timestamp)
+        return id;
+    // Portable checkpoints keep genesis and a recent header suffix. Avoid
+    // probing the hole between them, or rounding a pruned result up to the
+    // first retained body. Its parent is part of the retained header suffix.
+    int64_t low = db.block_floor, high = head.number;
+    if (low) {
+        const auto genesis = db.canonical(0);
+        if (timestamp <= uint64_t(db.header(genesis).timestamp))
+            return genesis;
+        if (low > 1 && timestamp <= uint64_t(db.header(db.canonical(low - 1)).timestamp))
+            throw RpcError(4444, "Pruned history unavailable");
+    }
+    while (low < high) {
+        const auto mid = low + (high - low) / 2;
+        const auto candidate = db.canonical(mid);
+        if (uint64_t(db.header(candidate).timestamp) < timestamp)
+            low = mid + 1;
+        else {
+            high = mid;
+            id = candidate;
+        }
+    }
+    return id;
 }
 Json ots_issuance(const Block &b) {
     uint256 miner{}, uncles{};
@@ -1888,6 +1935,35 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         method == "txpool_inspect" || method == "txpool_besuStatistics" ||
         method == "txpool_besuTransactions" || method == "eth_pendingTransactions")
         return pool_info(method, params);
+    if (method == "erigon_getHeaderByHash" || method == "erigon_getHeaderByNumber" ||
+        method == "ots_getHeaderByNumber") {
+        require(params.size() == 1, "expected one block");
+        const auto &tag = params[0];
+        const bool erigon = method.starts_with("erigon_");
+        Hash id;
+        if (method == "erigon_getHeaderByHash")
+            id = rpc_hash(tag);
+        else if (tag == "pending")
+            return db.historical_archive ? Json(nullptr) : pending_block().block.h.json();
+        else if (erigon && (tag.is_null() || tag == "null" || tag == "latestExecuted"))
+            id = db.tag("latest");
+        else if (erigon && tag == "earliest")
+            id = db.canonical(db.block_floor);
+        else if (tag.is_number_unsigned() || (tag.is_string() && str(tag).starts_with("0x"))) {
+            const auto n = tag.is_number_unsigned() ? tag.get<uint64_t>() : rpc_index(tag);
+            if (n > INT64_MAX) {
+                require(!erigon, "block number larger than int64");
+                return nullptr;
+            }
+            id = db.canonical(int64_t(n));
+        } else
+            id = numbered_block(db, tag);
+        if (db.has(id))
+            return db.header(id).json();
+        if (erigon)
+            throw RpcError(-32000, "block header not found: " + tag.dump());
+        return nullptr;
+    }
     if (method == "eth_getHeaderByHash" || method == "eth_getHeaderByNumber") {
         require(params.size() == 1, "expected one block");
         if (method == "eth_getHeaderByNumber" && params[0] == "pending")
@@ -1917,10 +1993,12 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         return witness(end, true, size_t(to - from + 1));
     }
     if (method == "eth_getBlockByNumber" || method == "eth_getBlockByHash" ||
+        method == "erigon_getBlockByTimestamp" ||
         method == "debug_getRawBlock" || method == "debug_getRawHeader" ||
         method == "debug_getRawReceipts" || method == "debug_executionWitness" ||
         method == "debug_executionWitnessByBlockHash") {
-        const bool block = method == "eth_getBlockByNumber" || method == "eth_getBlockByHash";
+        const bool by_time = method == "erigon_getBlockByTimestamp";
+        const bool block = method == "eth_getBlockByNumber" || method == "eth_getBlockByHash" || by_time;
         require(block ? params.size() == 2 && params[1].is_boolean() : params.size() == 1,
                 "invalid block arguments");
         const auto &tag = params[0];
@@ -1940,14 +2018,19 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             return rows;
         }
         Hash id;
-        if (method == "eth_getBlockByHash" || method == "debug_executionWitnessByBlockHash")
+        if (by_time)
+            id = block_by_timestamp(db, erigon_timestamp(tag));
+        else if (method == "eth_getBlockByHash" || method == "debug_executionWitnessByBlockHash")
             id = rpc_hash(tag);
         else if (block)
             id = numbered_block(db, tag);
         else
             id = resolve_tag(tag);
-        if (method != "debug_getRawHeader" ? !db.body_available(id) : !db.has(id))
+        if (method != "debug_getRawHeader" ? !db.body_available(id) : !db.has(id)) {
+            if (by_time)
+                throw RpcError(4444, "Pruned history unavailable");
             return nullptr;
+        }
         if (method == "debug_getRawReceipts" && !db.receipts_available(id))
             return nullptr;
         if (method == "debug_executionWitness" || method == "debug_executionWitnessByBlockHash") {

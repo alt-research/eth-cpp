@@ -740,11 +740,21 @@ def archive(client, work):
             assert rpc('eth_getHeaderByNumber', '0x71')['number'] == '0x71'
             assert rpc('eth_getBlockByNumber', '0x71', False) is None
             assert rpc('eth_getBlockByNumber', '0x72', False)['number'] == '0x72'
+            prev = rpc('erigon_getHeaderByNumber', '0x71')
+            first = rpc('erigon_getHeaderByNumber', 'earliest')
+            assert first['number'] == '0x72'
+            assert rpc('erigon_getHeaderByHash', first['hash']) == first
+            assert rpc('ots_getHeaderByNumber', 114) == first
+            by_time = 'erigon_getBlockByTimestamp'
+            assert rpc(by_time, 0, False)['number'] == '0x0'
+            assert rpc(by_time, int(prev['timestamp'], 16) + 1, False)['hash'] == first['hash']
+            assert rpc(by_time, head['timestamp'], False) == head
             assert rpc('eth_getBlockReceipts', '0x78') is None
             assert rpc('eth_getBlockReceipts', '0x79') == []
             assert rpc('eth_getLogs', dict(fromBlock='0x79', toBlock='latest')) == []
             assert [rpc('eth_getProof', miner, ['0x0'], h) for h in ('0x78', 'latest')] == proofs
             for method, params, code in [
+                    (by_time, [prev['timestamp'], False], 4444),
                     ('eth_getBalance', [miner, '0x77'], -32000),
                     ('eth_getProof', [miner, [], '0x77'], 4444),
                     ('eth_getLogs', [dict(fromBlock='0x78')], 4444),

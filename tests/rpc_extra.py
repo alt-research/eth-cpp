@@ -477,6 +477,10 @@ def fee_retention(directory):
         # resulting single-block range still lacks its receipt history.
         bound = dict(fromBlock="0x1", toBlock="earliest")
         assert rpc("eth_capabilities")["blocks"]["oldestBlock"] == "0x1"
+        assert rpc("erigon_getHeaderByNumber", "earliest")["hash"] == pivot
+        assert rpc("erigon_getHeaderByNumber", 0)["hash"] == origin
+        assert rpc("erigon_getHeaderByHash", origin)["number"] == "0x0"
+        assert rpc("erigon_getBlockByTimestamp", 12, False)["hash"] == pivot
         rpc("erigon_getLogs", bound, error=4444)
         rpc("erigon_getLatestLogs", bound, {}, error=4444)
         assert rpc("erigon_getLogs", dict(fromBlock="0x2")) == []
@@ -711,6 +715,12 @@ def pending_sample(directory):
         block = rpc("eth_getBlockByNumber", tag, True)
         assert block["parentHash"] == origin and block["number"] == "0x1"
         assert block["timestamp"] == "0x100000001"
+        for name in ("erigon_getHeaderByNumber", "ots_getHeaderByNumber"):
+            header = rpc(name, "pending")
+            assert header["hash"] == block["hash"] and "transactions" not in header
+        # Before genesis and after the canonical tip both clamp to genesis here.
+        for stamp in (0, "0x100000001"):
+            assert rpc("erigon_getBlockByTimestamp", stamp, False)["hash"] == origin
         assert rpc("eth_getBlockByNumber", tag, False) == dict(block, transactions=ids)
         assert rpc("eth_getBlockByHash", block["hash"], False) is None
         assert rpc("debug_getRawTransactions", tag) == [raw for _, raw in LOG_CALLS]
@@ -1033,6 +1043,31 @@ def erigon_logs(directory):
         tip = submit(rpc, proposal(rpc, block, 2))
         set_head(rpc, tip)
         assert rpc(grouped, tip) == []
+        by_time = "erigon_getBlockByTimestamp"
+        # Erigon rounds forward across empty slots and clamps future timestamps.
+        for stamp, height in ((0, 0), (1, 1), ("00011", 1), ("0xC", 1), (12, 1),
+                              ("13", 2), ("0x18", 2), (2**64 - 1, 2)):
+            for full in (False, True):
+                assert rpc(by_time, stamp, full) == rpc("eth_getBlockByNumber", hex(height), full)
+        for stamp in (None, True, -1, 0.5, "pending", "0x00", "0x", "", "12.0",
+                      "0x10000000000000000", "18446744073709551616", "12s"):
+            rpc(by_time, stamp, False, error=-32602)
+        for args in ((), (12,), (12, 0), (12, False, False)):
+            rpc(by_time, *args, error=-32602)
+        by_number, by_hash = "erigon_getHeaderByNumber", "erigon_getHeaderByHash"
+        header = rpc("eth_getHeaderByNumber", "0x1")
+        assert rpc(by_hash, block) == rpc(by_number, 1) == rpc("ots_getHeaderByNumber", 1) == header
+        for tag in ("latest", "latestExecuted", None, "null", 2, "0x2"):
+            assert rpc(by_number, tag)["hash"] == tip
+        for tag in ("1", -1, False, "0x01", 2**63):
+            rpc(by_number, tag, error=-32602)
+        rpc(by_number, 3, error=-32000)
+        assert rpc("ots_getHeaderByNumber", 3) is None
+        rpc(by_hash, ZERO, error=-32000)
+        rpc(by_hash, "latest", error=-32602)
+        for name in (by_hash, by_number, "ots_getHeaderByNumber"):
+            rpc(name, error=-32602)
+            rpc(name, block, True, error=-32602)
         assert rpc(latest, {}, {}) == desc
         assert rpc(latest, dict(fromBlock="latest"), {}) == []
         assert rpc(ascending, {}) == rows[0] + rows[1]
@@ -1119,6 +1154,9 @@ def log_reorg(directory):
         for tip, expected in ((first, a), (second, b), (first, a)):
             set_head(rpc, tip)
             old = second if tip == first else first
+            assert rpc("erigon_getHeaderByNumber", 2)["hash"] == tip
+            assert rpc("erigon_getHeaderByHash", old)["hash"] == old
+            assert rpc("erigon_getBlockByTimestamp", 13, True) == by_hash[tip][0]
             for selector in ("latest", "0x2"):
                 assert rpc("eth_getBlockByNumber", selector, True) == by_hash[tip][0]
                 assert rpc("eth_getBlockReceipts", selector) == by_hash[tip][1]
@@ -2065,6 +2103,10 @@ def websocket_checks(directory):
             assert clients[0]("ots_traceTransaction", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_getInternalOperations", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_hasCode", SENDER)["result"] is False
+            genesis = clients[0]("erigon_getBlockByTimestamp", 0, False)["result"]
+            for name in ("erigon_getHeaderByNumber", "ots_getHeaderByNumber"):
+                assert clients[0](name, 0)["result"]["hash"] == genesis["hash"]
+            assert clients[0]("erigon_getHeaderByHash", genesis["hash"])["result"]["number"] == "0x0"
             empty = clients[0]("ots_getBlockTransactions", "earliest", 0, 1)["result"]
             assert empty["fullblock"]["transactionCount"] == 0 and empty["receipts"] == []
             details = clients[0]("ots_getBlockDetails", "earliest")["result"]

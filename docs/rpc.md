@@ -359,6 +359,22 @@ On macOS arm64 the command above compared the change against [5666d0e](https://g
 
 The sparse chain exercises header filtering. A dense filter still pays for receipt decoding and JSON serialization.
 
+## Block timestamps and headers
+
+[`erigon_getBlockByTimestamp`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/erigon_block.go#L39-L189)
+returns the first canonical block at or after a Unix timestamp in seconds.
+It accepts an unsigned integer, decimal string or hex quantity. The second
+argument is a boolean that selects full transactions or transaction hashes.
+Times outside the chain clamp to genesis or the current head. A time that
+selects a discarded body returns error 4444.
+
+`erigon_getHeaderByHash` and `erigon_getHeaderByNumber` return a header
+without transactions. Unknown headers return error `-32000`. For the
+number lookup, `earliest` selects the oldest retained body height and
+`latestExecuted` selects the current head. The
+[Otterscan method](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-api/src/otterscan.rs#L15-L26)
+`ots_getHeaderByNumber` returns `null` for an unknown height.
+
 ## Erigon log queries
 
 The HTTP and WebSocket listeners and the read-only archive listener support
