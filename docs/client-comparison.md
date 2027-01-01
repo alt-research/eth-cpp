@@ -12,6 +12,25 @@ The side-by-side values are independent medians. Different hardware,
 storage policies and workload weights make a single overall score misleading.
 See the [pinned sources](../references.lock) and [feature coverage](coverage.md).
 
+## Import results by storage medium
+
+The same synthetic chain of 600 blocks and 612 transactions produced
+different winners across two Linux runs. Times are medians of 12 rounds
+per configuration. The C++ revisions and hosts differ between rows.
+
+| Storage | C++ elapsed | Geth default elapsed | C++ CPU / Geth CPU | C++ peak RSS / Geth peak RSS (KiB) | C++ wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [RAM-backed tmpfs, receipt change](performance.md#encoding-ordinary-receipts) | 594 ms | 917 ms | 596 / 1,625 ms | 72,796 / 165,258 | 12/12 |
+| [Persistent disk, header change](#persistent-import-cpu-and-disk) | 1,565 ms | 855 ms | 716 / 1,441 ms | 73,448 / 162,626 | 0/12 |
+
+C++ used less CPU and memory in both runs. On disk, C++ took 710 ms
+longer with the clients' default write policies. The gap is sensitive
+to write barriers. A comparison with matched crash recovery guarantees
+is still open. The [new receipt encoder](receipt-encoder-c91fd02.json)
+split wins evenly with the previous C++ build in 24 repeat imports
+on tmpfs, so the faster encoding alone has no demonstrated impact
+on full import times.
+
 ## Stateless execution
 
 Each pass replayed 115 mainnet witnesses from blocks 26,687,151–26,687,265

@@ -1,5 +1,14 @@
 # Execution conformance and cross-client tests
 
+At [156fa01](linux-eest-156fa01.json), both Linux builds passed
+24 CTest targets and 925,991 execution-spec cases each. The overlapping
+432,746 strict Engine RPC checks also passed on each build. The output
+hashes for both suites match [6f49a81](linux-eest-6f49a81.json).
+After a free-space guard paused the strict run between fixture releases,
+both builds resumed with the remaining Hegotá cases. Additional tracing
+tests on both binaries checked pre-transaction storage pagination,
+storage rollback and receipt encoding at RLP length boundaries.
+
 At [6f49a81](linux-eest-6f49a81.json), the native and Ethrex LEVM builds
 each passed all 24 CTest targets and all 925,991 execution-spec cases
 across the two releases below. Both repeated the overlapping 432,746 Engine and
