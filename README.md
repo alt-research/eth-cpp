@@ -150,7 +150,10 @@ sample was block 21,062. At 13:45 UTC the [replay through block
 2,048](docs/hegota-devnet-1-2048.json) matched 227,538 transactions and
 31,674,640,550 gas. The latest sample was 21,150 and the beacon API
 confirmed block 21,078 at slot 21,151. The executed prefix was still
-19,030 blocks behind that finalized sample.
+19,030 blocks behind that finalized sample. The [next replay through
+4,096](docs/hegota-devnet-1-4096.json) matched 473,524 transactions and
+67,899,128,782 gas. At 13:59 UTC the latest and finalized samples were
+21,219 and 21,142, leaving 17,046 blocks to that finalized height.
 
 The receipt comparison matched all 95 receipts and 242 logs at
 [Bogota activation](docs/hegota-devnet-1-receipts-640.json) and all

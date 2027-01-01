@@ -1,0 +1,53 @@
+{
+  "beaconFinality": {
+    "executionOptimistic": false,
+    "finalized": true,
+    "slot": 21215,
+    "status": "confirmed"
+  },
+  "chainId": 702633016,
+  "clientSHA256": "52d16fdfa4be1b1a12c4f90b2ce680c0ab6e977b4642aa3d39b9049f8ae767e3",
+  "genesis": {
+    "hash": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+    "sha256": "405a95f387c2381e54e4a0b8eb4b40408d9baec1e5c61c7f66a71877859064e1",
+    "url": "https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/b796790f986737f3c8541eaf0f2171c2e4fd3980/networks/hegota/devnet-1/config/network-config/genesis.json"
+  },
+  "headerBodySamples": {
+    "finalized": {
+      "hash": "0x3faf4c66afd3bede7bd53fba8c31ee09f3223b150870649988e648d128b95bdc",
+      "number": "0x5296",
+      "parentHash": "0x3d827446117bf21ef30dd1da075817f87a586c25112bac491ff0e2c03c7ac7f1",
+      "sha256": "df9b3aa5d3e6e004f29b41705bc8a668dcbe7ab3aac30c24a0ce9768c1121d59",
+      "slotNumber": "0x52df",
+      "stateRoot": "0x8562802d7ae7874a7848bb8d5665db5849821b28c4303bb4960faa9bc9617f73",
+      "transactions": 125
+    },
+    "latest": {
+      "hash": "0xe84de8c3e0bc251336bb255f8437f8345d96254d8bb83232f897637dc5e162c2",
+      "number": "0x52e3",
+      "parentHash": "0xad9cc8cb6a5806c92f3da6cbd9c6e6d63d1437f592fe548d60f93d1a8944e525",
+      "sha256": "51908e9531ac82ed1f58625db374e9d3a8be54900bfa91511e1c7a01d5033901",
+      "slotNumber": "0x532c",
+      "stateRoot": "0xcc122c7dbeabbd0e8c2a15c90d5bb00cfbc55da3dfc92ad88a4b1da535d397c1",
+      "transactions": 129
+    }
+  },
+  "jobs": 6,
+  "network": "hegota-devnet-1",
+  "observed": "2027-01-01T13:59:34.221356+00:00",
+  "prefix": {
+    "executedBlocks": 4096,
+    "gasUsed": 67899128782,
+    "genesisVerified": true,
+    "orderedFileDigestsSHA256": "a4043cd90572b0d438844fbd7aee1d23f5f9f81ce3857c46cc4cecf02435386d",
+    "tip": {
+      "hash": "0x066c42c24d10c12318df6e5e0b62c4ab311094d76f5ff1fc109c0b906945c345",
+      "number": "0x1000",
+      "parentHash": "0x7fb4578608085898f45f3b15f9928c25b7d6eaf673c725a02e81065cdce9520c",
+      "slotNumber": "0x1000",
+      "stateRoot": "0x689013f6ced4f5255780d3c65a83649098766fc4604896b98e47119b53d6f6f1"
+    },
+    "transactions": 473524
+  },
+  "rpc": "https://rpc.hegota-devnet-1.ethpandaops.io/"
+}
