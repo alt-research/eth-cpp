@@ -170,26 +170,20 @@ def check_receipts(target, block, stdout):
         raise
 
 
-def compare_receipts(target, txs, executed, rows):
-    if any(not isinstance(items, list) or len(items) != len(txs) for items in (rows, executed)):
+def compare_receipts(target, txs, executed, rows, *, other_lookups=()):
+    """Validate the public hash lookup once and compare every source to it."""
+    if not isinstance(rows, list) or len(rows) != len(txs):
         raise ValueError("wrong receipt count")
     gas = bloom = logs = 0
-    for i, (row, tx, local) in enumerate(zip(rows, txs, executed)):
+    for i, (row, tx) in enumerate(zip(rows, txs)):
         position = dict(blockHash=target["hash"], blockNumber=target["number"],
                         transactionHash=tx["hash"], transactionIndex=hex(i))
         if (not isinstance(row, dict) or any(row.get(k) != v for k, v in position.items()) or
                 row.get("type") != tx["type"] or row.get("status") not in ("0x0", "0x1")):
             raise ValueError(f"wrong receipt identity, type or status at index {i}")
-        if not isinstance(local, dict):
-            raise ValueError(f"invalid executed receipt at index {i}")
         if tx["type"] == "0x6" and (not isinstance(row.get("frameReceipts"), list) or
                                    not isinstance(row.get("payer"), str)):
             raise ValueError(f"missing frame receipt fields at index {i}")
-        # Compare every field, including nested frame receipts, log data
-        # and optional provider metadata. Only object key order is ignored.
-        for key in sorted(row.keys() | local.keys()):
-            if key not in row or key not in local or encode(row[key]) != encode(local[key]):
-                raise ValueError(f"receipt {i} field {key} differs from execution")
         # Bogota header gas is the max of two gas pools, distinct from
         # the accumulated charge across transactions in the receipts.
         if not re.fullmatch(r"0x(?:0|[1-9a-f][0-9a-f]{0,15})", row["gasUsed"]):
@@ -207,9 +201,30 @@ def compare_receipts(target, txs, executed, rows):
             logs += 1
     if target["logsBloom"] != f"0x{bloom:0512x}":
         raise ValueError("aggregate receipt bloom differs from header")
+    encoded = encode(rows)
+    match_receipts(rows, encoded, executed)
+    del executed
+    for other in other_lookups:
+        match_receipts(rows, encoded, other)
     return dict(number=target["number"], hash=target["hash"], receiptsRoot=target["receiptsRoot"],
                 count=len(rows), logs=logs, cumulativeGasUsed=gas, matchedExecution=True,
-                sha256=digest(encode(rows)))
+                sha256=digest(encoded))
+
+
+def match_receipts(rows, encoded, other):
+    if not isinstance(other, list) or len(other) != len(rows):
+        raise ValueError("wrong receipt count")
+    # Preserve array order, optional metadata and JSON types, including nested
+    # false versus 0. Only object key order may differ. Diagnose fields on failure.
+    if encode(other) == encoded:
+        return
+    for i, (row, local) in enumerate(zip(rows, other)):
+        if not isinstance(local, dict):
+            raise ValueError(f"invalid executed receipt at index {i}")
+        for key in sorted(row.keys() | local.keys()):
+            if key not in row or key not in local or encode(row[key]) != encode(local[key]):
+                raise ValueError(f"receipt {i} field {key} differs from execution")
+    raise ValueError("receipt encodings differ")
 
 
 def check_output(stdout, expected):

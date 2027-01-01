@@ -393,24 +393,30 @@ def verify_receipts(args, snap):
         if (not isinstance(hashed, list) or len(hashed) != len(txs) or
                 not isinstance(numbered, list) or len(numbered) != len(txs)):
             raise ValueError(f"{tag} receipts unavailable or incomplete")
-        for i, call in enumerate(readers):
-            local = first if i == 0 and first is not None else call("eth_getBlockByNumber", tag, False)
-            if (not local or identity(local) != identity(header) or
-                    any(local[k] != header[k] for k in ("receiptsRoot", "logsBloom", "gasUsed", "transactions"))):
-                raise ValueError(f"reopened {tag} block differs from pinned RPC")
-            rows = call("eth_getBlockReceipts", key)
-            result = compare_receipts(header, txs, rows, hashed)
-            compare_receipts(header, txs, rows, numbered)
-            compare_receipts(header, txs, call("eth_getBlockReceipts", number), numbered)
-            for tx, row in zip(txs, rows):
-                if tx["type"] == "0x6":
-                    frames = row["frameReceipts"]
-                    fields = {"status", "executionGasUsed", "stateGasUsed", "gasUsed", "logs"}
-                    if (not re.fullmatch(r"0x[0-9a-f]{40}", row["payer"]) or not frames or
-                            len(frames) != len(tx["frames"]) or
-                            any(not isinstance(f, dict) or not fields <= f.keys() or
-                                not isinstance(f["logs"], list) for f in frames)):
-                        raise ValueError("incomplete frame receipts")
+
+        def lookups():
+            for i, call in enumerate(readers):
+                local = first if i == 0 and first is not None else call("eth_getBlockByNumber", tag, False)
+                if (not local or identity(local) != identity(header) or
+                        any(local[k] != header[k] for k in ("receiptsRoot", "logsBloom", "gasUsed", "transactions"))):
+                    raise ValueError(f"reopened {tag} block differs from pinned RPC")
+                yield call("eth_getBlockReceipts", key)
+                yield call("eth_getBlockReceipts", number)
+            yield numbered
+
+        # Each local lookup must match the public hash lookup byte for byte
+        # after sorting object keys. Consume one local response at a time.
+        sources = lookups()
+        result = compare_receipts(header, txs, next(sources), hashed, other_lookups=sources)
+        for tx, row in zip(txs, hashed):
+            if tx["type"] == "0x6":
+                frames = row["frameReceipts"]
+                fields = {"status", "executionGasUsed", "stateGasUsed", "gasUsed", "logs"}
+                if (not re.fullmatch(r"0x[0-9a-f]{40}", row["payer"]) or not frames or
+                        len(frames) != len(tx["frames"]) or
+                        any(not isinstance(f, dict) or not fields <= f.keys() or
+                            not isinstance(f["logs"], list) for f in frames)):
+                    raise ValueError("incomplete frame receipts")
         return result, header["parentHash"]
 
     def check_prefix():

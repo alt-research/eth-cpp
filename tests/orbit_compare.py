@@ -605,10 +605,13 @@ class BeaconTest(unittest.TestCase):
                     gasUsed="0x20", receiptsRoot="receipts", transactions=["tx"])
         body = dict(head, transactions=[dict(hash="tx", type="0x6", frames=[{}])])
         snap = dict(network=name, chainId=chain, latest=head, finalized=genesis)
-        frame = dict(status="0x1", gasUsed="0x24", executionGasUsed="0x20", stateGasUsed="0x4", logs=[])
+        frame = dict(status="0x1", gasUsed="0x24", executionGasUsed="0x20", stateGasUsed="0x4",
+                     logs=[{"removed": False, "data": "0x01"}, {"removed": False, "data": "0x02"}])
         rows = [dict(type="0x6", status="0x1", gasUsed="0x24", cumulativeGasUsed="0x24",
                      transactionHash="tx", transactionIndex="0x0", blockHash="head", blockNumber="0x1",
                      payer="0x" + "ab" * 20, frameReceipts=[frame], logs=[], logsBloom=head["logsBloom"])]
+
+        overrides = {}
 
         def reader(client, data, network):
             self.assertEqual(network, name)
@@ -618,7 +621,7 @@ class BeaconTest(unittest.TestCase):
                 if method == "eth_getBlockByNumber":
                     return snap[params[0]]
                 self.assertEqual(method, "eth_getBlockReceipts")
-                return rows if params[0] in ("head", "0x1") else []
+                return overrides.get((client, params[0]), rows if params[0] in ("head", "0x1") else [])
             return nullcontext(call)
 
         original = [head, body, rows, rows]
@@ -633,6 +636,23 @@ class BeaconTest(unittest.TestCase):
             self.assertEqual(evidence["finalized"]["count"], 0)
             self.assertEqual(rpc.call_args_list[0].args[1][-2:],
                              [("eth_getBlockReceipts", ["head"]), ("eth_getBlockReceipts", ["0x1"])])
+            reordered = dict(reversed(list(rows[0].items())))
+            overrides["replay", "0x1"] = [reordered]
+            rpc.side_effect = [original, *tail]
+            self.assertEqual(orbit_sync.verify_receipts(args, snap), evidence)
+            # A single bad source must fail, even if Python considers the
+            # values equal or only the order within a nested array differs.
+            for source in ("peer", "replay"):
+                for tag in ("head", "0x1"):
+                    for changed in (dict(frame, logs=[dict(frame["logs"][0], removed=0), frame["logs"][1]]),
+                                    dict(frame, logs=frame["logs"][::-1]), dict(frame, extra=None)):
+                        overrides.clear()
+                        overrides[source, tag] = [dict(rows[0], frameReceipts=[changed])]
+                        rpc.side_effect = [original, *tail]
+                        with self.subTest(source=source, tag=tag, changed=changed), \
+                                self.assertRaisesRegex(ValueError, "receipt 0 field frameReceipts"):
+                            orbit_sync.verify_receipts(args, snap)
+            overrides.clear()
             args.verify_with = None
             for bad in ([head, body, None, rows], [head, body, rows, []],
                         [dict(head, hash="other"), body, rows, rows],
