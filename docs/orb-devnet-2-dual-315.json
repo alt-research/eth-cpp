@@ -1,0 +1,52 @@
+{
+  "observed": "2027-01-01T16:04:25.074225+00:00",
+  "genesis": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+  "finalized": {
+    "number": "0xdd",
+    "hash": "0x1688ca43a7cc957a1f97c9a7cce8bb608187c48da1facab5bd5525a2c854ed69",
+    "stateRoot": "0x5cac84b5cc5aebef25ed862c90e7dc0885c6eb5b8a02fc57efc7d7091b59c374",
+    "slotNumber": "0xdf"
+  },
+  "safe": {
+    "number": "0xfd",
+    "hash": "0x6fc05aa49956ad6c0be55a6e539649cc67a4387b659fff5949f101106c4b0be3",
+    "stateRoot": "0x00c6ddf722a781c996ea23e132f70fee2b4e804695f3b0452622e4549429603f",
+    "slotNumber": "0xff"
+  },
+  "latest": {
+    "number": "0x13b",
+    "hash": "0x113ceaf67940d9b16957320d14fa2acf8e423fd342897492c40bca4a8ca2152c",
+    "stateRoot": "0xad0f245348dbed6f3e8f5b04391d83ea6236210dc3ffd450d1e38eac9790c594",
+    "slotNumber": "0x13d"
+  },
+  "network": "orb-devnet-2",
+  "chainId": 708091751,
+  "rechecked": "2027-01-01T16:04:59.317598+00:00",
+  "beaconFinality": {
+    "status": "confirmed",
+    "slot": 223
+  },
+  "genesisURL": "https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/b796790f986737f3c8541eaf0f2171c2e4fd3980/networks/orb/devnet-2/config/network-config/genesis.json",
+  "genesisSHA256": "5de46c76dfba20c646c525ebca1ed778725db12410ecb1edb8cc403e3c50aac8",
+  "clientSHA256": {
+    "native": "c6b1653b40e1599b0b0d83112b071fa2509c9f2ad1dd2294f083e8757885c58f",
+    "levm": "2e0445a1e2cd8cbb33e02fcd19e9424903284d5a0847c74162edbd99523e8938"
+  },
+  "inMemory": true,
+  "blocksAfterGenesis": 315,
+  "rpcVerifiedThrough": 315,
+  "transactions": 18437,
+  "gasUsed": 5498345018,
+  "matchingOutputSHA256": "73a73abd29eaadd70dff2d6af342ff1e51877e8b02a68ee69fd2cfcf6b3cd453",
+  "orderedFileDigestsSHA256": "43a863d40b5691ff6e9b87a47821290979e8796b2d6163ca37d0c5a75265d021",
+  "headReceiptsByHashAndHeight": {
+    "number": "0x13b",
+    "hash": "0x113ceaf67940d9b16957320d14fa2acf8e423fd342897492c40bca4a8ca2152c",
+    "receiptsRoot": "0x44ae470cf4412b713b38494c116620354bb6163b6659d9fa49d48a9e0a7d31ed",
+    "count": 268,
+    "logs": 1165,
+    "cumulativeGasUsed": 69603106,
+    "matchedExecution": true,
+    "sha256": "33f760ca2af4904e9d54366554b9ef5b2231e88ba3bf61420a7af11d453aa34f"
+  }
+}

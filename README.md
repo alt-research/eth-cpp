@@ -308,6 +308,12 @@ With two blocks per RPC batch, the last five blocks matched all 677
 receipts and 1,639 logs. Both lookup forms also matched 113 receipts at
 finalized block 21,717.
 
+At 16:03 UTC the [native Hegotá peer](docs/hegota-devnet-1-peer-21840.json)
+reached block 21,840. The reopened chain matched all 2,586,872
+transaction hashes in order. Receipt comparisons by hash and height
+covered 480 receipts and 1,084 logs in the last four blocks, plus 117
+receipts at beacon-confirmed finalized block 21,749.
+
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
 It matched 2,519,562 transactions and checked all 137 receipts and 332
@@ -344,6 +350,15 @@ Both databases matched the 28 receipts at the head and 28 at finalized
 block 95, by hash and by height.
 The [beacon follow-up](docs/orb-devnet-2-finality-188.json) confirmed
 block 188 at slot 190.
+
+The [native in-memory replay](docs/orb-devnet-2-memory-221.json)
+matched finalized Orbit 2 block 221, including 159 receipts and 769
+logs. At 16:04 UTC [native and LEVM execution](docs/orb-devnet-2-dual-315.json)
+then matched the observed head at block 315. Each replay executed all
+18,437 transactions from genesis using public RPC block bodies. The
+two outputs agreed byte for byte. Both public lookup forms matched
+all 268 receipts and 1,165 logs at block 315. At that observation
+the beacon API confirmed block 221 at slot 223 as finalized.
 
 ## Historical Orbit devnet 1 peer sync
 
