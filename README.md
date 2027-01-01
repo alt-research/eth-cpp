@@ -300,6 +300,8 @@ confirmed block 28 at slot 28 with optimistic execution disabled.
 The [Orbit 2 receipt audit through block 64](docs/orb-devnet-2-peer-64.json)
 compared both local databases against the public RPC by hash and height
 for every block since genesis. All 654 receipts and 1,878 logs matched.
+The [beacon follow-up](docs/orb-devnet-2-finality-64.json) confirmed
+block 64 at slot 64 with optimistic execution disabled.
 The [15:21 UTC continuation](docs/orb-devnet-2-peer-104.json) reached
 block 104 with 961 transactions. Both execution paths matched every
 block and transaction hash. This run sampled receipts only at the
