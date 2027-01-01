@@ -42,6 +42,11 @@ History imports and public devnet sync keep their own settings.
 The [page-size experiments](docs/performance.md#sqlite-page-size-on-persistent-storage)
 show the tradeoff between faster imports, CPU use and database size.
 
+The experimental CMake option `-DETHCPP_WAL_BATCH=ON` lets a live writer
+combine [adjacent WAL writes](docs/performance.md#batching-sqlite-writes).
+It requires SQLite's Unix VFS, exclusive locking and 2 KiB pages. It is
+off by default. The option keeps SQLite's commit and sync boundaries.
+
 For replayable workloads, `serve --wal-sync normal` synchronizes the
 SQLite write-ahead log at checkpoints. **A system crash or power loss
 can discard recent blocks, fork choice updates and pending transactions.**

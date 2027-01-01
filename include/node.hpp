@@ -120,6 +120,7 @@ class Database {
     sqlite3_stmt *query = nullptr, *write = nullptr, *upsert = nullptr;
     sqlite3_stmt *parent_range = nullptr, *peer_rows = nullptr;
     sqlite3_stmt *begin_write = nullptr, *commit_write = nullptr, *head_labels = nullptr;
+    bool batch_wal = false;
     // Read snapshots on other connections can outlive our local change
     // counter. Only the exclusive writer sees every change to its DB.
     sqlite3_int64 peer_revision() const {

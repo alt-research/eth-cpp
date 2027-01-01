@@ -32,6 +32,26 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Batching SQLite writes
+
+[eth-rattle buffers adjacent pieces](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/disk/src/lib.rs#L879-L910)
+before writing them together. The experimental `ETHCPP_WAL_BATCH` build
+applies that idea inside one SQLite commit. The [Unix VFS wrapper](../src/wal_vfs.cpp)
+recognizes a new [WAL header](https://sqlite.org/fileformat2.html#walformat)
+with 2 KiB pages. During a prepared COMMIT under an exclusive lock, it
+groups up to 31 consecutive non-commit frames with matching salts.
+It drains pending bytes before the commit record, synchronization, reads
+or discontinuous writes. Other connections retain their original VFS.
+Enabling periodic synchronization disables batching for that writer.
+
+The [WAL tests](../tests/wal_vfs.cpp) inject a grouped write failure
+and an optional file shrink failure. A grouped write failure must abort
+the commit. A failed optional trim must leave the commit visible and
+the connection usable. The tests also exercise dirty page spills,
+savepoint rollback, readers holding older snapshots, 4 KiB databases
+and recovery with stock SQLite after abrupt process exit. These checks
+do not simulate physical power loss.
+
 ## Serving stored block bodies
 
 [Geth serves raw RLP bodies](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/protocols/eth/handlers.go#L229-L248).

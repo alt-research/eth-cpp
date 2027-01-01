@@ -3,6 +3,9 @@
 #include "receipt_range.hpp"
 #include "history.hpp"
 #include "pool_limits.hpp"
+#ifdef ETHCPP_WAL_BATCH
+#include "wal_vfs.hpp"
+#endif
 #include <algorithm>
 #include <cstring>
 #include <exception>
@@ -218,17 +221,26 @@ void Database::enable_periodic_wal() {
         return std::string(reinterpret_cast<const char *>(sqlite3_column_text(raw, 0)));
     };
     require(setting("PRAGMA main.journal_mode") == "wal", "periodic synchronization requires WAL");
+    batch_wal = false;
     sql("PRAGMA main.synchronous=NORMAL");
     require(setting("PRAGMA main.synchronous") == "1", "cannot enable periodic synchronization");
 }
 Database::Database(const std::string &path, bool read_only, Layout layout) {
     try {
         int flags = read_only ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
-        check(sqlite3_open_v2(path.c_str(), &db, flags, nullptr));
+        const bool live_file =
+            !read_only && layout == Layout::Live && !path.empty() && path != ":memory:";
+        const char *vfs = nullptr;
+#ifdef ETHCPP_WAL_BATCH
+        if (live_file)
+            vfs = live_wal_vfs();
+        batch_wal = vfs != nullptr;
+#endif
+        check(sqlite3_open_v2(path.c_str(), &db, flags, vfs));
         if (read_only)
             sql("BEGIN");
         else {
-            if (layout == Layout::Live && !path.empty() && path != ":memory:") {
+            if (live_file) {
                 // Smaller pages reduce WAL traffic from scattered trie writes.
                 // Select the size before enabling WAL, only on an empty file.
                 sqlite3_stmt *raw = nullptr;
@@ -385,7 +397,12 @@ void Database::transact(sqlite3_stmt *command) {
     if (!command)
         throw Missing("read-only database");
     ResetBindings reset{command};
+#ifdef ETHCPP_WAL_BATCH
+    const auto rc = batch_wal && command == commit_write ? live_wal_commit(db, command)
+                                                         : sqlite3_step(command);
+#else
     const auto rc = sqlite3_step(command);
+#endif
     if (rc != SQLITE_DONE)
         check(rc);
 }
