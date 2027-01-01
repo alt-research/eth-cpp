@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <iomanip>
+#include <set>
 #include <sstream>
 #include <chrono>
 #include <unordered_map>
@@ -243,21 +244,77 @@ Hash numbered_block(Database &db, const Json &j) {
         return db.canonical(0);
     return canonical_height(db, j);
 }
-uint64_t erigon_timestamp(const Json &value) {
+uint64_t erigon_uint(const Json &value, bool decimal_text) {
     if (value.is_number_unsigned())
         return value.get<uint64_t>();
-    require(value.is_string(), "expected timestamp");
+    require(value.is_string(), "expected unsigned integer");
     std::string_view text = str(value);
     const bool hex = text.starts_with("0x") || text.starts_with("0X");
+    require(hex || decimal_text, "expected hexadecimal block number");
     if (hex) {
         text.remove_prefix(2);
-        require(text.size() <= 1 || text.front() != '0', "leading zero in timestamp");
+        require(text.size() <= 1 || text.front() != '0', "leading zero in hex quantity");
     }
-    uint64_t timestamp = 0;
+    uint64_t result = 0;
     const auto end = text.data() + text.size();
-    const auto parsed = std::from_chars(text.data(), end, timestamp, hex ? 16 : 10);
-    require(parsed.ec == std::errc{} && parsed.ptr == end, "invalid timestamp");
-    return timestamp;
+    const auto parsed = std::from_chars(text.data(), end, result, hex ? 16 : 10);
+    require(parsed.ec == std::errc{} && parsed.ptr == end, "invalid unsigned integer");
+    return result;
+}
+Json erigon_block_number(Database &db, const Json &params) {
+    require(params.size() <= 1, "expected an optional block number");
+    const auto latest = [&] { return db.header(db.tag("latest")).number; };
+    // The canonical head here is always executed. Neither a deferred FCU
+    // nor a pending payload advances the executed height.
+    if (params.empty() || params[0].is_null())
+        return qty(latest());
+    const auto &tag = params[0];
+    if (tag == "latest" || tag == "latestExecuted" || tag == "pending" || tag == "null")
+        return qty(latest());
+    if (tag == "earliest")
+        return qty(db.block_floor);
+    if (tag == "safe" || tag == "finalized") {
+        const auto id = numbered_block(db, tag);
+        if (id == Hash{})
+            throw RpcError(-39001, "block \"" + str(tag) + "\" not available (head block: " +
+                                       std::to_string(latest()) + ")");
+        return qty(db.header(id).number);
+    }
+    // Numeric selectors are converted directly, even above the head.
+    const auto number = erigon_uint(tag, false);
+    require(number <= INT64_MAX, "block number larger than int64");
+    return qty(number);
+}
+Json erigon_forks(Database &db) {
+    const auto genesis = db.header(db.canonical(0));
+    const auto &config = db.chain_config();
+    std::set<uint64_t> heights, times;
+    // Erigon reflects over its typed chain.Config. In particular, the JSON
+    // key mergeBlock names MergeHeight, which is not a fork-ID transition.
+    for (auto key : {"homesteadBlock", "daoForkBlock", "eip150Block", "eip155Block",
+                     "byzantiumBlock", "constantinopleBlock", "petersburgBlock", "istanbulBlock",
+                     "muirGlacierBlock", "berlinBlock", "londonBlock", "arrowGlacierBlock",
+                     "grayGlacierBlock", "mergeNetsplitBlock"})
+        if (supplied(config, key))
+            heights.insert(u64(config.at(key)));
+    if (supplied(config, "aura") && supplied(config.at("aura"), "PosdaoTransition"))
+        heights.insert(u64(config.at("aura").at("PosdaoTransition")));
+    for (auto key : {"shanghaiTime", "cancunTime", "pragueTime", "osakaTime", "amsterdamTime",
+                     "bogotaTime", "bpo1Time", "bpo2Time", "bpo3Time", "bpo4Time", "bpo5Time",
+                     "balancerTime"}) {
+        if (supplied(config, key)) {
+            const auto time = u64(config.at(key));
+            if (time > uint64_t(genesis.timestamp))
+                times.insert(time);
+        }
+    }
+    // GatherForks discards height zero after collecting block forks, but
+    // skips genesis times before appending. Preserve nil vs empty slices.
+    const bool scheduled = !heights.empty();
+    heights.erase(0);
+    return {{"genesis", hex_data(genesis.hash)},
+            {"heightForks", scheduled ? Json(heights) : Json(nullptr)},
+            {"timeForks", times.empty() ? Json(nullptr) : Json(times)}};
 }
 Hash block_by_timestamp(Database &db, uint64_t timestamp) {
     // Erigon selects the first canonical block at or after the timestamp,
@@ -1800,6 +1857,12 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         require(params.empty(), "no parameters expected");
         return qty(db.header(db.tag("latest")).number);
     }
+    if (method == "erigon_blockNumber")
+        return erigon_block_number(db, params);
+    if (method == "erigon_forks") {
+        require(params.empty(), "no parameters expected");
+        return erigon_forks(db);
+    }
     if (method == "debug_getRawExecutionRequests") {
         Hash id;
         try {
@@ -2123,7 +2186,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         }
         Hash id;
         if (by_time)
-            id = block_by_timestamp(db, erigon_timestamp(tag));
+            id = block_by_timestamp(db, erigon_uint(tag, true));
         else if (method == "eth_getBlockByHash" || method == "debug_executionWitnessByBlockHash")
             id = rpc_hash(tag);
         else if (block)

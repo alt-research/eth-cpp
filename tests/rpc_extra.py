@@ -328,6 +328,46 @@ def protocol_version(directory):
             assert rpc("debug_chainConfig") == genesis["config"]
 
 
+def erigon_system(directory):
+    directory.mkdir()
+    spec = extended_genesis()
+    # The genesis time is itself a fork. Prague and Osaka coincide, and
+    # Amsterdam is scheduled after both blob parameter changes.
+    spec["timestamp"] = "0xc"
+    spec["config"].update(cancunTime=12, pragueTime=72, osakaTime=72, bpo1Time=96,
+                          bpo2Time=108, amsterdamTime=120, mergeNetsplitBlock=7,
+                          mergeBlock=3, terminalBlock=4)
+    number = "erigon_blockNumber"
+    with start(directory, genesis=spec, keep_alive=True) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        forks = dict(genesis=origin, heightForks=[7], timeForks=[72, 96, 108, 120])
+        assert rpc("erigon_forks") == forks
+        rpc("erigon_forks", None, error=-32602)
+        for tag in ("safe", "finalized"):
+            error = rpc(number, tag, error=-39001)
+            assert error["message"] == f'block "{tag}" not available (head block: 0)'
+        assert rpc(number) == rpc(number, "earliest") == "0x0"
+        for value in (0, 1, 13, 2**63 - 1):
+            for arg in (value, hex(value), hex(value).upper()):
+                assert rpc(number, arg) == hex(value)
+        for bad in ("1", "0x00", "0x", True, 1.5, -1, 2**63, hex(2**63), {}, []):
+            rpc(number, bad, error=-32602)
+        rpc(number, "latest", None, error=-32602)
+        first = submit(rpc, proposal(rpc, origin, 2))
+        assert rpc(number) == "0x0"
+        set_head(rpc, first, origin)
+        assert rpc(number, "safe") == rpc(number, "finalized") == "0x0"
+        second = submit(rpc, proposal(rpc, first, 3))
+        state = dict(fc(second, first), safeBlockHash=second)
+        assert rpc("engine_forkchoiceUpdatedV3", state, None)["payloadStatus"]["status"] == "VALID"
+        assert rpc(number, "safe") == "0x2"
+        assert rpc(number, "finalized") == "0x1"
+        assert rpc(number) == rpc("eth_blockNumber") == "0x2"
+        for arg in (None, "null", "latest", "latestExecuted", "pending"):
+            assert rpc(number, arg) == "0x2"
+        assert rpc("erigon_forks") == forks
+
+
 def fee_forks(directory):
     directory.mkdir()
     genesis, blocks = directory / "genesis.json", directory / "empty.rlp"
@@ -479,6 +519,8 @@ def fee_retention(directory):
         bound = dict(fromBlock="0x1", toBlock="earliest")
         assert rpc("eth_capabilities")["blocks"]["oldestBlock"] == "0x1"
         assert rpc("erigon_getHeaderByNumber", "earliest")["hash"] == pivot
+        assert rpc("erigon_blockNumber", "earliest") == "0x1"
+        assert rpc("erigon_blockNumber", "0x0") == "0x0"
         assert rpc("erigon_getHeaderByNumber", 0)["hash"] == origin
         assert rpc("erigon_getHeaderByHash", origin)["number"] == "0x0"
         assert rpc("erigon_getBlockByTimestamp", 12, False)["hash"] == pivot
@@ -2115,6 +2157,9 @@ def websocket_checks(directory):
             assert clients[0]("ots_getInternalOperations", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_hasCode", SENDER)["result"] is False
             genesis = clients[0]("erigon_getBlockByTimestamp", 0, False)["result"]
+            assert clients[0]("erigon_blockNumber")["result"] == "0x0"
+            assert clients[0]("erigon_forks")["result"] == dict(
+                genesis=genesis["hash"], heightForks=[], timeForks=None)
             assert clients[0]("erigon_getBlockReceiptsByBlockHash", genesis["hash"])["result"] == []
             for name in ("erigon_getHeaderByNumber", "ots_getHeaderByNumber"):
                 assert clients[0](name, 0)["result"]["hash"] == genesis["hash"]
@@ -2407,6 +2452,7 @@ if __name__ == "__main__":
         blob_fill_limits(Path(folder) / "blob-fill")
         call_chain_id(Path(folder) / "call-chain-id")
         protocol_version(Path(folder) / "protocol-version")
+        erigon_system(Path(folder) / "erigon-system")
         fee_forks(Path(folder) / "fees")
         fee_queries(Path(folder) / "fee-queries")
         fee_retention(Path(folder) / "fee-retention")

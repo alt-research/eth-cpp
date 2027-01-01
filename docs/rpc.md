@@ -417,6 +417,20 @@ The sparse chain exercises header filtering. A dense filter still pays for recei
 
 ## Block timestamps and headers
 
+[`erigon_blockNumber`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/erigon_system.go#L31-L121)
+returns the executed head for an omitted argument, null, `latest`,
+`latestExecuted` or `pending`. A proposed payload advances the head only
+after fork choice. `earliest` selects the oldest retained body height.
+`safe` and `finalized` return error `-39001` until those tags are set.
+An integer or hex quantity through 2⁶³−1 returns its hex quantity even
+above the head. This conversion does not establish block availability.
+
+`erigon_forks` takes no arguments and returns the genesis hash and the
+configured `heightForks` and `timeForks` arrays. Each list is sorted and
+deduplicated. The result excludes height zero and times through genesis.
+An absent schedule is null. A height schedule containing only zero
+produces an empty array.
+
 [`erigon_getBlockByTimestamp`](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/erigon_block.go#L39-L189)
 returns the first canonical block at or after a Unix timestamp in seconds.
 It accepts an unsigned integer, decimal string or hex quantity. The second

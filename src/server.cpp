@@ -282,6 +282,8 @@ bool archive_method(std::string_view method) {
                                                  "eth_capabilities",
                                                  "eth_protocolVersion",
                                                  "eth_blockNumber",
+                                                 "erigon_blockNumber",
+                                                 "erigon_forks",
                                                  "eth_syncing",
                                                  "eth_getBalance",
                                                  "eth_getAccount",
@@ -381,6 +383,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             method != "ots_hasCode" && method != "ots_getTransactionBySenderAndNonce" &&
             method != "ots_getBlockTransactions" &&
             method != "ots_getBlockDetails" && method != "ots_getBlockDetailsByHash" &&
+            method != "erigon_blockNumber" && method != "erigon_forks" &&
             method != "erigon_getLogs" && method != "erigon_getLatestLogs" &&
             method != "erigon_getBlockByTimestamp" && method != "erigon_getHeaderByHash" &&
             method != "erigon_getHeaderByNumber" && method != "ots_getHeaderByNumber" &&

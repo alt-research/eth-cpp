@@ -690,6 +690,8 @@ def archive(client, work):
         assert rpc('eth_getBlockByNumber', 'finalized', False) is None
         head = rpc('eth_getBlockByNumber', 'latest', False)
         assert head['number'] == '0x82' and int(head['totalDifficulty'], 16) > int(first['totalDifficulty'], 16)
+        assert rpc('erigon_blockNumber') == head['number']
+        assert rpc('erigon_forks')['genesis'] == origin['hash']
         raw = bytes.fromhex(rpc('debug_getRawBlock', '0x1')[2:])
         assert len(raw) == int(first['size'], 16) and (work / 'segment.rlp').read_bytes().startswith(raw)
         assert rpc('debug_getRawReceipts', '0x1') == rpc('eth_getBlockReceipts', '0x1') == []
