@@ -599,6 +599,7 @@ Hash Node::admit(bytes wire, Admission mode, PoolOrigin origin, const Hash *expe
     return pool.back().id;
 }
 void Node::recover_pool() {
+    std::vector<Hash> stale;
     for (auto &[id, wire, origin] : db.pending_txs()) {
         try {
             if (db.transaction_block(id) == Hash{}) {
@@ -609,8 +610,16 @@ void Node::recover_pool() {
         } catch (const Invalid &) {
         } catch (const RpcError &) {
         }
-        db.save_pending(id, {});
+        stale.push_back(id);
     }
+    // Forkchoice can commit before the pending journal is reconciled.
+    // As in pool_remove, retire stale entries in one durable transaction.
+    // Keep admission outside it because replacements own their transaction.
+    if (!stale.empty())
+        db.import_group([&] {
+            for (const auto &id : stale)
+                db.save_pending(id, {});
+        });
 }
 namespace {
 // Match Instant.ofEpochMilli(...).toString(), omitting a zero fraction.

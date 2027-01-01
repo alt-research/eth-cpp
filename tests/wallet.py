@@ -350,6 +350,52 @@ def displaced_nonce(data, path):
         assert rpc("eth_getTransactionByHash", better) is None
 
 
+def stale_journal(data, path):
+    # Simulate losing the process after forkchoice persisted the new head
+    # but before the pending journal removed the two included transactions.
+    with start(data, extra=("--wallet-key", str(path))) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        ids = [rpc("eth_sendTransaction", dict(LEGACY, nonce=hex(n))) for n in range(2)]
+        raw = [rpc("eth_getRawTransactionByHash", tx) for tx in ids]
+        block = proposal(rpc, origin, 1)["executionPayload"]
+        assert block["transactions"] == raw
+        rpc("engine_forkchoiceUpdatedV3", fc(block["blockHash"]), None)
+        live = rpc("eth_sendTransaction", dict(LEGACY, nonce="0x2"))
+
+    def rows(db):
+        return db.execute("SELECT seq,id,raw FROM pending_tx ORDER BY seq").fetchall()
+
+    with closing(sqlite3.connect(data / "chain.sqlite")) as db:
+        keep = rows(db)
+        assert len(keep) == 1 and keep[0][1].hex() == live[2:]
+        for tx, wire in zip(ids, raw):
+            db.execute("INSERT INTO pending_tx(id,raw) VALUES(?,?)",
+                       (bytes.fromhex(tx[2:]), bytes.fromhex(wire[2:])))
+        before = rows(db)
+        remote = before[1][0]
+        db.execute("INSERT INTO pending_remote VALUES(?)", (remote,))
+        db.execute(f"""CREATE TRIGGER stale_fault BEFORE DELETE ON pending_tx
+                       WHEN OLD.seq={before[2][0]} BEGIN SELECT RAISE(ABORT,'journal failure'); END""")
+        db.commit()
+    failed = subprocess.run([sys.argv[1], "serve", "--data", data, "--port", "0",
+                             "--genesis", Path(__file__).with_name("genesis.json")],
+                            capture_output=True, timeout=10, text=True)
+    assert failed.returncode and "journal failure" in failed.stderr, failed
+    with closing(sqlite3.connect(data / "chain.sqlite")) as db:
+        assert rows(db) == before
+        assert db.execute("SELECT seq FROM pending_remote").fetchall() == [(remote,)]
+        db.execute("DROP TRIGGER stale_fault")
+        db.commit()
+    with start(data) as rpc:
+        assert rpc("txpool_status") == {"pending": "0x1", "queued": "0x0"}
+        assert rpc("eth_getTransactionByHash", live)["blockHash"] is None
+        for tx in ids:
+            assert rpc("eth_getTransactionReceipt", tx)["blockHash"] == block["blockHash"]
+    with closing(sqlite3.connect(data / "chain.sqlite")) as db:
+        assert rows(db) == keep
+        assert db.execute("SELECT seq FROM pending_remote").fetchall() == []
+
+
 def pending_promotions(data, path):
     with start(data, extra=("--wallet-key", str(path))) as rpc:
         origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
@@ -480,6 +526,7 @@ def main(directory):
     for mode in ("success", "create2", "failed-init", "rollback"):
         shared_create_witness(directory / mode, path, chain, mode)
     displaced_nonce(directory / "reorg", path)
+    stale_journal(directory / "journal", path)
     pending_promotions(directory / "promotions", path)
     fee_selection(directory / "fees", path)
 

@@ -30,6 +30,34 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Recovery after an interrupted pool update
+
+A process can exit after committing a new head and before clearing mined
+transactions from the pending journal. Startup now removes stale entries
+in one SQLite transaction. A forced failure on the second deletion left
+both the journal and its remote-origin markers intact.
+
+The [paired measurements](pool-recovery-1c236d4.json) compare this change
+with `1c236d4` on a GCP persistent root volume. Each run opened a fresh
+copy of the same warm 600-block database on CPUs 9–11 with SQLite WAL
+and FULL synchronization. The timer covers node startup. We excluded
+one warm-up pair, alternated order for 12 pairs and checked the head,
+pool, SQLite integrity and ordered digest of 16,961 rows after each run.
+Mainnet replay ran on separate CPUs and a separate in-memory filesystem.
+
+| Stale entries | Previous median ms | New median ms | Paired speedup, median (range) | New faster |
+|---:|---:|---:|---:|---:|
+| 0 | 1.08 | 1.06 | 1.02× (0.91–1.15) | 7/12 |
+| 128 | 170.24 | 9.33 | 17.99× (12.40–20.63) | 12/12 |
+| 567 | 742.22 | 29.32 | 25.48× (21.84–28.94) | 12/12 |
+
+The fixture used the 567 transactions with complete network encodings.
+The other 45 had blob hashes without sidecars. At 567 entries median
+CPU time fell from 87.66 to 24.39 ms and Linux `wchar` fell from
+3,816,834 to 139,034 bytes. That counter includes diagnostic output
+and measures logical writes. These gains apply to crash recovery.
+Ordinary startup with a clean journal showed no consistent improvement.
+
 ## Sender recovery with large transaction inputs
 
 The decoder now reserves the complete unsigned RLP buffer before copying
