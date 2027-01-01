@@ -294,7 +294,8 @@ at beacon-confirmed finalized block 21,557.
 Orbit 2 began producing blocks. The [first dual replay](docs/orb-devnet-2-peer-28.json)
 reached the 15:06 UTC head at block 28 and matched all 219 transaction
 hashes. The head had no receipts and the finalized tag still pointed
-to genesis.
+to genesis. A [later beacon check](docs/orb-devnet-2-finality-28.json)
+confirmed block 28 at slot 28 with optimistic execution disabled.
 
 The [Orbit 2 receipt audit through block 64](docs/orb-devnet-2-peer-64.json)
 compared both local databases against the public RPC by hash and height
@@ -303,6 +304,11 @@ The [15:21 UTC continuation](docs/orb-devnet-2-peer-104.json) reached
 block 104 with 961 transactions. Both execution paths matched every
 block and transaction hash. This run sampled receipts only at the
 head and finalized tag, which still pointed to genesis.
+
+By 15:31 UTC the [Orbit 2 peer and replay databases](docs/orb-devnet-2-peer-149.json)
+had matched the public head at block 149 and all 1,463 transaction
+hashes in order. All 14 head receipts matched by hash and height.
+The beacon API confirmed block 63 as finalized. That block was empty.
 
 ## Historical Orbit devnet 1 peer sync
 
