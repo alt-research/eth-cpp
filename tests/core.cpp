@@ -2055,6 +2055,14 @@ void trie_tests() {
             require(walk.leaf == leaf && walk.path == length && walk.path == full.path.size() &&
                         walk.tail == full.tail,
                     "compact path depth");
+            if (leaf) {
+                // Cover both parities and the single-byte flag case. The
+                // expected RLP above does not use the trie encoder.
+                Store store;
+                std::vector<Edit> edits{{full.path, bytes(32, 1)}};
+                const auto root = update(store, EMPTY_MPT_HASH, edits);
+                require(root == digest(raw) && store.get(root) == raw, "compact leaf encoding");
+            }
         }
     }
     for (auto compact : {bytes{0}, bytes{0x21}, bytes{0x40}, bytes(34, 0x20)}) {

@@ -39,30 +39,39 @@ namespace {
 using mpt::nil;
 using mpt::resolve;
 using mpt::TrieNode;
+// As in Ethrex's compact path encoder, pack into the caller's buffer.
+void pack_path(uint8_t *out, View p, bool leaf) {
+    const auto odd = p.size() % 2;
+    out[0] = uint8_t((leaf ? 32 : 0) + (odd ? 16 + p.front() : 0));
+    for (size_t i = 0; i < p.size() / 2; ++i)
+        out[i + 1] = uint8_t(p[odd + 2 * i] * 16 + p[odd + 2 * i + 1]);
+}
 bytes compact(View p, bool leaf) {
-    // Zero or one remaining nibble fits in the flag byte, which is
-    // already its own RLP string. This is common for list indices.
-    if (p.size() <= 1)
-        return {uint8_t((leaf ? 32 : 0) + (p.empty() ? 0 : 16 + p.front()))};
-    bool odd = p.size() % 2;
-    bytes out{uint8_t((leaf ? 32 : 0) + (odd ? 16 + p.front() : 0))};
-    for (size_t i = odd; i < p.size(); i += 2)
-        out += uint8_t(p[i] * 16 + p[i + 1]);
-    return rlp::encode(out);
+    bytes out(1 + p.size() / 2, 0);
+    pack_path(out.data(), p, leaf);
+    return p.size() <= 1 ? std::move(out) : rlp::encode(out);
 }
 // The value of a transaction or receipt leaf may be large. Write its RLP
 // once, without building an encoded value and copying it into another list.
 void encode_leaf(View path, View value, bytes &node) {
-    auto key = compact(path, true);
+    // Zero or one nibble fits in the flag byte, its own RLP string.
+    // Longer paths have a separate string prefix, including long-form
+    // lengths for callers supplying keys beyond the usual 64 nibbles.
+    const auto packed_size = 1 + path.size() / 2;
+    const auto key_prefix = packed_size == 1 ? bytes{}
+                                             : rlp::internal::encode_length<0x80>(packed_size);
     auto prefix = value.size() == 1 && value.front() < 0x80
                       ? bytes{}
                       : rlp::internal::encode_length<0x80>(value.size());
-    auto body_size = key.size() + prefix.size() + value.size();
+    auto body_size = key_prefix.size() + packed_size + prefix.size() + value.size();
     const auto header = rlp::internal::encode_length<0xc0>(body_size);
     node.clear();
     node.reserve(header.size() + body_size);
     node += header;
-    node += key;
+    node += key_prefix;
+    const auto start = node.size();
+    node.resize(start + packed_size);
+    pack_path(node.data() + start, path, true);
     node += prefix;
     node += value;
 }
