@@ -18,6 +18,7 @@ import time
 import orbit
 
 DEFAULT_NETWORK = "orb-devnet-1"
+RECEIPT_PROGRESS_INTERVAL = 32
 DORA = "https://dora.orb-devnet-1.ethpandaops.io/clients/execution"
 BEACON = "https://beacon.orb-devnet-1.ethpandaops.io/eth/v1/beacon/execution_payload_envelopes/"
 BOOTNODES = orbit.GENESIS.rsplit("/", 2)[0] + "/bootnodes.yaml"
@@ -291,6 +292,11 @@ def receipt_reader(client, data, network):
 
 
 def receipt_prefix(args, snap, databases):
+    rows, checkpoint, _ = _receipt_checkpoint(args, snap, databases)
+    return rows, checkpoint
+
+
+def _receipt_checkpoint(args, snap, databases):
     """Read a trusted exhaustive audit. A recent, partial window is never a prefix."""
     raw = Path(args.receipt_checkpoint).read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
@@ -298,6 +304,8 @@ def receipt_prefix(args, snap, databases):
     if expected is not None and digest != expected:
         raise ValueError("receipt checkpoint SHA256 mismatch")
     report = json.loads(raw)
+    if isinstance(report, dict) and "partial" in report and (report["partial"] is not True or not expected):
+        raise ValueError("partial receipt checkpoint requires a trusted SHA256")
     chain, genesis, _, _ = pins(args.network)
     for source in (report, snap):
         if (not isinstance(source, dict) or source.get("network", DEFAULT_NETWORK) != args.network or
@@ -358,10 +366,33 @@ def receipt_prefix(args, snap, databases):
                 any(row[k] != header.get(k) for k in ("number", "hash")) or
                 (n and row != rows[n - 1]) or (not n and (row["hash"] != genesis or row["count"]))):
             raise ValueError(f"receipt checkpoint {tag} disagrees with window")
-    return rows, dict(sha256=digest, through=height, hash=rows[-1]["hash"])
+    return rows, dict(sha256=digest, through=height, hash=rows[-1]["hash"]), checks["finalized"]
 
 
-def verify_receipts(args, snap):
+def save_receipt_progress(directory, snap, databases, checkpoint, rows, finalized):
+    """Publish only a contiguous prefix. Never replace an earlier checkpoint."""
+    if not tip_matches(snap):
+        raise ValueError("canonical head changed during receipt comparison")
+    report = dict(partial=True, sourceSHA256=checkpoint["sha256"], checkpoint=checkpoint,
+                  network=snap.get("network", DEFAULT_NETWORK), chainId=snap["chainId"],
+                  genesis=snap["genesis"], rechecked=datetime.now(timezone.utc).isoformat(),
+                  databases=databases, window=rows, latest=rows[-1], finalized=finalized,
+                  transactions=sum(r["count"] for r in rows), logs=sum(r["logs"] for r in rows))
+    raw = (json.dumps(report, separators=(",", ":")) + "\n").encode()
+    digest = hashlib.sha256(raw).hexdigest()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / (digest + ".json")
+    with tempfile.NamedTemporaryFile(dir=directory) as out:
+        out.write(raw)
+        out.flush()
+        os.fchmod(out.fileno(), 0o400)
+        os.fsync(out.fileno())
+        os.link(out.name, path)
+    print(f"Receipt prefix through {len(rows)} SHA256 {digest} {path}", file=sys.stderr, flush=True)
+    return path, digest
+
+
+def verify_receipts(args, snap, *, on_progress=None):
     from contextlib import ExitStack
     from public_devnet import compare_receipts, identity
 
@@ -370,8 +401,12 @@ def verify_receipts(args, snap):
         nodes.append((args.verify_with, args.verify_data))
     evidence = {"databases": len(nodes)}
     prefix = []
+    progress = getattr(args, "receipt_progress_dir", None)
+    if progress is not None and not (getattr(args, "receipt_checkpoint", None) and
+                                     getattr(args, "receipt_checkpoint_sha256", None)):
+        raise ValueError("receipt progress requires a SHA256-pinned checkpoint")
     if getattr(args, "receipt_checkpoint", None) is not None:
-        prefix, evidence["checkpoint"] = receipt_prefix(args, snap, len(nodes))
+        prefix, evidence["checkpoint"], prior_final = _receipt_checkpoint(args, snap, len(nodes))
 
     def queries(number, key):
         return [("eth_getBlockByNumber", [number, False]), ("eth_getBlockByHash", [key, True]),
@@ -438,6 +473,29 @@ def verify_receipts(args, snap):
                     raise ValueError(f"receipt checkpoint disagrees with canonical block {number}")
             parent = row["hash"]
 
+    def window_rows(numbers, batch):
+        # Both directions use the same bounded lookups. Do not fetch
+        # finalized receipts twice when the walk crosses that checkpoint.
+        while numbers:
+            if hex(numbers[0]) == final["number"]:
+                yield evidence["finalized"], final_parent
+                numbers = numbers[1:]
+                continue
+            pending, calls = [], []
+            while numbers and len(pending) < batch and hex(numbers[0]) != final["number"]:
+                tag = hex(numbers[0])
+                local = readers[0]("eth_getBlockByNumber", tag, False)
+                if not local or local["number"] != tag:
+                    raise ValueError(f"missing local receipt block {tag}")
+                pending.append((tag, local))
+                calls.extend(queries(tag, local["hash"]))
+                numbers = numbers[1:]
+            replies = rpc_batch(args.network, calls)
+            if len(replies) != len(calls):
+                raise ValueError("incomplete receipt batch")
+            for i, (tag, local) in enumerate(pending):
+                yield check(tag, tag, local["hash"], replies=replies[4 * i:4 * i + 4], first=local)
+
     with ExitStack() as stack:
         readers = [stack.enter_context(receipt_reader(client, data, args.network)) for client, data in nodes]
         if any(call("eth_chainId") != hex(snap["chainId"]) for call in readers):
@@ -456,13 +514,11 @@ def verify_receipts(args, snap):
         else:
             evidence["finalized"], final_parent = check("finalized", final["number"], final["hash"], final)
 
-        # Walk back by parent hash, retaining only per-block summaries.
-        # Check the local finalized tag even if its height is also in the window.
+        # Check reopened tags even when they also occur inside the window.
         window = getattr(args, "receipt_window", 0)
         if window or prefix:
             height = int(head["number"], 16)
             stop = len(prefix) if prefix else max(0, height - window)
-            rows = [evidence["latest"]] if height > stop else []
             if prefix:
                 for tag, previous in (("latest", parent), ("finalized", final_parent)):
                     row = evidence[tag]
@@ -472,40 +528,49 @@ def verify_receipts(args, snap):
                     if 0 < n <= stop and (row != prefix[n - 1] or
                             previous != (prefix[n - 2]["hash"] if n > 1 else snap["genesis"])):
                         raise ValueError(f"receipt checkpoint disagrees with rechecked {tag}")
-            n = height - 1
             batch = getattr(args, "receipt_batch", 1)
             if not 1 <= batch <= 4:
                 raise ValueError("expected 1 to 4 receipt blocks per batch")
-            while n > stop:
-                if hex(n) == final["number"]:
-                    if parent != final["hash"]:
-                        raise ValueError("receipt window disagrees with finalized checkpoint")
-                    rows.append(evidence["finalized"])
-                    parent = final_parent
-                    n -= 1
-                    continue
-                # Use local hashes to prepare one bounded request. Every reply
-                # must still extend the parent chain pinned by the public head.
-                pending, calls = [], []
-                while n > stop and len(pending) < batch and hex(n) != final["number"]:
-                    tag = hex(n)
-                    local = readers[0]("eth_getBlockByNumber", tag, False)
-                    if not local or local["number"] != tag:
-                        raise ValueError(f"missing local receipt block {tag}")
-                    pending.append((tag, local))
-                    calls.extend(queries(tag, local["hash"]))
-                    n -= 1
-                replies = rpc_batch(args.network, calls)
-                for i, (tag, local) in enumerate(pending):
-                    if local["hash"] != parent:
-                        raise ValueError(f"receipt window disagrees with parent at {tag}")
-                    row, parent = check(tag, tag, parent, replies=replies[4 * i:4 * i + 4], first=local)
+            if progress is not None:
+                safe = snap["safe"]
+                finalized = int(final["number"], 16)
+                if not finalized <= int(safe["number"], 16) <= height:
+                    raise ValueError("inconsistent safe receipt height")
+                public, = rpc_batch(args.network, [("eth_getBlockByNumber", [safe["number"], False])])
+                for block in [public, *(call("eth_getBlockByNumber", "safe", False) for call in readers)]:
+                    if not block or any(block[k] != safe[k] for k in ("number", "hash", "slotNumber", "stateRoot")):
+                        raise ValueError("safe block differs from checkpoint")
+                rows = list(prefix)
+                for row, previous in window_rows(range(stop + 1, height), batch):
+                    if previous != rows[-1]["hash"]:
+                        raise ValueError(f"receipt window disagrees with parent at {row['number']}")
                     rows.append(row)
-            if len(rows) == height and height and parent != snap["genesis"]:
-                raise ValueError("receipt window disagrees with genesis")
-            if prefix and height > stop and parent != prefix[-1]["hash"]:
-                raise ValueError("receipt window parent disagrees with checkpoint boundary")
-            evidence["window"] = prefix + rows[::-1]
+                    if ((len(rows) == height - 1 and row["hash"] != parent) or
+                            (len(rows) == finalized - 1 and row["hash"] != final_parent)):
+                        raise ValueError("receipt window disagrees with checkpoint parent")
+                    if (len(rows) - stop) % RECEIPT_PROGRESS_INTERVAL == 0:
+                        covered = evidence["finalized"] if finalized <= len(rows) else prior_final
+                        saved = save_receipt_progress(progress, snap, len(nodes), evidence["checkpoint"],
+                                                      rows, covered)
+                        if on_progress is not None:
+                            on_progress(*saved)
+                if height > stop:
+                    if parent != rows[-1]["hash"]:
+                        raise ValueError("receipt window disagrees with latest parent")
+                    rows.append(evidence["latest"])
+                evidence["window"] = rows
+            else:
+                rows = [evidence["latest"]] if height > stop else []
+                for row, previous in window_rows(range(height - 1, stop, -1), batch):
+                    if row["hash"] != parent:
+                        raise ValueError(f"receipt window disagrees with parent at {row['number']}")
+                    rows.append(row)
+                    parent = previous
+                if len(rows) == height and height and parent != snap["genesis"]:
+                    raise ValueError("receipt window disagrees with genesis")
+                if prefix and height > stop and parent != prefix[-1]["hash"]:
+                    raise ValueError("receipt window parent disagrees with checkpoint boundary")
+                evidence["window"] = prefix + rows[::-1]
             if prefix and (len(evidence["window"]) != height or
                            sum(row["count"] for row in evidence["window"]) != snap["transactions"]):
                 raise ValueError("receipt window disagrees with audited totals")
@@ -623,6 +688,8 @@ def main():
     coverage.add_argument("--receipt-checkpoint", type=Path,
                           help="extend a trusted exhaustive receipt report through the selected head")
     p.add_argument("--receipt-checkpoint-sha256", help="pin the exact bytes of --receipt-checkpoint")
+    p.add_argument("--receipt-progress-dir", type=Path,
+                   help="save resumable SHA256-pinned receipt prefixes every 32 new blocks")
     p.add_argument("--receipt-batch", type=int, choices=range(1, 5), default=1,
                    help="group up to four window blocks per public RPC request")
     p.add_argument("--verify-with", type=Path, help="independent replay client, plus per-height RPC checks")
@@ -651,6 +718,8 @@ def main():
         p.error("--receipt-checkpoint-sha256 requires --receipt-checkpoint and a lowercase SHA256")
     if args.receipt_batch > 1 and not (args.receipt_window or args.receipt_checkpoint):
         p.error("--receipt-batch requires --receipt-window or --receipt-checkpoint")
+    if args.receipt_progress_dir and not args.receipt_checkpoint_sha256:
+        p.error("--receipt-progress-dir requires --receipt-checkpoint and --receipt-checkpoint-sha256")
     if args.receipt_window or args.receipt_checkpoint:
         args.check_receipts = True
     if args.check_receipts and not (args.audit or args.verify_with):

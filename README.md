@@ -259,6 +259,15 @@ source digest and boundary in `receiptChecks.checkpoint`. The remaining
 older receipt bodies are trusted from the saved audit. To compare them
 again, use a window covering the entire chain.
 
+For long audits, add `--receipt-progress-dir PATH` to the pinned checkpoint
+command. The helper works forward and saves a new file after each 32
+additional blocks before the target. It prints the path and SHA-256 to
+stderr. After an interruption, pass the last saved path and its logged
+digest as `--receipt-checkpoint` and `--receipt-checkpoint-sha256`.
+Each partial file covers only the contiguous prefix it names. The helper
+rechecks that prefix against the reopened databases and the canonical
+boundary before extending it. Only a completed audit updates `synced.json`.
+
 To check every height against public RPC with one database, add
 `--audit --check-rpc`. The audit compares block and parent hashes,
 state roots, gas, transaction counts and the digest of all transaction

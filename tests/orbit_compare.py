@@ -868,6 +868,99 @@ class BeaconTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checkpoint boundary"):
                 orbit_sync.verify_receipts(args, snap)
 
+    def test_receipt_progress_restart(self):
+        name = "orb-devnet-2"
+        chain, genesis, _, _ = orbit_sync.pins(name)
+        blocks, summaries = {}, []
+        parent = genesis
+        for n in range(1, 71):
+            block = dict(number=hex(n), hash=f"0x{n:064x}", parentHash=parent, slotNumber=hex(n),
+                         stateRoot=f"s{n}", transactions=[], gasUsed="0x0", logsBloom="0x" + "00" * 256,
+                         receiptsRoot="0x" + "11" * 32)
+            blocks[n] = block
+            summaries.append(public_devnet.compare_receipts(block, [], [], []))
+            parent = block["hash"]
+        snap = dict(network=name, chainId=chain, genesis=genesis, transactions=0, blocksAfterGenesis=70,
+                    latest=blocks[70], safe=blocks[50], finalized=blocks[40])
+        prior = dict(network=name, chainId=chain, genesis=genesis, sourceSHA256="a" * 64, databases=2,
+                     transactions=0, logs=0, window=summaries[:1], latest=summaries[0],
+                     finalized=summaries[0], rechecked="2027-01-01T00:00:00+00:00")
+        requests, saved = [], []
+
+        def call(method, *params):
+            if method == "eth_chainId":
+                return hex(chain)
+            if method == "eth_getBlockReceipts":
+                return []
+            tag = params[0]
+            return snap[tag] if tag in snap else blocks[int(tag, 16)]
+
+        def batch(network, calls):
+            requests.extend(int(p[0], 16) for m, p in calls if m == "eth_getBlockReceipts")
+            return [call(m, *p) for m, p in calls]
+
+        def interrupt(path, digest):
+            saved.append((path, digest))
+            raise InterruptedError
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(orbit_sync, "receipt_reader",
+                side_effect=lambda *a: nullcontext(call)), patch.object(orbit_sync, "rpc_batch", side_effect=batch):
+            path, directory = Path(tmp) / "prior.json", Path(tmp) / "progress"
+            path.write_text(json.dumps(prior))
+            args = SimpleNamespace(network=name, client="a", data="one", verify_with="b", verify_data="two",
+                                   receipt_checkpoint=path, receipt_batch=4, receipt_progress_dir=directory)
+            with self.assertRaisesRegex(ValueError, "SHA256-pinned"):
+                orbit_sync.verify_receipts(args, snap)
+            args.receipt_checkpoint_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+            blocks[33]["parentHash"] = "wrong"
+            with self.assertRaisesRegex(ValueError, "parent"):
+                orbit_sync.verify_receipts(args, snap)
+            blocks[33]["parentHash"] = blocks[32]["hash"]
+            with patch.object(orbit_sync, "tip_matches", return_value=False), self.assertRaisesRegex(
+                    ValueError, "canonical head"):
+                orbit_sync.verify_receipts(args, snap)
+            self.assertFalse(directory.exists())
+
+            # A process may exit immediately after atomic publication.
+            log = StringIO()
+            clock = orbit_sync.datetime
+            with patch.object(orbit_sync, "datetime", wraps=clock) as now, redirect_stderr(log):
+                now.now.return_value = clock.fromisoformat(prior["rechecked"])
+                with self.assertRaises(InterruptedError):
+                    orbit_sync.verify_receipts(args, snap, on_progress=interrupt)
+                # Identical bytes must not replace an existing checkpoint.
+                with self.assertRaises(FileExistsError):
+                    orbit_sync.verify_receipts(args, snap)
+            first, digest = saved[0]
+            self.assertEqual(first, directory / (digest + ".json"))
+            self.assertEqual(hashlib.sha256(first.read_bytes()).hexdigest(), digest)
+            self.assertIn(digest, log.getvalue())
+            partial = json.loads(first.read_bytes())
+            self.assertEqual(partial["window"], summaries[:33])
+            self.assertEqual(partial["finalized"], prior["finalized"])
+            self.assertEqual(partial["sourceSHA256"], args.receipt_checkpoint_sha256)
+            args.receipt_checkpoint = first
+            with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
+                orbit_sync.verify_receipts(args, snap)
+            args.receipt_checkpoint_sha256 = args.receipt_progress_dir = None
+            with self.assertRaisesRegex(ValueError, "trusted SHA256"):
+                orbit_sync.verify_receipts(args, snap)
+            args.receipt_progress_dir, args.receipt_checkpoint_sha256 = directory, digest
+            requests.clear()
+            with self.assertRaises(InterruptedError):
+                orbit_sync.verify_receipts(args, snap, on_progress=interrupt)
+            self.assertEqual(min(requests), 34)
+            second, digest = saved[1]
+            partial = json.loads(second.read_bytes())
+            self.assertEqual(partial["window"], summaries[:65])
+            self.assertEqual(partial["finalized"], summaries[39])
+            args.receipt_checkpoint, args.receipt_checkpoint_sha256 = second, digest
+            requests.clear()
+            result = orbit_sync.verify_receipts(args, snap)
+            self.assertEqual(result["window"], summaries)
+            self.assertCountEqual(requests, [40, 66, 67, 68, 69, 70] * 2)
+            self.assertCountEqual(directory.iterdir(), [first, second])
+
     def test_orbit_two_genesis_replay_without_peers(self):
         name = "orb-devnet-2"
         subdir, chain, _, anchor = public_devnet.NETWORKS[name]
