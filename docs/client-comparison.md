@@ -1,8 +1,8 @@
 # Execution client performance by workload
 
-**At `156fa01`, C++ won all 24 stateless replay pairs against Ethrex,
-eth-rattle and Geth. Geth won all 24 persistent imports with the clients'
-default write policies.** The optional periodic WAL mode at `7e74355`
+**At `98f3c80`, C++ won all 24 stateless replay pairs against Ethrex,
+eth-rattle and Geth. Geth won all 12 persistent imports at `7e74355`
+with the clients' default write policies.** The optional periodic WAL mode
 beat default Geth in 12/12 imports with different durability guarantees.
 There is no measured winner for sustained mainnet sync.
 
@@ -32,6 +32,27 @@ on tmpfs, so the faster encoding alone has no demonstrated impact
 on full import times.
 
 ## Stateless execution
+
+The [January 1 Linux run at 98f3c80](replay-portable-98f3c80.json)
+replayed 115 mainnet witnesses from blocks 26,687,151–26,687,265.
+Every run matched the ordered heights, block hashes and gas totals.
+C++ led Ethrex by 22% on one CPU and 23% on four CPUs. Four workers
+replayed independent inputs. These rates exclude sync and storage.
+
+| Client | 1 CPU, C++ / reference Mgas/s | Paired speed (range) | 4 CPUs, C++ / reference Mgas/s | Paired speed (range) | C++ wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethrex | 179.19 / 145.37 | 1.223× (1.151–1.239) | 694.96 / 568.13 | 1.227× (1.219–1.369) | 8/8 |
+| eth-rattle | 178.07 / 139.47 | 1.268× (1.198–1.289) | 690.66 / 540.36 | 1.276× (1.274–1.297) | 8/8 |
+| Geth | 179.52 / 70.31 | 2.567× (2.503–2.611) | 693.58 / 233.68 | 2.976× (2.949–3.128) | 8/8 |
+
+Both sides used the same CPU placement, input bytes and warm-up policy.
+Each range covers four timed pairs in alternating order. Devnet checks
+shared the VM. One-minute load samples ranged from 2.03 to 9.09.
+Across the six comparison jobs, peak process RSS ranged from 97,792
+to 397,236 KiB. Each job measured both clients and the runner together,
+so these peaks cannot rank clients by memory use.
+
+### Earlier Intel comparison at 156fa01
 
 The [January 1 Linux run at 156fa01](replay-portable-156fa01.json)
 used the same 115 witnesses, reference binaries, runner and CPU placement
