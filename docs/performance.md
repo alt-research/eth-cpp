@@ -30,6 +30,44 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Rechecking stored payloads with witnesses
+
+When the Engine requests a witness, the client re-executes the block.
+It now compares SQLite values before updating existing block records.
+Changed and missing records are still repaired in the same transaction.
+An inclusion-list result is written even when the block is unchanged.
+
+The [Linux measurements](witness-recheck-c92ff21.json) used the same
+[Geth devp2p fixture](https://github.com/ethereum/go-ethereum/tree/3c308e7c515e72f6494fba4326a60fa1e440f7c5/cmd/devp2p/internal/ethtest/testdata)
+for both C++ builds. Only the database object changed from `c92ff21`.
+Each run imported 600 blocks with 612 transactions on a fresh persistent
+database, closed it, reopened it and submitted all 600 payloads again
+with `engine_newPayloadWithWitness`. Both passes include closing the
+database. Each build ran on the same three CPUs with three workers,
+2 KiB SQLite pages and FULL synchronous WAL. The order alternated for
+12 pairs after a warm-up pair.
+
+| Metric | Prior | Updated |
+| --- | ---: | ---: |
+| Median initial import | 1.561 s | 1.549 s |
+| Median witness pass | 0.939 s | 0.395 s |
+| Witness pass standard deviation | 13.5 ms | 5.7 ms |
+| Median witness CPU time | 0.585 s | 0.396 s |
+| Witness pass filesystem output | 45,203,456 B | 0 B |
+| Median process peak RSS | 60,714 KiB | 60,442 KiB |
+
+The witness pass was **2.39× faster** by median paired ratio, with a
+range of 2.30–2.44× across all 12 pairs. The helper measured Linux
+filesystem output using the change in `ru_oublock` during that pass.
+Every pair matched on the ordered digest of 4,902,813 witness bytes
+and all 16,961 key-value rows after reopening. Initial import times
+overlapped. The improvement applies to repeated witness requests.
+
+To reproduce one run, build the `geth-import-bench` target on Linux
+and run `geth-import-bench genesis.json newpayload.json NEW_DIRECTORY 3 witness`
+with the fixture files. The `recheck` field excludes opening the database,
+hashing the returned witnesses and checking the reopened state.
+
 ## Transaction locations across reorganizations
 
 The client keeps detached transaction locations and checks the current

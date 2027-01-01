@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sys/resource.h>
 
 namespace {
 using namespace eth;
@@ -25,7 +26,8 @@ struct Timer {
 
 int main(int argc, char **argv) try {
     using namespace eth;
-    require(argc == 5 || argc == 6, "expected genesis, payloads, fresh directory, workers and optional page size");
+    require(argc == 5 || argc == 6,
+            "expected genesis, payloads, fresh directory, workers and optional page size or witness");
     const auto spec = Json::parse(std::ifstream(argv[1]));
     const auto messages = Json::parse(std::ifstream(argv[2]));
     require(messages.is_array() && messages.size() > 1, "missing payloads");
@@ -34,7 +36,8 @@ int main(int argc, char **argv) try {
     require(workers > 0 && workers <= 64 && std::filesystem::create_directory(dir),
             "expected 1..64 workers and a new database directory");
     const auto file = (dir / "chain.sqlite").string();
-    if (argc == 6) {
+    const bool revalidate = argc == 6 && std::string_view(argv[5]) == "witness";
+    if (argc == 6 && !revalidate) {
         // Materialize the empty database before the node switches to WAL.
         const std::string page(argv[5]);
         require(page == "1024" || page == "2048" || page == "4096" || page == "8192",
@@ -77,6 +80,48 @@ int main(int argc, char **argv) try {
         close.run([&] { node.reset(); });
     });
 
+    Json recheck;
+    if (revalidate) {
+        // Linux accounts output in 512-byte units. Reopen outside both timers.
+#ifndef __linux__
+        throw Invalid("witness output accounting requires Linux");
+#endif
+        auto output = [] {
+            rusage usage{};
+            require(getrusage(RUSAGE_SELF, &usage) == 0, "getrusage");
+            return usage.ru_oublock * 512;
+        };
+        node = open();
+        auto writesBefore = output();
+        Timer witnessed, finish;
+        size_t encodedBytes = 0;
+        bytes commitments;
+        commitments.reserve((messages.size() - 1) * 32);
+        for (size_t i = 1; i < messages.size(); ++i) {
+            const auto &msg = messages.at(i);
+            const auto &name = str(msg.at("method"));
+            require(name.starts_with("engine_newPayloadV"), "expected newPayload");
+            const auto method = std::string("engine_newPayloadWithWitnessV") + name.back();
+            const auto &params = msg.at("params");
+            const auto &expected = params.at(0);
+            Json response;
+            witnessed.run([&] { response = node->request(method, params); });
+            require(response.at("status") == "VALID" &&
+                        response.at("latestValidHash") == expected.at("blockHash"),
+                    "witness submission failed");
+            const auto &hex = str(response.at("witness"));
+            require(hex.starts_with("0x") && hex.size() > 2, "missing witness");
+            const auto witness = unhex(hex);
+            encodedBytes += witness.size();
+            const auto hash = digest(witness);
+            commitments.append(hash.bytes, 32);
+        }
+        finish.run([&] { node.reset(); });
+        recheck = {{"requests", messages.size() - 1}, {"bytes", encodedBytes},
+                   {"digest", hex_data(digest(commitments))}, {"submit", witnessed.result()},
+                   {"close", finish.result()}, {"fsOutputBytes", output() - writesBefore},
+                   {"wall", witnessed.wall + finish.wall}, {"cpu", witnessed.cpu + finish.cpu}};
+    }
     node = open();
     auto tip = node->request("eth_getBlockByNumber", Json::array({"latest", false})).at("hash");
     size_t txs = 0;
@@ -98,6 +143,8 @@ int main(int argc, char **argv) try {
         {"blocks", messages.size() - 1}, {"transactions", txs},       {"head", tip},
         {"submit", submit.result()},     {"choose", choose.result()}, {"close", close.result()},
         {"total", total.result()}};
+    if (revalidate)
+        report["recheck"] = std::move(recheck);
     std::cout << report.dump() << '\n';
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

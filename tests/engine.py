@@ -476,6 +476,64 @@ def check_verified_reads(directory):
             assert rpc("engine_newPayloadWithWitnessV3", child, [], ZERO) == hot
 
 
+def check_witness_writes(directory):
+    from contextlib import closing
+    import sqlite3
+    from prune import proposal, submit
+
+    path = directory / "chain.sqlite"
+    with start(directory) as rpc:
+        parent = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        rpc("eth_sendRawTransaction", RAW)
+        block = proposal(rpc, parent, 1, amount=0)
+        assert block["transactions"] == [RAW]
+        suffix = bytes.fromhex(submit(rpc, block)[2:])
+    witness = ("engine_newPayloadWithWitnessV3", block, [], ZERO)
+
+    def contents():
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            return dict(db.execute("SELECT k,v FROM kv"))
+
+    good = contents()
+    keys = [prefix + suffix for prefix in (b"r", b"h", b"b")]
+    assert all(k in good for k in keys) and b"f" + suffix in good
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            CREATE TABLE changed(k BLOB);
+            CREATE TRIGGER observe_insert AFTER INSERT ON kv
+              BEGIN INSERT INTO changed VALUES(NEW.k); END;
+            CREATE TRIGGER observe_update AFTER UPDATE ON kv
+              BEGIN INSERT INTO changed VALUES(NEW.k); END;
+        """)
+    with start(directory) as rpc:
+        expected = rpc(*witness)
+        assert expected["status"] == "VALID" and expected["witness"].startswith("0x")
+        assert rpc(*witness) == expected
+    assert contents() == good
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM changed").fetchone() == (0,)
+        db.executescript("DROP TRIGGER observe_insert; DROP TRIGGER observe_update;")
+        # A failure on the last row must roll back the entire side-block repair.
+        db.executemany("UPDATE kv SET v=x'c0' WHERE k=?", [(k,) for k in keys])
+        db.execute(f"""CREATE TRIGGER reject_last BEFORE UPDATE ON kv
+            WHEN NEW.k=x'{keys[-1].hex()}' BEGIN SELECT RAISE(ABORT,'blocked repair'); END""")
+        db.commit()
+    damaged = contents()
+    assert damaged != good
+    with start(directory) as rpc:
+        rpc(*witness, error=-32603)
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == parent
+    assert contents() == damaged
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("DROP TRIGGER reject_last")
+        db.execute("DELETE FROM kv WHERE k=?", (keys[0],))
+        db.commit()
+    with start(directory) as rpc:
+        assert rpc(*witness) == expected
+    assert contents() == good
+
+
 def check_pending_forkchoice(directory):
     spec = extended_genesis()
     for key in ("shanghaiTime", "cancunTime"):
@@ -2041,6 +2099,8 @@ if __name__ == "__main__":
         check_pending_forkchoice(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_verified_reads(Path(folder))
+    with tempfile.TemporaryDirectory() as folder:
+        check_witness_writes(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_engine_transitions(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

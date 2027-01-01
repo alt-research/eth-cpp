@@ -1269,17 +1269,20 @@ void Database::save(const Block &b, const Result &result, const Store &s, Hash c
     if (prune_arrivals)
         prune_arrivals->push_back(h.hash);
     auto persist = [&] {
-        // Avoid rewriting identical state, but repair a damaged value.
-        // Receipts and other block records retain their insert semantics.
+        // Witness requests and changed inclusion lists must re-execute
+        // known payloads. Keep identical block records in place on those
+        // paths. Missing or different values still get inserted or repaired.
+        auto *const records =
+            !historical_archive && h.number > 0 && (s.code_reads || inclusion) ? upsert : nullptr;
         execution_rows(
             b, result, s,
-            [&](const auto &k, View v) { put(k.row(), v, k.row().front() == 's' ? upsert : nullptr); },
+            [&](const auto &k, View v) { put(k.row(), v, k.row().front() == 's' ? upsert : records); },
             historical_archive);
         // The first RLP item is the exact header persisted in the header index.
         const auto raw = b.encode();
         auto fields = single_list(raw);
-        put(key('h', h.hash), take(fields).raw);
-        put(key('b', h.hash), raw);
+        put(key('h', h.hash), take(fields).raw, records);
+        put(key('b', h.hash), raw, records);
         // Keep the last validated V6 outcome with its block across reorgs.
         // Sync imports without an inclusion list preserve any existing result.
         if (inclusion)
