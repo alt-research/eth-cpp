@@ -827,6 +827,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 488 | [4,005,887](mainnet-overlay-4005887.json) | 468,494 | 666 | 8,858 |
 | 489 | [4,014,079](mainnet-overlay-4014079.json) | 521,091 | 671 | 8,863 |
 | 490 | [4,022,271](mainnet-overlay-4022271.json) | 465,693 | 590 | 8,782 |
+| 491 | [4,030,463](mainnet-overlay-4030463.json) | 422,713 | 563 | 8,755 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -894,9 +895,9 @@ The [comparison](mainnet-recovery-3981311.json) links each replay to
 the earlier report. The block digests and state roots matched at all
 three boundaries. The cumulative totals count these blocks once.
 
-Epoch 326 crossed Spurious Dragon at 2,675,000. At **4,022,271** the
-replay had checked 37,690,136 transactions and 313,176 ommers since
-genesis. The state walk counted 4,233,971 accounts and 8,379,910
+Epoch 326 crossed Spurious Dragon at 2,675,000. At **4,030,463** the
+replay had checked 38,112,849 transactions and 313,739 ommers since
+genesis. The state walk counted 4,284,370 accounts and 8,485,541
 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
