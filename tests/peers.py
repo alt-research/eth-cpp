@@ -896,6 +896,44 @@ def large_body_transport(root, client):
         assert rpc.process.wait(timeout=5) == 0
 
 
+def bytecode_replies(root, client, snap):
+    spec = extended_genesis()
+    lengths = (52, 53, 54, 55, 250, 251, 253, 254, 1020, 1021)
+    codes = {n: b"\x60" * n for n in lengths}
+    for n, code in codes.items():
+        spec["alloc"][f"0x{0xb000 + n:040x}"] = dict(balance="0x0", code="0x" + code.hex())
+    with node(root / f"codes-{snap}", client, 71, genesis=spec, snap=snap) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc("net_peerCount"), "0x1")
+        codes[0] = b""
+        keys = {n: encode(data(rpc("web3_sha3", "0x" + c.hex()))) for n, c in codes.items()}
+        keys[None] = encode(bytes(32))  # Absent, unlike the hash of empty code.
+
+        def check(reqid, requested, returned, budget=1 << 20):
+            token = integer(reqid)
+            send(peer, 0x24, group(token, group(*(keys[n] for n in requested)), integer(budget)))
+            expected = group(token, group(*(encode(codes[n]) for n in returned)))
+            assert receive(peer, 0x25) == expected, (snap, reqid, requested, budget)
+
+        check(0, [], [])
+        check(127, [None], [])
+        check(128, [None, 0, None, 0], [0, 0])
+        # At ID zero the first two pairs cross outer list lengths 55/56
+        # and 255/256. The other two pairs cross the inner boundaries.
+        for reqid in (0, 127, 128, (1 << 64) - 1):
+            for length in (52, 53, 250, 251, 54, 55, 253, 254):
+                check(reqid, [length], [length])
+        # An encoded 1021-byte code takes exactly 1024 bytes. Exercise
+        # 65535/65536 on the inner list and both sides of 64 lookups.
+        prefix = [1021] * 63
+        for tail in ([1020], [1021], [1021, 52]):
+            check(128, prefix + tail, prefix + tail)
+        check(0, prefix + [None], prefix)
+        check(127, [52, 55] * 31 + [None, 55], [52, 55] * 31 + [55])
+        check(128, [52, 55, 52], [52, 55], budget=52)
+        check(128, [52, 55, 52], [52], budget=51)
+
+
 def storage_ranges(root, client, snap):
     spec = extended_genesis()
     contract = "0x" + "09" * 20  # Genesis slot zero contains 42.
@@ -1037,6 +1075,7 @@ if __name__ == "__main__":
         damaged_access_lists(Path(d), sys.argv[1])
         for snap in (1, 2):
             storage_ranges(Path(d), sys.argv[1], snap)
+            bytecode_replies(Path(d), sys.argv[1], snap)
     # Overlap the two real peer deadlines with the protocol tests. Each
     # silent peer has its own node, socket and data directory. Join before
     # the frame tests change the process environment.

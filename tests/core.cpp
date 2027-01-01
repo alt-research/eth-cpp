@@ -2704,12 +2704,20 @@ void snap_marker_tests() {
         db.save(block, {}, objects);
         db.choose(h, h.hash, h.hash);
     };
+    bytes repeated, reply;
+    for (int i = 0; i < 64; ++i) {
+        repeated += key;
+        reply += rlp::encode(code);
+    }
     auto warm = [&](Database &db) {
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 2; ++i) {
             require(db.snap_bytecodes(key, 0) == rlp::encode(code), "missing marked Snap code");
+            require(db.snap_bytecodes(repeated, reply.size()) == reply, "wrong repeated Snap code");
+        }
     };
     auto unmarked = [&](Database &db) {
         require(db.state().get(storage) == code && !db.bytecode(storage) &&
+                    db.snap_bytecodes(repeated, reply.size()).empty() &&
                     db.snap_bytecodes(key + key, 1024).empty(),
                 "unmarked storage branch served as code");
     };
