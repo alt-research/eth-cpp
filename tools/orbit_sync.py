@@ -290,6 +290,77 @@ def receipt_reader(client, data, network):
                 raise subprocess.CalledProcessError(proc.returncode, cmd)
 
 
+def receipt_prefix(args, snap, databases):
+    """Read a trusted exhaustive audit. A recent, partial window is never a prefix."""
+    raw = Path(args.receipt_checkpoint).read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    expected = getattr(args, "receipt_checkpoint_sha256", None)
+    if expected is not None and digest != expected:
+        raise ValueError("receipt checkpoint SHA256 mismatch")
+    report = json.loads(raw)
+    chain, genesis, _, _ = pins(args.network)
+    for source in (report, snap):
+        if (not isinstance(source, dict) or source.get("network", DEFAULT_NETWORK) != args.network or
+                type(source.get("chainId")) is not int or source["chainId"] != chain or
+                source.get("genesis") != genesis):
+            raise ValueError("receipt checkpoint network, chain ID or genesis mismatch")
+
+    def sha(value):
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+
+    def natural(value):
+        return type(value) is int and value >= 0
+
+    def check_row(row, number):
+        if (not isinstance(row, dict) or row.get("number") != hex(number) or
+                row.get("matchedExecution") is not True or not sha(row.get("sha256")) or
+                any(not isinstance(row.get(k), str) or not re.fullmatch(r"0x[0-9a-f]{64}", row[k])
+                    for k in ("hash", "receiptsRoot")) or
+                any(not natural(row.get(k)) for k in ("count", "logs", "cumulativeGasUsed")) or
+                (not row["count"] and (row["logs"] or row["cumulativeGasUsed"] or
+                                       row["sha256"] != hashlib.sha256(b"[]").hexdigest()))):
+            raise ValueError(f"invalid receipt checkpoint row at height {number}")
+
+    # synced.json contains header checkpoints and a nested receiptChecks.
+    # A standalone receipt audit instead carries its source digest and totals.
+    nested = "receiptChecks" in report
+    checks = report.get("receiptChecks", report)
+    if (not isinstance(checks, dict) or type(checks.get("databases")) is not int or
+            checks["databases"] != databases or not isinstance(checks.get("window"), list) or
+            not checks["window"] or not isinstance(report.get("rechecked"), str) or
+            datetime.fromisoformat(report["rechecked"]).tzinfo is None or
+            (not nested and (not sha(report.get("sourceSHA256")) or "logs" not in report))):
+        raise ValueError("incomplete receipt checkpoint evidence")
+    rows = checks["window"]
+    height = len(rows)
+    current = int(snap["latest"]["number"], 16)
+    if (height > current or (nested and (not natural(report.get("blocksAfterGenesis")) or
+                                         report["blocksAfterGenesis"] != height)) or
+            ("rpcVerifiedThrough" in report and report["rpcVerifiedThrough"] != height) or
+            snap.get("blocksAfterGenesis", current) != current):
+        raise ValueError("receipt checkpoint height mismatch")
+    for number, row in enumerate(rows, 1):
+        check_row(row, number)
+    for field, key in (("transactions", "count"), ("logs", "logs")):
+        if field == "logs" and field not in report:
+            continue
+        if not natural(report.get(field)) or report[field] != sum(row[key] for row in rows):
+            raise ValueError(f"receipt checkpoint {field} total mismatch")
+    for tag in ("latest", "finalized"):
+        row = checks.get(tag)
+        header = report.get(tag)
+        if not isinstance(row, dict) or not isinstance(header, dict) or not isinstance(row.get("number"), str):
+            raise ValueError(f"missing receipt checkpoint {tag}")
+        n = int(row["number"], 16)
+        check_row(row, n)
+        if (not 0 <= n <= height or (tag == "latest" and n != height) or
+                (tag == "finalized" and n > int(snap["finalized"]["number"], 16)) or
+                any(row[k] != header.get(k) for k in ("number", "hash")) or
+                (n and row != rows[n - 1]) or (not n and (row["hash"] != genesis or row["count"]))):
+            raise ValueError(f"receipt checkpoint {tag} disagrees with window")
+    return rows, dict(sha256=digest, through=height, hash=rows[-1]["hash"])
+
+
 def verify_receipts(args, snap):
     from contextlib import ExitStack
     from public_devnet import compare_receipts, identity
@@ -298,6 +369,9 @@ def verify_receipts(args, snap):
     if args.verify_with:
         nodes.append((args.verify_with, args.verify_data))
     evidence = {"databases": len(nodes)}
+    prefix = []
+    if getattr(args, "receipt_checkpoint", None) is not None:
+        prefix, evidence["checkpoint"] = receipt_prefix(args, snap, len(nodes))
 
     def queries(number, key):
         return [("eth_getBlockByNumber", [number, False]), ("eth_getBlockByHash", [key, True]),
@@ -339,10 +413,31 @@ def verify_receipts(args, snap):
                         raise ValueError("incomplete frame receipts")
         return result, header["parentHash"]
 
+    def check_prefix():
+        # The receipt summaries omit parentHash. Bind every reused row to
+        # the audited local histories and fetch the public boundary afresh.
+        parent = snap["genesis"]
+        for row in prefix:
+            number = row["number"]
+            headers = [call("eth_getBlockByNumber", number, False) for call in readers]
+            if row is prefix[-1]:
+                headers.extend(rpc_batch(args.network, [("eth_getBlockByNumber", [number, False])]))
+                if len(headers) != len(readers) + 1:
+                    raise ValueError("missing public receipt checkpoint boundary")
+            for header in headers:
+                if (not header or header["parentHash"] != parent or
+                        any(header[k] != row[k] for k in ("number", "hash", "receiptsRoot")) or
+                        not isinstance(header["transactions"], list) or
+                        len(header["transactions"]) != row["count"]):
+                    raise ValueError(f"receipt checkpoint disagrees with canonical block {number}")
+            parent = row["hash"]
+
     with ExitStack() as stack:
         readers = [stack.enter_context(receipt_reader(client, data, args.network)) for client, data in nodes]
         if any(call("eth_chainId") != hex(snap["chainId"]) for call in readers):
             raise ValueError("receipt reader chain ID mismatch")
+        if prefix:
+            check_prefix()
         head, final = snap["latest"], snap["finalized"]
         evidence["latest"], parent = check("latest", head["number"], head["hash"], head)
         if head["hash"] == final["hash"]:
@@ -358,10 +453,19 @@ def verify_receipts(args, snap):
         # Walk back by parent hash, retaining only per-block summaries.
         # Check the local finalized tag even if its height is also in the window.
         window = getattr(args, "receipt_window", 0)
-        if window:
+        if window or prefix:
             height = int(head["number"], 16)
-            rows = [evidence["latest"]] if height else []
-            stop = max(0, height - window)
+            stop = len(prefix) if prefix else max(0, height - window)
+            rows = [evidence["latest"]] if height > stop else []
+            if prefix:
+                for tag, previous in (("latest", parent), ("finalized", final_parent)):
+                    row = evidence[tag]
+                    n = int(row["number"], 16)
+                    if n == 0 and row["hash"] != snap["genesis"]:
+                        raise ValueError(f"receipt checkpoint disagrees with {tag} genesis")
+                    if 0 < n <= stop and (row != prefix[n - 1] or
+                            previous != (prefix[n - 2]["hash"] if n > 1 else snap["genesis"])):
+                        raise ValueError(f"receipt checkpoint disagrees with rechecked {tag}")
             n = height - 1
             batch = getattr(args, "receipt_batch", 1)
             if not 1 <= batch <= 4:
@@ -393,7 +497,12 @@ def verify_receipts(args, snap):
                     rows.append(row)
             if len(rows) == height and height and parent != snap["genesis"]:
                 raise ValueError("receipt window disagrees with genesis")
-            evidence["window"] = rows[::-1]
+            if prefix and height > stop and parent != prefix[-1]["hash"]:
+                raise ValueError("receipt window parent disagrees with checkpoint boundary")
+            evidence["window"] = prefix + rows[::-1]
+            if prefix and (len(evidence["window"]) != height or
+                           sum(row["count"] for row in evidence["window"]) != snap["transactions"]):
+                raise ValueError("receipt window disagrees with audited totals")
     if not tip_matches(snap):
         raise ValueError("canonical head changed during receipt comparison")
     return evidence
@@ -502,8 +611,12 @@ def main():
                    help="compare all audited blocks and ordered transaction hashes with RPC")
     p.add_argument("--check-receipts", action="store_true",
                    help="compare reopened latest and finalized receipts with public RPC after audit")
-    p.add_argument("--receipt-window", type=int, default=0,
-                   help="also compare the last N non-genesis blocks, including the head")
+    coverage = p.add_mutually_exclusive_group()
+    coverage.add_argument("--receipt-window", type=int, default=0,
+                          help="also compare the last N non-genesis blocks, including the head")
+    coverage.add_argument("--receipt-checkpoint", type=Path,
+                          help="extend a trusted exhaustive receipt report through the selected head")
+    p.add_argument("--receipt-checkpoint-sha256", help="pin the exact bytes of --receipt-checkpoint")
     p.add_argument("--receipt-batch", type=int, choices=range(1, 5), default=1,
                    help="group up to four window blocks per public RPC request")
     p.add_argument("--verify-with", type=Path, help="independent replay client, plus per-height RPC checks")
@@ -527,9 +640,12 @@ def main():
         p.error("--verify-with and --verify-data must be set together")
     if args.receipt_window < 0:
         p.error("--receipt-window must be nonnegative")
-    if args.receipt_batch > 1 and not args.receipt_window:
-        p.error("--receipt-batch requires --receipt-window")
-    if args.receipt_window:
+    if args.receipt_checkpoint_sha256 is not None and (not args.receipt_checkpoint or
+            not re.fullmatch(r"[0-9a-f]{64}", args.receipt_checkpoint_sha256)):
+        p.error("--receipt-checkpoint-sha256 requires --receipt-checkpoint and a lowercase SHA256")
+    if args.receipt_batch > 1 and not (args.receipt_window or args.receipt_checkpoint):
+        p.error("--receipt-batch requires --receipt-window or --receipt-checkpoint")
+    if args.receipt_window or args.receipt_checkpoint:
         args.check_receipts = True
     if args.check_receipts and not (args.audit or args.verify_with):
         p.error("--check-receipts requires --audit or --verify-with")

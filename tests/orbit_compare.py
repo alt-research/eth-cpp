@@ -549,11 +549,14 @@ class Comparison(unittest.TestCase):
 
 class BeaconTest(unittest.TestCase):
     def test_receipt_check_requires_audit(self):
-        with patch.object(sys, "argv", ["orbit_sync.py", "client", "--check-receipts"]), \
-                patch.object(orbit_sync, "prepare") as prepare, redirect_stderr(StringIO()), \
-                self.assertRaises(SystemExit):
-            orbit_sync.main()
-        prepare.assert_not_called()
+        for flags in (["--check-receipts"], ["--receipt-checkpoint", "prior.json"],
+                      ["--audit", "--receipt-checkpoint-sha256", "f" * 64],
+                      ["--audit", "--receipt-checkpoint", "prior.json", "--receipt-window", "3"]):
+            with self.subTest(flags=flags), patch.object(sys, "argv", ["orbit_sync.py", "client", *flags]), \
+                    patch.object(orbit_sync, "prepare") as prepare, redirect_stderr(StringIO()), \
+                    self.assertRaises(SystemExit):
+                orbit_sync.main()
+            prepare.assert_not_called()
 
     def test_reopened_devnet_receipts(self):
         name = "hegota-devnet-1"
@@ -699,6 +702,114 @@ class BeaconTest(unittest.TestCase):
             args.receipt_batch = 4
             blocks["0x8"]["parentHash"] = "stale"
             with self.assertRaisesRegex(ValueError, "parent"):
+                orbit_sync.verify_receipts(args, snap)
+
+    def test_exhaustive_receipt_checkpoint(self):
+        name = "orb-devnet-2"
+        chain, anchor, _, _ = orbit_sync.pins(name)
+        blocks, bodies, receipts, summaries = {}, {}, {}, []
+        parent = anchor
+        for i in range(1, 7):
+            tag, key = hex(i), f"0x{i:064x}"
+            tx = dict(hash=f"tx{i}", type="0x2")
+            header = dict(number=tag, hash=key, parentHash=parent, slotNumber=tag, stateRoot=f"s{i}",
+                          transactions=[tx["hash"]], gasUsed="0x20", logsBloom="0x" + "00" * 256,
+                          receiptsRoot=f"0x{100 + i:064x}")
+            rows = [dict(type="0x2", status="0x1", gasUsed="0x20", cumulativeGasUsed="0x20",
+                         transactionHash=tx["hash"], transactionIndex="0x0", blockHash=key,
+                         blockNumber=tag, logs=[], logsBloom=header["logsBloom"])]
+            blocks[tag] = header
+            bodies[key] = dict(header, transactions=[tx])
+            receipts[tag] = receipts[key] = rows
+            summaries.append(public_devnet.compare_receipts(header, [tx], rows, rows))
+            parent = key
+        snap = dict(network=name, chainId=chain, genesis=anchor, transactions=6, blocksAfterGenesis=6,
+                    latest=blocks["0x6"], finalized=blocks["0x2"], rechecked="2027-01-01T00:00:00+00:00")
+        prior = dict(network=name, chainId=chain, genesis=anchor, sourceSHA256="a" * 64, databases=2,
+                     transactions=3, logs=0, window=summaries[:3], latest=summaries[2],
+                     finalized=summaries[0], rechecked=snap["rechecked"])
+        public, local = [], []
+        overrides = {}
+
+        def reader(client, data, network):
+            def call(method, *params):
+                if method == "eth_chainId":
+                    return hex(chain)
+                tag = params[0]
+                if method == "eth_getBlockByNumber":
+                    return overrides.get((client, tag), blocks.get(tag) or snap[tag])
+                self.assertEqual(method, "eth_getBlockReceipts")
+                local.append((client, tag))
+                return receipts[tag]
+            return nullcontext(call)
+
+        def batch(network, calls):
+            result = []
+            for method, params in calls:
+                tag = params[0]
+                if method == "eth_getBlockByNumber":
+                    result.append(overrides.get(("rpc", tag), blocks[tag]))
+                elif method == "eth_getBlockByHash":
+                    result.append(bodies[tag])
+                else:
+                    self.assertEqual(method, "eth_getBlockReceipts")
+                    public.append(tag)
+                    result.append(receipts[tag])
+            return result
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(orbit_sync, "receipt_reader", side_effect=reader), \
+                patch.object(orbit_sync, "rpc_batch", side_effect=batch):
+            path = Path(tmp) / "all.json"
+            args = SimpleNamespace(network=name, client="peer", data="first", verify_with="replay",
+                                   verify_data="second", receipt_checkpoint=path, receipt_batch=4)
+            raw = json.dumps(prior).encode()
+            path.write_bytes(raw)
+            args.receipt_checkpoint_sha256 = hashlib.sha256(raw).hexdigest()
+            extended = orbit_sync.verify_receipts(args, snap)
+            self.assertEqual(extended["window"], summaries)
+            self.assertEqual(extended["checkpoint"], dict(through=3, hash=blocks["0x3"]["hash"],
+                                                          sha256=args.receipt_checkpoint_sha256))
+            # Only the new suffix and selected finalized block need fresh receipts.
+            self.assertEqual(public, [item for n in ("0x6", "0x2", "0x5", "0x4")
+                                      for item in (blocks[n]["hash"], n)])
+            for client in ("peer", "replay"):
+                self.assertCountEqual([tag for source, tag in local if source == client], public)
+            # A complete synced.json is itself reusable even with an unchanged head.
+            public.clear()
+            path.write_text(json.dumps(dict(snap, receiptChecks=extended)) + "\n")
+            with self.assertRaisesRegex(ValueError, "SHA256"):
+                orbit_sync.verify_receipts(args, snap)
+            args.receipt_checkpoint_sha256 = None
+            self.assertEqual(orbit_sync.verify_receipts(args, snap)["window"], summaries)
+            self.assertEqual(public, [blocks["0x6"]["hash"], "0x6", blocks["0x2"]["hash"], "0x2"])
+
+            for bad in (dict(prior, network="orb-devnet-1"), dict(prior, chainId=chain + 1),
+                        dict(prior, genesis="other"), dict(prior, databases=1),
+                        dict(prior, sourceSHA256="broken"), dict(prior, transactions=4), dict(prior, logs=True),
+                        dict(prior, window=summaries[1:3]), dict(prior, window=summaries[:1] * 3),
+                        dict(prior, latest=summaries[1]), dict(prior, finalized=summaries[3]),
+                        dict(snap, receiptChecks=extended, blocksAfterGenesis=5)):
+                path.write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    orbit_sync.verify_receipts(args, snap)
+            for field, value in (("matchedExecution", False), ("sha256", "bad"), ("count", True),
+                                 ("cumulativeGasUsed", -1), ("sha256", "b" * 64)):
+                bad = deepcopy(prior)
+                bad["window"][1][field] = value
+                path.write_text(json.dumps(bad))
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    orbit_sync.verify_receipts(args, snap)
+            path.write_bytes(raw)
+            for source, tag in (("rpc", "0x3"), ("replay", "0x1")):
+                overrides[source, tag] = dict(blocks[tag], hash="different")
+                with self.assertRaisesRegex(ValueError, "canonical block"):
+                    orbit_sync.verify_receipts(args, snap)
+                overrides.clear()
+            with self.assertRaisesRegex(ValueError, "audited totals"):
+                orbit_sync.verify_receipts(args, dict(snap, transactions=5))
+            # Even agreeing public and local suffixes must join the exact prefix.
+            blocks["0x4"]["parentHash"] = bodies[blocks["0x4"]["hash"]]["parentHash"] = "other"
+            with self.assertRaisesRegex(ValueError, "checkpoint boundary"):
                 orbit_sync.verify_receipts(args, snap)
 
     def test_orbit_two_genesis_replay_without_peers(self):
