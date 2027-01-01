@@ -231,7 +231,10 @@ follows parent hashes backwards and stores per-block summaries in
 ascending order under `receiptChecks.window`. By default each additional
 height gets its own public RPC request. Add `--receipt-batch 4` to check
 up to four heights per request. Use a smaller batch for large blocks or
-endpoints with response size limits.
+endpoints with response size limits. The helper requests gzip for JSON-RPC
+and accepts uncompressed replies too. It checks the declared length when
+present, verifies gzip trailers and limits both the wire response and
+decoded data to 512 MiB each.
 
 To extend a trusted receipt audit from block 1, replace `--receipt-window`
 with `--receipt-checkpoint previous.json --receipt-checkpoint-sha256 DIGEST`.
@@ -470,6 +473,17 @@ five blocks matched 603 receipts and 1,374 logs. Finalized block 22,447
 matched another 109 receipts. The [beacon follow-up](docs/hegota-devnet-1-finality-22445.json)
 confirmed finality for block 22,445 at slot 22,525.
 
+At 18:27 UTC [native peer sync](docs/hegota-devnet-1-peer-22552.json)
+matched 2,671,388 transaction hashes through block 22,552. The last
+five blocks matched 586 receipts and 1,334 logs. Finalized block 22,479
+matched another 127 receipts. The [beacon follow-up](docs/hegota-devnet-1-finality-22474.json)
+confirmed finality for block 22,474 at slot 22,554.
+
+At 18:33 UTC [native peer sync](docs/hegota-devnet-1-peer-22581.json)
+matched 2,674,828 transaction hashes through block 22,581. The last
+five blocks matched 585 receipts and 1,351 logs. Finalized block 22,511
+matched another 139 receipts.
+
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
 It matched 2,519,562 transactions and checked all 137 receipts and 332
@@ -618,6 +632,17 @@ At 18:20 UTC [both builds](docs/orb-devnet-2-peer-994.json) matched
 matched 1,732 receipts and 7,468 logs. Finalized block 925 had no
 receipts. The [beacon follow-up](docs/orb-devnet-2-finality-922.json)
 confirmed finality for block 922 at slot 924.
+
+At 18:27 UTC [both builds](docs/orb-devnet-2-peer-1030.json) matched
+140,877 transaction hashes through block 1,030. The last eight blocks
+matched 1,554 receipts and 6,818 logs. Finalized block 957 matched
+another 344 receipts. The [beacon follow-up](docs/orb-devnet-2-finality-952.json)
+confirmed finality for block 952 at slot 954.
+
+At 18:33 UTC [both builds](docs/orb-devnet-2-peer-1058.json) matched
+145,543 transaction hashes through block 1,058. The last eight blocks
+matched 989 receipts and 4,104 logs. Finalized block 989 matched another
+263 receipts.
 
 Two [public Snap/2 downloads](docs/peers.md#orbit-devnet-2) independently
 reached the same head. After restarting offline, both replicas matched
