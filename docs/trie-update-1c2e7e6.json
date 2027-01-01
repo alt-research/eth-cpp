@@ -1,0 +1,251 @@
+{
+  "baseline": "1c2e7e6515bbbc0b39bdb3f64f8d4004aadef5da",
+  "priorTrieSHA256": "36c9a6daf24d44446f09710fb34f42c5334c4b5b63dcd2517d853625597645c0",
+  "candidateTrieSHA256": "a8b8ff98f3090ecd0da185a7abe234c637fa22893db25a42d27796da30c3b706",
+  "cpuModel": "Intel(R) Xeon(R) CPU @ 2.20GHz",
+  "trie": {
+    "cpu": 11,
+    "helpers": {
+      "prior": "7c12e6e3c2e89fd7c9f8c5791c494c99882584881ff2c69d7a7755373aa1fa0e",
+      "candidate": "ad09a940bf74cbda1440312f60acda1a237207872aaf9f78082dd3571600ca0b"
+    },
+    "pairs": 24,
+    "accounts": 4096,
+    "warmupPairs": 1,
+    "seconds": [
+      {
+        "width": 1,
+        "wall": {
+          "prior": 0.161537079,
+          "candidate": 0.14956093850000002,
+          "ratio": 1.081077560513641,
+          "low": 1.0254185078812017,
+          "high": 1.1205993580305125,
+          "wins": 24,
+          "sdRatio": 0.01718070938780771
+        },
+        "cpu": {
+          "prior": 0.1614495,
+          "candidate": 0.14952949999999998,
+          "ratio": 1.0812753353527143,
+          "low": 1.0254209668658336,
+          "high": 1.1207001491529052,
+          "wins": 24,
+          "sdRatio": 0.017302907865169758
+        },
+        "rounds": 16000,
+        "writes": 75869,
+        "digest": "0xbabcfedf884b8ee8931a2f02161c1921958d302486e255b17e1e0ca8d21367da"
+      },
+      {
+        "width": 8,
+        "wall": {
+          "prior": 0.1617564065,
+          "candidate": 0.1527842495,
+          "ratio": 1.0661887133278278,
+          "low": 0.9281035852526767,
+          "high": 1.1107862930446848,
+          "wins": 23,
+          "sdRatio": 0.0356495739604036
+        },
+        "cpu": {
+          "prior": 0.1616885,
+          "candidate": 0.1527055,
+          "ratio": 1.0660751490539386,
+          "low": 0.928356198582219,
+          "high": 1.1110836734163396,
+          "wins": 23,
+          "sdRatio": 0.03563873388003566
+        },
+        "rounds": 2400,
+        "writes": 73474,
+        "digest": "0x2e0241d0d92eafbe5dec58583d0890fabe1a96280b29aaf342eea11c9cc6c998"
+      },
+      {
+        "width": 64,
+        "wall": {
+          "prior": 0.1251885385,
+          "candidate": 0.1226773485,
+          "ratio": 1.0210938064280684,
+          "low": 0.9986676792182586,
+          "high": 1.1716998547997746,
+          "wins": 22,
+          "sdRatio": 0.0368694433535437
+        },
+        "cpu": {
+          "prior": 0.125158,
+          "candidate": 0.12264649999999999,
+          "ratio": 1.0209921145394132,
+          "low": 0.9989790874986834,
+          "high": 1.1714085840088884,
+          "wins": 22,
+          "sdRatio": 0.03682180138849244
+        },
+        "rounds": 320,
+        "writes": 59608,
+        "digest": "0x7707a3720ae7eed3b05228848789ab5d2a88a3d6499f4caa2cd7e39ccb558885"
+      }
+    ],
+    "peakKiBIncludingHarness": 17968
+  },
+  "importControl": {
+    "storage": "tmpfs, fresh directories, warm input",
+    "cpu": [
+      26,
+      27,
+      28
+    ],
+    "jobs": 3,
+    "hashes": {
+      "prior": "968eaccc0488f0671d7da3b020df5d5fc9b31c85fdd408819cc2f82161cb0c06",
+      "candidate": "c6005a34e61cc5d51acfe6d2229ab76b72979d2c0e8b44ee8145e5b8ed0c177a",
+      "geth": "7879c53f8ed7252cf3b0e49fc37f4e0d38d3bdba1155de82bc45da5c7176a0b7"
+    },
+    "prior": {
+      "wall": {
+        "median": 0.592196089,
+        "sd": 0.006218524821033126,
+        "low": 0.587554436,
+        "high": 0.608804893
+      },
+      "cpu": {
+        "median": 0.5952569999999999,
+        "sd": 0.0062292338522777985,
+        "low": 0.590746,
+        "high": 0.611949
+      },
+      "submitCPU": {
+        "median": 0.5356355,
+        "sd": 0.005558288603927153,
+        "low": 0.5314429999999994,
+        "high": 0.5506120000000002
+      },
+      "rss": {
+        "median": 72584.0,
+        "sd": 0.0,
+        "low": 72584,
+        "high": 72584
+      },
+      "db": {
+        "median": 16687104.0,
+        "sd": 0.0,
+        "low": 16687104,
+        "high": 16687104
+      },
+      "blocksWritten": {
+        "median": 0.0,
+        "sd": 0.0,
+        "low": 0,
+        "high": 0
+      },
+      "vsCandidate": {
+        "median": 1.0024273616998305,
+        "sd": 0.01757575517950436,
+        "low": 0.9802950502291929,
+        "high": 1.0414704664041734
+      },
+      "candidateWins": 8
+    },
+    "candidate": {
+      "wall": {
+        "median": 0.5890881895,
+        "sd": 0.005982962588821971,
+        "low": 0.581824541,
+        "high": 0.601573571
+      },
+      "cpu": {
+        "median": 0.592212,
+        "sd": 0.006015609988843909,
+        "low": 0.584983,
+        "high": 0.604771
+      },
+      "submitCPU": {
+        "median": 0.5324660000000001,
+        "sd": 0.004941157498425241,
+        "low": 0.5260709999999994,
+        "high": 0.5425070000000004
+      },
+      "rss": {
+        "median": 72584.0,
+        "sd": 0.0,
+        "low": 72584,
+        "high": 72584
+      },
+      "db": {
+        "median": 16699392.0,
+        "sd": 0.0,
+        "low": 16699392,
+        "high": 16699392
+      },
+      "blocksWritten": {
+        "median": 0.0,
+        "sd": 0.0,
+        "low": 0,
+        "high": 0
+      },
+      "vsCandidate": {
+        "median": 1.0,
+        "sd": 0.0,
+        "low": 1.0,
+        "high": 1.0
+      },
+      "candidateWins": 0
+    },
+    "geth": {
+      "wall": {
+        "median": 0.9099354260000001,
+        "sd": 0.028163145871498364,
+        "low": 0.848475,
+        "high": 0.944688633
+      },
+      "cpu": {
+        "median": 1.618988,
+        "sd": 0.04888199371298246,
+        "low": 1.512349,
+        "high": 1.675449
+      },
+      "submitCPU": {
+        "median": 1.504236500000001,
+        "sd": 0.03312902089341145,
+        "low": 1.4378929999999985,
+        "high": 1.544956999999999
+      },
+      "rss": {
+        "median": 167672.0,
+        "sd": 18080.303895944253,
+        "low": 137416,
+        "high": 188932
+      },
+      "db": {
+        "median": 4083191.0,
+        "sd": 0.0,
+        "low": 4083191,
+        "high": 4083191
+      },
+      "blocksWritten": {
+        "median": 0.0,
+        "sd": 0.0,
+        "low": 0,
+        "high": 0
+      },
+      "vsCandidate": {
+        "median": 1.5472048047455988,
+        "sd": 0.05791181977739721,
+        "low": 1.4104259909383552,
+        "high": 1.6081099193175317
+      },
+      "candidateWins": 12
+    },
+    "blocks": 600,
+    "transactions": 612,
+    "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+    "orderedCppRowsAndDigest": [
+      16961,
+      "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+    ],
+    "rounds": 12,
+    "warmupRounds": 1,
+    "genesisSHA256": "3791e3ccd92c76b6ee273cc3243a69d93bd609a8d0a7695f9cbdc6a63dcb1d7f",
+    "payloadsSHA256": "87f1ec9e77cdedf205837f11fcc7f7d9cc6a7f23b506869e927743a2aacbe105"
+  }
+}

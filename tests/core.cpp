@@ -1991,7 +1991,48 @@ void raw_neighbor_tests() {
                 !next_raw(sparse, root, bytes{9, 4}),
             "raw neighbor crossed disjoint extension");
 }
+void full_branch_edits() {
+    // Two full branch levels. The general raw-key algorithm is an independent
+    // reference for these equal-length paths, including the exact saved objects.
+    Store seed;
+    std::vector<Edit> leaves;
+    for (unsigned i = 0; i < 256; ++i)
+        leaves.push_back({nibbles(bytes{uint8_t(i)}), bytes(64, uint8_t(i))});
+    const auto root = update(seed, EMPTY_MPT_HASH, leaves);
+    require(mpt::full_branch(seed.get(root)), "expected full branch");
+    auto compare = [&](std::vector<Edit> edits) {
+        Store actual, control;
+        actual.base = control.base = &seed;
+        auto expected = update_raw(control, root, edits);
+        require(update(actual, root, edits) == expected && actual.writes == control.writes,
+                "full branch edit differs from general path");
+    };
+    for (unsigned i = 0; i < 16; ++i) {
+        std::vector<Edit> edits;
+        for (unsigned j = 0; j < 16; ++j) {
+            const auto &path = leaves[16 * i + j].path;
+            edits.push_back({path, {}});
+            compare(edits); // Include transitions to a single child and an empty branch.
+            for (size_t n : {1, 28, 29, 30, 32, 97})
+                compare({{path, bytes(n, 0x42)}});
+        }
+        edits.resize(14);
+        for (size_t k = 0; k < edits.size(); ++k)
+            edits[k].value = bytes(k % 3 ? 3 : 80, 0x84);
+        compare(edits);
+    }
+    Store sparse;
+    sparse.known.emplace(root, seed.get(root));
+    std::vector<Edit> edits{leaves.front()};
+    try {
+        update(sparse, root, edits);
+        throw Invalid("accepted missing subtree on full branch");
+    } catch (const Missing &) {
+        require(sparse.writes.empty(), "published incomplete full branch");
+    }
+}
 void trie_tests() {
+    full_branch_edits();
     for (auto path : {bytes{0x10}, bytes(33, 0x11)}) {
         auto raw = list(rlp::encode(path) + mpt::nil);
         auto visit = [](const Hash &, mpt::Role, bytes &) -> std::optional<View> {

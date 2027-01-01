@@ -30,6 +30,39 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Updating a full state trie branch
+
+When all 16 children are hashes and at most 14 keys change, at least
+two children survive. The branch therefore keeps its shape. The
+[trie updater](../src/trie.cpp) copies the verified branch and replaces
+only the affected references, starting at the highest offset. Deletions
+and inline children can shorten the encoding. [Differential tests](../tests/core.cpp)
+compare the root and every stored object with the general algorithm.
+
+The [measurements](trie-update-1c2e7e6.json) compare the change alone
+with `1c2e7e6` on one Linux VM CPU. Each timed batch starts from the same
+4,096 in-memory leaves and uses a fresh write set. The two binaries
+agreed on root digests and write counts. After one warm-up pair, the
+order alternated for 24 pairs. Times are medians for all batches in a run.
+
+| Edits per batch | Batches | Before | After | Median paired throughput gain | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 16,000 | 161.5 ms | 149.6 ms | 8.1% | 24/24 |
+| 8 | 2,400 | 161.8 ms | 152.8 ms | 6.6% | 23/24 |
+| 64 | 320 | 125.2 ms | 122.7 ms | 2.1% | 22/24 |
+
+CPU times closely tracked wall times. Peak RSS including the harness
+was 17,968 KiB. The report includes the ranges and standard deviations.
+
+For a separate 600-block import control, three CPUs ran each client in
+turn with warm inputs and a fresh database on tmpfs. C++ matched the
+same 16,961 ordered database rows before and after the change. The
+median paired gain was 0.24% across 12 rounds, within the observed
+variation. Median times were 592 ms before, 589 ms after and 910 ms for
+Geth. All three had zero filesystem output blocks on tmpfs. The
+[persistent disk results](client-comparison.md#persistent-import-cpu-and-disk)
+remain the relevant comparison for durable imports.
+
 ## Recovery after an interrupted pool update
 
 A process can exit after committing a new head and before clearing mined

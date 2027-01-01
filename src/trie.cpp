@@ -96,8 +96,34 @@ template <bool RawKeys> bytes change(Store &s, View ref, std::span<const Edit> e
     auto lo = View(edits.front().path).substr(depth);
     auto hi = View(edits.back().path).substr(depth);
     std::optional<mpt::ParsedNode<RawKeys>> old;
-    if (ref != nil)
-        old.emplace(resolve(s, ref));
+    if (ref != nil) {
+        const auto raw = resolve(s, ref);
+        if constexpr (!RawKeys) {
+            // A full branch with at most 14 edits retains at least two hashes,
+            // so it cannot collapse. Patch from the end to keep offsets stable
+            // even when an updated child is deleted or becomes embedded.
+            if (edits.size() <= 14 && depth < 64 && !lo.empty() && !hi.empty() &&
+                hi.front() < 16 && mpt::full_branch(raw)) {
+                bytes branch(raw);
+                while (!edits.empty()) {
+                    const auto child = edits.back().path[depth];
+                    size_t first = edits.size() - 1;
+                    while (first && edits[first - 1].path[depth] == child)
+                        --first;
+                    const auto offset = 3 + 33 * child;
+                    auto next = change<false>(s, raw.substr(offset, 33), edits.subspan(first),
+                                              depth + 1);
+                    branch.replace(offset, 33, next);
+                    edits = edits.first(first);
+                }
+                if (branch.size() != raw.size())
+                    branch.replace(0, 3,
+                                   rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(branch.size() - 3));
+                return link(s, std::move(branch));
+            }
+        }
+        old.emplace(raw);
+    }
     if ((!old || old->leaf) && edits.size() == 1 && (!old || lo == old->path)) {
         if (edits.front().value.empty())
             return nil;
