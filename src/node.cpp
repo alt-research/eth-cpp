@@ -637,9 +637,11 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
     auto &recent = validated_payloads[uint64_t(b.h.number) % validated_payloads.size()];
     std::optional<Hash> list;
     const bool syncing = !known || p.number < db.state_floor;
-    if (!syncing && listed)
+    const bool retry = !raw_witness && recent && recent->hash == b.h.hash;
+    if (listed && (!syncing || retry))
         list = listed->empty() ? EmptyListHash : digest(rlp::encode(*listed));
-    if (syncing || (!raw_witness && recent && recent->hash == b.h.hash && recent->list == list)) {
+    const bool cached = retry && recent->list == list;
+    if (syncing || cached) {
         if (syncing) {
             if (auto error = invalid_list())
                 return *error;
@@ -667,7 +669,9 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         // retry still has a verdict, but a witness or a fresh inclusion
         // check needs the original state. A Snap header alone is no proof
         // of execution: require retained receipts bound to this payload.
-        if (known && !raw_witness && !listed && b.h.number > 0 &&
+        // V6 can reuse only the exact validated ordered list. The persisted
+        // FCU boolean alone does not identify the list after cache eviction.
+        if (known && !raw_witness && (!listed || cached) && b.h.number > 0 &&
             db.canonical(b.h.number) == b.h.hash && db.body_available(b.h.hash) &&
             db.receipts_available(b.h.hash)) {
             try {
@@ -675,7 +679,7 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
             } catch (const Invalid &e) {
                 throw Missing(std::string("inconsistent stored payload: ") + e.what());
             }
-            return valid(std::nullopt);
+            return valid(listed ? recent->satisfied : std::nullopt);
         }
         return status("SYNCING");
     }

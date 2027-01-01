@@ -169,6 +169,43 @@ def retry(root):
         assert writes == [0, 1, 0, 0], writes
 
 
+def pruned_retry(root):
+    from engine import RAW
+
+    for expected, listed in ((False, [HASH_CALL, RAW]), (True, [])):
+        path = root / str(expected)
+        path.mkdir()
+        with start(path, genesis=genesis(), extra=["--retain-states", "1"]) as rpc:
+            first = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+            proposal = build(rpc, first, attrs(1, []))
+            block = proposal["executionPayload"]
+            requests = proposal["executionRequests"]
+            choice = fc(block["blockHash"], block["blockHash"])
+            valid = payload(rpc, proposal, listed)
+            assert valid["status"] == "VALID" and valid["inclusionListSatisfied"] is expected
+            assert rpc("engine_forkchoiceUpdatedV5", choice, None)["payloadStatus"] == valid
+            assert rpc("admin_prune")["oldestBlock"] == "0x1"
+            result = payload(rpc, proposal, listed)
+            assert result == valid, (result, valid)
+            # Eligibility filtering is stable, but changing the ordered
+            # eligible list requires a fresh check against the parent.
+            assert payload(rpc, proposal, listed * 2 + ["0x06c0"]) == valid
+            syncing = dict(status="SYNCING", latestValidHash=None, validationError=None,
+                           inclusionListSatisfied=None)
+            changed = [[], list(reversed(listed))] if listed else [[HASH_CALL]]
+            for other in changed:
+                assert payload(rpc, proposal, other) == syncing
+            assert rpc("engine_newPayloadWithWitnessV6", block, [], ZERO, requests, listed) == syncing
+            bad = rpc("engine_newPayloadV6", block, [ZERO], ZERO, requests, listed)
+            assert bad["status"] == "INVALID" and bad["inclusionListSatisfied"] is None
+            assert payload(rpc, proposal, listed) == valid
+            assert rpc("engine_forkchoiceUpdatedV5", choice, None)["payloadStatus"] == valid
+        with start(path, genesis=genesis()) as rpc:
+            # Only FCU's outcome survives restart, not the list commitment.
+            assert payload(rpc, proposal, listed) == syncing
+            assert rpc("engine_forkchoiceUpdatedV5", choice, None)["payloadStatus"] == valid
+
+
 def restart(root):
     def choose(rpc, head, expected):
         status = rpc("engine_forkchoiceUpdatedV5", fc(head), None)["payloadStatus"]
@@ -552,6 +589,6 @@ def selection(root):
 
 if __name__ == "__main__":
     for test in [proposal_recovery, proposal_limits, selection, fork_aliases, check, withdrawals,
-                 restart, retry, queued]:
+                 restart, retry, pruned_retry, queued]:
         with tempfile.TemporaryDirectory() as path:
             test(Path(path))

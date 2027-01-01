@@ -173,9 +173,17 @@ This follows the known-block handling in
 [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L2806-L2824)
 and [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/catalyst/api.go#L1083-L1092).
 A Snap header alone cannot establish that the block was executed.
-Generating a witness or evaluating a V6 inclusion list still requires
+Generating a witness or evaluating a new V6 inclusion list still requires
 the parent state. The [restart test](../tests/engine.py) also checks
 that a sibling with an unavailable parent state returns `SYNCING`.
+
+For a [Bogota V6 retry](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/bogota.md#L103-L109)
+after pruning, the client can reuse the cached `inclusionListSatisfied`
+value if the block hash and ordered eligible transactions match.
+The stored fork-choice result alone cannot identify the list. After
+a restart or cache eviction, V6 returns `SYNCING` with a null inclusion
+result if the parent state is unavailable. The [retry tests](../tests/inclusion.py)
+cover both outcomes, reordered lists, duplicates and witness requests.
 
 If a queued Bogota payload fails to save after its parent commits,
 a successful `engine_newPayloadV6` retry replaces the queued inclusion
