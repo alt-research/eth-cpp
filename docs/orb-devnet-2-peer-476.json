@@ -1,0 +1,100 @@
+{
+  "observed": "2027-01-01T16:36:38.886776+00:00",
+  "genesis": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+  "finalized": {
+    "hash": "0xf62660d6e56b42b055cbb480664f82f55bf37120fdfbe072f5cdab2d95da1c30",
+    "number": "0x17d",
+    "slotNumber": "0x17f",
+    "stateRoot": "0x21e2ddc63327a336bb418595492e5a1ba5be5067b1db247b2893667e7bb795e7"
+  },
+  "safe": {
+    "hash": "0x04f3884525146dd896ea9da001a1dda9cdde472ef5aa8e1c0cb1debe4d2c24bc",
+    "number": "0x19d",
+    "slotNumber": "0x19f",
+    "stateRoot": "0xdfe94e7993dcd08eb128417589b291e16654cffc4fcbb42b20a931e5f1f4d092"
+  },
+  "latest": {
+    "hash": "0x8b0944376ab5d7ec6f31441a31fc02017cb48f3d31c694e7d2a1fa8086511840",
+    "number": "0x1dc",
+    "slotNumber": "0x1de",
+    "stateRoot": "0x7320e47027138fcb38574eec8f0b308d3f31b45e0f12cde0064dfec5e005c0cd"
+  },
+  "network": "orb-devnet-2",
+  "chainId": 708091751,
+  "beaconFinality": {
+    "status": "confirmed"
+  },
+  "rechecked": "2027-01-01T16:36:42.299549+00:00",
+  "receiptChecks": {
+    "databases": 2,
+    "latest": {
+      "number": "0x1dc",
+      "hash": "0x8b0944376ab5d7ec6f31441a31fc02017cb48f3d31c694e7d2a1fa8086511840",
+      "receiptsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+      "count": 0,
+      "logs": 0,
+      "cumulativeGasUsed": 0,
+      "matchedExecution": true,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "finalized": {
+      "number": "0x17d",
+      "hash": "0xf62660d6e56b42b055cbb480664f82f55bf37120fdfbe072f5cdab2d95da1c30",
+      "receiptsRoot": "0x5f39448fe1595fcfe5dc82af9f0a4e90c0b44c722296469db03a6ee4839033aa",
+      "count": 262,
+      "logs": 1209,
+      "cumulativeGasUsed": 68495921,
+      "matchedExecution": true,
+      "sha256": "e1e92c45e5f28e27283535464eec4aa3cb23c879ea83b08fe14d630f1df3f105"
+    },
+    "window": [
+      {
+        "number": "0x1d9",
+        "hash": "0xfc7a38d43f7bcc835afb8a0534fc920f56d8bbc5533db3072564227d0c7e3bda",
+        "receiptsRoot": "0x282200af957a35be3c847cb1f2550d7645360ba16057c43e71c67b51c6ea1466",
+        "count": 346,
+        "logs": 1339,
+        "cumulativeGasUsed": 113848982,
+        "matchedExecution": true,
+        "sha256": "dc9fb738d717e1967b846867633bf568f40a793a16a699e798c8e97a34c765c2"
+      },
+      {
+        "number": "0x1da",
+        "hash": "0x57c4dc99aeae6d77b93ee843a13b90bd6f8167fa90f0deb778dc4124d394eae1",
+        "receiptsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+        "count": 0,
+        "logs": 0,
+        "cumulativeGasUsed": 0,
+        "matchedExecution": true,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      {
+        "number": "0x1db",
+        "hash": "0x6aa86f7ec05cec79883a99b7d49190f24a076165b5b15e0d1ac858f13a14d2c9",
+        "receiptsRoot": "0x5b1ba9672f8b7422f9581c121864423ec94d3d898b6b1895d96e6af738fe87da",
+        "count": 317,
+        "logs": 1348,
+        "cumulativeGasUsed": 93791921,
+        "matchedExecution": true,
+        "sha256": "eeba11e29309f3c8f5bfb3128ae5ebf58e83773135d62bf27e3fcdbadd36d7d1"
+      },
+      {
+        "number": "0x1dc",
+        "hash": "0x8b0944376ab5d7ec6f31441a31fc02017cb48f3d31c694e7d2a1fa8086511840",
+        "receiptsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+        "count": 0,
+        "logs": 0,
+        "cumulativeGasUsed": 0,
+        "matchedExecution": true,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      }
+    ]
+  },
+  "blocksAfterGenesis": 476,
+  "gasUsed": 12570699890,
+  "keccak256OfOrderedBlockHashes": "0x954ff66564d4414035177ddc59cc2be4de271342a45639eda6be7c1a27ad3155",
+  "sha256OfOrderedTransactionHashes": "0x8ed7e7456cd116dcdc3c7a5beb8b5e42d098e0bb5d7cd57587cd4d98ec98512d",
+  "transactions": 43236,
+  "matchingImportRowsSha256": "52046946a404e14a74f0ed28455d5bfcc789a24bda4c3f0d374ef0b79612deea",
+  "rpcVerifiedThrough": 476
+}

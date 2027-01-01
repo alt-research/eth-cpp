@@ -270,6 +270,60 @@ class Comparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ordered RPC"):
                 run()
 
+    def test_single_audit_rpc(self):
+        tx = "0x" + "17" * 32
+        digest = "0x" + hashlib.sha256(bytes.fromhex(tx[2:])).hexdigest()
+        report = dict(self.snapshot, chainId=708091751, sha256OfOrderedTransactionHashes=digest)
+        one = dict(self.one, transactions=[tx])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(orbit_sync.orbit, "ANCHOR", "genesis"), \
+                patch.object(orbit_sync.orbit, "batch") as batch, redirect_stderr(StringIO()), \
+                patch.object(orbit_sync.subprocess, "run") as audit:
+            root = Path(tmp)
+            output = root / "verified.rows"
+            output.write_text("previous")
+            args = SimpleNamespace(client=root / "client", data=root, audit_jobs=2, verify_with=None,
+                                   check_receipts=False, rpc_cache=root / "cache",
+                                   network=orbit_sync.DEFAULT_NETWORK)
+            full = args.rpc_cache / "blocks"
+            full.mkdir(parents=True)
+            (full / "000000.json").write_text(json.dumps(self.origin))
+            checked = args.rpc_cache / "checked-headers"
+
+            def run(cmd, **kwargs):
+                self.assertEqual(cmd[1], "audit")
+                self.assertEqual(cmd[-1], "--rows")
+                kwargs["stdout"].write(self.rows.encode())
+                return SimpleNamespace(stderr=json.dumps(report))
+
+            audit.side_effect = run
+            snap = deepcopy(self.snapshot)
+            batch.side_effect = [[self.two], [one, self.two], [dict(self.two, hash="reorg")]]
+            self.assertFalse(orbit_sync.check_rpc_history(args, snap))
+            self.assertEqual(output.read_text(), "previous")
+            self.assertEqual(snap, self.snapshot)
+            self.assertEqual([p.name for p in checked.iterdir()], ["000001.json"])
+            batch.side_effect = [[self.two], [self.two], [self.two]]
+            report["sha256OfOrderedTransactionHashes"] = "0x" + "23" * 32
+            with self.assertRaisesRegex(ValueError, "ordered RPC"):
+                orbit_sync.check_rpc_history(args, snap)
+            self.assertEqual(output.read_text(), "previous")
+            self.assertEqual(snap, self.snapshot)
+            del report["sha256OfOrderedTransactionHashes"]
+            batch.side_effect = [[self.two]]
+            with self.assertRaisesRegex(ValueError, "ordered transaction digest"):
+                orbit_sync.check_rpc_history(args, snap)
+            report["sha256OfOrderedTransactionHashes"] = digest
+            batch.side_effect = [[self.two], [self.two], [self.two]]
+            self.assertTrue(orbit_sync.check_rpc_history(args, snap))
+            self.assertEqual(snap["rpcVerifiedThrough"], 2)
+            self.assertEqual(snap["rpcAuditDatabases"], 1)
+            self.assertNotIn("matchingImportRowsSha256", snap)
+            self.assertEqual(output.read_text(), self.rows)
+            self.assertEqual(snap["auditRowsSha256"], hashlib.sha256(self.rows.encode()).hexdigest())
+            with self.assertRaisesRegex(ValueError, "recorded digest"):
+                compare(dict(snap, auditRowsSha256="bad"), StringIO(self.rows), None,
+                        iter([self.origin, one, self.two]))
+
     def test_replay_uses_separate_storage(self):
         with tempfile.TemporaryDirectory() as work:
             primary, other = Path(work) / "primary", Path(work) / "second"

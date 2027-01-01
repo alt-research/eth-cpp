@@ -401,10 +401,6 @@ def verify_receipts(args, snap):
 
 def verify_replay(args, snap, spec):
     """Replay the downloaded branch on a second client and check both canonical histories."""
-    from concurrent.futures import ThreadPoolExecutor
-    from contextlib import redirect_stdout
-    import compare_orbit
-
     replay = args.verify_data
     separate_databases(args.data, replay)
     replay.mkdir(parents=True, exist_ok=True)
@@ -423,6 +419,14 @@ def verify_replay(args, snap, spec):
                "--jobs", str(args.jobs), "--commit-interval", str(args.commit_interval)]
     # No peer or RPC connection participates in the second execution.
     subprocess.run(command, stdout=subprocess.DEVNULL, check=True)
+    return check_rpc_history(args, snap)
+
+
+def check_rpc_history(args, snap):
+    """Compare each reopened database to the captured canonical RPC chain."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import nullcontext, redirect_stdout
+    import compare_orbit
 
     def audit(client, data, output):
         with output.open("wb") as rows:
@@ -438,17 +442,20 @@ def verify_replay(args, snap, spec):
 
     with tempfile.TemporaryDirectory(dir=args.data) as work:
         first, second = (Path(work) / name for name in ("peer", "replay"))
-        with ThreadPoolExecutor(2) as pool:
-            left = pool.submit(audit, args.client, args.data, first)
-            right = pool.submit(audit, args.verify_with, replay, second)
-            report = left.result()
-            if report != right.result():
-                raise ValueError("independent audit reports disagree")
+        if args.verify_with:
+            with ThreadPoolExecutor(2) as pool:
+                left = pool.submit(audit, args.client, args.data, first)
+                right = pool.submit(audit, args.verify_with, args.verify_data, second)
+                report = left.result()
+                if report != right.result():
+                    raise ValueError("independent audit reports disagree")
+        else:
+            report = audit(args.client, args.data, first)
         # A reorg can replace the tip between the Engine checkpoint and
         # the end of the second execution. Only that case is retryable.
         if not tip_matches(snap):
             return False
-        with first.open() as a, second.open() as b, redirect_stdout(sys.stderr):
+        with first.open() as a, (second.open() if args.verify_with else nullcontext()) as b, redirect_stdout(sys.stderr):
             try:
                 fingerprint = compare_orbit.compare_rpc(report, a, b, args.rpc_cache,
                                                         save=args.rpc_cache is not None, network=args.network)
@@ -464,7 +471,11 @@ def verify_replay(args, snap, spec):
             snap["receiptChecks"] = verify_receipts(args, snap | report)
         first.replace(args.data / "verified.rows")
         snap.update(report)
-        snap["matchingImportRowsSha256"] = fingerprint
+        if args.verify_with:
+            snap["matchingImportRowsSha256"] = fingerprint
+        else:
+            snap["auditRowsSha256"] = fingerprint
+            snap["rpcAuditDatabases"] = 1
         snap["rpcVerifiedThrough"] = report["blocksAfterGenesis"]
         return True
 
@@ -486,6 +497,8 @@ def main():
     sources.add_argument("--peers", type=Path, help="one complete enode or ENR per line, defaults to Dora")
     p.add_argument("--transport", type=Path, help="already built eth-rlpx executable")
     p.add_argument("--audit", action="store_true", help="recheck the saved canonical chain and report totals")
+    p.add_argument("--check-rpc", action="store_true",
+                   help="compare all audited blocks and ordered transaction hashes with RPC")
     p.add_argument("--check-receipts", action="store_true",
                    help="compare reopened latest and finalized receipts with public RPC after audit")
     p.add_argument("--receipt-window", type=int, default=0,
@@ -519,8 +532,10 @@ def main():
         args.check_receipts = True
     if args.check_receipts and not (args.audit or args.verify_with):
         p.error("--check-receipts requires --audit or --verify-with")
-    if args.rpc_cache and not args.verify_with:
-        p.error("--rpc-cache requires --verify-with")
+    if args.check_rpc and not (args.audit or args.verify_with):
+        p.error("--check-rpc requires --audit or --verify-with")
+    if args.rpc_cache and not (args.verify_with or args.check_rpc):
+        p.error("--rpc-cache requires --check-rpc or --verify-with")
     if args.stage_snap and not args.verify_with:
         p.error("--stage-snap requires --verify-with")
     if args.stage_snap and (args.stage_snap.exists() or args.stage_snap.is_symlink()):
@@ -564,6 +579,10 @@ def main():
                     args.stage_snap = None
                 if not verify_replay(args, snap, spec):
                     print(f"reorg at {number} during replay, refreshing fork choice", file=sys.stderr)
+                    continue
+            elif args.check_rpc:
+                if not check_rpc_history(args, snap):
+                    print(f"reorg at {number} during audit, refreshing fork choice", file=sys.stderr)
                     continue
             elif args.audit:
                 result = json.loads(subprocess.check_output(

@@ -1,6 +1,6 @@
 # How much of an execution client is implemented?
 
-**Feature parity is incomplete.** The native client executed [Hegotá devnet 1 through block 21,903](hegota-devnet-1-peer-21903.json) from genesis and matched public RPC block and transaction hashes at every height. On Orbit devnet 2 both execution paths matched [the first 370 blocks in memory](orb-devnet-2-dual-370.json) and [every receipt through block 217 on the peer databases](orb-devnet-2-peer-217.json). The [historical Orbit devnet 1 replay](orbit.md) used a different genesis. These checks cannot establish independent consensus finality, data availability or readiness for validator use.
+**Feature parity is incomplete.** The native client executed [Hegotá devnet 1 through block 21,984](hegota-devnet-1-peer-21984.json) from genesis and matched public RPC block and transaction hashes at every height. On Orbit devnet 2 both execution paths matched [the first 476 blocks over peer sync and replay](orb-devnet-2-peer-476.json) and [every receipt through block 217](orb-devnet-2-peer-217.json). The [historical Orbit devnet 1 replay](orbit.md) used a different genesis. These checks cannot establish independent consensus finality, data availability or readiness for validator use.
 
 ## Feature comparison
 

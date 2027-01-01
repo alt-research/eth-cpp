@@ -17,7 +17,7 @@ def check_network(snapshot, network):
         raise ValueError("snapshot belongs to a different network")
 
 
-def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT_NETWORK):
+def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT_NETWORK, compact=True):
     """Use cached finalized RPC captures when available. Query the rest by height."""
     check_network(snapshot, network)
     total = snapshot["blocksAfterGenesis"]
@@ -57,7 +57,8 @@ def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT
                 # Only compact full captures when both local audits supply
                 # the ordered digest. The staged files stay private until
                 # every RPC transaction hash has been checked against it.
-                if (staging and path.parent.name == "blocks" and "sha256OfOrderedTransactionHashes" in snapshot and
+                if (compact and staging and path.parent.name == "blocks" and
+                        "sha256OfOrderedTransactionHashes" in snapshot and
                         isinstance(block, dict) and isinstance(block.get("transactions"), list) and
                         (height or not block["transactions"])):
                     hashes = [tx.get("hash") if isinstance(tx, dict) else tx
@@ -95,6 +96,8 @@ def transaction_id(tx, height):
 
 
 def compare(snapshot, first, second, blocks=None):
+    if second is None and (blocks is None or "sha256OfOrderedTransactionHashes" not in snapshot):
+        raise ValueError("single database audit requires RPC blocks and an ordered transaction digest")
     total = snapshot["blocksAfterGenesis"]
     gas = transactions = 0
     checkpoints = {}
@@ -120,7 +123,8 @@ def compare(snapshot, first, second, blocks=None):
     for n in range(1, total + 1):
         line = first.readline()
         fields = line.split()
-        if len(fields) != 5 or int(fields[0]) != n or fields != second.readline().split():
+        if (len(fields) != 5 or int(fields[0]) != n or
+                (second is not None and fields != second.readline().split())):
             raise ValueError(f"missing or mismatched import at height {n}")
         _, block_hash, count, used, root = fields
         if n in checkpoints and (block_hash, root) != checkpoints[n]:
@@ -137,13 +141,14 @@ def compare(snapshot, first, second, blocks=None):
         fingerprint.update((" ".join(fields) + "\n").encode("ascii"))
         transactions += int(count)
         gas += int(used)
-    if first.read(1) or second.read(1):
+    if first.read(1) or (second is not None and second.read(1)):
         raise ValueError("unexpected trailing audit rows")
     if gas != snapshot["gasUsed"] or transactions != snapshot["transactions"]:
         raise ValueError("wrong totals")
     if ids is not None and "0x" + ids.hexdigest() != snapshot["sha256OfOrderedTransactionHashes"]:
         raise RpcMismatch("ordered RPC transaction hashes disagree with the audit")
-    if snapshot.get("matchingImportRowsSha256", fingerprint.hexdigest()) != fingerprint.hexdigest():
+    if any(snapshot[k] != fingerprint.hexdigest()
+           for k in ("matchingImportRowsSha256", "auditRowsSha256") if k in snapshot):
         raise ValueError("import rows differ from the recorded digest")
     print(f"{total} matching blocks, {transactions} transactions, {gas} gas")
     print(f"SHA-256 of matching import rows {fingerprint.hexdigest()}")
@@ -163,8 +168,11 @@ def compare_rpc(snapshot, first, second, cache=None, save=False, *, network=orbi
     checked.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=checked) as scratch:
         staging = Path(scratch)
-        digest = compare(snapshot, first, second, rpc_blocks(snapshot, cache, staging, network=network))
-        # Never publish a response before both replays and the snapshot agree.
+        # A single-database check only saves newly fetched finalized headers.
+        # Leave existing full captures alone unless a second execution agrees.
+        blocks = rpc_blocks(snapshot, cache, staging, network=network, compact=second is not None)
+        digest = compare(snapshot, first, second, blocks)
+        # Never publish a response before all requested checks agree.
         for path in staging.iterdir():
             path.replace(checked / path.name)
         return digest

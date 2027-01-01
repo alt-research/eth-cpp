@@ -233,6 +233,16 @@ height gets its own public RPC request. Add `--receipt-batch 4` to check
 up to four heights per request. Use a smaller batch for large blocks or
 endpoints with response size limits.
 
+To check every height against public RPC with one database, add
+`--audit --check-rpc`. The audit compares block and parent hashes,
+state roots, gas, transaction counts and the digest of all transaction
+hashes in order. It writes the checked rows to `verified.rows` and
+records `auditRowsSha256` and `rpcAuditDatabases: 1` in `synced.json`.
+Add `--rpc-cache .cache/live/hegota-devnet-1` for Hegotá to reuse the
+finalized captures from the public devnet runner. The single-database
+audit saves newly checked finalized headers and fetches the unfinalized
+suffix again on each run. Keep a separate cache for each network.
+
 To verify each height against RPC and a second execution, add
 `--verify-with SECOND_BINARY --verify-data SEPARATE_DIRECTORY` to the
 sync command. Once the replay has recorded `rpcVerifiedThrough`, you
@@ -339,10 +349,24 @@ API](docs/hegota-devnet-1-finality-21840.json) later confirmed block
 The [16:09 UTC replay](docs/hegota-devnet-1-peer-21866.json) reached
 block 21,866, matching 2,589,929 transaction hashes in order, 481
 receipts in the last four blocks and 124 at finalized block 21,781.
+The [beacon follow-up](docs/hegota-devnet-1-finality-21866.json)
+confirmed block 21,866 at slot 21,940.
 At 16:16 UTC the [peer continued to 21,903](docs/hegota-devnet-1-peer-21903.json).
 The reopened database matched all 2,594,274 transaction hashes in order.
 The last six blocks matched 673 receipts and 1,560 logs. Finalized
 block 21,813 matched another 97 receipts.
+The [beacon API](docs/hegota-devnet-1-finality-21903.json) subsequently
+confirmed block 21,903 at slot 21,977.
+
+At 16:25 UTC the [native peer](docs/hegota-devnet-1-peer-21945.json)
+matched all 2,599,301 transaction hashes through block 21,945. Both RPC
+lookup forms matched 920 receipts and 2,190 logs in the last eight
+blocks and 95 receipts at finalized block 21,877.
+
+At 16:33 UTC the [single-database RPC audit](docs/hegota-devnet-1-peer-21984.json)
+checked the peer chain through block 21,984. All 2,603,962 transaction
+hashes matched in order. The last five blocks matched 596 receipts and
+1,325 logs. Finalized block 21,908 matched another 130 receipts.
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -400,6 +424,23 @@ and [block 370](docs/orb-devnet-2-dual-370.json). Block 337 was empty.
 At 16:15 UTC both builds matched all 25,707 transactions through 370,
 including 110 receipts and 512 logs at the head. The finalized block
 at that observation was 285.
+The [beacon API](docs/orb-devnet-2-finality-337.json) confirmed block
+337 at slot 339. The [16:21 UTC replay](docs/orb-devnet-2-dual-399.json)
+matched 30,033 transactions through block 399, which was empty.
+The [beacon follow-up](docs/orb-devnet-2-finality-370.json) confirmed
+block 370 at slot 372.
+The [beacon API](docs/orb-devnet-2-finality-399.json) later confirmed
+block 399 at slot 401.
+
+At 16:26 UTC the [native and LEVM peer databases](docs/orb-devnet-2-peer-426.json)
+reached block 426. Both matched all 35,155 transaction hashes in order.
+The last six blocks matched 1,158 receipts and 4,909 logs by hash and
+height. Finalized block 349 was empty.
+
+At 16:36 UTC [both databases](docs/orb-devnet-2-peer-476.json)
+matched 43,236 transaction hashes through block 476. The last four
+blocks matched 663 receipts and 2,687 logs. Finalized block 381 matched
+another 262 receipts.
 
 ## Historical Orbit devnet 1 peer sync
 
