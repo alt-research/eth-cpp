@@ -1,0 +1,19 @@
+{
+  "network": "orb-devnet-2",
+  "chainId": 708091751,
+  "genesis": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+  "genesisSha256": "5de46c76dfba20c646c525ebca1ed778725db12410ecb1edb8cc403e3c50aac8",
+  "initialTarget": 557,
+  "head": 557,
+  "headHash": "0xf8ccf983a7330c29ade6a047a59c31296ead7f299dc0174726b54ab968866388",
+  "pivot": 493,
+  "pivotStateRoot": "0xa1660632c47d8eb967ecd69fabaf2ed81bd492e065617fe20e8c4304b747391b",
+  "retainedAccessLists": 32,
+  "interruptedTargets": [],
+  "executedBlocks": 64,
+  "transactions": 12430,
+  "gasUsed": 3471377431,
+  "pivotThroughHeadSha256": "dfd0842b7a0e8f81c943a8001bd2d5f10000383132a3bd82805a3ea4919feb97",
+  "verifiedRowsSha256": "3afa89333e463d00673d7894223569c1b284d83ccbefac5c0f456cceb6778b49",
+  "clientSha256": "80c2b240da2c7c35afa305a77e8a4e5abc0659cee0265dc39574f3659aa859af"
+}

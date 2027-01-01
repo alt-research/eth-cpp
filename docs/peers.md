@@ -218,6 +218,32 @@ This bounded bootstrap still walks headers back to a known anchor. Public mainne
 
 ## Live Orbit Snap/2
 
+### Orbit devnet 2
+
+Two fresh replicas downloaded state from public Snap/2 peers and reached
+[the independently replayed block 557](orb-devnet-2-peer-557.json).
+The [native build](orb-devnet-2-snap-native-557.json) used pivot 493 and
+executed 12,430 transactions in the final 64 blocks. The
+[LEVM build](orb-devnet-2-snap-levm-557.json) started at target 553.
+When the target advanced to 557 it retained pivot 489, switched peers
+after a disconnect and executed 13,091 transactions across 68 blocks.
+After restarting offline, both replicas matched the full database byte
+for byte on 32 access lists through their respective pivots and all
+access lists and receipts after the pivot.
+
+Use the directory from a completed `--verify-with` peer run. The two
+Orbit networks share chain ID 708091751, so the test also checks the
+network name when present, the genesis hash and the genesis file digest.
+
+```sh
+dir=.cache/orb-devnet-2-node
+python3 tests/orbit_live_snap.py build/eth-cpp --network orb-devnet-2 \
+    --verified "$dir" --full-db "$dir/chain.sqlite" --genesis "$dir/genesis.json" \
+    --transport build/eth-rlpx --peers "$dir/peers.txt" --advance 4
+```
+
+### Historical Orbit devnet 1
+
 At [Orbit head 18,438](orbit-snap-18438.json), a Linux replica recovered
 two damaged pages from public peers. The test stopped the download at
 18,435, truncated a cached account page and a storage page, then stopped

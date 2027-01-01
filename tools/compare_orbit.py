@@ -23,7 +23,9 @@ def read_capture(path):
     """Discard transaction bodies before passing a finalized capture between processes."""
     block = json.loads(path.read_bytes())
     if isinstance(block, dict) and isinstance(block.get("transactions"), list):
-        block["transactions"] = [tx.get("hash") if isinstance(tx, dict) else tx
+        # Preserve the shape so validation unwraps exactly one object level,
+        # including when a malformed capture has a non-string hash.
+        block["transactions"] = [{"hash": tx.get("hash")} if isinstance(tx, dict) else tx
                                  for tx in block["transactions"]]
     return block
 

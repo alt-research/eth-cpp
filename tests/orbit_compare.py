@@ -87,6 +87,18 @@ class Comparison(unittest.TestCase):
         pending = dict(observed="start", rechecked="target", genesis=orbit_sync.orbit.ANCHOR,
                        latest=block(100), safe=block(90), finalized=block(80))
         blocks = [block(i) for i in (33, 97, 99, 100)]
+        network = "orb-devnet-2"
+        current = dict(pending, genesis=orbit_sync.pins(network)[1], network=network, chainId=708091751)
+        with patch.object(orbit_sync, "rpc_batch", return_value=blocks) as rpc:
+            with self.assertRaisesRegex(ValueError, "missing provisional chain ID"):
+                staging_targets(pending, 3, 2, network)
+            for invalid in (dict(pending, chainId=708091751), dict(current, network="orb-devnet-1"),
+                            dict(current, chainId=1)):
+                with self.assertRaisesRegex(ValueError, "different network"):
+                    staging_targets(invalid, 3, 2, network)
+            rpc.assert_not_called()
+            self.assertEqual(list(staging_targets(current, 3, 2, network)), [33, 97, 99, 100])
+            self.assertEqual(rpc.call_args.args[0], network)
         with patch.object(orbit_sync.orbit, "batch", return_value=blocks):
             targets = staging_targets(pending, 3, 2)
             self.assertEqual(list(targets), [33, 97, 99, 100])
@@ -347,6 +359,11 @@ class Comparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ordered RPC"):
                 compare_rpc(snap, StringIO(rows), StringIO(rows), cache, True, jobs=2)
             self.assertFalse(list(checked.iterdir()))
+            path.write_text(json.dumps(dict(self.two, transactions=[dict(hash=dict(hash=ids[1]))])))
+            for jobs in (1, 2):
+                with self.assertRaisesRegex(ValueError, "invalid RPC transaction hash"):
+                    compare_rpc(snap, StringIO(rows), StringIO(rows), cache, True, jobs=jobs)
+                self.assertFalse(list(checked.iterdir()))
             path.write_text("{")
             with self.assertRaises(json.JSONDecodeError):
                 compare_rpc(snap, StringIO(rows), StringIO(rows), cache, True, jobs=2)

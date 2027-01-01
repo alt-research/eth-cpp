@@ -16,14 +16,15 @@ tools = Path(__file__).resolve().parents[1] / "tools"
 if not (tools / "orbit.py").is_file():
     raise ImportError(f"live Snap comparison requires {tools / 'orbit.py'} alongside the tests")
 sys.path.insert(0, str(tools))
-import orbit
+import orbit_sync
+from compare_orbit import check_network
 
 
-def inputs(path, advance):
+def inputs(path, advance, network=orbit_sync.DEFAULT_NETWORK):
     snap = json.loads((path / "synced.json").read_bytes())
     raw = (path / "verified.rows").read_bytes()
     n = int(snap["latest"]["number"], 16)
-    assert snap["genesis"] == orbit.ANCHOR and snap["chainId"] == 708091751
+    check_network(snap, network)
     assert n == snap["rpcVerifiedThrough"] == snap["blocksAfterGenesis"]
     assert hashlib.sha256(raw).hexdigest() == snap["matchingImportRowsSha256"]
     rows = [None] + [line.split() for line in raw.decode("ascii").splitlines()]
@@ -43,16 +44,27 @@ def inputs(path, advance):
     return snap, rows
 
 
-def staging_targets(snap, advance, step):
+def check_pending_network(snap, network):
+    # Orbit 1 provisional targets predate the chainId field. The completed
+    # audit must still supply it, and both must match the pinned genesis.
+    if network == orbit_sync.DEFAULT_NETWORK and "chainId" not in snap:
+        snap = dict(snap, chainId=orbit_sync.pins(network)[0])
+    if "chainId" not in snap:
+        raise ValueError("missing provisional chain ID")
+    check_network(snap, network)
+
+
+def staging_targets(snap, advance, step, network=orbit_sync.DEFAULT_NETWORK):
     # Only these identities are needed to stage the replica. None of them
     # substitutes for the two complete executions checked after download.
     n = int(snap["latest"]["number"], 16)
     initial = n - advance
-    if (snap["genesis"] != orbit.ANCHOR or not snap["rechecked"] or initial <= 96 or
+    check_pending_network(snap, network)
+    if (not snap["rechecked"] or initial <= 96 or
             not 0 < int(snap["finalized"]["number"], 16) <= int(snap["safe"]["number"], 16) <= initial):
         raise ValueError("invalid provisional Orbit fork choice")
     heights = [initial - 64, *range(initial, n, step), n]
-    blocks = orbit.batch([("eth_getBlockByNumber", [hex(i), False]) for i in heights])
+    blocks = orbit_sync.rpc_batch(network, [("eth_getBlockByNumber", [hex(i), False]) for i in heights])
     targets = {}
     for i, block in zip(heights, blocks, strict=True):
         if int(block["number"], 16) != i:
@@ -63,11 +75,12 @@ def staging_targets(snap, advance, step):
     return targets
 
 
-def await_audit(directory, pending, targets, advance, deadline):
+def await_audit(directory, pending, targets, advance, deadline, network=orbit_sync.DEFAULT_NETWORK):
+    check_pending_network(pending, network)
     report = directory / "synced.json"
     while time.monotonic() < deadline:
         if report.is_file() and json.loads(report.read_bytes()).get("rechecked") == pending["rechecked"]:
-            snap, rows = inputs(directory, advance)
+            snap, rows = inputs(directory, advance, network)
             for key in ("observed", "rechecked", "genesis", "latest", "safe", "finalized"):
                 if snap[key] != pending[key]:
                     raise ValueError(f"audited Orbit {key} changed during staging")
@@ -116,20 +129,21 @@ def restored(pages):
 def check(args, directory, provider=None):
     if args.during_audit:
         snap = json.loads(args.during_audit.read_bytes())
-        targets = staging_targets(snap, args.advance, args.restart_every)
+        targets = staging_targets(snap, args.advance, args.restart_every, args.network)
         n = int(snap["latest"]["number"], 16)
     else:
-        snap, rows = inputs(args.verified, args.advance)
+        snap, rows = inputs(args.verified, args.advance, args.network)
         n = len(rows) - 1
     spec = args.genesis.read_bytes()
-    assert hashlib.sha256(spec).hexdigest() == orbit.SPEC_SHA256
+    chain_id, anchor, _, spec_hash = orbit_sync.pins(args.network)
+    assert hashlib.sha256(spec).hexdigest() == spec_hash
     genesis = json.loads(spec)
     initial = n - args.advance
     interrupts = list(range(initial, n, args.restart_every)) if args.restart_every else []
     first_pivot = initial - 64
     pivot = n - 64 if interrupts else first_pivot
     first_list = first_pivot - 31
-    opts = ["--orbit", "--sync", "snap", "--jobs", str(args.jobs), "--history", "256",
+    opts = ["--devnet", args.network, "--sync", "snap", "--jobs", str(args.jobs), "--history", "256",
             "--peers", args.peers, "--transport", args.transport]
     deadline = time.monotonic() + args.timeout
 
@@ -182,7 +196,8 @@ def check(args, directory, provider=None):
         assert len(repairs) == 2 and not damaged
 
     with start(directory, args.client, genesis, opts) as call:
-        assert call("eth_getBlockByNumber", "earliest", False)["hash"] == orbit.ANCHOR
+        assert call("eth_getBlockByNumber", "earliest", False)["hash"] == anchor
+        assert call("eth_chainId") == hex(chain_id)
         assert call("eth_blockNumber") == "0x0"
         choose(call, n if interrupts else initial)
         advanced = bool(interrupts) or not args.advance
@@ -207,11 +222,11 @@ def check(args, directory, provider=None):
         provider.close()
 
     if args.during_audit:
-        snap, rows = await_audit(args.verified, snap, targets, args.advance, deadline)
+        snap, rows = await_audit(args.verified, snap, targets, args.advance, deadline, args.network)
 
     # Restart offline. A full execution fallback or Snap/1 cannot satisfy
     # both the pivot floor and the pre-pivot block access list checks.
-    with start(directory, args.client, genesis, ["--orbit"]) as call:
+    with start(directory, args.client, genesis, ["--devnet", args.network]) as call:
         for tag in ("latest", "safe", "finalized"):
             block = call("eth_getBlockByNumber", tag, False)
             assert all(block[k] == snap[tag][k] for k in ("number", "hash", "stateRoot")), tag
@@ -250,7 +265,8 @@ def check(args, directory, provider=None):
                                       for db in (replica, full))
                 assert observed and observed == expected, (i, prefix)
     tail = "\n".join(" ".join(row) for row in rows[pivot:]) + "\n"
-    return dict(genesis=orbit.ANCHOR, initialTarget=initial, head=n, headHash=rows[n][1],
+    return dict(network=args.network, chainId=chain_id, genesis=anchor, genesisSha256=spec_hash,
+                initialTarget=initial, head=n, headHash=rows[n][1],
                 **({"provider": "loopback"} if provider is not None else {}),
                 **({"stagedDuringAudit": True} if args.during_audit else {}),
                 pivot=pivot, pivotStateRoot=rows[pivot][4], retainedAccessLists=pivot - first_list + 1,
@@ -265,6 +281,7 @@ def check(args, directory, provider=None):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("client", type=Path)
+    p.add_argument("--network", choices=("orb-devnet-1", "orb-devnet-2"), default=orbit_sync.DEFAULT_NETWORK)
     p.add_argument("--verified", type=Path, default=Path(".cache/orbit-node"))
     p.add_argument("--full-db", type=Path, default=Path(".cache/orbit-node/chain.sqlite"))
     p.add_argument("--genesis", type=Path, default=Path(".cache/orbit-node/genesis.json"))
@@ -297,10 +314,11 @@ if __name__ == "__main__":
             db = args.full_db.resolve(strict=True)
             if db.name != "chain.sqlite" or not db.is_file():
                 p.error("--loopback requires a full node's chain.sqlite")
-            snap, _ = inputs(args.verified, args.advance)
-            if hashlib.sha256(args.genesis.read_bytes()).hexdigest() != orbit.SPEC_SHA256:
+            snap, _ = inputs(args.verified, args.advance, args.network)
+            if hashlib.sha256(args.genesis.read_bytes()).hexdigest() != orbit_sync.pins(args.network)[3]:
                 p.error("incorrect Orbit genesis")
-            flags = ["--orbit", "--p2p-port", "0", "--transport", args.transport, "--jobs", str(args.jobs)]
+            flags = ["--devnet", args.network, "--p2p-port", "0", "--transport", args.transport,
+                     "--jobs", str(args.jobs)]
             call = provider.enter_context(start(db.parent, args.client, args.genesis, flags))
             assert call("eth_getBlockByNumber", "latest", False)["hash"] == snap["latest"]["hash"]
             enode = call("admin_nodeInfo")["enode"]
