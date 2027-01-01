@@ -1,5 +1,12 @@
 # Execution conformance and cross-client tests
 
+At [7e74355](linux-eest-7e74355.json), the native and LEVM Linux builds
+each passed 24 CTest targets, 925,991 execution-spec cases and 432,746
+overlapping strict Engine RPC checks. Both suite output hashes matched
+[156fa01](linux-eest-156fa01.json). New tests cover zero fork choice
+heads and recovery after killing the server under both WAL policies.
+Process termination does not simulate power loss.
+
 At [156fa01](linux-eest-156fa01.json), both Linux builds passed
 24 CTest targets and 925,991 execution-spec cases each. The overlapping
 432,746 strict Engine RPC checks also passed on each build. The output
