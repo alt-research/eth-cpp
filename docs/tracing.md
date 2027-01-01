@@ -10,6 +10,25 @@ state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
 `ETHCPP_NATIVE_BOGOTA=1` when serving with the experimental
 [C++ backend](frames.md) built with `-DBOGOTA=OFF`.
 
+## Account state after a transaction
+
+`debug_accountAt(block, txIndex, address)` returns the balance, nonce,
+code hash and storage root, or `null` for a missing account.
+`debug_accountInfoAt(block, txIndex, address)` returns the balance, nonce
+and bytecode, with zero values and empty bytecode for a missing account.
+Use the authenticated endpoint or enable `--rpc-trace`.
+
+As in [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/debug.rs#L964-L1068),
+replay includes the indexed transaction and stops before block finalization.
+Index zero selects the state after the first transaction. Even the last
+index excludes withdrawals and block rewards. Supply a zero-based JSON
+integer or hex quantity. An index outside the block returns `-32602`.
+Historical replay requires the block body and retained parent state.
+The first method rebuilds only the selected account's modified storage
+trie in scratch memory. The bytecode query skips trie reconstruction.
+The [regression test](../tests/tracing.py) checks intermediate storage
+roots, sender nonces and a withdrawal to an initially absent account.
+
 ## Storage before a transaction
 
 `debug_storageRangeAt(block, txIndex, address, startKey, maxResult)`

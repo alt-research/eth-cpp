@@ -89,6 +89,12 @@ def test_deploy_over_storage(client):
                 rows = {k: dict(key=None, value=f"0x{n:064x}") for k, n in zip(keys, values) if n}
                 page = rpc("debug_storageRangeAt", head["hash"], index, target, "0x", 4)
                 assert page == dict(storage=rows, nextKey=None), (index, page)
+            # Each target is touched once. The inclusive replay must expose
+            # deployed code on success and the original storage on revert.
+            for index, target in enumerate(targets[:2]):
+                for debug, eth in (("debug_accountAt", "eth_getAccount"),
+                                   ("debug_accountInfoAt", "eth_getAccountInfo")):
+                    assert rpc(debug, head["hash"], index, target) == rpc(eth, target, "latest")
             for i, target in enumerate(targets):
                 success = i in committed
                 assert rpc("eth_getBalance", target, "latest") == "0x7"

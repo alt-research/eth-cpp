@@ -323,7 +323,13 @@ void writeback_tests() {
     next.apply(diff);
     entry.modified_storage.clear();
     next.apply(diff); // An unchanged touch must preserve both earlier writes.
+    const auto writes = store.writes.size();
+    auto preview = next.account_record(account);
+    require(preview && preview->info.has_storage && preview->storage != EMPTY_MPT_HASH &&
+                store.writes.size() == writes, "account preview published trie nodes");
     auto updated = next.commit();
+    require(preview->storage == read_account(store, updated, account).value().storage,
+            "account preview disagrees with commit");
     World check(store, updated);
     require(updated != root && check.get_account_code(account) == bytes{0x5b, 0x00} &&
                 check.get_storage(account, slot) == value,
@@ -337,6 +343,21 @@ void writeback_tests() {
     require(!store.writes.contains(evmone::state::Account::EMPTY_CODE_HASH),
             "code removal stored an empty bytecode object");
     cleared.check();
+    entry.modified_storage.emplace_back(slot, Bytes32{});
+    Store lazy;
+    lazy.load = [&](const Hash &key) { return store.get(key); };
+    World cold(lazy, updated);
+    cold.apply(diff);
+    require(cold.account_record(account).value().storage == EMPTY_MPT_HASH && lazy.writes.empty(),
+            "account preview missed uncached storage");
+    cleared.apply(diff);
+    auto empty = cleared.account_record(account);
+    require(empty && !empty->info.has_storage && empty->storage == EMPTY_MPT_HASH,
+            "account preview retained a cleared slot");
+    StateDiff removal;
+    removal.deleted_accounts.push_back(account);
+    cleared.apply(removal);
+    require(!cleared.account_record(account), "account preview retained a deleted account");
 }
 void recent_header_tests() {
     Database db(":memory:");

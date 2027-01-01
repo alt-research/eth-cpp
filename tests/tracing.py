@@ -793,10 +793,15 @@ def check_storage_range(folder):
     with start(folder, genesis=spec, keep_alive=True) as rpc:
         genesis = rpc("eth_getBlockByNumber", "latest", False)["hash"]
         rpc(method, genesis, 0, LOG_CONTRACT, "0x", 1, error=-32000)
+        account, info = "debug_accountAt", "debug_accountInfoAt"
+        for query in (account, info):
+            rpc(query, genesis, 0, LOG_CONTRACT, error=-32602)
+            rpc(query, ZERO, 0, LOG_CONTRACT, error=-32001)
         for _, raw in LOG_CALLS:
             rpc("eth_sendRawTransaction", raw)
+        withdrawal = dict(index="0x0", validatorIndex="0x1", address=EMPTY, amount="0x1")
         attrs = dict(timestamp="0xc", prevRandao=ZERO, suggestedFeeRecipient=DEST,
-                     parentBeaconBlockRoot=ZERO, withdrawals=[])
+                     parentBeaconBlockRoot=ZERO, withdrawals=[withdrawal])
         choice = rpc("engine_forkchoiceUpdatedV3", fc(genesis), attrs)
         block = rpc("engine_getPayloadV3", choice["payloadId"])["executionPayload"]
         assert block["transactions"] == [raw for _, raw in LOG_CALLS]
@@ -834,7 +839,29 @@ def check_storage_range(folder):
         assert rpc(method, head, 1, LOG_CONTRACT, "0x" + "ff" * 32, 1) == dict(storage={}, nextKey=None)
         selector = dict(blockHash=head, requireCanonical=True)
         rpc(method, selector, 0, LOG_CONTRACT, "0x", 1, error=-32000)
+        for query in (account, info):
+            rpc(query, selector, 0, LOG_CONTRACT, error=-32000)
+            rpc(query, head, "0x2", LOG_CONTRACT, error=-32602)
+            rpc(query, head, -1, LOG_CONTRACT, error=-32602)
+        # Each call modifies the same slot. The first intermediate root
+        # differs both from genesis and from the second transaction's root.
+        initial = rpc("eth_getAccount", LOG_CONTRACT, genesis)
+        first = rpc(account, head, "0x0", LOG_CONTRACT)
+        last = rpc(account, head, 1, LOG_CONTRACT)
+        assert len({a["storageRoot"] for a in (initial, first, last)}) == 3
+        assert first == dict(initial, storageRoot=first["storageRoot"])
+        assert rpc(info, head, 0, LOG_CONTRACT) == rpc("eth_getAccountInfo", LOG_CONTRACT, genesis)
+        later = LOG_CALLS[1][0]
+        assert rpc(info, head, 0, later) == rpc("eth_getAccountInfo", later, genesis)
+        assert rpc(info, head, 1, later)["nonce"] == "0x1"
+        # Even the final transaction precedes withdrawals.
+        assert rpc(account, head, 1, EMPTY) is None
+        assert rpc(info, head, 1, EMPTY) == dict(nonce="0x0", balance="0x0", code="0x")
         rpc("engine_forkchoiceUpdatedV3", fc(head), None)
+        assert rpc("eth_getBalance", EMPTY, "latest") == hex(10**9)
+        assert rpc(account, selector, 1, LOG_CONTRACT) == last == rpc(
+            "eth_getAccount", LOG_CONTRACT, "latest")
+        assert rpc(info, "0x1", "0x1", later) == rpc("eth_getAccountInfo", later, "latest")
         assert rpc(method, selector, 1, LOG_CONTRACT, "0x", 1024) == rpc(
             method, "0x1", 1, LOG_CONTRACT, "0x", 3)
         for index, key, count in ((0, "0x0", 1), (0, word(0) + "00", 1), (0, "0x", 1025),

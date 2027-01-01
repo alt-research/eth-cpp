@@ -10,6 +10,14 @@ bytes slot_value(const Bytes32 &value) {
         return {};
     return rlp::encode(rlp::trim(value.bytes));
 }
+Hash storage_root(Store &store, const Hash &root,
+                  const std::unordered_map<Bytes32, Bytes32> &dirty) {
+    std::vector<Edit> slots;
+    slots.reserve(dirty.size());
+    for (auto &[k, v] : dirty)
+        slots.push_back({slot_path(k), slot_value(v)});
+    return update(store, root, slots);
+}
 } // namespace
 std::optional<Record> read_account(Store &s, const Hash &root, const Address &address,
                                    std::vector<bytes> *proof) {
@@ -183,6 +191,20 @@ void World::apply(const StateDiff &d) {
         c.changed = true;
     }
 }
+std::optional<Record> World::account_record(const Address &address) const {
+    check();
+    const auto &c = access(address);
+    auto record = c.record;
+    if (record && !c.dirty.empty()) {
+        Store scratch;
+        scratch.base = &store;
+        // A write may need trie nodes the replay has not read yet.
+        scratch.load = [this](const Hash &key) { return store.get(key); };
+        record->storage = storage_root(scratch, record->storage, c.dirty);
+        record->info.has_storage = record->storage != EMPTY_MPT_HASH;
+    }
+    return record;
+}
 Hash World::checkpoint() {
     // Later transactions need the generated storage nodes even in witness
     // mode. The serial commit keeps them in the block's shared Store.
@@ -223,13 +245,9 @@ Hash World::commit(unsigned jobs) {
             return;
         auto &r = *c.record;
         if (!c.dirty.empty()) {
-            std::vector<Edit> slots;
-            slots.reserve(c.dirty.size());
-            for (auto &[k, v] : c.dirty)
-                slots.push_back({slot_path(k), slot_value(v)});
             Store local;
             local.base = &store;
-            r.storage = update(split ? local : store, r.storage, slots);
+            r.storage = storage_root(split ? local : store, r.storage, c.dirty);
         }
         edits[i].value = encode_record(r);
     });

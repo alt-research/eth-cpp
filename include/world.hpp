@@ -48,6 +48,8 @@ class World final : public StateView {
     }
     void apply(const StateDiff &);
     void overrides(const Json &);
+    // Include pending storage writes for one account without committing the world.
+    std::optional<Record> account_record(const Address &) const;
     // Commit a pre-Byzantium receipt root and use it as the next transaction's base.
     Hash checkpoint();
     Hash commit(unsigned jobs = 1);

@@ -1537,6 +1537,10 @@ static Json otterscan_trace(Json &root, bool operations) {
 
 Json Node::trace_past(std::string_view method, const Json &params) {
     std::optional<StoragePage> page;
+    const bool account_info = method == "debug_accountInfoAt";
+    const bool account = account_info || method == "debug_accountAt";
+    Address address{};
+    uint64_t index = 0;
     const bool summary = opcode_gas_method(method);
     const bool revert_data = method == "ots_getTransactionError";
     const bool operations = method == "ots_getInternalOperations";
@@ -1544,7 +1548,11 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     const bool keep_create_target = otterscan && !revert_data;
     if (method == "debug_storageRangeAt")
         page.emplace(params);
-    else if (summary || otterscan)
+    else if (account) {
+        require(params.size() == 3, "expected block, transaction index and address");
+        index = params[1].is_number_unsigned() ? params[1].get<uint64_t>() : rpc_index(params[1]);
+        address = state_address(params[2]);
+    } else if (summary || otterscan)
         require(params.size() == 1, "expected one block or transaction");
     else
         require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
@@ -1558,8 +1566,10 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         request.raw_block();
     const bool one = otterscan || method == "debug_traceTransaction" ||
                      method == "trace_transactionOpcodeGas";
-    const bool pending = (page || method == "debug_traceBlockByNumber" || method == "trace_blockOpcodeGas") &&
-                         params.at(0) == "pending";
+    const bool state_query = page || account;
+    const bool pending =
+        (state_query || method == "debug_traceBlockByNumber" || method == "trace_blockOpcodeGas") &&
+        params.at(0) == "pending";
     Hash id{}, wanted_tx{};
     if (one) {
         wanted_tx = otterscan ? rpc_hash(params.at(0)) : field<Hash>(params.at(0));
@@ -1573,7 +1583,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
             return Json::array();
         if (otterscan || (summary && one))
             return nullptr;
-        if (summary) {
+        if (summary || account) {
             const auto &tag = params.at(0);
             auto value = tag.contains("blockNumber") ? qty(u64(tag.at("blockNumber")))
                          : tag.contains("blockHash") ? str(tag.at("blockHash"))
@@ -1586,7 +1596,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
         }
         throw RpcError(-32000, one ? "transaction not found" : "block not found");
     }
-    if ((page || summary || otterscan) && !pending && db.header(id).number && !db.body_available(id))
+    if ((state_query || summary || otterscan) && !pending && db.header(id).number && !db.body_available(id))
         throw RpcError(-32000, "block body unavailable");
     // Replay from the parent. The candidate post-state already includes
     // the entire pool prefix and would apply its transactions twice.
@@ -1616,6 +1626,9 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     };
     if (summary && !h.number)
         return finish(Json::array());
+    if (account && index >= block.txs.size())
+        throw RpcError(-32602, "tx_index " + std::to_string(index) + " out of bounds for block with " +
+                                   std::to_string(block.txs.size()) + " transactions");
     if (!h.number)
         throw RpcError(-32000, "genesis is not traceable");
     auto rules = db.chain.at(h.timestamp);
@@ -1624,7 +1637,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     if (supplied && !db.has(h.parent_hash))
         throw RpcError(-32000, "parent block not found");
     auto parent = db.header(h.parent_hash);
-    if (otterscan || page)
+    if (otterscan || state_query)
         require_retained_state(parent);
     if (supplied)
         check_raw_trace(db, parent, block);
@@ -1636,7 +1649,27 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     auto store = db.state();
     World world(store, parent.state_root);
     auto history = db.history(parent);
-    size_t start = 0;
+    // Reth's account methods include the indexed transaction, whereas
+    // storageRangeAt stops just before it. Neither applies block rewards.
+    size_t start = account ? size_t(index) + 1 : 0;
+    auto read_state = [&]() -> Json {
+        if (page)
+            return page->read(store, world.commit());
+        if (account_info) {
+            // No storage root is required, so avoid rebuilding the trie.
+            const auto data = world.get_account(address).value_or(Record{}.info);
+            const auto code = world.get_account_code(address);
+            world.check();
+            return {{"balance", qty(data.balance)}, {"nonce", qty(data.nonce)}, {"code", hex_data(code)}};
+        }
+        const auto record = world.account_record(address);
+        if (!record)
+            return nullptr;
+        return {{"balance", qty(record->info.balance)},
+                {"nonce", qty(record->info.nonce)},
+                {"codeHash", hex_data(record->info.code_hash)},
+                {"storageRoot", hex_data(record->storage)}};
+    };
     if (page) {
         if (page->index && page->index >= block.txs.size())
             throw RpcError(-32000, "transaction index out of range");
@@ -1653,9 +1686,9 @@ Json Node::trace_past(std::string_view method, const Json &params) {
 #endif
     if (rules.bogota) {
 #ifdef ETHCPP_BOGOTA
-        if (page) {
+        if (state_query) {
             replay_bogota_prefix(store, parent.state_root, world, history, block, start, rules.blob);
-            return TraceBudget::finish(page->read(store, world.commit()));
+            return TraceBudget::finish(read_state());
         }
         if (one && start == block.txs.size())
             throw RpcError(-32000, "transaction not found");
@@ -1673,8 +1706,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
 #endif
     } else
         prior_logs = replay_prefix(world, h, history, rules.blob, prefix);
-    if (page)
-        return TraceBudget::finish(page->read(store, world.commit()));
+    if (state_query)
+        return TraceBudget::finish(read_state());
     auto results = Json::array();
     size_t budget = TraceBudget::response_limit();
     if (!one) {
