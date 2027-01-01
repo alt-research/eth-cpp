@@ -566,6 +566,12 @@ The [complete receipt audit through block 763](docs/orb-devnet-2-receipts-763.js
 reused the verified first 217 blocks and checked blocks 218–763
 against public RPC by hash and height. Both execution databases
 matched all 93,981 receipts and 390,470 logs across the full prefix.
+
+The [next receipt audit through block 994](docs/orb-devnet-2-receipts-994.json)
+rechecked the first 763 block headers against that receipt checkpoint
+and re-executed blocks 764–994 from cached peer data on both backends.
+The audit matched 40,732 more receipts against public RPC by hash
+and height. The combined prefix covers 134,713 receipts and 564,445 logs.
 Later peer runs check recent receipts and the finalized block.
 
 The [native in-memory replay](docs/orb-devnet-2-memory-221.json)
