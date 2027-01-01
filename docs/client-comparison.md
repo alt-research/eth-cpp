@@ -1,6 +1,6 @@
 # Execution client performance by workload
 
-**At `98f3c80`, C++ won all 24 stateless replay pairs against Ethrex,
+**At `c0a7e65`, C++ won all 24 stateless replay pairs against Ethrex,
 eth-rattle and Geth. Geth won all 12 persistent imports at `7e74355`
 with the clients' default write policies.** The optional periodic WAL mode
 beat default Geth in 12/12 imports with different durability guarantees.
@@ -32,6 +32,28 @@ on tmpfs, so the faster encoding alone has no demonstrated impact
 on full import times.
 
 ## Stateless execution
+
+The [January 1 rerun at c0a7e65](replay-portable-c0a7e65.json) matched
+all 115 mainnet witnesses from blocks 26,687,151–26,687,265 by height,
+hash and gas. C++ led Ethrex by 22% on one CPU and 21% on four CPUs.
+Four workers replayed independent witnesses. These rates exclude sync,
+state downloads and persistent writes.
+
+| Client | 1 CPU, C++ / reference Mgas/s | Paired speed (range) | 4 CPUs, C++ / reference Mgas/s | Paired speed (range) | C++ wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethrex | 179.33 / 147.31 | 1.219× (1.215–1.264) | 699.78 / 576.24 | 1.214× (1.210–1.525) | 8/8 |
+| eth-rattle | 180.43 / 139.59 | 1.291× (1.287–1.402) | 693.87 / 542.35 | 1.279× (1.278–1.282) | 8/8 |
+| Geth | 179.98 / 72.03 | 2.499× (2.479–2.642) | 694.24 / 234.38 | 2.958× (2.515–2.978) | 8/8 |
+
+Each comparison used one warm-up and four alternating timed pairs with
+identical inputs and CPU placement. The three single-CPU comparisons ran
+concurrently on separate CPUs. The four-CPU comparisons ran in sequence.
+One-minute load samples on the shared VM ranged from 1.33 to 9.24.
+Across the six jobs, peak process RSS ranged from 97,724 to 398,936 KiB.
+Each job included both clients and the runner, so these peaks cannot
+rank the clients by memory use.
+
+### Earlier Intel comparison at 98f3c80
 
 The [January 1 Linux run at 98f3c80](replay-portable-98f3c80.json)
 replayed 115 mainnet witnesses from blocks 26,687,151–26,687,265.

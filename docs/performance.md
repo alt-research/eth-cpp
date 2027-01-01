@@ -8,7 +8,7 @@ block building, CPU, memory, import, archive size, peer serving and all
 
 * [Mainnet witness replay](client-comparison.md#stateless-execution) finished
   sooner in eth-c++ in 24 of 24 timed pairs against Ethrex, eth-rattle and Geth
-  at `156fa01`. The [earlier run](#portable-replay-at-b0a747a) recorded 24 of 24
+  at `c0a7e65`. The [earlier run](#portable-replay-at-b0a747a) recorded 24 of 24
   on a different VM. Both sides used one process per assigned CPU.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
   at `7e74355` finished sooner in Geth in all 12 rounds with default write
