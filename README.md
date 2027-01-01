@@ -199,7 +199,12 @@ and compares the latest and finalized receipts with the public RPC by
 both hash and height. It checks all fields including nested frame logs.
 The helper records counts and digests in `synced.json` only after
 checking that the observed head remains canonical. Use this flag with
-`--audit` or a second execution.
+`--audit` or a second execution. For a contiguous range, use
+`--receipt-window 64` to check up to 64 non-genesis blocks ending at
+the observed head. This also checks the finalized tag. The helper
+follows parent hashes backwards and stores per-block summaries in
+ascending order under `receiptChecks.window`. Each additional height
+requires a public RPC batch.
 
 To verify each height against RPC and a second execution, add
 `--verify-with SECOND_BINARY --verify-data SEPARATE_DIRECTORY` to the
@@ -263,6 +268,20 @@ comparison checked every block hash and all 2,544,582 transaction hashes
 in order, using 15,881 captured blocks including genesis and 5,602 fresh
 RPC responses. Both receipt lookup methods matched local execution for
 all 99 receipts at the head and 120 at finalized block 21,430.
+The [beacon follow-up](docs/hegota-devnet-1-finality-21482.json)
+confirmed block 21,482 at slot 21,555 with optimistic execution disabled.
+
+At 15:06 UTC the [Hegotá peer](docs/hegota-devnet-1-peer-21555.json)
+reached block 21,555. The RPC comparison covered 2,553,304 transaction
+hashes in order. Both lookup forms matched all 128 receipts at that
+head and 128 at finalized block 21,462. A [four-block receipt
+check](docs/hegota-devnet-1-window-21555.json) then matched all 469
+receipts and 1,071 logs from blocks 21,552 through 21,555.
+
+Orbit 2 began producing blocks. The [first dual replay](docs/orb-devnet-2-peer-28.json)
+reached the 15:06 UTC head at block 28 and matched all 219 transaction
+hashes. The head had no receipts and the finalized tag still pointed
+to genesis.
 
 ## Historical Orbit devnet 1 peer sync
 

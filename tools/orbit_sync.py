@@ -272,6 +272,9 @@ def receipt_reader(client, data, network):
                 if not match:
                     raise ValueError("receipt reader did not start")
                 endpoint = Endpoint(int(match[1]), key)
+                # Public queries between local reads can outlast the
+                # server's one-second idle timeout. Avoid stale sockets.
+                endpoint.headers["Connection"] = "close"
                 try:
                     yield endpoint.call
                 finally:
@@ -288,21 +291,23 @@ def receipt_reader(client, data, network):
 
 
 def verify_receipts(args, snap):
+    from contextlib import ExitStack
     from public_devnet import compare_receipts, identity
 
-    # Pin each unique block once, including an empty genesis. Both public
-    # lookup forms must work, even when one omits frame receipt fields.
-    captures = {}
-    for tag in ("latest", "finalized"):
-        tip = snap[tag]
-        key = tip["hash"]
-        if key in captures:
-            continue
+    nodes = [(args.client, args.data)]
+    if args.verify_with:
+        nodes.append((args.verify_with, args.verify_data))
+    evidence = {"databases": len(nodes)}
+
+    def check(tag, number, key, checkpoint=None):
+        # Match both public lookup forms to a single block. A provider
+        # can omit frame fields for just one of the two receipt queries.
         header, body, hashed, numbered = rpc_batch(args.network, [
-            ("eth_getBlockByNumber", [tip["number"], False]), ("eth_getBlockByHash", [key, True]),
-            ("eth_getBlockReceipts", [key]), ("eth_getBlockReceipts", [tip["number"]])])
+            ("eth_getBlockByNumber", [number, False]), ("eth_getBlockByHash", [key, True]),
+            ("eth_getBlockReceipts", [key]), ("eth_getBlockReceipts", [number])])
         txs = body["transactions"]
-        if (any(header[k] != tip[k] for k in ("hash", "number", "stateRoot", "slotNumber")) or
+        if (header["hash"] != key or header["number"] != number or
+                (checkpoint and any(header[k] != checkpoint[k] for k in ("stateRoot", "slotNumber"))) or
                 identity(header) != identity(body) or
                 any(header[k] != body[k] for k in ("receiptsRoot", "logsBloom", "gasUsed")) or
                 header["transactions"] != [tx["hash"] for tx in txs]):
@@ -310,37 +315,59 @@ def verify_receipts(args, snap):
         if (not isinstance(hashed, list) or len(hashed) != len(txs) or
                 not isinstance(numbered, list) or len(numbered) != len(txs)):
             raise ValueError(f"{tag} receipts unavailable or incomplete")
-        captures[key] = header, txs, hashed, numbered
+        for call in readers:
+            local = call("eth_getBlockByNumber", tag, False)
+            if (not local or identity(local) != identity(header) or
+                    any(local[k] != header[k] for k in ("receiptsRoot", "logsBloom", "gasUsed", "transactions"))):
+                raise ValueError(f"reopened {tag} block differs from pinned RPC")
+            rows = call("eth_getBlockReceipts", key)
+            result = compare_receipts(header, txs, rows, hashed)
+            compare_receipts(header, txs, rows, numbered)
+            compare_receipts(header, txs, call("eth_getBlockReceipts", number), numbered)
+            for tx, row in zip(txs, rows):
+                if tx["type"] == "0x6":
+                    frames = row["frameReceipts"]
+                    fields = {"status", "executionGasUsed", "stateGasUsed", "gasUsed", "logs"}
+                    if (not re.fullmatch(r"0x[0-9a-f]{40}", row["payer"]) or not frames or
+                            len(frames) != len(tx["frames"]) or
+                            any(not isinstance(f, dict) or not fields <= f.keys() or
+                                not isinstance(f["logs"], list) for f in frames)):
+                        raise ValueError("incomplete frame receipts")
+        return result, header["parentHash"]
 
-    nodes = [(args.client, args.data)]
-    if args.verify_with:
-        nodes.append((args.verify_with, args.verify_data))
-    evidence = {"databases": len(nodes)}
-    for client, data in nodes:
-        with receipt_reader(client, data, args.network) as call:
-            if call("eth_chainId") != hex(snap["chainId"]):
-                raise ValueError("receipt reader chain ID mismatch")
-            for tag in ("latest", "finalized"):
-                tip = snap[tag]
-                header, txs, hashed, numbered = captures[tip["hash"]]
-                local = call("eth_getBlockByNumber", tag, False)
-                if (not local or identity(local) != identity(header) or
-                        any(local[k] != header[k] for k in ("receiptsRoot", "logsBloom", "gasUsed", "transactions"))):
-                    raise ValueError(f"reopened {tag} block differs from pinned RPC")
-                rows = call("eth_getBlockReceipts", tip["hash"])
-                result = compare_receipts(header, txs, rows, hashed)
-                compare_receipts(header, txs, rows, numbered)
-                compare_receipts(header, txs, call("eth_getBlockReceipts", tip["number"]), numbered)
-                for tx, row in zip(txs, rows):
-                    if tx["type"] == "0x6":
-                        frames = row["frameReceipts"]
-                        fields = {"status", "executionGasUsed", "stateGasUsed", "gasUsed", "logs"}
-                        if (not re.fullmatch(r"0x[0-9a-f]{40}", row["payer"]) or not frames or
-                                len(frames) != len(tx["frames"]) or
-                                any(not isinstance(f, dict) or not fields <= f.keys() or
-                                    not isinstance(f["logs"], list) for f in frames)):
-                            raise ValueError("incomplete frame receipts")
-                evidence[tag] = result
+    with ExitStack() as stack:
+        readers = [stack.enter_context(receipt_reader(client, data, args.network)) for client, data in nodes]
+        if any(call("eth_chainId") != hex(snap["chainId"]) for call in readers):
+            raise ValueError("receipt reader chain ID mismatch")
+        head, final = snap["latest"], snap["finalized"]
+        evidence["latest"], parent = check("latest", head["number"], head["hash"], head)
+        if head["hash"] == final["hash"]:
+            if any(head[k] != final[k] for k in ("number", "stateRoot", "slotNumber")):
+                raise ValueError("receipt checkpoints disagree")
+            for call in readers:
+                if call("eth_getBlockByNumber", "finalized", False) != call("eth_getBlockByNumber", "latest", False):
+                    raise ValueError("reopened finalized block differs from latest")
+            evidence["finalized"], final_parent = evidence["latest"], parent
+        else:
+            evidence["finalized"], final_parent = check("finalized", final["number"], final["hash"], final)
+
+        # Walk back by parent hash, retaining only per-block summaries.
+        # Check the local finalized tag even if its height is also in the window.
+        window = getattr(args, "receipt_window", 0)
+        if window:
+            height = int(head["number"], 16)
+            rows = [evidence["latest"]] if height else []
+            for n in range(height - 1, max(0, height - window), -1):
+                if hex(n) == final["number"]:
+                    if parent != final["hash"]:
+                        raise ValueError("receipt window disagrees with finalized checkpoint")
+                    row, parent = evidence["finalized"], final_parent
+                else:
+                    row, parent = check(hex(n), hex(n), parent)
+                rows.append(row)
+            if len(rows) == height and height and parent != snap["genesis"]:
+                raise ValueError("receipt window disagrees with genesis")
+            evidence["window"] = rows[::-1]
     if not tip_matches(snap):
         raise ValueError("canonical head changed during receipt comparison")
     return evidence
@@ -435,6 +462,8 @@ def main():
     p.add_argument("--audit", action="store_true", help="recheck the saved canonical chain and report totals")
     p.add_argument("--check-receipts", action="store_true",
                    help="compare reopened latest and finalized receipts with public RPC after audit")
+    p.add_argument("--receipt-window", type=int, default=0,
+                   help="also compare the last N non-genesis blocks, including the head")
     p.add_argument("--verify-with", type=Path, help="independent replay client, plus per-height RPC checks")
     p.add_argument("--verify-data", type=Path, help="separate replay database directory")
     p.add_argument("--rpc-cache", type=Path, help="reuse and save checked finalized RPC blocks")
@@ -454,6 +483,10 @@ def main():
         p.error("expected 1 to 8 connections and 1 to 256 blocks per commit")
     if bool(args.verify_with) != bool(args.verify_data):
         p.error("--verify-with and --verify-data must be set together")
+    if args.receipt_window < 0:
+        p.error("--receipt-window must be nonnegative")
+    if args.receipt_window:
+        args.check_receipts = True
     if args.check_receipts and not (args.audit or args.verify_with):
         p.error("--check-receipts requires --audit or --verify-with")
     if args.rpc_cache and not args.verify_with:

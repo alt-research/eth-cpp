@@ -1,0 +1,65 @@
+{
+  "databases": 1,
+  "latest": {
+    "number": "0x5433",
+    "hash": "0x87e9860a0fb811b362cbd809a32efa8642e2878ccaab5a41c6ec5ea273e1d1bc",
+    "receiptsRoot": "0x90b5ad526b1b86144a06ef09ee235d5f7f23b7eeca547b8eda9b6676a65359c9",
+    "count": 128,
+    "logs": 274,
+    "cumulativeGasUsed": 19490598,
+    "matchedExecution": true,
+    "sha256": "e3fc809838c724325b7fac3cf76e566e39d5342753c95b3e2c6ee0cdc614a474"
+  },
+  "finalized": {
+    "number": "0x53d6",
+    "hash": "0xc50505cda5fc5e40b775b7277afe70ba727c2dfa4d58bd74ee8868e23d01464a",
+    "receiptsRoot": "0x28699716a88d7c14e2b82d3308f2588df02b0cfeb988bdcf39d7b90a770a0317",
+    "count": 128,
+    "logs": 300,
+    "cumulativeGasUsed": 20671962,
+    "matchedExecution": true,
+    "sha256": "f3978840160a1e8c75a665878c7a7ac81ecc5fbe619f3755cbcdac2bb021c7d3"
+  },
+  "window": [
+    {
+      "number": "0x5430",
+      "hash": "0xef4a8dd4e5ea06e4e5678ea607bec788af3d7536a4190f895675825961a36c07",
+      "receiptsRoot": "0x38f81fd6149c57c8efade1b9af4c788fb5e20e677a79387db138d893c087ea20",
+      "count": 16,
+      "logs": 40,
+      "cumulativeGasUsed": 2536600,
+      "matchedExecution": true,
+      "sha256": "052c554898c58db8ff96b3f17affaf8590fbeb42170af7b8b1133604e3a90aec"
+    },
+    {
+      "number": "0x5431",
+      "hash": "0x8f1ca0aa2700719f146a58e1ab00d0aea99ce1d5175c70b9173db119e5f846f2",
+      "receiptsRoot": "0xaa3841995d605a1baf5a4818d7aa1f65a10700cb60259c0566b26333c53f7779",
+      "count": 105,
+      "logs": 252,
+      "cumulativeGasUsed": 17248363,
+      "matchedExecution": true,
+      "sha256": "73aff116cd9f75cbe3aae1123b5936437227facbdd29e3baeeb217b313b66c0c"
+    },
+    {
+      "number": "0x5432",
+      "hash": "0x3336eb921af376a18eb68e25da9a6675c2c01fd8b8aa23fbaab0d1cd6b9792c6",
+      "receiptsRoot": "0xfcef225cca52b662027ee232227090c0ef93fc46a9a77366cd336a4c5a32c565",
+      "count": 220,
+      "logs": 505,
+      "cumulativeGasUsed": 38048881,
+      "matchedExecution": true,
+      "sha256": "236e3d42cdbdd27f08d191d7a6d5265a6b0f9fcec2f523be7846300fd9bdbe85"
+    },
+    {
+      "number": "0x5433",
+      "hash": "0x87e9860a0fb811b362cbd809a32efa8642e2878ccaab5a41c6ec5ea273e1d1bc",
+      "receiptsRoot": "0x90b5ad526b1b86144a06ef09ee235d5f7f23b7eeca547b8eda9b6676a65359c9",
+      "count": 128,
+      "logs": 274,
+      "cumulativeGasUsed": 19490598,
+      "matchedExecution": true,
+      "sha256": "e3fc809838c724325b7fac3cf76e566e39d5342753c95b3e2c6ee0cdc614a474"
+    }
+  ]
+}

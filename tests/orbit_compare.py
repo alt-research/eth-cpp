@@ -445,6 +445,48 @@ class BeaconTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete frame"):
                 orbit_sync.verify_receipts(args, snap)
 
+    def test_receipt_window_follows_parents_and_reuses_finalized(self):
+        name = "orb-devnet-2"
+        chain, anchor, _, _ = orbit_sync.pins(name)
+        args = SimpleNamespace(network=name, client="peer", data="first", verify_with=None,
+                               receipt_window=10)
+        blocks = [dict(hash=f"h{i}", number=hex(i), slotNumber=hex(i), stateRoot=f"s{i}",
+                       parentHash=f"h{i-1}" if i > 1 else anchor, transactions=[], gasUsed="0x0",
+                       logsBloom="0x" + "00" * 256, receiptsRoot="empty") for i in range(1, 4)]
+        snap = dict(network=name, chainId=chain, genesis=anchor, latest=blocks[2], finalized=blocks[0])
+
+        def call(method, *params):
+            if method == "eth_chainId":
+                return hex(chain)
+            if method == "eth_getBlockByNumber":
+                return blocks[1] if params[0] == "0x2" else snap[params[0]]
+            self.assertEqual(method, "eth_getBlockReceipts")
+            return []
+
+        def capture(i):
+            return [blocks[i], blocks[i], [], []]
+
+        with patch.object(orbit_sync, "receipt_reader", return_value=nullcontext(call)), \
+                patch.object(orbit_sync, "rpc_batch") as rpc:
+            rpc.side_effect = [capture(2), capture(0), capture(1), [blocks[2]]]
+            result = orbit_sync.verify_receipts(args, snap)
+            self.assertEqual([r["number"] for r in result["window"]], ["0x1", "0x2", "0x3"])
+            self.assertEqual(rpc.call_count, 4)
+            args.receipt_window = 1
+            rpc.side_effect = [capture(2), capture(0), [blocks[2]]]
+            self.assertEqual(orbit_sync.verify_receipts(args, snap)["window"], [result["latest"]])
+            args.receipt_window = 3
+            rpc.side_effect = [capture(2), capture(0), [*capture(1)[:3], None]]
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                orbit_sync.verify_receipts(args, snap)
+            for i in (0, 1, 2):
+                previous = blocks[i]["parentHash"]
+                blocks[i]["parentHash"] = "stale"
+                rpc.side_effect = [capture(2), capture(0), capture(1)]
+                with self.assertRaisesRegex(ValueError, "disagrees"):
+                    orbit_sync.verify_receipts(args, snap)
+                blocks[i]["parentHash"] = previous
+
     def test_orbit_two_genesis_replay_without_peers(self):
         name = "orb-devnet-2"
         subdir, chain, _, anchor = public_devnet.NETWORKS[name]
