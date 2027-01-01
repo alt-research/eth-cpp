@@ -1,5 +1,14 @@
 # Execution conformance and cross-client tests
 
+At [73080cc](linux-eest-73080cc.json), native and LEVM each passed
+24 CTest targets, 925,991 execution-spec cases and 432,746 overlapping
+strict Engine RPC checks. Neither fixture run skipped a case. Both
+outputs matched [98f3c80](linux-eest-98f3c80.json) byte for byte.
+The [pruning regression](../tests/engine.py) failed on the prior build.
+After restart both updated builds recognized an executed canonical
+payload, rejected mismatched blob hashes and execution requests, and
+returned `SYNCING` for a sibling whose parent state was unavailable.
+
 At [98f3c80](linux-eest-98f3c80.json), both Linux builds passed all
 24 CTest targets, 925,991 execution-spec cases and 432,746 overlapping
 strict Engine RPC checks. Neither fixture run skipped a case. Both
