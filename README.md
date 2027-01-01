@@ -733,6 +733,7 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 21:10 | [1,841](docs/orb-devnet-2-peer-1841.json) | 280,621 | 1,705 | 7,146 | [1,673](docs/orb-devnet-2-finality-1673.json) |
 | 21:23 | [1,909](docs/orb-devnet-2-peer-1909.json) | 291,882 | 1,824 | 7,933 | [1,716](docs/orb-devnet-2-finality-1716.json) |
 | 21:46 | [2,020](docs/orb-devnet-2-peer-2020.json) | 310,389 | 1,602 | 6,912 | [1,909](docs/orb-devnet-2-finality-1909.json) |
+| 21:53 | [2,055](docs/orb-devnet-2-peer-2055.json) | 316,082 | 1,101 | 4,700 | [2,020](docs/orb-devnet-2-finality-2020.json) |
 
 At 21:40 UTC, the [finality check for block 1,909](docs/orb-devnet-2-finality-1909.json)
 matched the saved execution hash and state root by both number and hash.
