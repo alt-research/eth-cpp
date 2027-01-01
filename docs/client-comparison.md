@@ -2,7 +2,7 @@
 
 **C++ led all 24 stateless replay pairs against Ethrex, eth-rattle and
 Geth at `4d40240`. Geth finished all 12 persistent imports first
-with default write policies at `95d7dc5`.** The fastest client
+with default write policies against the `cba870f` header change.** The fastest client
 depends on the work being timed. These runs cover specific revisions and
 inputs. There is no measured winner for sustained mainnet sync.
 
@@ -121,6 +121,30 @@ Median peak RSS was 76.05 MiB for C++ and 229.62 MiB for Geth with a
 This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
+
+In the [January 1 retest](geth-disk-cba870f.json), default Geth finished
+first in all 12 rounds. C++ used about half the CPU time. We rotated
+four configurations on a shared Linux GCP volume, with one warm-up
+round excluded. Each used CPUs 9–11, three workers, warm inputs and a
+fresh directory for the same 600 blocks and 612 transactions. A mainnet
+replay ran on separate cores on the same VM.
+
+| Importer | Median elapsed | Sample SD | Median CPU | Median peak RSS (KiB) | Database bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C++ before header change | 1.592 s | 0.046 s | 0.721 s | 73,448 | 16,687,104 |
+| C++ with header change at `cba870f` | 1.565 s | 0.042 s | 0.716 s | 73,448 | 16,687,104 |
+| Geth `3c308e7` defaults | 0.855 s | 0.030 s | 1.441 s | 162,626 | 4,083,191 |
+| Same Geth with two additional WAL syncs per block | 2.216 s | 0.091 s | 1.705 s | 158,446 | 4,083,191 |
+
+The header change won 7/12 against the previous C++ build with a median
+paired speedup of 1.024×. The range was 0.972–1.058×, so this result
+does not establish a reliable import improvement. The extra 1,200
+barriers made Geth slower than C++ in 12/12. This isolates the cost of
+additional syncs. The two clients still use different persistence
+policies, caches and indexes. All runs reached the expected head.
+The two C++ builds also matched all 16,961 ordered database entries.
+
+### Earlier disk comparisons
 
 The Linux runs at `95d7dc5` used a shared GCP disk and CPUs 25–27.
 Each round imported Geth's 600-block devp2p chain into three fresh

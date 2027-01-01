@@ -11,8 +11,9 @@ block building, CPU, memory, import, archive size, peer serving and all
   at `4d40240`. The [earlier run](#portable-replay-at-b0a747a) recorded 24 of 24
   on a different VM. Both sides used one process per assigned CPU.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
-  finished sooner in Geth in all eight pairs with normal write policies
-  on a synthetic 600-block chain at `172f9df`. C++ used less CPU in all eight.
+  finished sooner in Geth in all 12 rounds with default write policies
+  on a synthetic 600-block chain. Median CPU time was 0.716 s in C++
+  with the `cba870f` header change and 1.441 s in Geth.
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
   latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
   favored C++ on 17. Full blocks and block receipts both improved.
@@ -28,6 +29,34 @@ The latest disk comparison ran on Linux. The historical HTTP and Engine
 runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tests.
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
+
+## Transaction locations across reorganizations
+
+The client keeps detached transaction locations and checks the current
+canonical block before returning them. When reattaching a branch it can
+now skip an unchanged location or update a moved transaction in place.
+Direct head extensions and historical imports retain their old write path.
+
+The [Linux experiment](reorg-index-c14de73.json) alternated two stored
+sibling blocks 128 times per trial on tmpfs. Each sibling contained 128
+synthetic transaction entries. The second sibling reversed the order,
+so a shared transaction needed a new owner and index on each switch.
+The timer covered fork choice only. Each build also checked ownership,
+positions, detached transactions and the reopened database. The two
+builds matched on the final head and ordered database digest.
+
+| Shared entries | Prior median ms | Updated median ms | Median paired speedup | Range | Faster pairs | SQLite cache writes before → after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 57.46 | 37.13 | 1.55× | 1.05–2.58× | 12/12 | 2,353 → 256 |
+| 64 | 58.32 | 40.16 | 1.46× | 0.70–2.59× | 10/12 | 2,431 → 640 |
+| 128 | 55.76 | 42.24 | 1.32× | 1.19–2.28× | 12/12 | 2,048 → 896 |
+
+Each series discarded one warm-up pair and alternated the order of the
+next 12 pairs on CPUs 11–14. The prior build used the sources at
+`c14de73`. Only the database object changed. Cache writes count SQLite
+page writes on tmpfs. The results exclude network and EVM work.
+On a separate fresh import of Geth's 600-block fixture the paired
+speedup was 0.999× with six wins, consistent with no change.
 
 ## Shared peer downloads and Parity traces
 

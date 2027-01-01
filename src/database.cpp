@@ -1428,6 +1428,12 @@ Database::Choice Database::apply_choice(const Header &head, const Hash &safe, co
     else
         transact(begin_write);
     try {
+        // A reorg can reattach a previously canonical block. Detached
+        // transaction locations remain on disk; transaction_block checks
+        // their owner against the canonical height. Keep exact rows and
+        // update changed or legacy locations in place on branch switches.
+        auto *const index_write =
+            !historical_archive && common.number < previous.number ? upsert : nullptr;
         auto number = head.number;
         for (const auto &id : path) {
             const auto n = number--;
@@ -1454,7 +1460,8 @@ Database::Choice Database::apply_choice(const Header &head, const Hash &safe, co
             std::copy_n(id.bytes, 32, location);
             for (size_t i = 0; i < attached.txs.size(); ++i) {
                 intx::be::unsafe::store(location + 32, uint32_t(i));
-                put(key('t', transaction_id(attached.txs[i])), {location, sizeof(location)});
+                put(key('t', transaction_id(attached.txs[i])), {location, sizeof(location)},
+                    index_write);
             }
         }
         if (!previous.number && head.number)

@@ -524,6 +524,39 @@ void peer_header_scan_tests() {
             "rolled-back sibling changed canonical reply");
     scan(4093, 4, 1, true);
 }
+void reattached_transaction_tests() {
+    Database db(":memory:");
+    auto save = [&](int64_t number, const Hash &parent, std::vector<bytes> txs) {
+        Block b{};
+        b.h.number = number;
+        b.h.timestamp = 12 * number;
+        b.h.parent_hash = parent;
+        b.h.gas_limit = 30'000'000;
+        b.txs = std::move(txs);
+        b.h.tx_root = ordered_root(b.txs);
+        b.h.hash = digest(b.h.encode());
+        db.save(b, {}, {});
+        return b;
+    };
+    const auto genesis = save(0, {}, {});
+    const bytes shared{0xc1, 0x01}, left{0xc1, 0x02}, right{0xc1, 0x03};
+    const auto a = save(1, genesis.h.hash, {shared, left});
+    const auto b = save(1, genesis.h.hash, {right, shared});
+    // Reattach both stored branches. Shared transactions change position
+    // and owner, but branch-specific rows have their original location.
+    for (auto *chosen : {&a, &b, &a, &b}) {
+        db.choose(chosen->h, {}, {});
+        for (size_t i = 0; i < chosen->txs.size(); ++i) {
+            std::optional<size_t> index;
+            require(db.transaction_block(transaction_id(chosen->txs[i]), &index) == chosen->h.hash &&
+                        index == i,
+                    "wrong reattached transaction position");
+        }
+        require(db.transaction_block(transaction_id(chosen == &a ? right : left)) == Hash{},
+                "detached transaction still canonical");
+    }
+}
+
 void forkchoice_path_tests() {
     // The database can attach a branch longer than the header cache in one
     // forkchoice. A path stores the head first and publishes events oldest first.
@@ -2705,6 +2738,7 @@ int main() try {
     eth::recent_header_tests();
     eth::peer_header_scan_tests();
     eth::forkchoice_path_tests();
+    eth::reattached_transaction_tests();
     eth::rpc_read_tests();
     eth::prefetch_tests();
     eth::peer_dispatch_tests();

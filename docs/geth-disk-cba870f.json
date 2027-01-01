@@ -1,0 +1,1577 @@
+{
+  "storage": "GCP root volume, fresh directories, warm input",
+  "cpu": [
+    9,
+    10,
+    11
+  ],
+  "jobs": 3,
+  "hashes": {
+    "prior": "a4f62735302c5f1a68a4e78dbb78ccd952395093cb6f8538b545961d59a5fbff",
+    "header": "703e6d55e9c024b2d61be40e97dc5bbdf72569401be09e15ac18436417e9efc0",
+    "geth": "7879c53f8ed7252cf3b0e49fc37f4e0d38d3bdba1155de82bc45da5c7176a0b7",
+    "gethSync": "7879c53f8ed7252cf3b0e49fc37f4e0d38d3bdba1155de82bc45da5c7176a0b7"
+  },
+  "samples": [
+    {
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08771900000000007,
+          "wall": 0.38416578300000026
+        },
+        "close": {
+          "cpu": 0.006636,
+          "wall": 0.013547663
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.600267,
+          "wall": 1.1729983309999994
+        },
+        "total": {
+          "cpu": 0.700607,
+          "wall": 1.574261815
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08598300000000016,
+          "wall": 0.3739265700000003
+        },
+        "close": {
+          "cpu": 0.006245,
+          "wall": 0.014309107
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5933850000000008,
+          "wall": 1.1488881640000004
+        },
+        "total": {
+          "cpu": 0.691416,
+          "wall": 1.540575093
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.6674037669999998,
+          "cpu": 0.23527799999999702
+        },
+        "close": {
+          "wall": 0.002166055,
+          "cpu": 0.0010829999999999451
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4331587499999996,
+          "cpu": 1.3926190000000007
+        },
+        "total": {
+          "wall": 2.103161492,
+          "cpu": 1.6392840000000002
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 142000,
+        "dbBytes": 4083191
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.06945546899999994,
+          "cpu": 0.1078439999999986
+        },
+        "close": {
+          "wall": 0.006399335,
+          "cpu": 0.0011849999999999916
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.761888258999999,
+          "cpu": 1.3043729999999998
+        },
+        "total": {
+          "wall": 0.838027468,
+          "cpu": 1.416662
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 149120,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.086049,
+          "wall": 0.3824398760000001
+        },
+        "close": {
+          "cpu": 0.006405,
+          "wall": 0.01406621
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.5997559999999998,
+          "wall": 1.1665874980000008
+        },
+        "total": {
+          "cpu": 0.697951,
+          "wall": 1.566521163
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.05932086299999994,
+          "cpu": 0.08681399999999906
+        },
+        "close": {
+          "wall": 0.006928562,
+          "cpu": 0.0013520000000000199
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7232084960000005,
+          "cpu": 1.222797000000001
+        },
+        "total": {
+          "wall": 0.789747132,
+          "cpu": 1.314041
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 157780,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08806800000000002,
+          "wall": 0.36923938299999964
+        },
+        "close": {
+          "cpu": 0.006945,
+          "wall": 0.014347905
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6133140000000004,
+          "wall": 1.153893895
+        },
+        "total": {
+          "cpu": 0.71422,
+          "wall": 1.540963
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7220956120000004,
+          "cpu": 0.23174400000000098
+        },
+        "close": {
+          "wall": 0.002093085,
+          "cpu": 0.0009969999999999146
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.5358156510000018,
+          "cpu": 1.4439540000000004
+        },
+        "total": {
+          "wall": 2.260437533,
+          "cpu": 1.680215
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 156036,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.0744296890000001,
+          "cpu": 0.11748800000000066
+        },
+        "close": {
+          "wall": 0.005924698,
+          "cpu": 0.0011220000000000674
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7958684169999996,
+          "cpu": 1.3511849999999967
+        },
+        "total": {
+          "wall": 0.876553866,
+          "cpu": 1.47312
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 184448,
+        "dbBytes": 4083191
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7515167229999994,
+          "cpu": 0.24079400000000017
+        },
+        "close": {
+          "wall": 0.00199547,
+          "cpu": 0.0009929999999997996
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.5898962669999999,
+          "cpu": 1.4956119999999995
+        },
+        "total": {
+          "wall": 2.343856209,
+          "cpu": 1.743371
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 159936,
+        "dbBytes": 4083191
+      },
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08944600000000012,
+          "wall": 0.38789760199999995
+        },
+        "close": {
+          "cpu": 0.007021,
+          "wall": 0.015451639
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6195989999999996,
+          "wall": 1.2039361200000007
+        },
+        "total": {
+          "cpu": 0.72217,
+          "wall": 1.610994942
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09199000000000002,
+          "wall": 0.4265750779999996
+        },
+        "close": {
+          "cpu": 0.006828,
+          "wall": 0.014331779
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6261340000000006,
+          "wall": 1.2258606310000002
+        },
+        "total": {
+          "cpu": 0.731155,
+          "wall": 1.670537757
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183600,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      }
+    },
+    {
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7664388950000008,
+          "cpu": 0.23977399999999854
+        },
+        "close": {
+          "wall": 0.002319249,
+          "cpu": 0.001068000000000069
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.605170483,
+          "cpu": 1.5011889999999997
+        },
+        "total": {
+          "wall": 2.374389702,
+          "cpu": 1.745565
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 166632,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.090538,
+          "wall": 0.422411877
+        },
+        "close": {
+          "cpu": 0.006868,
+          "wall": 0.015096169
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6217570000000001,
+          "wall": 1.2219360949999993
+        },
+        "total": {
+          "cpu": 0.725251,
+          "wall": 1.663167758
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.07081205000000003,
+          "cpu": 0.11449499999999899
+        },
+        "close": {
+          "wall": 0.006706617,
+          "cpu": 0.0012389999999999901
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.8014756240000004,
+          "cpu": 1.366593
+        },
+        "total": {
+          "wall": 0.8794046,
+          "cpu": 1.485828
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 167472,
+        "dbBytes": 4083191
+      },
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09097000000000001,
+          "wall": 0.43124031700000004
+        },
+        "close": {
+          "cpu": 0.006933,
+          "wall": 0.01455782
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6196560000000001,
+          "wall": 1.2298219939999986
+        },
+        "total": {
+          "cpu": 0.723691,
+          "wall": 1.679325666
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183600,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      }
+    },
+    {
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09080699999999994,
+          "wall": 0.4144445569999999
+        },
+        "close": {
+          "cpu": 0.006568,
+          "wall": 0.012551109
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.617689,
+          "wall": 1.2075238289999994
+        },
+        "total": {
+          "cpu": 0.72118,
+          "wall": 1.638165679
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08888300000000007,
+          "wall": 0.3936696809999998
+        },
+        "close": {
+          "cpu": 0.006745,
+          "wall": 0.015388607
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6127700000000004,
+          "wall": 1.180421753000001
+        },
+        "total": {
+          "cpu": 0.714403,
+          "wall": 1.593055763
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.6958635330000005,
+          "cpu": 0.23669600000000116
+        },
+        "close": {
+          "wall": 0.002180975,
+          "cpu": 0.001092000000000093
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.5189021369999998,
+          "cpu": 1.4651900000000009
+        },
+        "total": {
+          "wall": 2.217375154,
+          "cpu": 1.707325
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 178968,
+        "dbBytes": 4083191
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.071092332,
+          "cpu": 0.12362600000000018
+        },
+        "close": {
+          "wall": 0.006820292,
+          "cpu": 0.0018499999999999073
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.784322145,
+          "cpu": 1.341278000000001
+        },
+        "total": {
+          "wall": 0.862582993,
+          "cpu": 1.469999
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 152184,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08775499999999999,
+          "wall": 0.3717676900000003
+        },
+        "close": {
+          "cpu": 0.00676,
+          "wall": 0.013640037
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6076690000000001,
+          "wall": 1.1474132680000007
+        },
+        "total": {
+          "cpu": 0.707946,
+          "wall": 1.536239992
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.05586185800000002,
+          "cpu": 0.08195499999999911
+        },
+        "close": {
+          "wall": 0.007029388,
+          "cpu": 0.0012499999999999734
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7481829009999996,
+          "cpu": 1.257272999999998
+        },
+        "total": {
+          "wall": 0.811381627,
+          "cpu": 1.343883
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 136996,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08810600000000003,
+          "wall": 0.3846831960000003
+        },
+        "close": {
+          "cpu": 0.006545,
+          "wall": 0.013930859
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6142289999999998,
+          "wall": 1.1787586510000017
+        },
+        "total": {
+          "cpu": 0.714957,
+          "wall": 1.581013969
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.701139659,
+          "cpu": 0.24560799999999677
+        },
+        "close": {
+          "wall": 0.002034763,
+          "cpu": 0.0009820000000000384
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.5366864470000012,
+          "cpu": 1.479666000000001
+        },
+        "total": {
+          "wall": 2.240333051,
+          "cpu": 1.732308
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 153592,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.05834364299999997,
+          "cpu": 0.0919499999999991
+        },
+        "close": {
+          "wall": 0.006260552,
+          "cpu": 0.0012119999999999909
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.778768725999999,
+          "cpu": 1.3325980000000015
+        },
+        "total": {
+          "wall": 0.84370512,
+          "cpu": 1.430846
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 176164,
+        "dbBytes": 4083191
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7327369149999997,
+          "cpu": 0.2535610000000022
+        },
+        "close": {
+          "wall": 0.002019199,
+          "cpu": 0.0009999999999998899
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4796177279999991,
+          "cpu": 1.4839709999999995
+        },
+        "total": {
+          "wall": 2.214811541,
+          "cpu": 1.74274
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 158352,
+        "dbBytes": 4083191
+      },
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08807400000000008,
+          "wall": 0.3704938359999999
+        },
+        "close": {
+          "cpu": 0.006647,
+          "wall": 0.013871202
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6120940000000002,
+          "wall": 1.1484044319999989
+        },
+        "total": {
+          "cpu": 0.712668,
+          "wall": 1.536251723
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.0898939999999999,
+          "wall": 0.3967166389999996
+        },
+        "close": {
+          "cpu": 0.006945,
+          "wall": 0.014081786
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.629855,
+          "wall": 1.210574964
+        },
+        "total": {
+          "cpu": 0.732815,
+          "wall": 1.625079969
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183600,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      }
+    },
+    {
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.7088128980000001,
+          "cpu": 0.23882299999999998
+        },
+        "close": {
+          "wall": 0.001889011,
+          "cpu": 0.001000000000000112
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.5123076770000008,
+          "cpu": 1.45744
+        },
+        "total": {
+          "wall": 2.223435668,
+          "cpu": 1.701972
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 153944,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08941,
+          "wall": 0.3829555129999998
+        },
+        "close": {
+          "cpu": 0.006888,
+          "wall": 0.013963338
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6201820000000005,
+          "wall": 1.1903287390000008
+        },
+        "total": {
+          "cpu": 0.722371,
+          "wall": 1.590794252
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.058827035999999985,
+          "cpu": 0.09939900000000101
+        },
+        "close": {
+          "wall": 0.006466386,
+          "cpu": 0.0021279999999999077
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.8074943869999988,
+          "cpu": 1.3603599999999987
+        },
+        "total": {
+          "wall": 0.873107144,
+          "cpu": 1.466176
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 194052,
+        "dbBytes": 4083191
+      },
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09029500000000008,
+          "wall": 0.391566601
+        },
+        "close": {
+          "cpu": 0.006878,
+          "wall": 0.014937487
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6173889999999995,
+          "wall": 1.1944041349999996
+        },
+        "total": {
+          "cpu": 0.720725,
+          "wall": 1.604606077
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      }
+    },
+    {
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.09146399999999992,
+          "wall": 0.3880459210000003
+        },
+        "close": {
+          "cpu": 0.007086,
+          "wall": 0.014657722
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6253389999999996,
+          "wall": 1.186271070999999
+        },
+        "total": {
+          "cpu": 0.72998,
+          "wall": 1.592634998
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08947899999999999,
+          "wall": 0.36991938300000005
+        },
+        "close": {
+          "cpu": 0.006997,
+          "wall": 0.014374033
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6191000000000001,
+          "wall": 1.1633760589999995
+        },
+        "total": {
+          "cpu": 0.72145,
+          "wall": 1.551167163
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.6499782500000002,
+          "cpu": 0.24473899999999896
+        },
+        "close": {
+          "wall": 0.001908796,
+          "cpu": 0.0009749999999999481
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4461918679999999,
+          "cpu": 1.4482450000000007
+        },
+        "total": {
+          "wall": 2.09851121,
+          "cpu": 1.6996069999999999
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 158540,
+        "dbBytes": 4083191
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.056105378000000004,
+          "cpu": 0.08717199999999985
+        },
+        "close": {
+          "wall": 0.005681865,
+          "cpu": 0.0012440000000000229
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7458974600000006,
+          "cpu": 1.2692470000000011
+        },
+        "total": {
+          "wall": 0.807995001,
+          "cpu": 1.362608
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 139644,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08916200000000009,
+          "wall": 0.3676017149999999
+        },
+        "close": {
+          "cpu": 0.006887,
+          "wall": 0.015139578
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6212689999999993,
+          "wall": 1.161012676
+        },
+        "total": {
+          "cpu": 0.723162,
+          "wall": 1.547246045
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183600,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.07225138699999999,
+          "cpu": 0.11608300000000064
+        },
+        "close": {
+          "wall": 0.00681852,
+          "cpu": 0.0015519999999999978
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7981463720000006,
+          "cpu": 1.3695399999999986
+        },
+        "total": {
+          "wall": 0.877521908,
+          "cpu": 1.491669
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 169840,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08798500000000006,
+          "wall": 0.358422451
+        },
+        "close": {
+          "cpu": 0.006887,
+          "wall": 0.014299421
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6192299999999995,
+          "wall": 1.1446139240000013
+        },
+        "total": {
+          "cpu": 0.719977,
+          "wall": 1.520808154
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.6613597319999995,
+          "cpu": 0.2442180000000015
+        },
+        "close": {
+          "wall": 0.001950654,
+          "cpu": 0.0009770000000000056
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.472523856000002,
+          "cpu": 1.4763530000000011
+        },
+        "total": {
+          "wall": 2.136268978,
+          "cpu": 1.729474
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 185028,
+        "dbBytes": 4083191
+      }
+    },
+    {
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.055617421999999986,
+          "cpu": 0.08747199999999992
+        },
+        "close": {
+          "wall": 0.006254717,
+          "cpu": 0.0012410000000000476
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7861843190000005,
+          "cpu": 1.3383070000000008
+        },
+        "total": {
+          "wall": 0.84837447,
+          "cpu": 1.430735
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 172776,
+        "dbBytes": 4083191
+      },
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.671839688,
+          "cpu": 0.2172839999999986
+        },
+        "close": {
+          "wall": 0.001924709,
+          "cpu": 0.0009930000000000216
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4446838170000005,
+          "cpu": 1.3973710000000017
+        },
+        "total": {
+          "wall": 2.118876046,
+          "cpu": 1.620085
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 168048,
+        "dbBytes": 4083191
+      },
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08928600000000007,
+          "wall": 0.38972144399999975
+        },
+        "close": {
+          "cpu": 0.006771,
+          "wall": 0.013630524
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6164549999999999,
+          "wall": 1.1958199410000017
+        },
+        "total": {
+          "cpu": 0.718514,
+          "wall": 1.602744092
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08928599999999999,
+          "wall": 0.37265457200000024
+        },
+        "close": {
+          "cpu": 0.006879,
+          "wall": 0.013683194
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6153639999999997,
+          "wall": 1.1671958629999988
+        },
+        "total": {
+          "cpu": 0.717539,
+          "wall": 1.557143486
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      }
+    },
+    {
+      "gethSync": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.6829358120000008,
+          "cpu": 0.23688400000000193
+        },
+        "close": {
+          "wall": 0.001858386,
+          "cpu": 0.0009799999999999809
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 1.4542130080000015,
+          "cpu": 1.4057129999999984
+        },
+        "total": {
+          "wall": 2.13941311,
+          "cpu": 1.648056
+        },
+        "transactions": 612,
+        "walBarriers": 1200,
+        "fsOutputBlocks": 68560,
+        "peakKiB": 154676,
+        "dbBytes": 4083191
+      },
+      "prior": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.08832399999999999,
+          "wall": 0.3966215869999999
+        },
+        "close": {
+          "cpu": 0.006744,
+          "wall": 0.014522272
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6152159999999998,
+          "wall": 1.193989808000001
+        },
+        "total": {
+          "cpu": 0.716152,
+          "wall": 1.608626813
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      },
+      "geth": {
+        "blocks": 600,
+        "choose": {
+          "wall": 0.07350610000000006,
+          "cpu": 0.12427599999999984
+        },
+        "close": {
+          "wall": 0.006647841,
+          "cpu": 0.0013499999999999623
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "wall": 0.7805320340000004,
+          "cpu": 1.321721999999998
+        },
+        "total": {
+          "wall": 0.86099545,
+          "cpu": 1.450956
+        },
+        "transactions": 612,
+        "walBarriers": 0,
+        "fsOutputBlocks": 44888,
+        "peakKiB": 144760,
+        "dbBytes": 4083191
+      },
+      "header": {
+        "blocks": 600,
+        "choose": {
+          "cpu": 0.0879540000000001,
+          "wall": 0.37954933300000004
+        },
+        "close": {
+          "cpu": 0.006436,
+          "wall": 0.013809322
+        },
+        "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+        "submit": {
+          "cpu": 0.6099269999999997,
+          "wall": 1.1668920360000004
+        },
+        "total": {
+          "cpu": 0.710043,
+          "wall": 1.563634262
+        },
+        "transactions": 612,
+        "audit": [
+          16961,
+          "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+        ],
+        "fsOutputBlocks": 183592,
+        "peakKiB": 73448,
+        "dbBytes": 16687104
+      }
+    }
+  ],
+  "warmup": {
+    "gethSync": {
+      "blocks": 600,
+      "choose": {
+        "wall": 0.6845170720000006,
+        "cpu": 0.22617799999999955
+      },
+      "close": {
+        "wall": 0.00185122,
+        "cpu": 0.0010970000000001257
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "submit": {
+        "wall": 1.463003888999999,
+        "cpu": 1.397603000000001
+      },
+      "total": {
+        "wall": 2.149854955,
+        "cpu": 1.6321720000000002
+      },
+      "transactions": 612,
+      "walBarriers": 1200,
+      "fsOutputBlocks": 68560,
+      "peakKiB": 167532,
+      "dbBytes": 4083191
+    },
+    "prior": {
+      "blocks": 600,
+      "choose": {
+        "cpu": 0.08833900000000015,
+        "wall": 0.38726606100000044
+      },
+      "close": {
+        "cpu": 0.006611,
+        "wall": 0.012932275
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "submit": {
+        "cpu": 0.6094629999999986,
+        "wall": 1.1754971330000004
+      },
+      "total": {
+        "cpu": 0.710448,
+        "wall": 1.579363186
+      },
+      "transactions": 612,
+      "audit": [
+        16961,
+        "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+      ],
+      "fsOutputBlocks": 183592,
+      "peakKiB": 73448,
+      "dbBytes": 16687104
+    },
+    "geth": {
+      "blocks": 600,
+      "choose": {
+        "wall": 0.05388721400000004,
+        "cpu": 0.08041500000000035
+      },
+      "close": {
+        "wall": 0.006345639,
+        "cpu": 0.0011779999999999013
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "submit": {
+        "wall": 0.7357246370000006,
+        "cpu": 1.243029000000001
+      },
+      "total": {
+        "wall": 0.796272238,
+        "cpu": 1.3279120000000002
+      },
+      "transactions": 612,
+      "walBarriers": 0,
+      "fsOutputBlocks": 44888,
+      "peakKiB": 138136,
+      "dbBytes": 4083191
+    },
+    "header": {
+      "blocks": 600,
+      "choose": {
+        "cpu": 0.08585100000000005,
+        "wall": 0.3728359229999998
+      },
+      "close": {
+        "cpu": 0.006711,
+        "wall": 0.014305998
+      },
+      "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+      "submit": {
+        "cpu": 0.6040270000000001,
+        "wall": 1.1700312180000008
+      },
+      "total": {
+        "cpu": 0.70239,
+        "wall": 1.5606215
+      },
+      "transactions": 612,
+      "audit": [
+        16961,
+        "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a"
+      ],
+      "fsOutputBlocks": 183592,
+      "peakKiB": 73448,
+      "dbBytes": 16687104
+    }
+  },
+  "prior": {
+    "wall": {
+      "median": 1.591714625,
+      "sd": 0.04648384674698229,
+      "low": 1.520808154,
+      "high": 1.670537757
+    },
+    "cpu": {
+      "median": 0.7205785,
+      "sd": 0.008921022546363578,
+      "low": 0.700607,
+      "high": 0.732815
+    },
+    "submitCPU": {
+      "median": 0.6184594999999997,
+      "sd": 0.007662388618005105,
+      "low": 0.600267,
+      "high": 0.629855
+    },
+    "rss": {
+      "median": 73448.0,
+      "sd": 0.0,
+      "low": 73448,
+      "high": 73448
+    },
+    "db": {
+      "median": 16687104.0,
+      "sd": 0.0,
+      "low": 16687104,
+      "high": 16687104
+    },
+    "vsHeader": {
+      "median": 1.0242998203181282,
+      "sd": 0.02705609828575834,
+      "low": 0.9715484173502104,
+      "high": 1.0578214134247061
+    },
+    "headerWins": 7
+  },
+  "header": {
+    "wall": {
+      "median": 1.5650777125,
+      "sd": 0.04241855175100013,
+      "low": 1.536239992,
+      "high": 1.679325666
+    },
+    "cpu": {
+      "median": 0.7164585,
+      "sd": 0.010384960823010088,
+      "low": 0.691416,
+      "high": 0.723691
+    },
+    "submitCPU": {
+      "median": 0.6146125000000001,
+      "sd": 0.008631448845601646,
+      "low": 0.5933850000000008,
+      "high": 0.6212689999999993
+    },
+    "rss": {
+      "median": 73448.0,
+      "sd": 0.0,
+      "low": 73448,
+      "high": 73448
+    },
+    "db": {
+      "median": 16687104.0,
+      "sd": 0.0,
+      "low": 16687104,
+      "high": 16687104
+    },
+    "vsHeader": {
+      "median": 1.0,
+      "sd": 0.0,
+      "low": 1.0,
+      "high": 1.0
+    },
+    "headerWins": 0
+  },
+  "geth": {
+    "wall": {
+      "median": 0.8546849599999999,
+      "sd": 0.03035267726838786,
+      "low": 0.789747132,
+      "high": 0.8794046
+    },
+    "cpu": {
+      "median": 1.440901,
+      "sd": 0.058515327349427035,
+      "low": 1.314041,
+      "high": 1.491669
+    },
+    "submitCPU": {
+      "median": 1.335452500000001,
+      "sd": 0.04707579509965938,
+      "low": 1.222797000000001,
+      "high": 1.3695399999999986
+    },
+    "rss": {
+      "median": 162626.0,
+      "sd": 18194.730915595017,
+      "low": 136996,
+      "high": 194052
+    },
+    "db": {
+      "median": 4083191.0,
+      "sd": 0.0,
+      "low": 4083191,
+      "high": 4083191
+    },
+    "vsHeader": {
+      "median": 0.5427174740690952,
+      "sd": 0.016697563212287863,
+      "low": 0.5041407359525089,
+      "high": 0.5671508489782566
+    },
+    "headerWins": 0
+  },
+  "gethSync": {
+    "wall": {
+      "median": 2.2160933475,
+      "sd": 0.09096901287526914,
+      "low": 2.09851121,
+      "high": 2.374389702
+    },
+    "cpu": {
+      "median": 1.7046485,
+      "sd": 0.043597620979367716,
+      "low": 1.620085,
+      "high": 1.745565
+    },
+    "submitCPU": {
+      "median": 1.4613150000000004,
+      "sd": 0.03764931496288121,
+      "low": 1.3926190000000007,
+      "high": 1.5011889999999997
+    },
+    "rss": {
+      "median": 158446.0,
+      "sd": 11774.046507106856,
+      "low": 142000,
+      "high": 185028
+    },
+    "db": {
+      "median": 4083191.0,
+      "sd": 0.0,
+      "low": 4083191,
+      "high": 4083191
+    },
+    "vsHeader": {
+      "median": 1.3887793939000144,
+      "sd": 0.0440279482567076,
+      "low": 1.3220301709900173,
+      "high": 1.458322308146239
+    },
+    "headerWins": 12
+  }
+}
