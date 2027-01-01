@@ -1,0 +1,102 @@
+{
+  "observed": "2027-01-01T15:22:05.411490+00:00",
+  "genesis": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+  "finalized": {
+    "hash": "0x3a239a240813ce322f923985c5e3bee95d41e07b8921c6eb238b3d90ab721a71",
+    "number": "0x5435",
+    "slotNumber": "0x547f",
+    "stateRoot": "0x700be8de6b14ea0e22f16e2181bcb031fb6f1b91fe7a8545a67c6c53633bbe49"
+  },
+  "safe": {
+    "hash": "0x6bbfe940941a9944016baa2b965ac63d8dbb3d1a8e5563457332e6e5fe1619b9",
+    "number": "0x5455",
+    "slotNumber": "0x549f",
+    "stateRoot": "0x852e9e6e8ebb5a2ad3ae344aee3713b423b52bdade05033b459879421cf2e62b"
+  },
+  "latest": {
+    "hash": "0x07ec25cf8283dff9bfe48259a56a314435326d31bec87aa1259868077ec78c86",
+    "number": "0x547f",
+    "slotNumber": "0x54c9",
+    "stateRoot": "0x71688e2e98b5d51c154fd0c8811a81cfdd1e9e76bb191d5666cc8cecceea1269"
+  },
+  "network": "hegota-devnet-1",
+  "chainId": 702633016,
+  "beaconFinality": {
+    "status": "confirmed"
+  },
+  "rechecked": "2027-01-01T15:22:08.862166+00:00",
+  "blocksAfterGenesis": 21631,
+  "gasUsed": 380892983881,
+  "keccak256OfOrderedBlockHashes": "0x91e3d65f1a59a6e76ed41d7b60d9fa2d2741b1f95d390e5dad71868f1f13f682",
+  "sha256OfOrderedTransactionHashes": "0x9dc601ff8c686d09f92ddd917ceff903ee7902c11eb3e7bb0f92ede1ccd2227d",
+  "transactions": 2562250,
+  "receiptChecks": {
+    "databases": 1,
+    "latest": {
+      "number": "0x547f",
+      "hash": "0x07ec25cf8283dff9bfe48259a56a314435326d31bec87aa1259868077ec78c86",
+      "receiptsRoot": "0xcc96f54a2a61cef40ceec8de101817f1949915e0c037ed76cf74c008ed53ef92",
+      "count": 140,
+      "logs": 318,
+      "cumulativeGasUsed": 24125459,
+      "matchedExecution": true,
+      "sha256": "f6c2f892a6e830d5d6140dc2680d9eac821ae9f3e7c9e5366c340f6330a38ca3"
+    },
+    "finalized": {
+      "number": "0x5435",
+      "hash": "0x3a239a240813ce322f923985c5e3bee95d41e07b8921c6eb238b3d90ab721a71",
+      "receiptsRoot": "0x252578d463935236656736f114f20be097d4667a7a6f68c213935b72f0b165a5",
+      "count": 107,
+      "logs": 244,
+      "cumulativeGasUsed": 17725331,
+      "matchedExecution": true,
+      "sha256": "91f16be9760a788a8d28e20c022b8d9331cd518b403a036fef7384fa808c6fed"
+    },
+    "window": [
+      {
+        "number": "0x547d",
+        "hash": "0xbb77524fab5a60086bc86e25316701fb5b733117f1789e324b14ece8c28ad656",
+        "receiptsRoot": "0x003b0495d7370a4988bc83141db45ed651adab4be75ad676270b254efb53059f",
+        "count": 118,
+        "logs": 257,
+        "cumulativeGasUsed": 20092564,
+        "matchedExecution": true,
+        "sha256": "381d368d7ff7a5e36327594f85e37284a4d1af34bee1926c13448f2abf655cba"
+      },
+      {
+        "number": "0x547e",
+        "hash": "0x78ceb03f262dd0a07b3e0e808fa50a0b01942c97ff8cd3a79249ed6dda8a3e64",
+        "receiptsRoot": "0x92ccd1d987260ffaf9772271f5f9817157396c8c8763c53514a757350ede59a6",
+        "count": 104,
+        "logs": 256,
+        "cumulativeGasUsed": 17938233,
+        "matchedExecution": true,
+        "sha256": "fed8ca21c0b2866368de4be2c5ed59d153de4a949ebdfa7000757fdc6f1b4504"
+      },
+      {
+        "number": "0x547f",
+        "hash": "0x07ec25cf8283dff9bfe48259a56a314435326d31bec87aa1259868077ec78c86",
+        "receiptsRoot": "0xcc96f54a2a61cef40ceec8de101817f1949915e0c037ed76cf74c008ed53ef92",
+        "count": 140,
+        "logs": 318,
+        "cumulativeGasUsed": 24125459,
+        "matchedExecution": true,
+        "sha256": "f6c2f892a6e830d5d6140dc2680d9eac821ae9f3e7c9e5366c340f6330a38ca3"
+      }
+    ]
+  },
+  "matchingImportRowsSha256": "8ac4e0bec73b14baf398d559988594c32861d50631651565b9ab46535575d662",
+  "rpcVerifiedThrough": 21631,
+  "rpcCheck": {
+    "started": "2027-01-01T15:22:46.935587+00:00",
+    "completed": "2027-01-01T15:23:37.908110+00:00",
+    "liveHeaders": 361,
+    "batches": 23,
+    "capturedBlocksIncludingGenesis": 21271
+  },
+  "clientSHA256": "3c1778f60d8b7a15833c6c3a6bada0c82defba6e1ab9241dcb0a8dbe70cdcd93",
+  "genesisURL": "https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/b796790f986737f3c8541eaf0f2171c2e4fd3980/networks/hegota/devnet-1/config/network-config/genesis.json",
+  "genesisSHA256": "405a95f387c2381e54e4a0b8eb4b40408d9baec1e5c61c7f66a71877859064e1",
+  "transportSHA256": "3272ca040e7bf39b9ccf89ed599c005de0ce887fa3abe6876006213bb3fe5572",
+  "transportGethRevision": "3c308e7c515e72f6494fba4326a60fa1e440f7c5"
+}

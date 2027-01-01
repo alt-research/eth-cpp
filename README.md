@@ -282,12 +282,27 @@ reached block 21,555. The RPC comparison covered 2,553,304 transaction
 hashes in order. Both lookup forms matched all 128 receipts at that
 head and 128 at finalized block 21,462. A [four-block receipt
 check](docs/hegota-devnet-1-window-21555.json) then matched all 469
-receipts and 1,071 logs from blocks 21,552 through 21,555.
+receipts and 1,071 logs from blocks 21,552 through 21,555. The
+[beacon API](docs/hegota-devnet-1-finality-21555.json) later confirmed
+block 21,555 at slot 21,629.
+
+At 15:22 UTC the [native replay through 21,631](docs/hegota-devnet-1-peer-21631.json)
+matched 2,562,250 transaction hashes in order. Both RPC lookup forms
+matched the 362 receipts in the last three blocks and the 107 receipts
+at beacon-confirmed finalized block 21,557.
 
 Orbit 2 began producing blocks. The [first dual replay](docs/orb-devnet-2-peer-28.json)
 reached the 15:06 UTC head at block 28 and matched all 219 transaction
 hashes. The head had no receipts and the finalized tag still pointed
 to genesis.
+
+The [Orbit 2 receipt audit through block 64](docs/orb-devnet-2-peer-64.json)
+compared both local databases against the public RPC by hash and height
+for every block since genesis. All 654 receipts and 1,878 logs matched.
+The [15:21 UTC continuation](docs/orb-devnet-2-peer-104.json) reached
+block 104 with 961 transactions. Both execution paths matched every
+block and transaction hash. This run sampled receipts only at the
+head and finalized tag, which still pointed to genesis.
 
 ## Historical Orbit devnet 1 peer sync
 
