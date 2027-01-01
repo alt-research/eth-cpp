@@ -628,7 +628,13 @@ rechecked the first 763 block headers against that receipt checkpoint
 and re-executed blocks 764–994 from cached peer data on both backends.
 The audit matched 40,732 more receipts against public RPC by hash
 and height. The combined prefix covers 134,713 receipts and 564,445 logs.
-Later peer runs check recent receipts and the finalized block.
+
+The [saved receipt prefix through block 1,282](docs/orb-devnet-2-receipts-1282.json)
+extends that checkpoint by 288 blocks. Both execution databases
+matched another 50,051 receipts by block hash and height, bringing the
+total to 184,764 receipts and 778,822 logs. This is a partial audit
+of the 2,485-block peer run. Above 1,282, the peer run checked selected
+receipt windows and finalized blocks.
 
 The [native in-memory replay](docs/orb-devnet-2-memory-221.json)
 matched finalized Orbit 2 block 221, including 159 receipts and 769
@@ -789,8 +795,8 @@ At 23:19 UTC, native execution and LEVM at `a5a3215` agreed on 366 new
 blocks, 57,218 transactions and 16,284,833,950 gas. The public RPC
 matched the full ordered transaction history through 2,485. Both databases
 also matched RPC receipts by height and hash over the last eight blocks
-and at finalized block 2,393. The separate receipt audit from genesis
-timed out while extending the verified prefix beyond block 994.
+and at finalized block 2,393. A separate receipt audit saved progress
+through block 1,282 before its time limit.
 At 23:33 UTC, the Beacon API confirmed [2,485 at slot
 2,491](docs/orb-devnet-2-finality-2485.json) as finalized. Public RPC
 matched its hash and state root by both height and hash.
