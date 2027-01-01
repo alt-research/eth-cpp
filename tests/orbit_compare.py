@@ -380,6 +380,56 @@ class Comparison(unittest.TestCase):
 
 
 class BeaconTest(unittest.TestCase):
+    def test_devnet_target_arguments(self):
+        args = ["public_devnet.py", "client", "--network", "orb-devnet-2", "--cache", ".", "--to"]
+        for value in ("latest", "safe", "-1", "1.5", "0x12", ""):
+            with self.subTest(value=value), patch.object(sys, "argv", args + [value]), \
+                    patch.object(public_devnet, "run") as run, redirect_stderr(StringIO()), \
+                    self.assertRaises(SystemExit) as exc:
+                public_devnet.main()
+            self.assertEqual(exc.exception.code, 2)
+            run.assert_not_called()
+        self.assertEqual(public_devnet.target_height("0"), 0)
+        self.assertEqual(public_devnet.target_height("21000"), 21000)
+
+    def test_devnet_finalized_pins_prefix_and_shortens_arguments(self):
+        name = "orb-devnet-2"
+        subdir, chain, _, anchor = public_devnet.NETWORKS[name]
+        spec = json.dumps({"config": {"chainId": chain}}).encode()
+        network = (subdir, chain, public_devnet.digest(spec), anchor)
+        genesis = dict(hash=anchor, number="0x0", parentHash="zero", stateRoot="root0",
+                       transactions=[], gasUsed="0x0")
+        first = dict(genesis, hash="0x" + "11" * 32, parentHash=anchor, number="0x1", stateRoot="root1")
+        second = dict(first, hash="0x" + "22" * 32, parentHash=first["hash"], number="0x2", stateRoot="root2")
+        replies = [[hex(chain), genesis, first, second],
+                   [hex(chain), genesis, second, second, first],
+                   [second, second], [first, second, second]]
+        lines = "".join(f"{i} {b['hash']} matched, 0 transactions, 0 gas\n"
+                        for i, b in enumerate((genesis, first)))
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(public_devnet.NETWORKS, {name: network}), \
+                patch.object(public_devnet.orbit, "batch", side_effect=replies) as batch, \
+                patch.object(public_devnet.orbit, "download", side_effect=AssertionError), \
+                patch.object(public_devnet.subprocess, "run") as replay:
+            cache = Path(tmp).resolve() / ("long-cache-path-" * 8)
+            root = cache / name
+            blocks = root / "blocks"
+            blocks.mkdir(parents=True)
+            (root / "genesis.json").write_bytes(spec)
+            for i, block in enumerate((genesis, first)):
+                (blocks / f"{i:06d}.json").write_bytes(public_devnet.encode(block))
+            replay.return_value = SimpleNamespace(returncode=0, stdout=lines)
+            args = SimpleNamespace(network=name, cache=cache, client=Path(__file__), jobs=4,
+                                   to=public_devnet.target_height("finalized"))
+            result = public_devnet.run(args)
+            self.assertEqual(result["prefix"]["executedBlocks"], 1)
+            self.assertEqual(result["headerBodySamples"]["finalized"]["hash"], second["hash"])
+            self.assertEqual(batch.call_args_list[1].args[0][-1], ("eth_getBlockByNumber", ["0x1", False]))
+            self.assertEqual(replay.call_args.kwargs["cwd"], blocks)
+            cmd = replay.call_args.args[0]
+            self.assertEqual(cmd[-2:], ["000000.json", "000001.json"])
+            for path in [cmd[0]] + [cmd[i + 1] for i, arg in enumerate(cmd) if arg in ("--genesis", "--sample")]:
+                self.assertTrue(Path(path).is_absolute() and Path(path).is_file())
+
     def test_orbit_networks_share_chain_id_but_not_genesis(self):
         name = "orb-devnet-2"
         _, chain, _, anchor = public_devnet.NETWORKS[name]

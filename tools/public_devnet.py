@@ -38,11 +38,26 @@ def identity(block):
         {"slotNumber": block["slotNumber"]} if "slotNumber" in block else {})
 
 
+def target_height(value):
+    if value == "finalized":
+        return value
+    if not re.fullmatch("[0-9]+", value):
+        raise argparse.ArgumentTypeError("expected a nonnegative height or finalized")
+    return int(value)
+
+
 def snapshot(network, last):
     _, chain_id, _, anchor = NETWORKS[network]
-    chain, origin, final, head, end = orbit.batch(
-        [("eth_chainId", [])] + [(BY_NUMBER, [tag, False])
-                                for tag in ("0x0", "finalized", "latest", hex(last))])
+    tags = ["0x0", "finalized", "latest"]
+    if last != "finalized":
+        tags.append(hex(last))
+    chain, origin, final, head, *target = orbit.batch(
+        [("eth_chainId", [])] + [(BY_NUMBER, [tag, False]) for tag in tags])
+    if last == "finalized":
+        end = final
+        last = int(final["number"], 16)
+    else:
+        end, = target
     if int(chain, 16) != chain_id or origin["number"] != "0x0" or origin["hash"] != anchor:
         raise ValueError("RPC chain ID or genesis mismatch")
     if not last == int(end["number"], 16) <= int(final["number"], 16) <= int(head["number"], 16):
@@ -130,19 +145,22 @@ def run(args):
         orbit.save(spec, raw)
 
     end, _, _ = snapshot(args.network, args.to)
-    blocks, expected, sequence = prefix(root / "blocks", args.to, anchor, end)
+    # Pin the original finalized height even if finality advances during capture.
+    last = int(end["number"], 16)
+    blocks, expected, sequence = prefix(root / "blocks", last, anchor, end)
     # The first download may take a while. Snapshot the live tags again, then
     # fetch full blocks by immutable hash rather than resolving either tag twice.
-    target, final, head = snapshot(args.network, args.to)
+    target, final, head = snapshot(args.network, last)
     observed = datetime.now(timezone.utc).isoformat()
     if identity(target) != identity(end):
         raise ValueError("finalized target changed during capture")
     checks, paths = samples(root, final, head)
     confirmation = beacon(final)
     client = args.client.resolve()
+    # Avoid repeating the cache path thousands of times against execve's ARG_MAX.
     cmd = [client, "orbit", "--network", args.network, "--jobs", str(args.jobs), "--genesis", spec,
-           "--sample", paths[0], "--sample", paths[1], *blocks]
-    process = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+           "--sample", paths[0], "--sample", paths[1], *(p.name for p in blocks)]
+    process = subprocess.run(cmd, cwd=root / "blocks", stdout=subprocess.PIPE, text=True)
     if process.returncode:
         raise ValueError(f"orbit replay exited with status {process.returncode}")
     pattern = r"^(\d+) (0x[0-9a-f]{64}) matched, (\d+) transactions, (\d+) gas$"
@@ -158,7 +176,7 @@ def run(args):
     return dict(network=args.network, chainId=chain, rpc=orbit.RPC, observed=observed,
                 genesis=dict(hash=anchor, url=url, sha256=spec_sha),
                 clientSHA256=digest(client.read_bytes()), jobs=args.jobs,
-                prefix=dict(genesisVerified=True, executedBlocks=args.to, tip=identity(target),
+                prefix=dict(genesisVerified=True, executedBlocks=last, tip=identity(target),
                             transactions=sum(t for _, _, t, _ in expected[1:]),
                             gasUsed=sum(g for _, _, _, g in expected[1:]),
                             orderedFileDigestsSHA256=sequence),
@@ -170,11 +188,12 @@ def main():
     parser.add_argument("client", type=Path)
     parser.add_argument("--network", choices=NETWORKS, required=True)
     parser.add_argument("--cache", type=Path, required=True)
-    parser.add_argument("--to", type=int, required=True, help="last finalized height to execute, inclusive")
+    parser.add_argument("--to", type=target_height, required=True,
+                        help="last inclusive height or 'finalized' at the start of capture")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
-    if args.to < 0 or not 1 <= args.jobs <= 64:
-        parser.error("need a nonnegative target and 1 to 64 jobs")
+    if not 1 <= args.jobs <= 64:
+        parser.error("need 1 to 64 jobs")
     orbit.RPC = f"https://rpc.{args.network}.ethpandaops.io/"
     orbit_sync.BEACON = (f"https://beacon.{args.network}.ethpandaops.io/"
                          "eth/v1/beacon/execution_payload_envelopes/")

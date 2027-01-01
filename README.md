@@ -122,7 +122,9 @@ python3 tools/public_devnet.py build/eth-cpp --network hegota-devnet-1 --cache .
 ```
 
 `--to` sets the last finalized block to execute from genesis. Zero only
-checks genesis. The runner separately samples the latest and finalized
+checks genesis. Use `--to finalized` to pin the finalized height at
+capture start. This can download the entire finalized chain on a cold
+cache. The runner separately samples the latest and finalized
 blocks, recomputes header hashes, checks signed transaction envelopes
 and body roots, and rechecks both hashes by height. These samples do
 not execute the intervening blocks. The report records beacon finality
