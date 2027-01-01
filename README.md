@@ -524,6 +524,10 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 21:09 | [23,361](docs/hegota-devnet-1-peer-23361.json) | 2,766,789 | 594 | 1,331 | [23,193](docs/hegota-devnet-1-finality-23193.json) |
 | 21:22 | [23,427](docs/hegota-devnet-1-peer-23427.json) | 2,774,591 | 611 | 1,369 | [23,234](docs/hegota-devnet-1-finality-23234.json) |
 
+At 21:40 UTC, the [finality check for block 23,427](docs/hegota-devnet-1-finality-23427.json)
+matched the saved execution hash and state root by both number and hash.
+The Beacon API confirmed finality at slot 23,507.
+
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
 It matched 2,519,562 transactions and checked all 137 receipts and 332
@@ -728,6 +732,10 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 21:05 | [1,818](docs/orb-devnet-2-peer-1818.json) | 276,883 | 1,483 | 6,268 | [1,653](docs/orb-devnet-2-finality-1653.json) |
 | 21:10 | [1,841](docs/orb-devnet-2-peer-1841.json) | 280,621 | 1,705 | 7,146 | [1,673](docs/orb-devnet-2-finality-1673.json) |
 | 21:23 | [1,909](docs/orb-devnet-2-peer-1909.json) | 291,882 | 1,824 | 7,933 | [1,716](docs/orb-devnet-2-finality-1716.json) |
+
+At 21:40 UTC, the [finality check for block 1,909](docs/orb-devnet-2-finality-1909.json)
+matched the saved execution hash and state root by both number and hash.
+The Beacon API confirmed finality at slot 1,913.
 
 The 19:47 run advanced both execution paths by 45 blocks over peer
 sync. Native execution and LEVM agreed on 6,215 new transactions and
