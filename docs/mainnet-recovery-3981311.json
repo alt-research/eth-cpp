@@ -1,0 +1,34 @@
+{
+  "baseExportSHA256": "73c05a2cd68f05da1996506ff19646872cd9f648ee17dbc558c61ce66e486924",
+  "checkpointNumber": 3956735,
+  "checkpointId": "0x4ed846370c302d2cbfd36ec7a470a607ff837bef50b33a18f3e34a8af8164a3d",
+  "comparisons": [
+    {
+      "epoch": 483,
+      "number": 3964927,
+      "publishedSHA256": "a241dbfd56174b32df4f5d6edbf811128add71cdc180ff43ce3173efe536b014",
+      "replaySHA256": "b198c0a43d8d82334fdd9a0d9a9d50af0129da761eca0dc1828e1033c79bc4f6",
+      "stateRoot": "0xe207f41a623b80e390e0a73ad11807ebaa5531a726c3d94f2c5c82ae1a851cdc",
+      "sha256OfBlocks": "0x368268eb35880d09571e61db75e76905520628f09a72640a4768f32dd220806f"
+    },
+    {
+      "epoch": 484,
+      "number": 3973119,
+      "publishedSHA256": "5a8bf3fe2a1196a9ffb9f69a47dfed03e3426eb98d05a45b34fb22743802d59f",
+      "replaySHA256": "e1209b5be84a940acf880ca8cec7cdb3862b55f82f57ca5067bba1491630ef4e",
+      "stateRoot": "0xc79ab81d42fd289e3a1bb717fbd5d4bbbca02d4d0b604ef0231db292b968d8c7",
+      "sha256OfBlocks": "0xc28959304bc041078a582881c3a354720f16f518871b536a8819bb5622326d18"
+    },
+    {
+      "epoch": 485,
+      "number": 3981311,
+      "publishedSHA256": "17225b15ce705025c25c783268978f768fce0ba1b3ef8388605964bf38a1646e",
+      "replaySHA256": "ea0c0666a1c978f52e1274e0a23178d30ccc097431902b1c02c16cd3e3f9dcee",
+      "stateRoot": "0x79f1108962f08a3a46d30bc6857d4562e340413ac20d7fdd24d208b5e42d375f",
+      "sha256OfBlocks": "0x8195e9cc49525b9a9fc390bc39d25342d588b05b71ea3b4c6509ef2190a7bd52"
+    }
+  ],
+  "initialOverlaySHA256": "fe8f7607738b08524719bf2c47da5a4c93c74403ba0b5e7948f72c05a2673ff6",
+  "nextEpoch": 486,
+  "priorSHA256": "17225b15ce705025c25c783268978f768fce0ba1b3ef8388605964bf38a1646e"
+}

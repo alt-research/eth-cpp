@@ -878,6 +878,17 @@ Reopening it reproduced the state root, 2,732,239 accounts and 5,615,681
 storage slots. Epoch 471 started on a fresh overlay after the previous
 temporary overlay was retired.
 
+To resume beyond epoch 485, the importer reconstructed epochs 471–482
+and saved a [portable checkpoint at 3,956,735](mainnet-portable-3956735.json).
+The 2,411,077,632-byte persistent copy matched the export digest.
+Reopening it and walking the state reproduced 3,694,700 accounts and
+7,120,113 storage slots. Starting from this checkpoint, the importer
+replayed epochs [483](mainnet-replay-3964927.json),
+[484](mainnet-replay-3973119.json) and [485](mainnet-replay-3981311.json).
+The [comparison](mainnet-recovery-3981311.json) links each replay to
+the earlier report. The block digests and state roots matched at all
+three boundaries. The cumulative totals count these blocks once.
+
 Epoch 326 crossed Spurious Dragon at 2,675,000. At **3,981,311** the
 replay had checked 35,377,288 transactions and 309,788 ommers since
 genesis. The state walk counted 3,905,713 accounts and 7,661,028
