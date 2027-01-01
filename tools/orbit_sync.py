@@ -458,7 +458,8 @@ def check_rpc_history(args, snap):
         with first.open() as a, (second.open() if args.verify_with else nullcontext()) as b, redirect_stdout(sys.stderr):
             try:
                 fingerprint = compare_orbit.compare_rpc(report, a, b, args.rpc_cache,
-                                                        save=args.rpc_cache is not None, network=args.network)
+                                                        save=args.rpc_cache is not None, network=args.network,
+                                                        jobs=args.audit_jobs)
             except (compare_orbit.RpcMismatch, orbit.MissingHeight) as exc:
                 if isinstance(exc, orbit.MissingHeight) and exc.height <= int(snap["finalized"]["number"], 16):
                     raise

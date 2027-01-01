@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Compare two genesis replays through a recorded Orbit head, optionally against RPC."""
 import argparse
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import json
 from pathlib import Path
@@ -17,7 +19,17 @@ def check_network(snapshot, network):
         raise ValueError("snapshot belongs to a different network")
 
 
-def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT_NETWORK, compact=True):
+def read_capture(path):
+    """Discard transaction bodies before passing a finalized capture between processes."""
+    block = json.loads(path.read_bytes())
+    if isinstance(block, dict) and isinstance(block.get("transactions"), list):
+        block["transactions"] = [tx.get("hash") if isinstance(tx, dict) else tx
+                                 for tx in block["transactions"]]
+    return block
+
+
+def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT_NETWORK, compact=True,
+               readers=None):
     """Use cached finalized RPC captures when available. Query the rest by height."""
     check_network(snapshot, network)
     total = snapshot["blocksAfterGenesis"]
@@ -46,6 +58,10 @@ def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT
             calls = [("eth_getBlockByNumber", [hex(n), False]) for n in missing]
             fetched = dict(zip(missing, orbit_sync.rpc_batch(network, calls), strict=True))
             queried = True
+        # Only full captures warrant parallel decoding. Keep the RPC lookups,
+        # digest updates and staging in canonical order in the parent process.
+        full = [path for path in cached.values() if path.parent.name == "blocks"]
+        decoded = readers.map(read_capture, full, chunksize=4) if readers and full else None
         for height in range(start, end):
             if height not in cached:
                 block = fetched[height]
@@ -53,7 +69,10 @@ def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT
                     (staging / f"{height:06d}.json").write_text(json.dumps(block, separators=(",", ":")))
             else:
                 path = cached[height]
-                block = json.loads(path.read_bytes())
+                if decoded is not None and path.parent.name == "blocks":
+                    block = next(decoded)
+                else:
+                    block = json.loads(path.read_bytes())
                 # Only compact full captures when both local audits supply
                 # the ordered digest. The staged files stay private until
                 # every RPC transaction hash has been checked against it.
@@ -63,8 +82,8 @@ def rpc_blocks(snapshot, cache=None, staging=None, *, network=orbit_sync.DEFAULT
                         (height or not block["transactions"])):
                     hashes = [tx.get("hash") if isinstance(tx, dict) else tx
                               for tx in block["transactions"]]
-                    compact = dict(block, transactions=hashes)
-                    (staging / path.name).write_text(json.dumps(compact, separators=(",", ":")))
+                    header = dict(block, transactions=hashes)
+                    (staging / path.name).write_text(json.dumps(header, separators=(",", ":")))
             yield block
         start = end
 
@@ -159,18 +178,23 @@ def compare(snapshot, first, second, blocks=None):
     return fingerprint.hexdigest()
 
 
-def compare_rpc(snapshot, first, second, cache=None, save=False, *, network=orbit_sync.DEFAULT_NETWORK):
+def compare_rpc(snapshot, first, second, cache=None, save=False, *, network=orbit_sync.DEFAULT_NETWORK,
+                jobs=1):
     if not save:
         return compare(snapshot, first, second, rpc_blocks(snapshot, cache, network=network))
     # Public RPC returns transaction hashes here. orbit.py's replay cache
     # holds full transactions, so keep the two formats separate.
     checked = cache / "checked-headers"
     checked.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=checked) as scratch:
+    with tempfile.TemporaryDirectory(dir=checked) as scratch, ExitStack() as stack:
         staging = Path(scratch)
+        readers = None
+        if jobs > 1 and "sha256OfOrderedTransactionHashes" in snapshot:
+            readers = stack.enter_context(ProcessPoolExecutor(max_workers=min(jobs, 4)))
         # A single-database check only saves newly fetched finalized headers.
         # Leave existing full captures alone unless a second execution agrees.
-        blocks = rpc_blocks(snapshot, cache, staging, network=network, compact=second is not None)
+        blocks = rpc_blocks(snapshot, cache, staging, network=network, compact=second is not None,
+                            readers=readers)
         digest = compare(snapshot, first, second, blocks)
         # Never publish a response before all requested checks agree.
         for path in staging.iterdir():

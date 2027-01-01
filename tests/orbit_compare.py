@@ -324,6 +324,35 @@ class Comparison(unittest.TestCase):
                 compare(dict(snap, auditRowsSha256="bad"), StringIO(self.rows), None,
                         iter([self.origin, one, self.two]))
 
+    def test_parallel_capture_order_and_failure(self):
+        ids = ["0x" + byte * 32 for byte in ("17", "28")]
+        digest = hashlib.sha256(bytes.fromhex("17" * 32 + "28" * 32)).hexdigest()
+        snap = dict(self.snapshot, chainId=708091751, transactions=2, finalized=self.two,
+                    safe=self.two, sha256OfOrderedTransactionHashes="0x" + digest)
+        rows = self.rows.replace("second 0", "second 1")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(orbit_sync.orbit, "ANCHOR", "genesis"), \
+                patch.object(orbit_sync.orbit, "batch") as batch, redirect_stdout(StringIO()):
+            cache = Path(tmp)
+            full = cache / "blocks"
+            full.mkdir()
+            (full / "000000.json").write_text(json.dumps(self.origin))
+            for i, (block, tx) in enumerate(zip((self.one, self.two), ids), 1):
+                (full / f"{i:06d}.json").write_text(json.dumps(dict(block, transactions=[dict(hash=tx)])))
+            expected = compare_rpc(snap, StringIO(rows), None, cache, True, jobs=1)
+            self.assertEqual(compare_rpc(snap, StringIO(rows), None, cache, True, jobs=2), expected)
+            checked = cache / "checked-headers"
+            self.assertFalse(list(checked.iterdir()))
+            path = full / "000002.json"
+            path.write_text(path.read_text().replace(ids[1], ids[0]))
+            with self.assertRaisesRegex(ValueError, "ordered RPC"):
+                compare_rpc(snap, StringIO(rows), StringIO(rows), cache, True, jobs=2)
+            self.assertFalse(list(checked.iterdir()))
+            path.write_text("{")
+            with self.assertRaises(json.JSONDecodeError):
+                compare_rpc(snap, StringIO(rows), StringIO(rows), cache, True, jobs=2)
+            self.assertFalse(list(checked.iterdir()))
+            batch.assert_not_called()
+
     def test_replay_uses_separate_storage(self):
         with tempfile.TemporaryDirectory() as work:
             primary, other = Path(work) / "primary", Path(work) / "second"
