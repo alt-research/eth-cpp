@@ -143,10 +143,11 @@ Header start_public_devnet(Database &db, const Json &spec, std::string_view netw
 }
 
 int orbit_replay(const std::string &genesis, const std::vector<std::string> &paths, unsigned jobs,
-                 std::string_view network, const std::vector<std::string> &samples, bool tip_receipts) {
+                 std::string_view network, const std::vector<std::string> &samples, bool tip_receipts,
+                 bool in_memory) {
     // Keep the public JSON comparison independent of peer sync and its database.
     require(!paths.empty(), "missing RPC genesis");
-    Database db("");
+    Database db(in_memory ? ":memory:" : "");
     auto parent = start_public_devnet(db, Json::parse(read_file(genesis)), network);
     const auto anchor = parent.hash;
     uint64_t txs = 0, gas = 0;

@@ -604,7 +604,7 @@ class BeaconTest(unittest.TestCase):
                 (blocks / f"{i:06d}.json").write_bytes(public_devnet.encode(block))
             replay.return_value = SimpleNamespace(returncode=0, stdout=lines + "tip-receipts []\n")
             args = SimpleNamespace(network=name, cache=cache, client=Path(__file__), jobs=4,
-                                   to=public_devnet.target_height("finalized"), check_receipts=True)
+                                   to=public_devnet.target_height("finalized"), check_receipts=True, in_memory=True)
             result = public_devnet.run(args)
             self.assertEqual(result["prefix"]["executedBlocks"], 1)
             self.assertEqual(result["targetReceipts"]["count"], 0)
@@ -615,14 +615,18 @@ class BeaconTest(unittest.TestCase):
             self.assertEqual(replay.call_args.kwargs["cwd"], blocks)
             cmd = replay.call_args.args[0]
             self.assertIn("--tip-receipts", cmd)
+            self.assertIn("--in-memory", cmd)
+            self.assertTrue(result["inMemory"])
             self.assertEqual(cmd[-2:], ["000000.json", "000001.json"])
             for path in [cmd[0]] + [cmd[i + 1] for i, arg in enumerate(cmd) if arg in ("--genesis", "--sample")]:
                 self.assertTrue(Path(path).is_absolute() and Path(path).is_file())
             args.check_receipts = False
+            args.in_memory = False
             batch.side_effect = replies[:3] + replies[4:]
             replay.return_value = SimpleNamespace(returncode=0, stdout=lines)
             self.assertNotIn("targetReceipts", public_devnet.run(args))
             self.assertNotIn("--tip-receipts", replay.call_args.args[0])
+            self.assertNotIn("--in-memory", replay.call_args.args[0])
 
     def test_devnet_receipt_consistency(self):
         target = dict(number="0x1", hash="block", stateRoot="state", parentHash="parent",

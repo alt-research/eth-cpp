@@ -137,6 +137,12 @@ not execute the intervening blocks. The report records beacon finality
 separately. The two Orbit networks share a chain ID and have distinct
 genesis hashes. Keep their databases separate.
 
+For a JSON replay with limited temporary disk space, add `--in-memory`
+to `tools/public_devnet.py` or `eth-cpp orbit`. SQLite keeps the
+temporary replay database in RAM. Allow room for the entire executed
+prefix. The downloaded JSON cache stays on disk and peer sync still
+uses its persistent database.
+
 Use `--check-receipts` to compare the last executed block's stored
 receipts with `eth_getBlockReceipts` by block hash. The runner compares
 all fields, including log order and frame receipts. It also checks the

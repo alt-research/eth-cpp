@@ -231,11 +231,15 @@ def run(args):
     checks, paths = samples(root, final, head)
     confirmation = beacon(final)
     client = args.client.resolve()
+    extra = {}
     # Avoid repeating the cache path thousands of times against execve's ARG_MAX.
     cmd = [client, "orbit", "--network", args.network, "--jobs", str(args.jobs), "--genesis", spec,
            "--sample", paths[0], "--sample", paths[1]]
     if args.check_receipts:
         cmd.append("--tip-receipts")
+    if args.in_memory:
+        cmd.append("--in-memory")
+        extra["inMemory"] = True
     cmd.extend(p.name for p in blocks)
     process = subprocess.run(cmd, cwd=root / "blocks", stdout=subprocess.PIPE, text=True)
     if process.returncode:
@@ -245,7 +249,6 @@ def run(args):
                re.findall(pattern, process.stdout, re.MULTILINE)]
     if matched != expected:
         raise ValueError("client replay output does not match the complete prefix")
-    extra = {}
     if args.check_receipts:
         extra["targetReceipts"] = check_receipts(target, json.loads(blocks[-1].read_bytes()), process.stdout)
     # The head may advance. The observed block must still be canonical.
@@ -271,6 +274,8 @@ def main():
     parser.add_argument("--to", type=target_height, required=True,
                         help="last inclusive height or 'finalized' at the start of capture")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--in-memory", action="store_true",
+                        help="keep the temporary replay database in RAM instead of spilling to disk")
     parser.add_argument("--check-receipts", action="store_true",
                         help="cross-check the executed tip against eth_getBlockReceipts by hash")
     args = parser.parse_args()

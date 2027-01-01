@@ -25,7 +25,7 @@ int run(int argc, char **argv) {
         return serve(argc, argv);
     std::vector<std::string> paths;
     std::vector<std::string> samples;
-    bool tip_receipts = false;
+    bool tip_receipts = false, in_memory = false;
     std::string_view devnet = "orb-devnet-1";
     unsigned jobs = 1;
     Chain c;
@@ -43,6 +43,8 @@ int run(int argc, char **argv) {
             samples.emplace_back(argv[++i]);
         } else if (cmd == "orbit" && arg == "--tip-receipts") {
             tip_receipts = true;
+        } else if (cmd == "orbit" && arg == "--in-memory") {
+            in_memory = true;
         } else if (arg == "--genesis" && i + 1 < argc) {
             genesis = argv[++i];
             if (cmd != "orbit") {
@@ -65,8 +67,8 @@ int run(int argc, char **argv) {
     if (cmd == "orbit") {
         require(!batch && !genesis.empty() && !paths.empty(),
                 "usage: eth-cpp orbit --genesis genesis.json [--network DEVNET] [--jobs N] "
-                "[--sample BLOCK.json] [--tip-receipts] BLOCK0.json [BLOCK1.json ...]");
-        return orbit_replay(genesis, paths, jobs, devnet, samples, tip_receipts);
+                "[--sample BLOCK.json] [--tip-receipts] [--in-memory] BLOCK0.json [BLOCK1.json ...]");
+        return orbit_replay(genesis, paths, jobs, devnet, samples, tip_receipts, in_memory);
     }
     if (cmd == "fixtures" && paths.size() == 1)
         return fixtures(paths[0], jobs, mode);
