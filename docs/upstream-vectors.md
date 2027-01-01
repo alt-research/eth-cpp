@@ -100,6 +100,22 @@ individual history or checkpoint and `--geth PATH` to select the checkout.
 
 ## Geth chain
 
+Run the [Engine recovery test](../tests/geth_recovery.py) on a Linux
+test host with a writable scratch directory.
+
+```sh
+python3 tests/geth_recovery.py build/eth-cpp --geth .cache/refs/go-ethereum --work-dir .
+```
+
+The test uses its own temporary database and stops its own server with
+SIGKILL after a valid payload and again after fork choice at each of
+12 heights. This includes both sides of every payload version transition.
+After each restart the server must select the saved payload without
+resubmission or retain the acknowledged fork choice, respectively.
+It then checks all 600 canonical block hashes, state and receipt roots,
+and the identity and order of all 612 receipts. These are process
+interruptions. They do not simulate a power loss.
+
 [The adapter](../tools/geth_chain.py) runs two independent in-memory `rpc-fixtures` processes using [Geth's devp2p test data](https://github.com/ethereum/go-ethereum/tree/3c308e7c515e72f6494fba4326a60fa1e440f7c5/cmd/devp2p/internal/ethtest/testdata). It imports `chain.rlp` in one process. The other starts from `genesis.json` and applies blocks 1 through 600 using the original `newpayload.json` requests. The genesis entry serves as a comparison against the constructed genesis. All 600 child payloads returned `VALID` with the expected latest valid hash, including 5 V2, 6 V3, 24 V4 and 565 V5 calls. The final `engine_forkchoiceUpdatedV4` returned `VALID`.
 
 Both runs passed the following checks on the same 600 blocks.

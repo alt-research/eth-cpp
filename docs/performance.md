@@ -1489,8 +1489,7 @@ Each row summarizes eight measured runs.
 | 8 KiB | 2.279 s | 0.668 s | 16,154,624 | 0.897× |
 
 The 2 KiB layout finished sooner than 4 KiB in all eight rounds,
-at the cost of more CPU and disk space. The client keeps its existing
-page-size default. The experiment preserved FULL synchronization and
+at the cost of more CPU and disk space. The experiment preserved FULL synchronization and
 the existing checkpoint policy, so changing the page size also changed
 the amount of data represented by the checkpoint page count.
 
@@ -1504,6 +1503,23 @@ in key order. Setup and verification were outside the timer.
 cmake --build build --target geth-import-bench
 python3 tools/sqlite_pages_bench.py build/geth-import-bench --work-dir .
 ```
+
+The [longer Cancun test](cancun-pages-95d7dc5.json) used 2,048
+blocks, each with eight withdrawals and a signed contract call
+emitting two logs. On the same Linux disk, CPUs 25–27 ran one warmup
+pair and six measured pairs in alternating order. The checkpoint
+threshold stayed at 4,096 pages. All 14 databases passed integrity
+checks and had the same 56,089 ordered key-value rows.
+
+| Page size | Median elapsed | Sample SD | Median CPU | Database bytes | Median output bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 KiB | 6.845 s | 0.056 s | 2.194 s | 17,334,272 | 389,816,320 |
+| 2 KiB | 6.321 s | 0.030 s | 2.252 s | 18,628,608 | 294,862,848 |
+
+The 2 KiB layout won all six pairs, with a median paired speed of
+1.078× and 24.4% fewer output bytes. It used 2.6% more CPU and 7.5%
+more database space. The measurements cover short imports. Long-term
+growth and random reads on a full mainnet database remain unmeasured.
 
 ### SQLite checkpoint frequency
 
@@ -1538,7 +1554,22 @@ At the same 16 MiB checkpoint budget, smaller pages reduced elapsed
 time by less than the original comparison suggested. Keeping 4 KiB pages
 and halving the checkpoint interval won all 12 pairs but increased
 output bytes by 2.1%. These experiments compare C++ configurations
-on one short chain. The default remains unchanged.
+on one short chain. The 4,096-page checkpoint threshold remains unchanged.
+
+The [2,048-block Cancun test](cancun-checkpoints-95d7dc5.json) used
+the same pinned CPUs and disk. Each block contained eight withdrawals
+and one signed contract call that emitted two logs. Both variants used
+4 KiB pages. After one warmup pair the order alternated across six
+pairs. Every database matched all 56,089 ordered key-value rows.
+
+| Checkpoint pages | Median elapsed | Sample SD | Median CPU | Median output bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,096 | 7.151 s | 0.211 s | 2.253 s | 389,816,320 |
+| 2,048 | 7.104 s | 0.331 s | 2.263 s | 413,487,104 |
+
+The shorter interval won just two pairs. Its median paired speed
+was 0.991× and output rose 6.1%. The two independent medians hide
+that difference in the paired results.
 
 In [31 paired trials](checkpoint-benchmark.json) on macOS arm64, an
 ordinary writable node imported the same Geth chain with SQLite 3.54.0,

@@ -1,0 +1,491 @@
+{
+  "fixture": {
+    "blocks": 2048,
+    "checkpointPages": 4096,
+    "clientSHA256": "7920a77a5b356965090a2e3d22fc52bd42d8e29430237167ce713848dfa17ebd",
+    "cpus": [
+      25,
+      26,
+      27
+    ],
+    "genesisSHA256": "4c658fd960a8e1cd2eec6916fd5f5ed2d65b2934dcf52e59b8dda57306e170ff",
+    "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+    "helpers": {
+      "2048": "50bb1681a75e167b00f3d4573445b9d0758ac73219925844d73e24dfbb733d25",
+      "4096": "50bb1681a75e167b00f3d4573445b9d0758ac73219925844d73e24dfbb733d25"
+    },
+    "jobs": 3,
+    "kind": "fixture",
+    "messagesSHA256": "ebcdb544f4ce4364fd6ed02391787ccbaa6bb9d899eb65e728c901337f4503c6",
+    "pairs": 6,
+    "workload": "Cancun V3, 8 withdrawals, 1 contract call and two logs per block, 128 recipients"
+  },
+  "summary": {
+    "audit": {
+      "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+      "rows": 56089
+    },
+    "candidateWins": 6,
+    "kind": "summary",
+    "medianWallSpeedup": 1.0780500532791883,
+    "outputByteRatio": 0.7564148366081749,
+    "pairedWallRatios": [
+      1.0863048746776884,
+      1.0804522607437395,
+      1.0741557406702897,
+      1.075647845814637,
+      1.0614791910469008,
+      1.0929292790997074
+    ],
+    "4096": {
+      "wall": 6.8448090005,
+      "sampleSD": 0.05590064512774723,
+      "cpu": 2.1935555,
+      "bytes": 17334272.0,
+      "outputBytes": 389816320.0
+    },
+    "2048": {
+      "wall": 6.3205843040000005,
+      "sampleSD": 0.02973131532404691,
+      "cpu": 2.251557,
+      "bytes": 18628608.0,
+      "outputBytes": 294862848.0
+    }
+  },
+  "trials": [
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 389816320,
+      "choose": {
+        "cpu": 0.40815199999999974,
+        "wall": 1.9683758709999997
+      },
+      "close": {
+        "cpu": 0.011044,
+        "wall": 0.021967276
+      },
+      "dbBytes": 17334272,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "warmup",
+      "pageBytes": 4096,
+      "pair": 0,
+      "sampledPeakWalBytes": 17027992,
+      "submit": {
+        "cpu": 1.745932999999997,
+        "wall": 4.849861899
+      },
+      "total": {
+        "cpu": 2.191709,
+        "wall": 6.85694293
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 294866944,
+      "choose": {
+        "cpu": 0.37872099999999903,
+        "wall": 1.8477446329999987
+      },
+      "close": {
+        "cpu": 0.012164,
+        "wall": 0.029734793
+      },
+      "dbBytes": 18628608,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "warmup",
+      "pageBytes": 2048,
+      "pair": 0,
+      "sampledPeakWalBytes": 8586400,
+      "submit": {
+        "cpu": 1.7981620000000027,
+        "wall": 4.522622357000004
+      },
+      "total": {
+        "cpu": 2.213892,
+        "wall": 6.415584208
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 389816320,
+      "choose": {
+        "cpu": 0.4058840000000006,
+        "wall": 1.9859146990000012
+      },
+      "close": {
+        "cpu": 0.010208,
+        "wall": 0.021368088
+      },
+      "dbBytes": 17334272,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 4096,
+      "pair": 1,
+      "sampledPeakWalBytes": 17027992,
+      "submit": {
+        "cpu": 1.7299289999999987,
+        "wall": 4.840745127
+      },
+      "total": {
+        "cpu": 2.172057,
+        "wall": 6.864728843
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 294862848,
+      "choose": {
+        "cpu": 0.37776200000000054,
+        "wall": 1.8183277329999983
+      },
+      "close": {
+        "cpu": 0.011649,
+        "wall": 0.026624562
+      },
+      "dbBytes": 18628608,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 2048,
+      "pair": 1,
+      "sampledPeakWalBytes": 8586400,
+      "submit": {
+        "cpu": 1.7944640000000012,
+        "wall": 4.458278715999996
+      },
+      "total": {
+        "cpu": 2.209295,
+        "wall": 6.319339076
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 294862848,
+      "choose": {
+        "cpu": 0.39036399999999977,
+        "wall": 1.8130887000000013
+      },
+      "close": {
+        "cpu": 0.011629,
+        "wall": 0.030000152
+      },
+      "dbBytes": 18628608,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 2048,
+      "pair": 2,
+      "sampledPeakWalBytes": 8586400,
+      "submit": {
+        "cpu": 1.8158710000000025,
+        "wall": 4.459238372999993
+      },
+      "total": {
+        "cpu": 2.243759,
+        "wall": 6.318449964
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 389816320,
+      "choose": {
+        "cpu": 0.4242380000000011,
+        "wall": 1.9714659580000022
+      },
+      "close": {
+        "cpu": 0.010637,
+        "wall": 0.022441371
+      },
+      "dbBytes": 17334272,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 4096,
+      "pair": 2,
+      "sampledPeakWalBytes": 17027992,
+      "submit": {
+        "cpu": 1.7733489999999978,
+        "wall": 4.815576542999988
+      },
+      "total": {
+        "cpu": 2.23531,
+        "wall": 6.826783548
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 389820416,
+      "choose": {
+        "cpu": 0.40286499999999914,
+        "wall": 1.9510800489999973
+      },
+      "close": {
+        "cpu": 0.010528,
+        "wall": 0.023879644
+      },
+      "dbBytes": 17334272,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 4096,
+      "pair": 3,
+      "sampledPeakWalBytes": 17027992,
+      "submit": {
+        "cpu": 1.732511000000001,
+        "wall": 4.789296521000005
+      },
+      "total": {
+        "cpu": 2.171828,
+        "wall": 6.780667792
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 294862848,
+      "choose": {
+        "cpu": 0.390506,
+        "wall": 1.8088497150000047
+      },
+      "close": {
+        "cpu": 0.011746,
+        "wall": 0.030102303
+      },
+      "dbBytes": 18628608,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 2048,
+      "pair": 3,
+      "sampledPeakWalBytes": 8586400,
+      "submit": {
+        "cpu": 1.8213039999999994,
+        "wall": 4.457734322000001
+      },
+      "total": {
+        "cpu": 2.249172,
+        "wall": 6.312555559
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 294862848,
+      "choose": {
+        "cpu": 0.39507499999999923,
+        "wall": 1.8197623660000022
+      },
+      "close": {
+        "cpu": 0.012294,
+        "wall": 0.034691725
+      },
+      "dbBytes": 18628608,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 2048,
+      "pair": 4,
+      "sampledPeakWalBytes": 8586400,
+      "submit": {
+        "cpu": 1.854817,
+        "wall": 4.509492318999995
+      },
+      "total": {
+        "cpu": 2.287969,
+        "wall": 6.380187047
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 389816320,
+      "choose": {
+        "cpu": 0.41690400000000033,
+        "wall": 1.9801903579999955
+      },
+      "close": {
+        "cpu": 0.010182,
+        "wall": 0.022399772
+      },
+      "dbBytes": 17334272,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 4096,
+      "pair": 4,
+      "sampledPeakWalBytes": 17027992,
+      "submit": {
+        "cpu": 1.7632690000000026,
+        "wall": 4.843352051000002
+      },
+      "total": {
+        "cpu": 2.217142,
+        "wall": 6.862834453
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 389816320,
+      "choose": {
+        "cpu": 0.3932279999999997,
+        "wall": 1.9324318770000009
+      },
+      "close": {
+        "cpu": 0.010128,
+        "wall": 0.024676893
+      },
+      "dbBytes": 17334272,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 4096,
+      "pair": 5,
+      "sampledPeakWalBytes": 17027992,
+      "submit": {
+        "cpu": 1.7123749999999964,
+        "wall": 4.788293895000011
+      },
+      "total": {
+        "cpu": 2.140762,
+        "wall": 6.761330934
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 294866944,
+      "choose": {
+        "cpu": 0.4015019999999996,
+        "wall": 1.8206482350000046
+      },
+      "close": {
+        "cpu": 0.011999,
+        "wall": 0.029431266
+      },
+      "dbBytes": 18628608,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 2048,
+      "pair": 5,
+      "sampledPeakWalBytes": 8586400,
+      "submit": {
+        "cpu": 1.8600200000000042,
+        "wall": 4.502747214999993
+      },
+      "total": {
+        "cpu": 2.300169,
+        "wall": 6.369725371
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 294866944,
+      "choose": {
+        "cpu": 0.39369199999999965,
+        "wall": 1.8079973830000038
+      },
+      "close": {
+        "cpu": 0.011521,
+        "wall": 0.035683
+      },
+      "dbBytes": 18628608,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 2048,
+      "pair": 6,
+      "sampledPeakWalBytes": 8586400,
+      "submit": {
+        "cpu": 1.8228440000000032,
+        "wall": 4.461840305999993
+      },
+      "total": {
+        "cpu": 2.253942,
+        "wall": 6.321829532
+      },
+      "transactions": 2048
+    },
+    {
+      "audit": {
+        "kvSHA256": "cbfdb6035ef8ee0aefed312b99ba63e81bd2fc04821cb51d7cccf385aae04b24",
+        "rows": 56089
+      },
+      "blocks": 2048,
+      "childOutputBytes": 389816320,
+      "choose": {
+        "cpu": 0.4195599999999996,
+        "wall": 1.9971165649999998
+      },
+      "close": {
+        "cpu": 0.010029,
+        "wall": 0.020320027
+      },
+      "dbBytes": 17334272,
+      "head": "0x32f250ea30cff4815c1bf6d00ab7772143c95272dee4c5591ca5f904cd30e8ec",
+      "kind": "sample",
+      "pageBytes": 4096,
+      "pair": 6,
+      "sampledPeakWalBytes": 17027992,
+      "submit": {
+        "cpu": 1.758863,
+        "wall": 4.875173249
+      },
+      "total": {
+        "cpu": 2.215054,
+        "wall": 6.909312593
+      },
+      "transactions": 2048
+    }
+  ]
+}

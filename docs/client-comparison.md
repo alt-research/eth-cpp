@@ -1,8 +1,8 @@
 # Execution client performance by workload
 
 **C++ led all 24 stateless replay pairs against Ethrex, eth-rattle and
-Geth at `4d40240`. Geth finished all eight persistent imports first
-with default write policies at `172f9df`.** The fastest client
+Geth at `4d40240`. Geth finished all 12 persistent imports first
+with default write policies at `95d7dc5`.** The fastest client
 depends on the work being timed. These runs cover specific revisions and
 inputs. There is no measured winner for sustained mainnet sync.
 
@@ -121,6 +121,36 @@ Median peak RSS was 76.05 MiB for C++ and 229.62 MiB for Geth with a
 This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
+
+The Linux runs at `95d7dc5` used a shared GCP disk and CPUs 25–27.
+Each round imported Geth's 600-block devp2p chain into three fresh
+databases. One ran Geth `3c308e7`. The two C++ builds used 4 KiB SQLite
+pages and FULL synchronization, with the default checkpoint interval
+of 4,096 pages or an experimental interval of 2,048. Each series
+discarded a warmup round and ran all six orders twice.
+
+| Geth write policy | Importer | Median elapsed | Sample SD | Median CPU | Median output bytes | C++ wins vs Geth |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Default](geth-defaults-95d7dc5.json) | Geth | 0.909 s | 0.042 s | 1.544 s | 22,978,560 | — |
+| Default | C++ | 2.152 s | 0.065 s | 0.779 s | 121,339,904 | 0/12 |
+| Default | C++ experiment | 2.009 s | 0.079 s | 0.780 s | 123,891,712 | 0/12 |
+| [Two extra WAL barriers per block](geth-barriers-95d7dc5.json) | Geth | 2.963 s | 0.131 s | 2.038 s | 35,098,624 | — |
+| Two extra barriers | C++ | 2.264 s | 0.129 s | 0.821 s | 121,339,904 | 12/12 |
+| Two extra barriers | C++ experiment | 2.081 s | 0.145 s | 0.805 s | 123,891,712 | 12/12 |
+
+With defaults, Geth finished in less than half the time and wrote
+less data. C++ used about half the CPU time. Adding 1,200 explicit
+Pebble syncs reversed the elapsed-time result. The clients differ in
+indexes, storage format, cache policy and persistence semantics even
+with those syncs. Neither run measures mainnet sync.
+
+Timing includes payload submission, fork choice and close. Output
+bytes use Linux `ru_oublock` multiplied by 512 across the entire helper
+process, including setup and verification. Each helper reopened its
+database and checked every block, state root, receipt root and receipt
+count. The C++ runs also matched all 16,961 ordered key-value rows.
+The [longer checkpoint experiment](performance.md#sqlite-checkpoint-frequency)
+tested whether the shorter interval also helped a different workload.
 
 The [Linux retest at 172f9df](geth-disk-172f9df.json) compared the
 portable C++ importer with Geth `3c308e7` on the same GCP disk. Geth
