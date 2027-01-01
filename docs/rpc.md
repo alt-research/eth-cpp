@@ -165,6 +165,18 @@ the header. A malformed transaction returns `INVALID` with a null
 and [Ethrex's payload decoding](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L1957-L1974).
 The separate V6 inclusion list still tolerates malformed entries.
 
+After parent state pruning, a repeated `newPayload` for a canonical block
+can still return `VALID` across a restart. The client checks the payload
+commitments and blob hashes, requires the parent header and retained
+block history, then verifies the receipt root against the stored receipts.
+This follows the known-block handling in
+[Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/engine/payload.rs#L2806-L2824)
+and [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/catalyst/api.go#L1083-L1092).
+A Snap header alone cannot establish that the block was executed.
+Generating a witness or evaluating a V6 inclusion list still requires
+the parent state. The [restart test](../tests/engine.py) also checks
+that a sibling with an unavailable parent state returns `SYNCING`.
+
 If a queued Bogota payload fails to save after its parent commits,
 a successful `engine_newPayloadV6` retry replaces the queued inclusion
 list for that block. The client then processes waiting descendants.

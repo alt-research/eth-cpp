@@ -5,6 +5,7 @@
 #include "cells.hpp"
 #include "engine_error.hpp"
 #include "fees.hpp"
+#include "history.hpp"
 #include "inclusion.hpp"
 #include "payload_reader.hpp"
 #include "pool_rpc.hpp"
@@ -660,7 +661,23 @@ Json Node::process_payload(EnginePayload &decoded, const std::optional<std::vect
         } catch (const Invalid &e) {
             return status("INVALID", nullptr, e.what());
         }
-        return syncing ? status("SYNCING") : valid(recent->satisfied);
+        if (!syncing)
+            return valid(recent->satisfied);
+        // A canonical block can outlive its parent state. As in Ethrex, a
+        // retry still has a verdict, but a witness or a fresh inclusion
+        // check needs the original state. A Snap header alone is no proof
+        // of execution: require retained receipts bound to this payload.
+        if (known && !raw_witness && !listed && b.h.number > 0 &&
+            db.canonical(b.h.number) == b.h.hash && db.body_available(b.h.hash) &&
+            db.receipts_available(b.h.hash)) {
+            try {
+                verify_stored_roots(b, db.receipts(b.h.hash));
+            } catch (const Invalid &e) {
+                throw Missing(std::string("inconsistent stored payload: ") + e.what());
+            }
+            return valid(std::nullopt);
+        }
+        return status("SYNCING");
     }
     auto history = db.history(p);
     auto store = db.state();

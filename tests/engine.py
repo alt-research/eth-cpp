@@ -287,6 +287,9 @@ def check_request_contracts(folder):
         expected = ["0x" + r.hex() for r in requests]
         assert built["executionRequests"] == expected
         block = built["executionPayload"]
+        sibling_id = rpc("engine_forkchoiceUpdatedV3", fc(head), dict(attrs, timestamp="0xd"))["payloadId"]
+        sibling = rpc("engine_getPayloadV4", sibling_id)
+        assert sibling["executionPayload"]["blockHash"] != block["blockHash"]
         # Malformed wire requests must fail before commitment or witness checks.
         for method, suffix in (("engine_newPayloadV4", []), ("engine_newPayloadWithWitnessV4", []),
                                ("engine_executeStatelessPayloadV4", ["0x"])):
@@ -325,6 +328,22 @@ def check_request_contracts(folder):
         assert rpc(raw, "finalized") == expected
         assert rpc("admin_prune")["oldestBlock"] == "0x1"
         assert rpc(raw, "earliest") == []
+        rpc(raw, tip, error=4444)
+    # A fresh process cannot use the in-memory validation cache. A canonical
+    # payload still has its receipts, while its parent state is unavailable.
+    with start(folder, genesis=genesis) as rpc:
+        method = "engine_newPayloadV4"
+        valid = dict(status="VALID", latestValidHash=tip, validationError=None)
+        assert rpc(method, block, [], ZERO, expected) == valid
+        bad = rpc(method, block, [ZERO], ZERO, expected)
+        assert bad["status"] == "INVALID" and bad["latestValidHash"] is None
+        wrong = rpc(method, block, [], ZERO, expected[1:])
+        assert wrong["status"] == "INVALID" and wrong["latestValidHash"] is None
+        syncing = dict(status="SYNCING", latestValidHash=None, validationError=None)
+        assert rpc("engine_newPayloadWithWitnessV4", block, [], ZERO, expected) == syncing
+        assert rpc(method, sibling["executionPayload"], [], ZERO, sibling["executionRequests"]) == syncing
+        assert rpc(method, block, [], ZERO, expected) == valid
+        assert rpc("eth_getBlockByNumber", "latest", False)["hash"] == tip
         rpc(raw, tip, error=4444)
 
 
