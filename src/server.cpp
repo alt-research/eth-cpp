@@ -305,6 +305,8 @@ bool archive_method(std::string_view method) {
                                                  "ots_getTransactionBySenderAndNonce",
                                                  "ots_hasCode",
                                                  "ots_getBlockTransactions",
+                                                 "ots_getBlockDetails",
+                                                 "ots_getBlockDetailsByHash",
                                                  "eth_getTransactionReceipt",
                                                  "eth_getBlockReceipts",
                                                  "eth_getUncleCountByBlockHash",
@@ -370,6 +372,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             !method.starts_with("web3_") && !method.starts_with("txpool_") &&
             method != "ots_hasCode" && method != "ots_getTransactionBySenderAndNonce" &&
             method != "ots_getBlockTransactions" &&
+            method != "ots_getBlockDetails" && method != "ots_getBlockDetailsByHash" &&
             method != "erigon_getLogs" && method != "erigon_getLatestLogs" &&
             method != "erigon_getLogsByHash" && method != "testing_buildBlockV1" &&
             method != "testing_commitBlockV1")

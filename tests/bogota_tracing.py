@@ -2239,6 +2239,9 @@ def test_frame(root, binary, source, backend):
                     assert fees["oldestBlock"] == "0x4"
                     assert fees["reward"][0] == [fees["reward"][0][0]] * 3
                     assert fees["baseFeePerGas"][0] == sample["baseFeePerGas"]
+                    details = rpc("ots_getBlockDetails", "pending")
+                    assert details["totalFees"] == hex(
+                        int(pending["gasUsed"], 16) * int(pending["effectiveGasPrice"], 16))
                     # Simulating on the sample starts one height beyond the queued frame.
                     plan = {"blockStateCalls": [{"calls": []}]}
                     simulated, = rpc("eth_simulateV1", plan, "pending")

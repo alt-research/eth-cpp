@@ -467,6 +467,8 @@ def fee_retention(directory):
         assert pending["oldestBlock"] == "0x2" and pending["reward"] == [["0x0"], ["0x0"]]
         assert rpc("eth_feeHistory", "0x4", "pending", [])["oldestBlock"] == "0x0"
         rpc("eth_feeHistory", "0x1", "0x1", [50], error=4444)
+        rpc("ots_getBlockDetails", 1, error=-32001)
+        rpc("ots_getBlockDetailsByHash", pivot, error=-32001)
         # Missing receipt history takes precedence over a negative bloom,
         # even when a later block in the requested range is available.
         rpc("erigon_getLogsByHash", pivot, error=4444)
@@ -616,7 +618,13 @@ def code_by_hash(directory):
         rpc("ots_hasCode", address, strict, error=-32000)
         assert rpc("ots_hasCode", address, dict(strict, requireCanonical=False)) is True
         assert rpc(method, created, dict(strict, requireCanonical=False)) == runtime
+        # A stored side block is available by hash before fork choice selects it.
+        details = rpc("ots_getBlockDetailsByHash", block)
+        assert details["block"]["hash"] == block
+        assert rpc("ots_getBlockDetails", "latest")["block"]["hash"] == head["hash"]
+        rpc("ots_getBlockDetails", 1, error=-32001)
         set_head(rpc, block)
+        assert details == rpc("ots_getBlockDetails", 1) == rpc("ots_getBlockDetails", "0x1")
         deployed = rpc("eth_getTransactionReceipt", tx)["contractAddress"]
         assert deployed == address and rpc("ots_hasCode", deployed, strict) is True
         assert rpc("ots_hasCode", deployed, "earliest") is False
@@ -657,6 +665,21 @@ def pending_sample(directory):
         assert rpc("debug_getRawTransactions", tag) == [raw for _, raw in LOG_CALLS]
         receipts = rpc("eth_getBlockReceipts", tag)
         assert [r["transactionHash"] for r in receipts] == ids
+        empty_issuance = dict(blockReward="0x0", uncleReward="0x0", issuance="0x0")
+        genesis = rpc("ots_getBlockDetails", "earliest")
+        assert genesis == rpc("ots_getBlockDetailsByHash", origin)
+        assert genesis["issuance"] == empty_issuance and genesis["totalFees"] == "0x0"
+        slim_block = dict(block, transactionCount=len(ids))
+        del slim_block["transactions"]
+        paid = sum(int(r["gasUsed"], 16) * int(r["effectiveGasPrice"], 16) for r in receipts)
+        assert paid > 0
+        assert rpc("ots_getBlockDetails", tag) == dict(
+            block=slim_block, issuance=empty_issuance, totalFees=hex(paid))
+        rpc("ots_getBlockDetailsByHash", block["hash"], error=-32001)
+        rpc("ots_getBlockDetailsByHash", ZERO, error=-32001)
+        rpc("ots_getBlockDetailsByHash", tag, error=-32602)
+        rpc("ots_getBlockDetails", error=-32602)
+        rpc("ots_getBlockDetails", tag, True, error=-32602)
         method = "ots_getBlockTransactions"
         slim = [dict({k: v for k, v in r.items() if k not in ("logs", "logsBloom")},
                      timestamp=int(block["timestamp"], 16)) for r in receipts]
@@ -1992,6 +2015,8 @@ def websocket_checks(directory):
             assert clients[0]("ots_hasCode", SENDER)["result"] is False
             empty = clients[0]("ots_getBlockTransactions", "earliest", 0, 1)["result"]
             assert empty["fullblock"]["transactionCount"] == 0 and empty["receipts"] == []
+            details = clients[0]("ots_getBlockDetails", "earliest")["result"]
+            assert clients[0]("ots_getBlockDetailsByHash", details["block"]["hash"])["result"] == details
             assert clients[0]("ots_getTransactionBySenderAndNonce", SENDER, 0)["result"] is None
             assert clients[0]("ots_unknown")["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
@@ -2210,6 +2235,9 @@ def historical(chain):
         ("eth_getUncleByBlockNumberAndIndex", ["0x3", "0x0"]),
         ("eth_getUncleByBlockHashAndIndex", [block_hash, "0x0"]),
         ("eth_getUncleByBlockHashAndIndex", [block_hash, "0x1"]),
+        ("ots_getBlockDetails", [3]),
+        ("ots_getBlockDetailsByHash", [block_hash]),
+        ("eth_getBlockReceipts", ["0x3"]),
     ]
     data = "".join(json.dumps(dict(jsonrpc="2.0", id=i, method=m, params=p)) + "\n"
                    for i, (m, p) in enumerate(queries))
@@ -2232,7 +2260,18 @@ def historical(chain):
 
     replies = replay(data)
     graph = replies.pop()
-    block, count, by_hash, uncle, by_index, absent = [row["result"] for row in replies]
+    block, count, by_hash, uncle, by_index, absent, details, hashed, receipts = [
+        row["result"] for row in replies]
+    # Frontier pays 5 ETH, 1/32 for inclusion and 7/8 to the one-generation ommer.
+    base = 5 * 10**18
+    miner, ommer = base + base // 32, base * 7 // 8
+    assert details == hashed
+    assert details["issuance"] == dict(blockReward=hex(miner), uncleReward=hex(ommer),
+                                       issuance=hex(miner + ommer))
+    assert details["block"]["uncles"] == [uncle_hash]
+    assert details["block"]["transactionCount"] == len(block["transactions"])
+    assert details["totalFees"] == hex(sum(
+        int(r["gasUsed"], 16) * int(r["effectiveGasPrice"], 16) for r in receipts))
     assert block["hash"] == block_hash and block["uncles"] == [uncle_hash]
     assert count == by_hash == "0x1"
     assert uncle == by_index and uncle["hash"] == uncle_hash and uncle["number"] == "0x2"

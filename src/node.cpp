@@ -4,6 +4,7 @@
 #include "block_size.hpp"
 #include "cells.hpp"
 #include "engine_error.hpp"
+#include "fees.hpp"
 #include "inclusion.hpp"
 #include "payload_reader.hpp"
 #include "pool_rpc.hpp"
@@ -237,6 +238,24 @@ Hash numbered_block(Database &db, const Json &j) {
     if (j == "earliest")
         return db.canonical(0);
     return canonical_height(db, j);
+}
+Json ots_issuance(const Block &b) {
+    uint256 miner{}, uncles{};
+    if (b.h.number && b.h.rev < R::PARIS) {
+        // Match execution's Ethash reward schedule, including the inclusion bonus.
+        const uint64_t ether = b.h.rev < R::BYZANTIUM ? 5 : b.h.rev < R::PETERSBURG ? 3 : 2;
+        const uint256 base = 1000000000000000000ULL * ether;
+        miner = base + (base / 32) * b.uncles.size();
+        for (const auto &uncle : b.uncles) {
+            const auto distance = b.h.number - uncle.number;
+            if (distance < 1 || distance > 6)
+                throw Missing("invalid ommer distance");
+            uncles += (base / 8) * uint64_t(8 - distance);
+        }
+    }
+    return {{"blockReward", qty(miner)},
+            {"uncleReward", qty(uncles)},
+            {"issuance", qty(miner + uncles)}};
 }
 } // namespace
 Hash Node::resolve_tag(const Json &j) {
@@ -1652,31 +1671,50 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
             return hex_data(b.txs[index]);
         return tx_json(b.txs[index], &b.h, index, db.senders(b));
     }
-    if (method == "ots_getBlockTransactions") {
-        require(params.size() == 3 && params[1].is_number_unsigned() && params[2].is_number_unsigned(),
-                "expected block, page number and page size");
-        const auto number = params[1].get<uint64_t>();
-        const auto size = params[2].get<uint64_t>();
+    if (method == "ots_getBlockTransactions" || method == "ots_getBlockDetails" ||
+        method == "ots_getBlockDetailsByHash") {
+        const bool details = method != "ots_getBlockTransactions";
+        const bool by_hash = method == "ots_getBlockDetailsByHash";
+        if (details)
+            require(params.size() == 1, "expected one block");
+        else
+            require(params.size() == 3 && params[1].is_number_unsigned() && params[2].is_number_unsigned(),
+                    "expected block, page number and page size");
         auto render = [&](const Block &b, View raw, const bytes &from) {
-            // Count pages from the tail, keeping each page in execution order.
             const size_t total = b.txs.size();
+            if (details) {
+                // Use the same pinned block for the slim header and every settled receipt.
+                const OtterscanPage empty{0, 0};
+                auto block = db.block_json(b, b.encoded_size(), true, &from, &empty);
+                block.erase("transactions");
+                return Json{{"block", std::move(block)},
+                            {"issuance", ots_issuance(b)},
+                            {"totalFees", qty(execution_fees(b, raw))}};
+            }
+            // Count pages from the tail, keeping each page in execution order.
+            const auto number = params[1].get<uint64_t>();
+            const auto size = params[2].get<uint64_t>();
             const size_t end = size && number <= total / size ? total - number * size : 0;
             const OtterscanPage page{size < end ? end - size : 0, end};
             auto block = db.block_json(b, b.encoded_size(), true, &from, &page);
             auto receipts = receipt_list(b, raw, from, {}, false, &page);
             return Json{{"fullblock", std::move(block)}, {"receipts", std::move(receipts)}};
         };
-        if (params[0] == "pending") {
+        if (!by_hash && params[0] == "pending") {
             auto sample = pending_block();
             return render(sample.block, sample.result.encoded_receipts(), sample.result.senders);
         }
-        const auto id = params[0].is_number_unsigned()
-                            ? canonical_height(db, qty(params[0].get<uint64_t>()))
-                            : numbered_block(db, params[0]);
+        Hash id;
+        if (by_hash)
+            id = rpc_hash(params[0]);
+        else if (params[0].is_number_unsigned())
+            id = canonical_height(db, qty(params[0].get<uint64_t>()));
+        else
+            id = numbered_block(db, params[0]);
         if (!db.body_available(id) || !db.receipts_available(id))
             throw RpcError(-32001, "Unknown block");
         auto b = db.block(id);
-        return render(b, db.receipts(id), db.senders(b));
+        return render(b, db.receipts(id), details ? bytes{} : db.senders(b));
     }
     if (method == "eth_getBlockReceipts") {
         require(params.size() == 1, "expected one block");

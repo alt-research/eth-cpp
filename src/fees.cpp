@@ -1,4 +1,5 @@
 #include "node.hpp"
+#include "fees.hpp"
 #include "frame_price.hpp"
 #include "rpc_fields.hpp"
 #include <algorithm>
@@ -55,6 +56,9 @@ void for_each_reward(const Block &b, View encoded, auto visit) {
     uint64_t total = 0;
     for (auto &tx : b.txs) {
         auto item = take(rows);
+        require(!tx.empty() && (item.is_list ? tx.front() >= 0xc0
+                                             : !item.payload.empty() && item.payload.front() == tx.front()),
+                "wrong receipt type");
         auto fields = item.is_list ? item.payload : single_list(item.payload.substr(1));
         if (tx.front() != 6)
             take(fields);
@@ -110,6 +114,16 @@ std::vector<uint256> percentiles(const GasWeights &sorted, const std::vector<dou
     return result;
 }
 } // namespace
+
+uint256 execution_fees(const Block &b, View receipts) {
+    // Use settled receipt deltas even when the header gas has two dimensions.
+    // The effective execution price includes the base fee but excludes blob fees.
+    uint256 fees{};
+    for_each_reward(b, receipts, [&](uint256 priority, uint64_t used) {
+        fees += (b.h.base_fee + priority) * used;
+    });
+    return fees;
+}
 
 // Retain at most one full request of each kind. The canonical end and
 // parent hashes select a single branch, even after a same-height reorg.
