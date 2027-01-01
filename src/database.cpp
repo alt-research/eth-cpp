@@ -197,6 +197,19 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
         if (read_only)
             sql("BEGIN");
         else {
+            if (layout == Layout::Live && !path.empty() && path != ":memory:") {
+                // Smaller pages reduce WAL traffic from scattered trie writes.
+                // Select the size before enabling WAL, only on an empty file.
+                sqlite3_stmt *raw = nullptr;
+                check(sqlite3_prepare_v2(db, "PRAGMA page_count", -1, &raw, nullptr));
+                std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> statement(raw, sqlite3_finalize);
+                if (sqlite3_step(raw) != SQLITE_ROW)
+                    throw Missing("database page count unavailable");
+                const bool empty = sqlite3_column_int64(raw, 0) == 0;
+                statement.reset();
+                if (empty)
+                    sql("PRAGMA page_size=2048");
+            }
             sql("PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
             // State nodes and blocks have effectively random keys. Append values
             // in rowid order and scatter only the compact primary-key index.

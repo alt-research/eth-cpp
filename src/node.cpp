@@ -194,7 +194,8 @@ Json Database::block_json(const Block &b, size_t encoded_size, bool full, const 
     return j;
 }
 Node::Node(const std::string &path, const Json &spec, unsigned workers, std::string_view devnet)
-    : db(path), jobs(workers) {
+    : db(path, false, devnet.empty() ? Database::Layout::Live : Database::Layout::Default),
+      jobs(workers) {
     auto first = devnet.empty() ? db.start(spec) : start_public_devnet(db, spec, devnet);
     recover_pool();
     std::cerr << "chain " << db.chain.id << " genesis " << hex_data(first.hash) << " head "

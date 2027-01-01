@@ -140,6 +140,28 @@ def fc(head, finalized=ZERO):
     return dict(headBlockHash=head, safeBlockHash=finalized, finalizedBlockHash=finalized)
 
 
+def check_database_pages(directory):
+    from contextlib import closing
+    import sqlite3
+
+    for existing in (None, 4096, 8192):
+        data = directory / str(existing)
+        data.mkdir()
+        path = data / "chain.sqlite"
+        if existing:
+            with closing(sqlite3.connect(path)) as db:
+                db.execute(f"PRAGMA page_size={existing}")
+                db.execute("VACUUM")
+        with start(data) as rpc:
+            genesis = rpc("eth_getBlockByNumber", "latest", False)
+        with start(data) as rpc:
+            assert rpc("eth_getBlockByNumber", "latest", False) == genesis
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute("PRAGMA page_size").fetchone() == (existing or 2048,)
+            assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+            assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+
+
 def check_receipt_fork(directory):
     # Repeated writes to the same slot span the switch from intermediate
     # state roots to status receipts. The contract returns each new value.
@@ -1980,6 +2002,8 @@ def check_history(folder):
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        check_database_pages(Path(folder))
     with tempfile.TemporaryDirectory() as folder:
         check_receipt_fork(Path(folder))
     with tempfile.TemporaryDirectory() as folder:

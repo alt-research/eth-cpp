@@ -1521,6 +1521,13 @@ The 2 KiB layout won all six pairs, with a median paired speed of
 more database space. The measurements cover short imports. Long-term
 growth and random reads on a full mainnet database remain unmeasured.
 
+Fresh ordinary node databases now select 2 KiB pages before entering
+WAL mode. Existing databases retain their page size. The change leaves
+the history and public devnet layouts alone. The default still uses
+FULL synchronization and a 4,096-page checkpoint threshold at 2 KiB.
+The timings above used explicitly selected sizes, before the change
+to automatic selection.
+
 ### SQLite checkpoint frequency
 
 Two [Linux experiments](sqlite-checkpoints-95d7dc5.json) at `95d7dc5`

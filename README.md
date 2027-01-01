@@ -36,6 +36,12 @@ On private Prague through Amsterdam chains, the genesis `config` may set `deposi
 
 Optional `--rpc-port 8545` adds a separate loopback endpoint without JWT for local applications. Anyone on that host can submit transactions through it. The Engine and tracing methods remain restricted. This listener also supports WebSocket subscriptions and Prometheus metrics at `/metrics`. See [RPC options](docs/rpc.md).
 
+Fresh databases for ordinary `serve` nodes use 2 KiB SQLite pages with
+FULL synchronization. Existing databases retain their page size.
+History imports and public devnet sync keep their own settings.
+The [page-size experiments](docs/performance.md#sqlite-page-size-on-persistent-storage)
+show the tradeoff between faster imports, CPU use and database size.
+
 **Upgrading an existing database** — back it up first. New transaction locations include the position in the block. This version reads old locations too. Earlier builds cannot read the new entries.
 
 [tests/engine.py](tests/engine.py) is a runnable example using Python's standard library. It supplies the fork choice, obtains a proposal, submits it for validation, then selects it as the canonical head. Running it creates a disposable node on a free port.
@@ -249,6 +255,11 @@ matched all 121 receipts at the head and 117 at the beacon-confirmed
 finalized block 21,334. The [Orbit 2 check](docs/orb-devnet-2-peer-genesis.json)
 at the same time found only genesis. Both databases matched the pinned
 allocation and empty receipt list.
+
+The [14:49 UTC Hegotá check](docs/hegota-devnet-1-peer-21466.json)
+resumed the same database and reached the observed public head at
+21,466. The audit counted 2,542,720 transactions. All 127 head
+receipts and 120 receipts at finalized block 21,398 matched the RPC.
 
 ## Historical Orbit devnet 1 peer sync
 

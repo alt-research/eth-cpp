@@ -136,7 +136,7 @@ class Database {
     void clear_snapshot_replay();
 
   public:
-    enum class Layout { Default, History };
+    enum class Layout { Default, History, Live };
     explicit Database(const std::string &path, bool read_only = false, Layout layout = Layout::Default);
     // The immutable, root-checked allocation must outlive this in-memory graph.
     explicit Database(const Store &fixture);
