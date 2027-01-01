@@ -850,6 +850,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 511 | [4,194,303](mainnet-overlay-4194303.json) | 736,067 | 809 | 9,001 |
 | 512 | [4,202,495](mainnet-overlay-4202495.json) | 733,620 | 742 | 8,934 |
 | 513 | [4,210,687](mainnet-overlay-4210687.json) | 736,501 | 633 | 8,825 |
+| 514 | [4,218,879](mainnet-overlay-4218879.json) | 885,399 | 757 | 8,949 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -967,6 +968,10 @@ original export's SHA-256. SQLite's quick check passed, and reopening
 the database reproduced the checkpoint ID, block hash, state root,
 total difficulty and full state walk. A fresh overlay on the restored
 database passed the same state walk before importing more blocks.
+
+The restored overlay reached **4,218,879**. The cumulative audit covered
+51,660,371 transactions and 328,561 ommers. Reopening the overlay
+verified 6,478,690 accounts and 12,370,415 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
