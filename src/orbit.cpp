@@ -122,7 +122,7 @@ Block rpc_block(const Json &j, const Chain &chain) {
 } // namespace
 
 int orbit_replay(const std::string &genesis, const std::vector<std::string> &paths, unsigned jobs,
-                 std::string_view network, const std::vector<std::string> &samples) {
+                 std::string_view network, const std::vector<std::string> &samples, bool tip_receipts) {
     // Keep the public JSON comparison independent of peer sync and its database.
     require(!paths.empty(), "missing RPC genesis");
     const bool hegota = network == "hegota-devnet-1";
@@ -148,6 +148,8 @@ int orbit_replay(const std::string &genesis, const std::vector<std::string> &pat
             if (!i) {
                 require(h.hash == anchor && block.txs.empty() && h.withdrawals.empty(),
                         "devnet RPC genesis mismatch");
+                if (tip_receipts && paths.size() == 1)
+                    std::cout << "tip-receipts []\n";
             } else {
                 auto history = db.history(parent);
                 auto state = db.state();
@@ -158,6 +160,10 @@ int orbit_replay(const std::string &genesis, const std::vector<std::string> &pat
                             "recovered sender mismatch");
                 db.save(block, result, state);
                 parent = h;
+                if (tip_receipts && i + 1 == paths.size()) {
+                    const auto rows = receipt_list(block, db.receipts(h.hash), db.senders(block));
+                    std::cout << "tip-receipts " << rows.dump() << "\n";
+                }
             }
             std::cout << h.number << " " << hex_data(h.hash) << " matched, " << block.txs.size()
                       << " transactions, " << h.gas_used << " gas\n";

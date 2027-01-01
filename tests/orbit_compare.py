@@ -398,12 +398,12 @@ class BeaconTest(unittest.TestCase):
         spec = json.dumps({"config": {"chainId": chain}}).encode()
         network = (subdir, chain, public_devnet.digest(spec), anchor)
         genesis = dict(hash=anchor, number="0x0", parentHash="zero", stateRoot="root0",
-                       transactions=[], gasUsed="0x0")
+                       transactions=[], gasUsed="0x0", logsBloom="0x" + "00" * 256, receiptsRoot="empty")
         first = dict(genesis, hash="0x" + "11" * 32, parentHash=anchor, number="0x1", stateRoot="root1")
         second = dict(first, hash="0x" + "22" * 32, parentHash=first["hash"], number="0x2", stateRoot="root2")
         replies = [[hex(chain), genesis, first, second],
                    [hex(chain), genesis, second, second, first],
-                   [second, second], [first, second, second]]
+                   [second, second], [[]], [first, second, second]]
         lines = "".join(f"{i} {b['hash']} matched, 0 transactions, 0 gas\n"
                         for i, b in enumerate((genesis, first)))
         with tempfile.TemporaryDirectory() as tmp, patch.dict(public_devnet.NETWORKS, {name: network}), \
@@ -417,18 +417,64 @@ class BeaconTest(unittest.TestCase):
             (root / "genesis.json").write_bytes(spec)
             for i, block in enumerate((genesis, first)):
                 (blocks / f"{i:06d}.json").write_bytes(public_devnet.encode(block))
-            replay.return_value = SimpleNamespace(returncode=0, stdout=lines)
+            replay.return_value = SimpleNamespace(returncode=0, stdout=lines + "tip-receipts []\n")
             args = SimpleNamespace(network=name, cache=cache, client=Path(__file__), jobs=4,
-                                   to=public_devnet.target_height("finalized"))
+                                   to=public_devnet.target_height("finalized"), check_receipts=True)
             result = public_devnet.run(args)
             self.assertEqual(result["prefix"]["executedBlocks"], 1)
+            self.assertEqual(result["targetReceipts"]["count"], 0)
+            self.assertEqual(result["targetReceipts"]["hash"], first["hash"])
+            self.assertEqual(batch.call_args_list[3].args[0], [("eth_getBlockReceipts", [first["hash"]])])
             self.assertEqual(result["headerBodySamples"]["finalized"]["hash"], second["hash"])
             self.assertEqual(batch.call_args_list[1].args[0][-1], ("eth_getBlockByNumber", ["0x1", False]))
             self.assertEqual(replay.call_args.kwargs["cwd"], blocks)
             cmd = replay.call_args.args[0]
+            self.assertIn("--tip-receipts", cmd)
             self.assertEqual(cmd[-2:], ["000000.json", "000001.json"])
             for path in [cmd[0]] + [cmd[i + 1] for i, arg in enumerate(cmd) if arg in ("--genesis", "--sample")]:
                 self.assertTrue(Path(path).is_absolute() and Path(path).is_file())
+            args.check_receipts = False
+            batch.side_effect = replies[:3] + replies[4:]
+            replay.return_value = SimpleNamespace(returncode=0, stdout=lines)
+            self.assertNotIn("targetReceipts", public_devnet.run(args))
+            self.assertNotIn("--tip-receipts", replay.call_args.args[0])
+
+    def test_devnet_receipt_consistency(self):
+        target = dict(number="0x1", hash="block", stateRoot="state", parentHash="parent",
+                      transactions=["a", "b"], gasUsed="0x20", receiptsRoot="root",
+                      logsBloom=f"0x{3:0512x}")
+        block = dict(target, transactions=[dict(hash="a", type="0x2"), dict(hash="b", type="0x6")])
+        rows = []
+        for i, tx in enumerate(target["transactions"]):
+            pos = dict(blockNumber="0x1", blockHash="block", transactionHash=tx, transactionIndex=hex(i))
+            rows.append(dict(pos, type=block["transactions"][i]["type"], status="0x1", gasUsed="0x12",
+                             cumulativeGasUsed=hex(18 * (i + 1)), logsBloom=f"0x{1 << i:0512x}",
+                             logs=[dict(pos, logIndex=hex(i), removed=False, data="0xab", topics=[])]))
+        rows[1].update(payer="payer", frameReceipts=[dict(status="0x1", logs=rows[1]["logs"])])
+        line = "tip-receipts " + json.dumps(rows) + "\n"
+        with patch.object(public_devnet.orbit, "batch", return_value=[rows]) as batch:
+            result = public_devnet.check_receipts(target, block, line)
+            batch.assert_called_once_with([("eth_getBlockReceipts", ["block"])])
+            self.assertEqual((result["count"], result["logs"], result["cumulativeGasUsed"]), (2, 2, 36))
+            with self.assertRaisesRegex(ValueError, "receipt target"):
+                public_devnet.check_receipts(dict(target, transactions=["b", "a"]), block, line)
+            for text in ("", line + line, "tip-receipts []", "tip-receipts ["):
+                with self.assertRaises(ValueError):
+                    public_devnet.check_receipts(target, block, text)
+            for bad in (None, [], rows[::-1], rows[:1], rows + rows):
+                batch.return_value = [bad]
+                with self.assertRaises(ValueError):
+                    public_devnet.check_receipts(target, block, line)
+            for change in (dict(blockHash="other"), dict(blockNumber="0x2"), dict(transactionIndex="0x0"),
+                           dict(type="0x3"), dict(status="0x0"), dict(gasUsed="0x012"),
+                           dict(payer="other"), dict(frameReceipts=[]),
+                           dict(cumulativeGasUsed="0x20"), dict(logsBloom=rows[0]["logsBloom"]),
+                           dict(logs=[dict(rows[1]["logs"][0], removed=True)]),
+                           dict(logs=[dict(rows[1]["logs"][0], data="0xcd")]),
+                           dict(logs=[dict(rows[1]["logs"][0], logIndex="0x0")])):
+                batch.return_value = [[rows[0], dict(rows[1], **change)]]
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    public_devnet.check_receipts(target, block, line)
 
     def test_orbit_networks_share_chain_id_but_not_genesis(self):
         name = "orb-devnet-2"

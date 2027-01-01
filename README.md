@@ -118,7 +118,7 @@ Run on a Linux test machine with the Bogota build or export
 
 ```sh
 python3 tools/public_devnet.py build/eth-cpp --network orb-devnet-2 --cache .cache/live --to 0
-python3 tools/public_devnet.py build/eth-cpp --network hegota-devnet-1 --cache .cache/live --to 16
+python3 tools/public_devnet.py build/eth-cpp --network hegota-devnet-1 --cache .cache/live --to 16 --check-receipts
 ```
 
 `--to` sets the last finalized block to execute from genesis. Zero only
@@ -130,6 +130,12 @@ and body roots, and rechecks both hashes by height. These samples do
 not execute the intervening blocks. The report records beacon finality
 separately. The two Orbit networks share a chain ID and have distinct
 genesis hashes. Keep their databases separate.
+
+Use `--check-receipts` to compare the last executed block's stored
+receipts with `eth_getBlockReceipts` by block hash. The runner compares
+all fields, including log order and frame receipts. It also checks the
+cumulative gas and aggregate logs bloom. This extra RPC comparison
+covers one block. Replay checks the receipt root at every executed height.
 
 On January 1, 2027 at 13:25 UTC, the [Orbit 2 RPC](docs/orb-devnet-2-0.json)
 reported genesis as both latest and finalized. The client reproduced
@@ -145,6 +151,12 @@ sample was block 21,062. At 13:45 UTC the [replay through block
 31,674,640,550 gas. The latest sample was 21,150 and the beacon API
 confirmed block 21,078 at slot 21,151. The executed prefix was still
 19,030 blocks behind that finalized sample.
+
+The receipt comparison matched all 95 receipts and 242 logs at
+[Bogota activation](docs/hegota-devnet-1-receipts-640.json) and all
+130 receipts and 294 logs at [block 896](docs/hegota-devnet-1-receipts-896.json).
+Block 896 included 11 type-6 transactions. Both comparisons used
+the native backend and requested the receipts by block hash.
 
 ## Historical Orbit devnet 1 peer sync
 

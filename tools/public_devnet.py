@@ -131,6 +131,59 @@ def samples(root, final, head):
     return result, paths
 
 
+def check_receipts(target, block, stdout):
+    # The public lookup uses the pinned hash, never a moving finality tag.
+    txs = block["transactions"]
+    if (identity(target) != identity(block) or
+            any(target[k] != block[k] for k in ("receiptsRoot", "logsBloom", "gasUsed")) or
+            target["transactions"] != [tx["hash"] for tx in txs]):
+        raise ValueError("receipt target differs from cached block")
+    lines = re.findall(r"^tip-receipts (.*)$", stdout, re.MULTILINE)
+    if len(lines) != 1:
+        raise ValueError("expected exactly one tip-receipts line")
+    executed = json.loads(lines[0])
+    rows, = orbit.batch([("eth_getBlockReceipts", [target["hash"]])])
+    if any(not isinstance(items, list) or len(items) != len(txs) for items in (rows, executed)):
+        raise ValueError("wrong receipt count")
+    gas = bloom = logs = 0
+    for i, (row, tx, local) in enumerate(zip(rows, txs, executed)):
+        position = dict(blockHash=target["hash"], blockNumber=target["number"],
+                        transactionHash=tx["hash"], transactionIndex=hex(i))
+        if (not isinstance(row, dict) or any(row.get(k) != v for k, v in position.items()) or
+                row.get("type") != tx["type"] or row.get("status") not in ("0x0", "0x1")):
+            raise ValueError(f"wrong receipt identity, type or status at index {i}")
+        if not isinstance(local, dict):
+            raise ValueError(f"invalid executed receipt at index {i}")
+        if tx["type"] == "0x6" and (not isinstance(row.get("frameReceipts"), list) or
+                                   not isinstance(row.get("payer"), str)):
+            raise ValueError(f"missing frame receipt fields at index {i}")
+        # Compare every field, including nested frame receipts, log data
+        # and optional provider metadata. Only object key order is ignored.
+        for key in sorted(row.keys() | local.keys()):
+            if key not in row or key not in local or encode(row[key]) != encode(local[key]):
+                raise ValueError(f"receipt {i} field {key} differs from execution")
+        # Bogota header gas is the max of two gas pools, distinct from
+        # the accumulated charge across transactions in the receipts.
+        if not re.fullmatch(r"0x(?:0|[1-9a-f][0-9a-f]{0,15})", row["gasUsed"]):
+            raise ValueError(f"invalid receipt gas at index {i}")
+        gas += int(row["gasUsed"], 16)
+        if row["cumulativeGasUsed"] != hex(gas):
+            raise ValueError(f"wrong cumulative receipt gas at index {i}")
+        if not re.fullmatch(r"0x[0-9a-f]{512}", row["logsBloom"]) or not isinstance(row["logs"], list):
+            raise ValueError(f"invalid receipt bloom or logs at index {i}")
+        bloom |= int(row["logsBloom"], 16)
+        for event in row["logs"]:
+            if (not isinstance(event, dict) or any(event.get(k) != v for k, v in position.items()) or
+                    event.get("removed") is not False or event.get("logIndex") != hex(logs)):
+                raise ValueError(f"wrong receipt log position at index {logs}")
+            logs += 1
+    if target["logsBloom"] != f"0x{bloom:0512x}":
+        raise ValueError("aggregate receipt bloom differs from header")
+    return dict(number=target["number"], hash=target["hash"], receiptsRoot=target["receiptsRoot"],
+                count=len(rows), logs=logs, cumulativeGasUsed=gas, matchedExecution=True,
+                sha256=digest(encode(rows)))
+
+
 def run(args):
     name, chain, spec_sha, anchor = NETWORKS[args.network]
     root = args.cache.resolve() / args.network
@@ -159,7 +212,10 @@ def run(args):
     client = args.client.resolve()
     # Avoid repeating the cache path thousands of times against execve's ARG_MAX.
     cmd = [client, "orbit", "--network", args.network, "--jobs", str(args.jobs), "--genesis", spec,
-           "--sample", paths[0], "--sample", paths[1], *(p.name for p in blocks)]
+           "--sample", paths[0], "--sample", paths[1]]
+    if args.check_receipts:
+        cmd.append("--tip-receipts")
+    cmd.extend(p.name for p in blocks)
     process = subprocess.run(cmd, cwd=root / "blocks", stdout=subprocess.PIPE, text=True)
     if process.returncode:
         raise ValueError(f"orbit replay exited with status {process.returncode}")
@@ -168,6 +224,9 @@ def run(args):
                re.findall(pattern, process.stdout, re.MULTILINE)]
     if matched != expected:
         raise ValueError("client replay output does not match the complete prefix")
+    extra = {}
+    if args.check_receipts:
+        extra["targetReceipts"] = check_receipts(target, json.loads(blocks[-1].read_bytes()), process.stdout)
     # The head may advance. The observed block must still be canonical.
     pins = (target, final, head)
     current = orbit.batch([(BY_NUMBER, [b["number"], False]) for b in pins])
@@ -180,7 +239,7 @@ def run(args):
                             transactions=sum(t for _, _, t, _ in expected[1:]),
                             gasUsed=sum(g for _, _, _, g in expected[1:]),
                             orderedFileDigestsSHA256=sequence),
-                headerBodySamples=checks, beaconFinality=confirmation)
+                headerBodySamples=checks, beaconFinality=confirmation, **extra)
 
 
 def main():
@@ -191,6 +250,8 @@ def main():
     parser.add_argument("--to", type=target_height, required=True,
                         help="last inclusive height or 'finalized' at the start of capture")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--check-receipts", action="store_true",
+                        help="cross-check the executed tip against eth_getBlockReceipts by hash")
     args = parser.parse_args()
     if not 1 <= args.jobs <= 64:
         parser.error("need 1 to 64 jobs")

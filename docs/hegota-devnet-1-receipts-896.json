@@ -1,0 +1,63 @@
+{
+  "beaconFinality": {
+    "executionOptimistic": false,
+    "finalized": true,
+    "slot": 21215,
+    "status": "confirmed"
+  },
+  "chainId": 702633016,
+  "clientSHA256": "0b707c2e3067f7267e6ae8b5572f947034b6252b90fa4598c5fcc25ede63cb4a",
+  "genesis": {
+    "hash": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+    "sha256": "405a95f387c2381e54e4a0b8eb4b40408d9baec1e5c61c7f66a71877859064e1",
+    "url": "https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/b796790f986737f3c8541eaf0f2171c2e4fd3980/networks/hegota/devnet-1/config/network-config/genesis.json"
+  },
+  "headerBodySamples": {
+    "finalized": {
+      "hash": "0x3faf4c66afd3bede7bd53fba8c31ee09f3223b150870649988e648d128b95bdc",
+      "number": "0x5296",
+      "parentHash": "0x3d827446117bf21ef30dd1da075817f87a586c25112bac491ff0e2c03c7ac7f1",
+      "sha256": "df9b3aa5d3e6e004f29b41705bc8a668dcbe7ab3aac30c24a0ce9768c1121d59",
+      "slotNumber": "0x52df",
+      "stateRoot": "0x8562802d7ae7874a7848bb8d5665db5849821b28c4303bb4960faa9bc9617f73",
+      "transactions": 125
+    },
+    "latest": {
+      "hash": "0xbd32d392fd3796f9d15a9e8cee49426291a9873f455c1f74a76d982a4b472e42",
+      "number": "0x52df",
+      "parentHash": "0x791e2114195cf7a52c11ed9a172918116ee60caf50f475094b37c72f9bd37fa3",
+      "sha256": "bfed9ae370073032afd1cbb843f5fc3d467e448a4c1534ce37dcd7e0446d0880",
+      "slotNumber": "0x5328",
+      "stateRoot": "0x37a722ea06e981adccd96cccf1e503b472ce630dd1b2d3a3f517e20524ad24de",
+      "transactions": 117
+    }
+  },
+  "jobs": 4,
+  "network": "hegota-devnet-1",
+  "observed": "2027-01-01T13:58:42.806439+00:00",
+  "prefix": {
+    "executedBlocks": 896,
+    "gasUsed": 11281227782,
+    "genesisVerified": true,
+    "orderedFileDigestsSHA256": "6406b979f78b8d07cb8998c6f771a4042fb7e02fa2deb8e0754847d8f3af87ca",
+    "tip": {
+      "hash": "0xf4d8760900979da8ec5861f06066692bf617954c683867b2baca92307b29210c",
+      "number": "0x380",
+      "parentHash": "0x5edaf044f7a42ba7dac56f1efe7263c71fcddb7becb15c98538b6639e7f4e266",
+      "slotNumber": "0x380",
+      "stateRoot": "0xdb413fa9ffec090752ea85f6c1119e9191adea0f5a74e727ee97a34f4f213568"
+    },
+    "transactions": 90239
+  },
+  "rpc": "https://rpc.hegota-devnet-1.ethpandaops.io/",
+  "targetReceipts": {
+    "count": 130,
+    "cumulativeGasUsed": 21713252,
+    "hash": "0xf4d8760900979da8ec5861f06066692bf617954c683867b2baca92307b29210c",
+    "logs": 294,
+    "matchedExecution": true,
+    "number": "0x380",
+    "receiptsRoot": "0xa14af9fc1872145ac6c759db1f5c999951c6a9ab1d2435c570c502632fad1e22",
+    "sha256": "ba68cd8d1cb391aaa6c68ed1fb86b8f1458ec3c1acdcb797a13d91ba45809d9f"
+  }
+}
