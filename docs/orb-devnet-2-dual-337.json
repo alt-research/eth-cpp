@@ -1,0 +1,52 @@
+{
+  "observed": "2027-01-01T16:08:58.856393+00:00",
+  "genesis": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+  "finalized": {
+    "number": "0xfd",
+    "hash": "0x6fc05aa49956ad6c0be55a6e539649cc67a4387b659fff5949f101106c4b0be3",
+    "stateRoot": "0x00c6ddf722a781c996ea23e132f70fee2b4e804695f3b0452622e4549429603f",
+    "slotNumber": "0xff"
+  },
+  "safe": {
+    "number": "0x11d",
+    "hash": "0xbe8da60d1016514beb86469bb3d20101232d1aa6ad6a9cbe2096c079e0d75f29",
+    "stateRoot": "0x8baba0c05552bcf908233592fb475ef731c33268ae1a2688a91bcf21491fcaee",
+    "slotNumber": "0x11f"
+  },
+  "latest": {
+    "number": "0x151",
+    "hash": "0x6274c3e2ab0b17e1c6942bd9ed07216b684b7620de7f05a9117daee1a3e4b5cc",
+    "stateRoot": "0x2089a5f893a40fbdbd81be130e7ca84c42d174f0a14df8cec716e8243ff01c94",
+    "slotNumber": "0x153"
+  },
+  "network": "orb-devnet-2",
+  "chainId": 708091751,
+  "rechecked": "2027-01-01T16:09:16.020753+00:00",
+  "beaconFinality": {
+    "status": "confirmed",
+    "slot": 255
+  },
+  "genesisURL": "https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/b796790f986737f3c8541eaf0f2171c2e4fd3980/networks/orb/devnet-2/config/network-config/genesis.json",
+  "genesisSHA256": "5de46c76dfba20c646c525ebca1ed778725db12410ecb1edb8cc403e3c50aac8",
+  "clientSHA256": {
+    "native": "c6b1653b40e1599b0b0d83112b071fa2509c9f2ad1dd2294f083e8757885c58f",
+    "levm": "2e0445a1e2cd8cbb33e02fcd19e9424903284d5a0847c74162edbd99523e8938"
+  },
+  "inMemory": true,
+  "blocksAfterGenesis": 337,
+  "rpcVerifiedThrough": 337,
+  "transactions": 21899,
+  "gasUsed": 6480849361,
+  "matchingOutputSHA256": "7557195973af87f050e2dbe46a82b193fcabf049bc7d5adbadc368f22c69db27",
+  "orderedFileDigestsSHA256": "f5c0dd528899674e0548b6ad16c1dcd6899bdb4cbc911e10876a282ff987c297",
+  "headReceiptsByHashAndHeight": {
+    "number": "0x151",
+    "hash": "0x6274c3e2ab0b17e1c6942bd9ed07216b684b7620de7f05a9117daee1a3e4b5cc",
+    "receiptsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+    "count": 0,
+    "logs": 0,
+    "cumulativeGasUsed": 0,
+    "matchedExecution": true,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  }
+}

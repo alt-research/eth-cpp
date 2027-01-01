@@ -85,9 +85,12 @@ def beacon(final):
                 finalized=True, executionOptimistic=False)
 
 
-def prefix(root, last, anchor, end):
+def prefix(root, last, anchor, end, *, volatile=None):
     root.mkdir(parents=True, exist_ok=True)
-    paths = [root / f"{i:06d}.json" for i in range(last + 1)]
+    # Head replays must never trust or populate the persistent cache above
+    # finality. The caller supplies a new temporary directory for that suffix.
+    stable, scratch = volatile if volatile is not None else (last, root)
+    paths = [(root if i <= stable else scratch) / f"{i:06d}.json" for i in range(last + 1)]
     missing = [i for i, path in enumerate(paths) if not path.exists()]
     for offset in range(0, len(missing), 4):
         batch = missing[offset:offset + 4]
@@ -131,6 +134,13 @@ def samples(root, final, head):
     return result, paths
 
 
+def tip_receipts(stdout):
+    lines = re.findall(r"^tip-receipts (.*)$", stdout, re.MULTILINE)
+    if len(lines) != 1:
+        raise ValueError("expected exactly one tip-receipts line")
+    return json.loads(lines[0])
+
+
 def check_receipts(target, block, stdout):
     # The public lookup uses the pinned hash, never a moving finality tag.
     txs = block["transactions"]
@@ -138,10 +148,7 @@ def check_receipts(target, block, stdout):
             any(target[k] != block[k] for k in ("receiptsRoot", "logsBloom", "gasUsed")) or
             target["transactions"] != [tx["hash"] for tx in txs]):
         raise ValueError("receipt target differs from cached block")
-    lines = re.findall(r"^tip-receipts (.*)$", stdout, re.MULTILINE)
-    if len(lines) != 1:
-        raise ValueError("expected exactly one tip-receipts line")
-    executed = json.loads(lines[0])
+    executed = tip_receipts(stdout)
     rows, = orbit.batch([("eth_getBlockReceipts", [target["hash"]])])
     try:
         return compare_receipts(target, txs, executed, rows)
@@ -205,19 +212,30 @@ def compare_receipts(target, txs, executed, rows):
                 sha256=digest(encode(rows)))
 
 
-def run(args):
-    name, chain, spec_sha, anchor = NETWORKS[args.network]
-    root = args.cache.resolve() / args.network
+def check_output(stdout, expected):
+    pattern = r"^(\d+) (0x[0-9a-f]{64}) matched, (\d+) transactions, (\d+) gas$"
+    matched = [(int(n), h, int(t), int(g)) for n, h, t, g in
+               re.findall(pattern, stdout, re.MULTILINE)]
+    if matched != expected:
+        raise ValueError("client replay output does not match the complete prefix")
+
+
+def genesis(root, network):
+    chain, _, url, spec_sha = orbit_sync.pins(network)
     root.mkdir(parents=True, exist_ok=True)
     spec = root / "genesis.json"
-    url = (f"https://raw.githubusercontent.com/ethpandaops/ethereum-devnets/{REVISION}/"
-           f"networks/{name}/config/network-config/genesis.json")
     raw = spec.read_bytes() if spec.exists() else orbit.download(url)
     if digest(raw) != spec_sha or int(str(json.loads(raw)["config"]["chainId"]), 0) != chain:
         raise ValueError("genesis file does not match pinned network")
     if not spec.exists():
         orbit.save(spec, raw)
+    return spec
 
+
+def run(args):
+    chain, anchor, url, spec_sha = orbit_sync.pins(args.network)
+    root = args.cache.resolve() / args.network
+    spec = genesis(root, args.network)
     end, _, _ = snapshot(args.network, args.to)
     # Pin the original finalized height even if finality advances during capture.
     last = int(end["number"], 16)
@@ -244,11 +262,7 @@ def run(args):
     process = subprocess.run(cmd, cwd=root / "blocks", stdout=subprocess.PIPE, text=True)
     if process.returncode:
         raise ValueError(f"orbit replay exited with status {process.returncode}")
-    pattern = r"^(\d+) (0x[0-9a-f]{64}) matched, (\d+) transactions, (\d+) gas$"
-    matched = [(int(n), h, int(t), int(g)) for n, h, t, g in
-               re.findall(pattern, process.stdout, re.MULTILINE)]
-    if matched != expected:
-        raise ValueError("client replay output does not match the complete prefix")
+    check_output(process.stdout, expected)
     if args.check_receipts:
         extra["targetReceipts"] = check_receipts(target, json.loads(blocks[-1].read_bytes()), process.stdout)
     # The head may advance. The observed block must still be canonical.

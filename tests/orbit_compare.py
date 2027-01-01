@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from compare_orbit import compare, compare_rpc, rpc_blocks
+import devnet_head
 import orbit_finality
 import orbit_sync
 import public_devnet
@@ -675,6 +676,57 @@ class BeaconTest(unittest.TestCase):
             self.assertNotIn("targetReceipts", public_devnet.run(args))
             self.assertNotIn("--tip-receipts", replay.call_args.args[0])
             self.assertNotIn("--in-memory", replay.call_args.args[0])
+
+    def test_dual_head_discards_volatile_blocks_and_checks_both_builds(self):
+        net = "orb-devnet-2"
+        directory, chain, _, anchor = public_devnet.NETWORKS[net]
+        spec = json.dumps({"config": {"chainId": chain}}).encode()
+        pins = (directory, chain, public_devnet.digest(spec), anchor)
+        origin = dict(hash=anchor, number="0x0", slotNumber="0x0", parentHash="zero", stateRoot="root0",
+                      transactions=[], gasUsed="0x0", logsBloom="0x" + "00" * 256, receiptsRoot="empty")
+        tip = dict(origin, hash="0x" + "11" * 32, parentHash=anchor, number="0x1", slotNumber="0x2")
+        replies = [[hex(chain), origin, origin, origin, tip], [tip], [tip], [[]], [[], tip, tip]]
+        output = ("".join(f"{i} {b['hash']} matched, 0 transactions, 0 gas\n"
+                          for i, b in enumerate((origin, tip))) + "tip-receipts []\n").encode()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(public_devnet.NETWORKS, {net: pins}), \
+                patch.object(public_devnet.orbit, "batch", side_effect=replies) as batch, \
+                patch.object(public_devnet.time, "sleep"), \
+                patch.object(devnet_head.subprocess, "check_output", return_value=output) as execute:
+            root = Path(tmp).resolve() / net
+            blocks = root / "blocks"
+            blocks.mkdir(parents=True)
+            (root / "genesis.json").write_bytes(spec)
+            (blocks / "000000.json").write_bytes(public_devnet.encode(origin))
+            stale = blocks / "000001.json"
+            stale.write_text("orphaned")
+            args = SimpleNamespace(network=net, cache=root.parent, jobs=2, native=Path(__file__),
+                                   levm=Path(devnet_head.__file__))
+            evidence = devnet_head.run(args)
+            self.assertEqual(evidence["rpcVerifiedThrough"], 1)
+            self.assertEqual(stale.read_text(), "orphaned")
+            self.assertEqual(execute.call_count, 2)
+            for call in execute.call_args_list:
+                cmd = call.args[0]
+                self.assertFalse((blocks / cmd[-1]).exists())
+                self.assertEqual(cmd[-2], "000000.json")
+                self.assertEqual(call.kwargs["env"].get("ETHCPP_NATIVE_BOGOTA"),
+                                 "1" if cmd[0] == args.native.resolve() else None)
+            for other, error in ((output + b"extra\n", "outputs differ"),
+                                 (output.split(b"\n", 1)[1], "complete prefix")):
+                batch.side_effect = replies
+                execute.side_effect = [output, other]
+                with self.assertRaisesRegex(ValueError, error):
+                    devnet_head.run(args)
+            execute.side_effect = None
+            for last, error in (([[{}], tip, tip], "receipt count"),
+                                ([[], dict(tip, stateRoot="reorg"), tip], "head changed")):
+                batch.side_effect = replies[:-1] + [last]
+                with self.assertRaisesRegex(ValueError, error):
+                    devnet_head.run(args)
+            args.levm = args.native
+            batch.side_effect = replies
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                devnet_head.run(args)
 
     def test_devnet_receipt_consistency(self):
         target = dict(number="0x1", hash="block", stateRoot="state", parentHash="parent",

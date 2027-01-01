@@ -137,6 +137,25 @@ not execute the intervening blocks. The report records beacon finality
 separately. The two Orbit networks share a chain ID and have distinct
 genesis hashes. Keep their databases separate.
 
+To execute an observed public head on two Linux builds, pass the
+`BOGOTA=OFF` binary first and the `BOGOTA=ON` binary second.
+
+```sh
+python3 tools/devnet_head.py build-native/eth-cpp build-levm/eth-cpp \
+  --network orb-devnet-2 --cache .cache/live >head.json
+python3 tools/orbit_finality.py head.json --network orb-devnet-2 --attempts 48
+```
+
+The [head comparison](tools/devnet_head.py) reuses finalized blocks
+and downloads the remaining suffix into a temporary directory on each
+run. Both processes replay the same chain from genesis in RAM. Allow
+enough memory for two databases. The tool checks the finalized, safe
+and latest checkpoints, compares every execution row, requires identical
+output and checks all tip receipts by hash and height. It confirms the
+original finalized checkpoint with the beacon API before and after
+replay. Use the second command to check the observed head itself once
+it finalizes. Either command also accepts `--network hegota-devnet-1`.
+
 For a JSON replay with limited temporary disk space, add `--in-memory`
 to `tools/public_devnet.py` or `eth-cpp orbit`. SQLite keeps the
 temporary replay database in RAM. Allow room for the entire executed
@@ -306,13 +325,24 @@ At 15:53 UTC [native execution](docs/hegota-devnet-1-peer-21790.json)
 reached block 21,790 and matched 2,580,968 transaction hashes in order.
 With two blocks per RPC batch, the last five blocks matched all 677
 receipts and 1,639 logs. Both lookup forms also matched 113 receipts at
-finalized block 21,717.
+finalized block 21,717. The [beacon follow-up](docs/hegota-devnet-1-finality-21790.json)
+confirmed block 21,790 at slot 21,864.
 
 At 16:03 UTC the [native Hegotá peer](docs/hegota-devnet-1-peer-21840.json)
 reached block 21,840. The reopened chain matched all 2,586,872
 transaction hashes in order. Receipt comparisons by hash and height
 covered 480 receipts and 1,084 logs in the last four blocks, plus 117
-receipts at beacon-confirmed finalized block 21,749.
+receipts at beacon-confirmed finalized block 21,749. The [beacon
+API](docs/hegota-devnet-1-finality-21840.json) later confirmed block
+21,840 at slot 21,914.
+
+The [16:09 UTC replay](docs/hegota-devnet-1-peer-21866.json) reached
+block 21,866, matching 2,589,929 transaction hashes in order, 481
+receipts in the last four blocks and 124 at finalized block 21,781.
+At 16:16 UTC the [peer continued to 21,903](docs/hegota-devnet-1-peer-21903.json).
+The reopened database matched all 2,594,274 transaction hashes in order.
+The last six blocks matched 673 receipts and 1,560 logs. Finalized
+block 21,813 matched another 97 receipts.
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -351,6 +381,11 @@ block 95, by hash and by height.
 The [beacon follow-up](docs/orb-devnet-2-finality-188.json) confirmed
 block 188 at slot 190.
 
+Through [block 217](docs/orb-devnet-2-peer-217.json), the native and
+LEVM peer databases each matched all 3,424 receipts and 8,992 logs
+by hash and height. The [beacon API](docs/orb-devnet-2-finality-217.json)
+confirmed that block at slot 219.
+
 The [native in-memory replay](docs/orb-devnet-2-memory-221.json)
 matched finalized Orbit 2 block 221, including 159 receipts and 769
 logs. At 16:04 UTC [native and LEVM execution](docs/orb-devnet-2-dual-315.json)
@@ -358,7 +393,13 @@ then matched the observed head at block 315. Each replay executed all
 18,437 transactions from genesis using public RPC block bodies. The
 two outputs agreed byte for byte. Both public lookup forms matched
 all 268 receipts and 1,165 logs at block 315. At that observation
-the beacon API confirmed block 221 at slot 223 as finalized.
+the beacon API confirmed block 221 at slot 223 as finalized. It
+[later confirmed block 315](docs/orb-devnet-2-finality-315.json) at slot 317.
+The next two in-memory comparisons covered [block 337](docs/orb-devnet-2-dual-337.json)
+and [block 370](docs/orb-devnet-2-dual-370.json). Block 337 was empty.
+At 16:15 UTC both builds matched all 25,707 transactions through 370,
+including 110 receipts and 512 logs at the head. The finalized block
+at that observation was 285.
 
 ## Historical Orbit devnet 1 peer sync
 
