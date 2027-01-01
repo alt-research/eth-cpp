@@ -30,6 +30,48 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Encoding ordinary receipts
+
+Following [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/common/types/receipt.rs#L297-L351)
+and [eth-rattle](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/chain/src/receipt.rs#L189-L220),
+the C++ executor uses the existing bloom and writes ordinary receipts
+directly into a pre-sized buffer. Frame receipts retain their own format.
+The new encoder matched evmone byte for byte in 2,358 comparisons,
+including pre-Byzantium state roots, reverted transactions and log lengths
+on either side of RLP boundaries.
+
+The [Linux measurements and benchmark source](receipt-encoder-c91fd02.json)
+compare the encoder alone with evmone on one CPU. Each batch repeatedly
+encoded the same receipt with a precomputed bloom. One warm-up pair was
+excluded. Each of the six workloads favored the new encoder in all 12
+alternating pairs. These wall times are medians per batch.
+
+| Receipt | Encodes | Before | After | Paired speedup |
+| --- | ---: | ---: | ---: | ---: |
+| Legacy, no logs | 100,000 | 28.23 ms | 13.88 ms | 2.04× |
+| Type 2, no logs | 100,000 | 34.00 ms | 14.09 ms | 2.41× |
+| Legacy with state root, one 32-byte log | 30,000 | 23.45 ms | 7.63 ms | 3.07× |
+| Type 2, two 96-byte logs | 20,000 | 31.81 ms | 8.07 ms | 3.94× |
+| Type 3, eight 4 KiB logs | 700 | 39.47 ms | 1.52 ms | 25.96× |
+| Type 4, one 128 KiB log | 96 | 67.48 ms | 0.46 ms | 148.44× |
+
+**Full imports showed no consistent improvement.** On the synthetic Geth
+chain of 600 blocks and 612 transactions, the new encoder took 594 ms
+versus 588 ms for `c91fd02` and won 2 of 12 rounds. A separate 24-pair
+repeat took 618 ms versus 614 ms and split the wins evenly. The paired
+speedup in the repeat ranged from 0.873× to 1.150×. All C++ runs agreed
+on the digest of 16,961 ordered database rows.
+
+In the 12 rotating rounds on the same three CPUs, Geth took 917 ms
+with default settings and 955 ms with two additional WAL barriers per
+block. C++ finished first against both in all 12 rounds. Median process
+CPU times were 596 ms for the new encoder build and 1,625 ms for default
+Geth. Median peak RSS was 72,796 and 165,258 KiB respectively. All runs
+used fresh tmpfs directories, warm input and a shared VM. The clients
+differ in indexing, Engine interfaces and write policies. The
+[persistent disk comparison](client-comparison.md#persistent-import-cpu-and-disk)
+still favors Geth on elapsed time with default settings.
+
 ## Updating a full state trie branch
 
 When all 16 children are hashes and at most 14 keys change, at least

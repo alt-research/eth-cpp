@@ -112,6 +112,65 @@ std::array<Address, 6> bogota_requests(const Chain &c) {
             BUILDER_DEPOSIT_CONTRACT_ADDRESS, BUILDER_EXIT_CONTRACT_ADDRESS, validator, builder};
 }
 namespace {
+// Like Ethrex's direct receipt encoder, reserve the complete envelope once.
+// Frame receipts have a different list layout and are encoded by execute_frame.
+bytes encode_execution_receipt(const TransactionReceipt &r) {
+    const auto list_prefix = [](size_t n) {
+        return rlp::internal::encode_length<rlp::SHORT_LIST_BASE>(n);
+    };
+    const auto data_prefix = [](View value) {
+        if (value.size() == 1 && value.front() < rlp::SHORT_STRING_BASE)
+            return bytes{};
+        return rlp::internal::encode_length<rlp::SHORT_STRING_BASE>(value.size());
+    };
+    const auto log_size = [&](const Log &log) {
+        // Address and topic fields have fixed-width one-byte RLP prefixes.
+        const auto topics = 33 * log.topics.size();
+        return 21 + list_prefix(topics).size() + topics + data_prefix(log.data).size() +
+               log.data.size();
+    };
+    size_t logs = 0;
+    for (const auto &log : r.logs) {
+        const auto size = log_size(log);
+        logs += list_prefix(size).size() + size;
+    }
+    const bool typed = r.type != Transaction::Type::legacy;
+    require(!typed || !r.post_state, "typed receipt with pre-Byzantium state root");
+    const auto gas = rlp::encode(uint64_t(r.cumulative_gas_used));
+    const View bloom = r.logs_bloom_filter;
+    const auto bloom_prefix = data_prefix(bloom);
+    const auto logs_prefix = list_prefix(logs);
+    const auto size = (r.post_state ? 33 : 1) + gas.size() + bloom_prefix.size() + bloom.size() +
+                      logs_prefix.size() + logs;
+    const auto header = list_prefix(size);
+    bytes out;
+    out.reserve(typed + header.size() + size);
+    const auto fixed_field = [&](const auto &x) {
+        out += uint8_t(rlp::SHORT_STRING_BASE + sizeof(x.bytes));
+        out.append(x.bytes, sizeof(x.bytes));
+    };
+    if (typed)
+        out += uint8_t(r.type);
+    out += header;
+    if (r.post_state)
+        fixed_field(*r.post_state);
+    else
+        out += uint8_t(r.status == EVMC_SUCCESS ? 1 : 0x80);
+    out += gas;
+    out += bloom_prefix;
+    out += bloom;
+    out += logs_prefix;
+    for (const auto &log : r.logs) {
+        out += list_prefix(log_size(log));
+        fixed_field(log.addr);
+        out += list_prefix(33 * log.topics.size());
+        for (const auto &topic : log.topics)
+            fixed_field(topic);
+        out += data_prefix(log.data);
+        out += log.data;
+    }
+    return out;
+}
 void verify_hash(const Hash &actual, const Hash &expected, const char *name) {
     if (actual != expected)
         throw Invalid(std::string(name) + " computed " + hex_data(actual) + " expected " +
@@ -415,7 +474,7 @@ static Result execute_block(Store &store, History &history, const Header &parent
         r.cumulative_gas_used = cumulative;
         if (h.rev < Revision::BYZANTIUM)
             r.post_state = world.checkpoint();
-        out.receipts.push_back(rlp_encode(r));
+        out.receipts.push_back(encode_execution_receipt(r));
         receipts.push_back(std::move(r));
     }
     out.regular_gas_used = uint64_t(h.gas_limit - regular);

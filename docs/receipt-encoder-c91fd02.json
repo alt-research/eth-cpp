@@ -1,0 +1,680 @@
+{
+  "platform": "Linux x86-64, shared VM",
+  "baseline": "c91fd023b3bd6b72b349af196d262fd779c1ec44",
+  "onlyChangedFile": "src/execute.cpp",
+  "executeSHA256": "f490f5feb3cfa5bf673df122a63de6bc39eef28af9cbfb2478cf65765c1df1a6",
+  "encoder": {
+    "cases": [
+      {
+        "bytes": 268,
+        "dataBytes": 0,
+        "digest": "0x9e89de7eaf8cc3f6dbe1afc71a9437c78d8aff8038c652032c61cf02a11c59f7",
+        "logs": 0,
+        "postState": false,
+        "rounds": 100000,
+        "topics": 0,
+        "type": 0,
+        "cpu": {
+          "priorSeconds": {
+            "median": 0.0282295,
+            "minimum": 0.028159,
+            "maximum": 0.028522,
+            "sampleSD": 0.0001241637481861608
+          },
+          "candidateSeconds": {
+            "median": 0.013877,
+            "minimum": 0.013687,
+            "maximum": 0.014048,
+            "sampleSD": 9.795031981323564e-05
+          },
+          "priorOverCandidate": {
+            "median": 2.036592683292148,
+            "minimum": 2.004484624145786,
+            "maximum": 2.0624680353620226,
+            "sampleSD": 0.016840005365017174,
+            "candidateWins": 12
+          }
+        },
+        "wall": {
+          "priorSeconds": {
+            "median": 0.0282340985,
+            "minimum": 0.028162684,
+            "maximum": 0.028529087,
+            "sampleSD": 0.00012488373487450077
+          },
+          "candidateSeconds": {
+            "median": 0.013880704,
+            "minimum": 0.01368988,
+            "maximum": 0.014052832,
+            "sampleSD": 9.828760389887328e-05
+          },
+          "priorOverCandidate": {
+            "median": 2.0365508784500452,
+            "minimum": 2.004057545126847,
+            "maximum": 2.0623293264805826,
+            "sampleSD": 0.016917073855662674,
+            "candidateWins": 12
+          }
+        }
+      },
+      {
+        "bytes": 269,
+        "dataBytes": 0,
+        "digest": "0x0fa0eb4715031e68ee9820fec05e4b6119fb2a0eb7addbc3d8bbc53f70cb9921",
+        "logs": 0,
+        "postState": false,
+        "rounds": 100000,
+        "topics": 0,
+        "type": 2,
+        "cpu": {
+          "priorSeconds": {
+            "median": 0.033991999999999994,
+            "minimum": 0.032583,
+            "maximum": 0.03403,
+            "sampleSD": 0.0005399810532590821
+          },
+          "candidateSeconds": {
+            "median": 0.014083499999999999,
+            "minimum": 0.014003,
+            "maximum": 0.014131,
+            "sampleSD": 3.232071762629639e-05
+          },
+          "priorOverCandidate": {
+            "median": 2.412708943353807,
+            "minimum": 2.3170957189588965,
+            "maximum": 2.428122545168893,
+            "sampleSD": 0.0389309022417367,
+            "candidateWins": 12
+          }
+        },
+        "wall": {
+          "priorSeconds": {
+            "median": 0.033996663999999996,
+            "minimum": 0.032587284,
+            "maximum": 0.034035753,
+            "sampleSD": 0.000539820166573421
+          },
+          "candidateSeconds": {
+            "median": 0.0140864645,
+            "minimum": 0.014006578,
+            "maximum": 0.014169698,
+            "sampleSD": 4.024999074524622e-05
+          },
+          "priorOverCandidate": {
+            "median": 2.4125403305862636,
+            "minimum": 2.3166774583496488,
+            "maximum": 2.4278017085972037,
+            "sampleSD": 0.03857824995764504,
+            "candidateWins": 12
+          }
+        }
+      },
+      {
+        "bytes": 425,
+        "dataBytes": 32,
+        "digest": "0x9cf11de9fb6598fed86917de787163cc97587998b8e0ef3da2be6aaeaa5ad7ac",
+        "logs": 1,
+        "postState": true,
+        "rounds": 30000,
+        "topics": 2,
+        "type": 0,
+        "cpu": {
+          "priorSeconds": {
+            "median": 0.0234435,
+            "minimum": 0.023309,
+            "maximum": 0.023744,
+            "sampleSD": 0.00011611658195994495
+          },
+          "candidateSeconds": {
+            "median": 0.0076265,
+            "minimum": 0.007526,
+            "maximum": 0.007668,
+            "sampleSD": 3.589969190380179e-05
+          },
+          "priorOverCandidate": {
+            "median": 3.0743165979624294,
+            "minimum": 3.0621639344262297,
+            "maximum": 3.1225670699631776,
+            "sampleSD": 0.016888552729671446,
+            "candidateWins": 12
+          }
+        },
+        "wall": {
+          "priorSeconds": {
+            "median": 0.0234470075,
+            "minimum": 0.023312278,
+            "maximum": 0.023749323,
+            "sampleSD": 0.00011666344887373071
+          },
+          "candidateSeconds": {
+            "median": 0.0076292140000000005,
+            "minimum": 0.007528497,
+            "maximum": 0.007670685,
+            "sampleSD": 3.667803855779315e-05
+          },
+          "priorOverCandidate": {
+            "median": 3.073740558039639,
+            "minimum": 3.0615277052904215,
+            "maximum": 3.122036182998865,
+            "sampleSD": 0.016871371137372127,
+            "candidateWins": 12
+          }
+        }
+      },
+      {
+        "bytes": 715,
+        "dataBytes": 96,
+        "digest": "0x2db395fe44ebddc1222e99d2206286db7ed9120b57863e1859889b3300c30e19",
+        "logs": 2,
+        "postState": false,
+        "rounds": 20000,
+        "topics": 3,
+        "type": 2,
+        "cpu": {
+          "priorSeconds": {
+            "median": 0.031806,
+            "minimum": 0.031293,
+            "maximum": 0.033076,
+            "sampleSD": 0.0004673717860158406
+          },
+          "candidateSeconds": {
+            "median": 0.0080695,
+            "minimum": 0.008024,
+            "maximum": 0.008184,
+            "sampleSD": 4.437537878626221e-05
+          },
+          "priorOverCandidate": {
+            "median": 3.9409006755910116,
+            "minimum": 3.8858810381224393,
+            "maximum": 4.041544477028348,
+            "sampleSD": 0.040953797094341646,
+            "candidateWins": 12
+          }
+        },
+        "wall": {
+          "priorSeconds": {
+            "median": 0.0318101965,
+            "minimum": 0.031297756,
+            "maximum": 0.033082648,
+            "sampleSD": 0.0004774494569009058
+          },
+          "candidateSeconds": {
+            "median": 0.0080720075,
+            "minimum": 0.008026184,
+            "maximum": 0.008186617,
+            "sampleSD": 4.438283015953022e-05
+          },
+          "priorOverCandidate": {
+            "median": 3.9409771884783513,
+            "minimum": 3.885025294196945,
+            "maximum": 4.041064581377142,
+            "sampleSD": 0.04168224356116649,
+            "candidateWins": 12
+          }
+        }
+      },
+      {
+        "bytes": 34327,
+        "dataBytes": 4096,
+        "digest": "0x8033190cf80f2adc7e3d9991a56734f8ad90da57094ce5857a352e239a06d7d4",
+        "logs": 8,
+        "postState": false,
+        "rounds": 700,
+        "topics": 4,
+        "type": 3,
+        "cpu": {
+          "priorSeconds": {
+            "median": 0.039459,
+            "minimum": 0.039203,
+            "maximum": 0.039879,
+            "sampleSD": 0.0002066663245353955
+          },
+          "candidateSeconds": {
+            "median": 0.0015205000000000002,
+            "minimum": 0.001506,
+            "maximum": 0.001576,
+            "sampleSD": 2.0860830338801043e-05
+          },
+          "priorOverCandidate": {
+            "median": 25.988917512806587,
+            "minimum": 25.303934010152282,
+            "maximum": 26.341059602649004,
+            "sampleSD": 0.29930930128298594,
+            "candidateWins": 12
+          }
+        },
+        "wall": {
+          "priorSeconds": {
+            "median": 0.0394658055,
+            "minimum": 0.039209178,
+            "maximum": 0.039886859,
+            "sampleSD": 0.00020703611757158104
+          },
+          "candidateSeconds": {
+            "median": 0.0015220684999999999,
+            "minimum": 0.001507669,
+            "maximum": 0.001577319,
+            "sampleSD": 2.080233009384606e-05
+          },
+          "priorOverCandidate": {
+            "median": 25.962626287294547,
+            "minimum": 25.287756630079265,
+            "maximum": 26.323171748451642,
+            "sampleSD": 0.2984612439152397,
+            "candidateWins": 12
+          }
+        }
+      },
+      {
+        "bytes": 131508,
+        "dataBytes": 131072,
+        "digest": "0xf624c2475088e8d4e5f65d6128558057301ec77b974c41fe68b85ffc0d6890a8",
+        "logs": 1,
+        "postState": false,
+        "rounds": 96,
+        "topics": 4,
+        "type": 4,
+        "cpu": {
+          "priorSeconds": {
+            "median": 0.06743450000000001,
+            "minimum": 0.066975,
+            "maximum": 0.068651,
+            "sampleSD": 0.0004370326508154602
+          },
+          "candidateSeconds": {
+            "median": 0.0004535,
+            "minimum": 0.000412,
+            "maximum": 0.00048,
+            "sampleSD": 2.1141657857644403e-05
+          },
+          "priorOverCandidate": {
+            "median": 148.85906902086677,
+            "minimum": 140.21458333333334,
+            "maximum": 162.96359223300973,
+            "sampleSD": 7.117209315606127,
+            "candidateWins": 12
+          }
+        },
+        "wall": {
+          "priorSeconds": {
+            "median": 0.067478718,
+            "minimum": 0.066982964,
+            "maximum": 0.068660475,
+            "sampleSD": 0.00043968815730127615
+          },
+          "candidateSeconds": {
+            "median": 0.0004550065,
+            "minimum": 0.00041345,
+            "maximum": 0.000482174,
+            "sampleSD": 2.1130339275051595e-05
+          },
+          "priorOverCandidate": {
+            "median": 148.43506722453367,
+            "minimum": 139.5989124258048,
+            "maximum": 162.41409360261218,
+            "sampleSD": 7.112866596520541,
+            "candidateWins": 12
+          }
+        }
+      }
+    ],
+    "checked": 2358,
+    "binary": "2fc24ff1840e7c05a0cb5f52557de7377e155824b2f7099b8c1484d5dab9951b",
+    "cpu": 11,
+    "measures": "Ordinary receipt RLP only. Prebuilt receipt and bloom, one excluded warm-up pair, alternating order. Data size per log. Checksums over encoded length and one sampled byte.",
+    "rawSHA256": "a74aa0800d7a6aa759e8f918483503a6e7db5dadd80a02b8d1c88ec0e22725bc",
+    "source": [
+      "// Private differential CPU experiment only. Include the same translation unit",
+      "// so the candidate can retain internal linkage in production builds.",
+      "#include \"execute.cpp\"",
+      "#include <chrono>",
+      "#include <ctime>",
+      "#include <iostream>",
+      "",
+      "namespace {",
+      "using namespace eth;",
+      "using Encoder = bytes (*)(const TransactionReceipt &);",
+      "constexpr Encoder reference = &evmone::state::rlp_encode;",
+      "constexpr Encoder optimized = &eth::encode_execution_receipt;",
+      "",
+      "TransactionReceipt receipt(unsigned kind, unsigned count, size_t width, unsigned topics,",
+      "                           int64_t cumulative, uint8_t seed) {",
+      "    TransactionReceipt r{};",
+      "    if (kind == 5)",
+      "        r.post_state = digest(bytes{0x01, seed});",
+      "    else",
+      "        r.type = static_cast<Transaction::Type>(kind);",
+      "    r.cumulative_gas_used = cumulative;",
+      "    r.status = (seed & 1) ? EVMC_SUCCESS : EVMC_REVERT;",
+      "    for (unsigned i = 0; i < count; ++i) {",
+      "        auto &log = r.logs.emplace_back();",
+      "        for (unsigned k = 0; k < 20; ++k)",
+      "            log.addr.bytes[k] = uint8_t(seed + i + k);",
+      "        log.data.resize(width, uint8_t(seed + i));",
+      "        for (unsigned j = 0; j < topics; ++j) {",
+      "            auto &topic = log.topics.emplace_back();",
+      "            for (unsigned k = 0; k < 32; ++k)",
+      "                topic.bytes[k] = uint8_t(seed + i + j + k);",
+      "        }",
+      "    }",
+      "    r.logs_bloom_filter = compute_bloom_filter(r.logs);",
+      "    return r;",
+      "}",
+      "",
+      "unsigned differential() {",
+      "    unsigned tested = 0;",
+      "    auto check = [&](const auto &r) {",
+      "        require(reference(r) == optimized(r), \"receipt byte mismatch\");",
+      "        ++tested;",
+      "    };",
+      "    for (unsigned kind = 0; kind <= 5; ++kind) {",
+      "        for (int64_t gas : std::array<int64_t,9>{0,1,127,128,255,256,65535,65536,INT64_MAX}) {",
+      "            check(receipt(kind,0,0,0,gas,0));",
+      "            check(receipt(kind,0,0,0,gas,1));",
+      "        }",
+      "        for (unsigned topics = 0; topics <= 4; ++topics) {",
+      "            for (uint8_t seed : {0,1,127,128,255})",
+      "                for (size_t width : {0,1,2,30,31,32,33,54,55,56,127,128,255,256})",
+      "                    check(receipt(kind,2,width,topics,21'000,seed));",
+      "            for (size_t width : {65534,65535,65536,65537,131072})",
+      "                check(receipt(kind,1,width,topics,30'000'000,127));",
+      "        }",
+      "    }",
+      "    return tested;",
+      "}",
+      "",
+      "Json measure(Encoder encode, const TransactionReceipt &r, unsigned rounds) {",
+      "    uint64_t checksum = 0;",
+      "    const auto begin = std::chrono::steady_clock::now();",
+      "    const auto start = std::clock();",
+      "    for (unsigned i = 0; i < rounds; ++i) {",
+      "        const auto encoded = encode(r);",
+      "        checksum += encoded.size() + encoded[i % encoded.size()];",
+      "    }",
+      "    const auto cpu = double(std::clock() - start) / CLOCKS_PER_SEC;",
+      "    const auto wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();",
+      "    return {{\"cpu\",cpu},{\"wall\",wall},{\"checksum\",checksum}};",
+      "}",
+      "",
+      "Json compare(unsigned kind, unsigned logs, size_t width, unsigned topics, unsigned rounds) {",
+      "    const auto r = receipt(kind,logs,width,topics,8'600'000,0x81);",
+      "    const auto expected = reference(r);",
+      "    require(expected == optimized(r), \"timed sample bytes differ\");",
+      "    Json rows = Json::array();",
+      "    for (int i = -1; i < 12; ++i) {",
+      "        Json prior, candidate;",
+      "        if (i % 2 == 0) {",
+      "            prior = measure(reference, r, rounds);",
+      "            candidate = measure(optimized, r, rounds);",
+      "        } else {",
+      "            candidate = measure(optimized, r, rounds);",
+      "            prior = measure(reference, r, rounds);",
+      "        }",
+      "        require(prior.at(\"checksum\") == candidate.at(\"checksum\"), \"sample checksum mismatch\");",
+      "        if (i >= 0)",
+      "            rows.push_back({{\"prior\",prior},{\"candidate\",candidate}});",
+      "    }",
+      "    return {{\"type\",unsigned(r.type)},{\"postState\",r.post_state.has_value()},{\"logs\",logs},",
+      "            {\"topics\",topics},{\"dataBytes\",width},{\"rounds\",rounds},{\"bytes\",expected.size()},",
+      "            {\"digest\",hex_data(digest(expected))},{\"pairs\",rows}};",
+      "}",
+      "}",
+      "",
+      "int main() try {",
+      "    eth::Json report;",
+      "    report[\"checked\"] = differential();",
+      "    report[\"cases\"] = eth::Json::array({compare(0,0,0,0,100000), compare(2,0,0,0,100000),",
+      "        compare(5,1,32,2,30000), compare(2,2,96,3,20000), compare(3,8,4096,4,700),",
+      "        compare(4,1,131072,4,96)});",
+      "    std::cout << report.dump() << '\\n';",
+      "} catch (const std::exception &e) {",
+      "    std::cerr << e.what() << '\\n';",
+      "    return 1;",
+      "}"
+    ]
+  },
+  "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+  "importScope": "Fresh tmpfs databases, warm fixture, run sequentially on CPUs 26-28 with 3 workers. Includes submit, fork choice and close. Each series excludes one warm-up per build. SQLite FULL and Geth defaults differ. gethSync adds 1200 WAL barriers. No persistent disk latency. Concurrent work on shared VM.",
+  "blocks": 600,
+  "transactions": 612,
+  "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+  "cppOrderedRows": 16961,
+  "cppOrderedRowsSHA256": "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a",
+  "genesisSHA256": "3791e3ccd92c76b6ee273cc3243a69d93bd609a8d0a7695f9cbdc6a63dcb1d7f",
+  "payloadsSHA256": "87f1ec9e77cdedf205837f11fcc7f7d9cc6a7f23b506869e927743a2aacbe105",
+  "rotating": {
+    "rawSHA256": "d1a06f99daca8b74305e0e581c95d238ef82cb5d2cf49ebc099eca949dd6b168",
+    "rounds": 12,
+    "prior": {
+      "binarySHA256": "57133bf46b5bd49626655f75084b585d8ce3e3c179f9b225a5b54cec9925465d",
+      "wallSeconds": {
+        "median": 0.588149313,
+        "minimum": 0.579881117,
+        "maximum": 0.605202893,
+        "sampleSD": 0.006764063382421783
+      },
+      "cpuSeconds": {
+        "median": 0.5913444999999999,
+        "minimum": 0.582957,
+        "maximum": 0.608877,
+        "sampleSD": 0.006917083824039433
+      },
+      "peakRSSKiB": {
+        "median": 72796.0,
+        "minimum": 72796,
+        "maximum": 72796,
+        "sampleSD": 0.0
+      },
+      "databaseBytes": {
+        "median": 16699392.0,
+        "minimum": 16699392,
+        "maximum": 16699392,
+        "sampleSD": 0.0
+      },
+      "filesystemOutputBlocks": {
+        "median": 0.0,
+        "minimum": 0,
+        "maximum": 0,
+        "sampleSD": 0.0
+      },
+      "wallOverCandidate": {
+        "median": 0.9894282846592797,
+        "minimum": 0.9481100250168254,
+        "maximum": 1.0157825135530378,
+        "sampleSD": 0.01717525212172522,
+        "candidateWins": 2
+      }
+    },
+    "candidate": {
+      "binarySHA256": "b978787999c22aa44f970ebb790875d247b81800cab8d010db52af6aeff5f9af",
+      "wallSeconds": {
+        "median": 0.593530424,
+        "minimum": 0.582811811,
+        "maximum": 0.638325592,
+        "sampleSD": 0.01550358634970111
+      },
+      "cpuSeconds": {
+        "median": 0.5962780000000001,
+        "minimum": 0.585945,
+        "maximum": 0.642286,
+        "sampleSD": 0.01570674017521835
+      },
+      "peakRSSKiB": {
+        "median": 72796.0,
+        "minimum": 72796,
+        "maximum": 72796,
+        "sampleSD": 0.0
+      },
+      "databaseBytes": {
+        "median": 16699392.0,
+        "minimum": 16699392,
+        "maximum": 16699392,
+        "sampleSD": 0.0
+      },
+      "filesystemOutputBlocks": {
+        "median": 0.0,
+        "minimum": 0,
+        "maximum": 0,
+        "sampleSD": 0.0
+      }
+    },
+    "geth": {
+      "binarySHA256": "7879c53f8ed7252cf3b0e49fc37f4e0d38d3bdba1155de82bc45da5c7176a0b7",
+      "wallSeconds": {
+        "median": 0.9172960225,
+        "minimum": 0.851361079,
+        "maximum": 1.125085617,
+        "sampleSD": 0.08527077032268145
+      },
+      "cpuSeconds": {
+        "median": 1.6246390000000002,
+        "minimum": 1.482068,
+        "maximum": 1.9278579999999998,
+        "sampleSD": 0.12252166338179098
+      },
+      "peakRSSKiB": {
+        "median": 165258.0,
+        "minimum": 138068,
+        "maximum": 182428,
+        "sampleSD": 14467.280031683616
+      },
+      "databaseBytes": {
+        "median": 4083191.0,
+        "minimum": 4083191,
+        "maximum": 4083191,
+        "sampleSD": 0.0
+      },
+      "filesystemOutputBlocks": {
+        "median": 0.0,
+        "minimum": 0,
+        "maximum": 0,
+        "sampleSD": 0.0
+      },
+      "wallOverCandidate": {
+        "median": 1.5540865047023562,
+        "minimum": 1.4516644379256831,
+        "maximum": 1.7961698866854152,
+        "sampleSD": 0.10783751120366915,
+        "candidateWins": 12
+      }
+    },
+    "gethSync": {
+      "binarySHA256": "7879c53f8ed7252cf3b0e49fc37f4e0d38d3bdba1155de82bc45da5c7176a0b7",
+      "wallSeconds": {
+        "median": 0.954900351,
+        "minimum": 0.915354818,
+        "maximum": 1.110231613,
+        "sampleSD": 0.05509112951041205
+      },
+      "cpuSeconds": {
+        "median": 1.6535060000000001,
+        "minimum": 1.507891,
+        "maximum": 1.746767,
+        "sampleSD": 0.06369082645441937
+      },
+      "peakRSSKiB": {
+        "median": 152988.0,
+        "minimum": 140712,
+        "maximum": 183012,
+        "sampleSD": 10849.421110098107
+      },
+      "databaseBytes": {
+        "median": 4083191.0,
+        "minimum": 4083191,
+        "maximum": 4083191,
+        "sampleSD": 0.0
+      },
+      "filesystemOutputBlocks": {
+        "median": 0.0,
+        "minimum": 0,
+        "maximum": 0,
+        "sampleSD": 0.0
+      },
+      "wallOverCandidate": {
+        "median": 1.611440075480631,
+        "minimum": 1.5421964781195954,
+        "maximum": 1.8463123550128138,
+        "sampleSD": 0.08122784994871898,
+        "candidateWins": 12
+      }
+    }
+  },
+  "alternating": {
+    "rawSHA256": "e55032fa9a0f1addddc2b3bb36b09824a9533a0b335748124375bc8ebf436cdb",
+    "rounds": 24,
+    "prior": {
+      "binarySHA256": "57133bf46b5bd49626655f75084b585d8ce3e3c179f9b225a5b54cec9925465d",
+      "wallSeconds": {
+        "median": 0.6139810619999999,
+        "minimum": 0.589975587,
+        "maximum": 0.691073318,
+        "sampleSD": 0.030698094556467062
+      },
+      "cpuSeconds": {
+        "median": 0.6173934999999999,
+        "minimum": 0.593973,
+        "maximum": 0.694609,
+        "sampleSD": 0.030663526598109545
+      },
+      "peakRSSKiB": {
+        "median": 62016.0,
+        "minimum": 62016,
+        "maximum": 62016,
+        "sampleSD": 0.0
+      },
+      "databaseBytes": {
+        "median": 16699392.0,
+        "minimum": 16699392,
+        "maximum": 16699392,
+        "sampleSD": 0.0
+      },
+      "filesystemOutputBlocks": {
+        "median": 0.0,
+        "minimum": 0,
+        "maximum": 0,
+        "sampleSD": 0.0
+      },
+      "wallOverCandidate": {
+        "median": 0.998061885146778,
+        "minimum": 0.8727557946482173,
+        "maximum": 1.150156335264913,
+        "sampleSD": 0.0660744552220668,
+        "candidateWins": 12
+      }
+    },
+    "candidate": {
+      "binarySHA256": "b978787999c22aa44f970ebb790875d247b81800cab8d010db52af6aeff5f9af",
+      "wallSeconds": {
+        "median": 0.617635455,
+        "minimum": 0.587367736,
+        "maximum": 0.682103745,
+        "sampleSD": 0.026549878889193614
+      },
+      "cpuSeconds": {
+        "median": 0.620787,
+        "minimum": 0.591674,
+        "maximum": 0.686777,
+        "sampleSD": 0.026512449665921915
+      },
+      "peakRSSKiB": {
+        "median": 62016.0,
+        "minimum": 62016,
+        "maximum": 62016,
+        "sampleSD": 0.0
+      },
+      "databaseBytes": {
+        "median": 16699392.0,
+        "minimum": 16699392,
+        "maximum": 16699392,
+        "sampleSD": 0.0
+      },
+      "filesystemOutputBlocks": {
+        "median": 0.0,
+        "minimum": 0,
+        "maximum": 0,
+        "sampleSD": 0.0
+      }
+    }
+  },
+  "dateUTC": "2027-01-01"
+}
