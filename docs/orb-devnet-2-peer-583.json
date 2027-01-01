@@ -1,0 +1,140 @@
+{
+  "observed": "2027-01-01T16:58:02.541054+00:00",
+  "genesis": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+  "finalized": {
+    "hash": "0xeb409dd79300f1920ee57fe19890587f0e1979d419912bdbc40736c3f660c1d1",
+    "number": "0x1fd",
+    "slotNumber": "0x1ff",
+    "stateRoot": "0xad4f1028496f98e4ceb05054761807113b45a214e9b75b6a22eb4a612e023ea5"
+  },
+  "safe": {
+    "hash": "0xfa9d134de30e357bdac5ed49ecf06fdd0be9f3ea75b5061890da86758d3125c2",
+    "number": "0x21d",
+    "slotNumber": "0x21f",
+    "stateRoot": "0xe6b8e7088e6889ed6d96cddeecde4ac586ee47302ef9a1ce646113a1e7cec64a"
+  },
+  "latest": {
+    "hash": "0xe6383ef774d733413eb3a1718358c3f02f636e0dca5a8ff985ee3c1774b2004d",
+    "number": "0x247",
+    "slotNumber": "0x249",
+    "stateRoot": "0xcedd8c54fd7b478299b21241f2c3ff18cdf56f91f789459e6367bd8af28224a6"
+  },
+  "network": "orb-devnet-2",
+  "chainId": 708091751,
+  "beaconFinality": {
+    "status": "confirmed"
+  },
+  "rechecked": "2027-01-01T16:58:05.237601+00:00",
+  "receiptChecks": {
+    "databases": 2,
+    "latest": {
+      "number": "0x247",
+      "hash": "0xe6383ef774d733413eb3a1718358c3f02f636e0dca5a8ff985ee3c1774b2004d",
+      "receiptsRoot": "0x88de732ca38e42e239e70c04fcfe1c110bf9d5ad9171b0ef79865495718e603c",
+      "count": 170,
+      "logs": 761,
+      "cumulativeGasUsed": 44422226,
+      "matchedExecution": true,
+      "sha256": "788fe63e0f53b86ae0f6d1359da39e0084be0b2f0816372dffb6e799f8c028c8"
+    },
+    "finalized": {
+      "number": "0x1fd",
+      "hash": "0xeb409dd79300f1920ee57fe19890587f0e1979d419912bdbc40736c3f660c1d1",
+      "receiptsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+      "count": 0,
+      "logs": 0,
+      "cumulativeGasUsed": 0,
+      "matchedExecution": true,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "window": [
+      {
+        "number": "0x240",
+        "hash": "0xc455f54cc40ba3e5f5fd613c8815bff5903ecfc8a3536822b1286309674abf39",
+        "receiptsRoot": "0xd7aa0b4a989502dcfb4e6c3e98026b3bf8d97601c426fe7ff98bed0b5fa64479",
+        "count": 315,
+        "logs": 1333,
+        "cumulativeGasUsed": 94120633,
+        "matchedExecution": true,
+        "sha256": "cdfef8d55028869b14c36fc47465f201e0067b62cfade7643c76de7672f6aac3"
+      },
+      {
+        "number": "0x241",
+        "hash": "0xb96881197c0353bbd6b5cfe1dc2f665c4f4067072e0d2f5393f66854e064d700",
+        "receiptsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+        "count": 0,
+        "logs": 0,
+        "cumulativeGasUsed": 0,
+        "matchedExecution": true,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      {
+        "number": "0x242",
+        "hash": "0x6529c52341a0b49533829f74c8b878b374896747381d9707906357483efb3625",
+        "receiptsRoot": "0x69f73ca64cb9d09bac8fd5f5e40ba17aac6806c31cea7e3ae2afdc59656dbe70",
+        "count": 345,
+        "logs": 1398,
+        "cumulativeGasUsed": 111511430,
+        "matchedExecution": true,
+        "sha256": "b470f3bb32eac4e23c558da46d2b7b241dd626eb5b80908579d603b40a0c85dd"
+      },
+      {
+        "number": "0x243",
+        "hash": "0x559ab398ce66ced2e0cfef8fae1ef0ad3ca1a574d2e1a9bed41df325c7937d4f",
+        "receiptsRoot": "0xae0e162a197166faac714789a4dc000e475a674caa4029bda689093c159868cf",
+        "count": 175,
+        "logs": 793,
+        "cumulativeGasUsed": 49434884,
+        "matchedExecution": true,
+        "sha256": "28498dfcb7f7ee4b8aba80f8080effc6afd6602c39620aa0078dc36086d037f6"
+      },
+      {
+        "number": "0x244",
+        "hash": "0x423d0fe61992b19688e6c8fd7c822a97f61cb80d5dddaece0f7fe9e5a7f3d1d9",
+        "receiptsRoot": "0xb45e67bd189144a54b1472fbaa70b846a5111a714572b9c8e016a85b1f744c3d",
+        "count": 258,
+        "logs": 1141,
+        "cumulativeGasUsed": 67925493,
+        "matchedExecution": true,
+        "sha256": "b51aa47ce82d3d9874564ea33690764a516e0df04fa1f3d47bfe52800d514d4e"
+      },
+      {
+        "number": "0x245",
+        "hash": "0x7d2ff827881708cefb5dfb493ecfc5c599ba893b8b84893fe0b95ea452e72ee3",
+        "receiptsRoot": "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
+        "count": 0,
+        "logs": 0,
+        "cumulativeGasUsed": 0,
+        "matchedExecution": true,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      {
+        "number": "0x246",
+        "hash": "0x8b0a58eaa2153050c259ba1b765fd9fbbccbef7cb0dab71fa1136b1353b26d5d",
+        "receiptsRoot": "0xd964aa5e060fbce121669f7a68ed70ad676799ecf954206e201fae98d23666d2",
+        "count": 342,
+        "logs": 1320,
+        "cumulativeGasUsed": 108217091,
+        "matchedExecution": true,
+        "sha256": "471aca86811a2b5ea9c74b2e0d0989f4ff0d522ca1687d8f27273e4e7fce6ca4"
+      },
+      {
+        "number": "0x247",
+        "hash": "0xe6383ef774d733413eb3a1718358c3f02f636e0dca5a8ff985ee3c1774b2004d",
+        "receiptsRoot": "0x88de732ca38e42e239e70c04fcfe1c110bf9d5ad9171b0ef79865495718e603c",
+        "count": 170,
+        "logs": 761,
+        "cumulativeGasUsed": 44422226,
+        "matchedExecution": true,
+        "sha256": "788fe63e0f53b86ae0f6d1359da39e0084be0b2f0816372dffb6e799f8c028c8"
+      }
+    ]
+  },
+  "blocksAfterGenesis": 583,
+  "gasUsed": 18195323531,
+  "keccak256OfOrderedBlockHashes": "0xf846767b62f75c461dac344a8276b852c54b7b54a09b3b60211283be3c2f89e7",
+  "sha256OfOrderedTransactionHashes": "0x7f2523adbe258e85bba6c2ff94218724c900bb8a2c3eb750280b804a0b1757f2",
+  "transactions": 63023,
+  "matchingImportRowsSha256": "07515c065e58fe2b6a26d6a51af99d9779ab27b625d2d52144b325cff35d74a8",
+  "rpcVerifiedThrough": 583
+}
