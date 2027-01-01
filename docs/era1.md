@@ -897,8 +897,9 @@ three boundaries. The cumulative totals count these blocks once.
 
 Epoch 326 crossed Spurious Dragon at 2,675,000. At **4,030,463** the
 replay had checked 38,112,849 transactions and 313,739 ommers since
-genesis. The state walk counted 4,284,370 accounts and 8,485,541
-storage slots.
+genesis. The importer exported a [2,832,457,728-byte checkpoint](mainnet-portable-4030463.json)
+to persistent storage and reopened a byte-identical copy. Both state
+walks counted 4,284,370 accounts and 8,485,541 storage slots.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
