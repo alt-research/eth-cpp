@@ -549,6 +549,55 @@ def storage_values(directory):
     print("Storage batches, slot widths, order, proof keys and aggregate limits passed")
 
 
+def code_by_hash(directory):
+    # Reth crates/rpc/rpc/src/debug.rs debug_code_by_hash resolves the
+    # optional block before looking up the contract's original bytecode.
+    directory.mkdir()
+    key = directory / "dev.key"
+    key.write_text(DEV_FILE)
+    key.chmod(0o400)
+    method = "debug_codeByHash"
+    with start(directory, genesis=extended_genesis(), extra=("--wallet-key", str(key)),
+               keep_alive=True) as rpc:
+        head = rpc("eth_getBlockByNumber", "latest", False)
+        reader = "0x" + "09" * 20
+        code = rpc("eth_getCode", reader)
+        digest = rpc("eth_getProof", reader, [])["codeHash"]
+        assert code != "0x" and rpc(method, digest) == code
+        for tag in (None, "earliest", "latest", "pending", head["hash"], {"blockNumber": "0x0"},
+                    {"blockHash": head["hash"], "requireCanonical": True}):
+            assert rpc(method, digest, tag) == code
+        assert rpc(method, ZERO) is None
+        assert rpc(method, head["stateRoot"]) is None
+        rpc(method, error=-32602)
+        rpc(method, digest, "latest", None, error=-32602)
+        for bad in (None, 123, digest[2:], digest[:-2], digest[:-1] + "g", digest + "00"):
+            rpc(method, bad, ZERO, error=-32602)
+        for tag in invalid_selectors(head["hash"]):
+            if tag is not None:
+                rpc(method, digest, tag, error=-32602)
+        rpc(method, ZERO, {"blockHash": ZERO}, error=-32001)
+
+        # Deploy a runtime that also encodes an RLP list. Only code markers
+        # distinguish it from trie nodes in the pending and committed stores.
+        runtime = "0xc100"
+        created = rpc("web3_sha3", runtime)
+        deploy = dict(LEGACY, gas="0x20000", input="0x61c1005f526002601ef3")
+        del deploy["to"]
+        tx = rpc("eth_sendTransaction", deploy)
+        assert rpc(method, created, "pending") == runtime
+        assert rpc(method, created) is None
+        pending = rpc("eth_getBlockByNumber", "pending", False)
+        assert rpc(method, pending["stateRoot"], "pending") is None
+        block = submit(rpc, proposal(rpc, head["hash"], 1, amount=0))
+        strict = dict(blockHash=block, requireCanonical=True)
+        rpc(method, created, strict, error=-32000)
+        assert rpc(method, created, dict(strict, requireCanonical=False)) == runtime
+        set_head(rpc, block)
+        deployed = rpc("eth_getTransactionReceipt", tx)["contractAddress"]
+        assert rpc(method, created, strict) == rpc("eth_getCode", deployed) == runtime
+
+
 def pending_sample(directory):
     directory.mkdir()
     chain = extended_genesis()
@@ -1875,6 +1924,7 @@ def websocket_checks(directory):
             assert clients[0]("debug_subscribe", "traceChain", "0x0", "latest")["error"]["code"] == -32601
             assert clients[0]("debug_unsubscribe", "0x1")["error"]["code"] == -32601
             assert clients[0]("engine_exchangeCapabilities", [])["error"]["code"] == -32601
+            assert clients[0]("debug_codeByHash", ZERO)["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
             method = "debug_getRawExecutionRequests"
             assert clients[0](method, "latest")["result"] == engine(method, "latest")
@@ -2138,6 +2188,7 @@ if __name__ == "__main__":
         fee_queries(Path(folder) / "fee-queries")
         fee_retention(Path(folder) / "fee-retention")
         storage_values(Path(folder) / "storage-values")
+        code_by_hash(Path(folder) / "code-by-hash")
         pending_sample(Path(folder) / "pending-sample")
         log_criteria(Path(folder) / "log-criteria")
         erigon_logs(Path(folder) / "erigon")

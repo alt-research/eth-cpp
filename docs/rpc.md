@@ -605,6 +605,16 @@ These read-only [Reth extensions](https://github.com/paradigmxyz/reth/blob/61f7b
 * [`debug_getRawTransactions(block)`](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/debug.rs#L1331) returns signed transaction bytes in block order, including EIP-2718 type prefixes. It returns an empty array for an empty block or missing body.
 * [`debug_getRawExecutionRequests(block)`](https://github.com/besu-eth/besu/blob/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/methods/DebugGetRawExecutionRequests.java#L80-L123) returns nonempty EIP-7685 request groups in Engine order. It replays the block against its own parent's state and checks the result against the header. This requires a retained body and parent state. A pre-Prague block returns `null`, a Prague genesis returns `[]`, and `pending` selects the latest mined block. [Tests](../tests/engine.py) exercise side branches, canonical selection, restart and pruning.
 
+The authenticated Engine listener also accepts Reth’s
+[`debug_codeByHash(hash, block)`](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/debug.rs#L1073-L1085).
+Supply a 32-byte code hash. Omitting the block or passing `null` selects
+`latest`. The node checks the block selector and state retention before
+looking up the original bytes. It returns `null` for unknown hashes and
+`0x` for the empty code hash. The `pending` selector includes code created
+by pending transactions. Stored code is shared across retained blocks, so
+a hit alone does not show that an account used that code at a given height.
+Use `eth_getCode` for an account at a particular block.
+
 This request reads slot zero at one address and requests only the account proof at another.
 
 ```json

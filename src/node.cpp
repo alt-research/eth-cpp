@@ -1765,6 +1765,26 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         auto b = db.block(id);
         return db.block_json(b, b.encoded_size(), params.at(1).get<bool>());
     }
+    if (method == "debug_codeByHash") {
+        require(params.size() == 1 || params.size() == 2, "expected code hash and optional block");
+        const auto hash = rpc_hash(params[0]);
+        const Json latest = "latest";
+        const auto &tag = params.size() == 2 && !params[1].is_null() ? params[1] : latest;
+        // Resolve the selector and enforce state retention even for a miss.
+        // Reth's bytecode table is content addressed across retained blocks.
+        auto state = state_at(tag);
+        if (tag == "pending") {
+            const auto &store = state.second;
+            // Mirror Database::bytecode for locally deployed code. An RLP
+            // list can be a trie node unless save_code marked this hash.
+            if (auto it = store.writes.find(hash); it != store.writes.end() && !it->second.empty() &&
+                (it->second.front() < 0xc0 || store.code_writes.contains(hash)))
+                return hex_data(it->second);
+        }
+        if (auto code = db.bytecode(hash))
+            return hex_data(*code);
+        return nullptr;
+    }
     if (method == "eth_getStorageValues") {
         require((params.size() == 1 || params.size() == 2) && params[0].is_object() &&
                     params[0].size() <= 1024,

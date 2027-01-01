@@ -94,6 +94,9 @@ def check_manual(root):
         assert rpc("eth_getBalance", TO, "latest") == hex(8 * 10**9)
         assert int(rpc("eth_getStorageAt", contract, "0x0", "0x7"), 16) == 42
         assert rpc("eth_getCode", contract, "latest") == "0x60005460005260206000f3"
+        code_hash = rpc("eth_getAccount", contract, "latest")["codeHash"]
+        rpc("debug_codeByHash", code_hash, "0x6", error=-32000)
+        assert rpc("debug_codeByHash", code_hash, "0x7") == rpc("eth_getCode", contract, "0x7")
 
 
 def check_layouts(root):
