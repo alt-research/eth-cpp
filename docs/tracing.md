@@ -22,6 +22,15 @@ destination in the call trace uses the zero address. The method has
 the same access controls as `ots_getTransactionError` and uses the
 full call trace budget.
 
+`ots_getInternalOperations` uses the same replay and access controls.
+It returns an empty array for missing or pending transactions. Following
+[Erigon](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/otterscan_trace_operations.go#L33-L88),
+it omits the outer transaction and emits `type`, `from`, `to` and `value`
+for nested value transfers (0), self-destructs (1), CREATE (2) and
+CREATE2 (3). Entries describe attempts in execution order, including
+reverted transfers. A failed creation can have a zero destination as
+described above.
+
 `ots_getTransactionError` takes one transaction hash. Following
 [Reth's Otterscan implementation](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/otterscan.rs#L159-L169),
 the client replays the block from its parent through the requested

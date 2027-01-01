@@ -46,6 +46,9 @@ struct JournalTx {
     bytes wire;
     PoolOrigin origin;
 };
+struct OtterscanPage {
+    size_t begin, end;
+};
 class Database {
     // Cache only decoded, hash-verified headers. Read forkchoice labels
     // from the current transaction. Peer queries can reuse height mappings
@@ -214,7 +217,8 @@ class Database {
     std::optional<bytes> peer_access_list(const Hash &id);
     void record_bad(const Block &, const char *reason) noexcept;
     Json bad_blocks();
-    Json block_json(const Block &, size_t encoded_size, bool full, const bytes *from = nullptr);
+    Json block_json(const Block &, size_t encoded_size, bool full, const bytes *from = nullptr,
+                    const OtterscanPage *ots = nullptr);
     Json block_reply(const Hash &, bool receipt_list, std::string &encoded);
     History history(const Header &parent);
     // One durable boundary per verified group during bulk sync.
@@ -531,7 +535,7 @@ Json tx_json(View raw, const Header *header = nullptr, size_t index = 0, View se
 Json transaction_json(View raw, const Transaction &, const Header *header = nullptr, size_t index = 0);
 std::string inspect_transaction(const Json &tx);
 Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index = {},
-                  bool relaxed_frames = false);
+                  bool relaxed_frames = false, const OtterscanPage *ots = nullptr);
 void reorg_case(const Json &test);
 Json fixture_rpc(Node &, const Json &request);
 inline constexpr auto orbit_genesis =

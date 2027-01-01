@@ -1441,7 +1441,7 @@ void check_raw_trace(Database &db, const Header &parent, const Block &block) {
 
 // Otterscan lists frames in entry order. Our call tree already places a
 // SELFDESTRUCT at the end of its enclosing call, after any child calls.
-static Json otterscan_trace(Json &root) {
+static Json otterscan_trace(Json &root, bool operations) {
     auto result = Json::array();
     std::vector<std::pair<Json *, size_t>> stack{{&root, 0}};
     while (!stack.empty()) {
@@ -1452,11 +1452,31 @@ static Json otterscan_trace(Json &root) {
             for (auto it = calls->rbegin(); it != calls->rend(); ++it)
                 stack.emplace_back(&*it, depth + 1);
         const auto &type = frame->at("type");
+        // Erigon records these on entry, including attempts that revert.
+        // The transaction itself is never an internal operation.
+        unsigned operation = 0;
+        if (operations) {
+            if (depth == 0)
+                continue;
+            if (type == "SELFDESTRUCT")
+                operation = 1;
+            else if (type == "CREATE")
+                operation = 2;
+            else if (type == "CREATE2")
+                operation = 3;
+            else if (type != "CALL" || frame->at("value") == "0x0")
+                continue;
+        }
         auto &entry = result.emplace_back(Json::object());
-        entry["type"] = type;
-        entry["depth"] = depth;
         entry["from"] = std::move(frame->at("from"));
         entry["to"] = frame->contains("to") ? std::move(frame->at("to")) : Json(hex_data(Address{}));
+        if (operations) {
+            entry["type"] = operation;
+            entry["value"] = std::move(frame->at("value"));
+            continue;
+        }
+        entry["type"] = type;
+        entry["depth"] = depth;
         entry["value"] = type == "STATICCALL" || type == "DELEGATECALL"
                              ? Json(nullptr)
                              : std::move(frame->at("value"));
@@ -1469,7 +1489,8 @@ static Json otterscan_trace(Json &root) {
 Json Node::trace_past(std::string_view method, const Json &params) {
     const bool summary = opcode_gas_method(method);
     const bool revert_data = method == "ots_getTransactionError";
-    const bool otterscan = revert_data || method == "ots_traceTransaction";
+    const bool operations = method == "ots_getInternalOperations";
+    const bool otterscan = revert_data || operations || method == "ots_traceTransaction";
     if (summary || otterscan)
         require(params.size() == 1, "expected one block or transaction");
     else
@@ -1495,6 +1516,8 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     else if (!pending && !supplied)
         id = resolve_tag(params.at(0));
     if (!pending && !supplied && !db.has(id)) {
+        if (operations)
+            return Json::array();
         if (otterscan || (summary && one))
             return nullptr;
         if (summary) {
@@ -1527,7 +1550,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
                                            ? rows.value("output", "0x")
                                            : "0x");
         if (otterscan)
-            return TraceBudget::finish(otterscan_trace(rows));
+            return TraceBudget::finish(otterscan_trace(rows, operations));
         if (summary) {
             if (one)
                 rows = OpcodeGas::transaction(wanted_tx, std::move(rows));

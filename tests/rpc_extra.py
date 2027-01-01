@@ -620,6 +620,12 @@ def code_by_hash(directory):
         deployed = rpc("eth_getTransactionReceipt", tx)["contractAddress"]
         assert deployed == address and rpc("ots_hasCode", deployed, strict) is True
         assert rpc("ots_hasCode", deployed, "earliest") is False
+        page = rpc("ots_getBlockTransactions", 1, 0, 1)
+        assert page == rpc("ots_getBlockTransactions", "0x1", 0, 1)
+        assert page["fullblock"]["hash"] == block
+        assert page["fullblock"]["transactions"][0]["input"] == deploy["input"][:10]
+        assert page["receipts"][0]["contractAddress"] == deployed
+        assert rpc("eth_getTransactionByHash", tx)["input"] == deploy["input"]
         assert rpc(method, created, strict) == rpc("eth_getCode", deployed) == runtime
 
 
@@ -651,6 +657,22 @@ def pending_sample(directory):
         assert rpc("debug_getRawTransactions", tag) == [raw for _, raw in LOG_CALLS]
         receipts = rpc("eth_getBlockReceipts", tag)
         assert [r["transactionHash"] for r in receipts] == ids
+        method = "ots_getBlockTransactions"
+        slim = [dict({k: v for k, v in r.items() if k not in ("logs", "logsBloom")},
+                     timestamp=int(block["timestamp"], 16)) for r in receipts]
+        maximum = (1 << 64) - 1
+        for number, size, expected in ((0, 1, slice(1, 2)), (1, 1, slice(0, 1)),
+                                       (2, 1, slice(0)), (0, 0, slice(0)),
+                                       (maximum, maximum, slice(0)), (0, maximum, slice(None))):
+            rows = [dict(tx, input=tx["input"][:10]) for tx in block["transactions"][expected]]
+            assert rpc(method, tag, number, size) == {
+                "fullblock": dict(block, transactionCount=len(ids), transactions=rows),
+                "receipts": slim[expected],
+            }
+        for args in [(tag, 0), (tag, 0, 1, 2), (tag, -1, 1), (tag, 0, -1),
+                     (tag, "0x0", 1), (tag, 0, True), (tag, 0, 1.5)]:
+            rpc(method, *args, error=-32602)
+        rpc(method, 1, 0, 1, error=-32001)
         for i, tx in enumerate(block["transactions"]):
             assert tx["hash"] == ids[i] and tx["blockHash"] == block["hash"]
             assert rpc("eth_getTransactionByBlockNumberAndIndex", tag, hex(i)) == tx
@@ -1966,7 +1988,10 @@ def websocket_checks(directory):
             assert clients[0]("debug_chainConfig")["error"]["code"] == -32601
             assert clients[0]("ots_getTransactionError", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_traceTransaction", ZERO)["error"]["code"] == -32601
+            assert clients[0]("ots_getInternalOperations", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_hasCode", SENDER)["result"] is False
+            empty = clients[0]("ots_getBlockTransactions", "earliest", 0, 1)["result"]
+            assert empty["fullblock"]["transactionCount"] == 0 and empty["receipts"] == []
             assert clients[0]("ots_getTransactionBySenderAndNonce", SENDER, 0)["result"] is None
             assert clients[0]("ots_unknown")["error"]["code"] == -32601
             assert clients[0]("debug_getRawTransactions", "latest")["result"] == []
@@ -2070,6 +2095,7 @@ def trace_chain(directory):
             assert call("ots_getTransactionError", hashes[0])["result"] == "0x"
             assert call("ots_getTransactionError", ZERO)["result"] is None
             assert call("ots_traceTransaction", ZERO)["result"] is None
+            assert call("ots_getInternalOperations", ZERO)["result"] == []
             assert call("ots_traceTransaction", hashes[0])["result"][0]["depth"] == 0
             # Match Geth's TestTraceChain transfer row. Skip empty block
             # two, but always send block four to signal the end.
@@ -2115,6 +2141,7 @@ def trace_chain(directory):
             assert rpc("admin_prune")["oldestBlock"] == "0x4"
             assert call("ots_getTransactionError", hashes[0])["error"]["code"] == -32000
             assert call("ots_traceTransaction", hashes[0])["error"]["code"] == -32000
+            assert call("ots_getInternalOperations", hashes[0])["error"]["code"] == -32000
             assert call(*subscribe, "0x3", "0x5")["error"]["message"] == "parent state unavailable"
             sub = call(*subscribe, "0x4", "finalized")["result"]
             assert call() == event(sub, 5, [])

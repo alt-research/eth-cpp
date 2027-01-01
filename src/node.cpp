@@ -172,7 +172,8 @@ Json payload(const Block &b, const Result &r) {
     return out;
 }
 } // namespace
-Json Database::block_json(const Block &b, size_t encoded_size, bool full, const bytes *known) {
+Json Database::block_json(const Block &b, size_t encoded_size, bool full, const bytes *known,
+                          const OtterscanPage *ots) {
     auto j = b.h.json();
     if (historical_archive)
         j["totalDifficulty"] = qty(historical_difficulty(b.h));
@@ -184,8 +185,18 @@ Json Database::block_json(const Block &b, size_t encoded_size, bool full, const 
         auto saved = known ? bytes{} : senders(b);
         const auto &from = known ? *known : saved;
         auto rows = Json::array();
-        for (size_t i = 0; i < b.txs.size(); ++i)
-            rows.push_back(tx_json(b.txs[i], &b.h, i, from));
+        const auto end = ots ? ots->end : b.txs.size();
+        for (size_t i = ots ? ots->begin : 0; i < end; ++i) {
+            auto tx = tx_json(b.txs[i], &b.h, i, from);
+            if (ots && tx.contains("input")) {
+                auto &input = tx.at("input").get_ref<std::string &>();
+                if (input.size() > 10)
+                    input.resize(10); // Erigon retains only the four-byte selector.
+            }
+            rows.push_back(std::move(tx));
+        }
+        if (ots)
+            j["transactionCount"] = b.txs.size();
         j["transactions"] = std::move(rows);
     } else
         j["transactions"] = transactions(b, false);
@@ -1385,6 +1396,7 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
                         false, false, &options);
     }
     if (method == "ots_getTransactionError" || method == "ots_traceTransaction" ||
+        method == "ots_getInternalOperations" ||
         method == "debug_traceTransaction" ||
         method == "debug_traceBlockByNumber" ||
         method == "debug_traceBlockByHash" || method == "debug_traceBlock" || opcode_gas_method(method))
@@ -1639,6 +1651,32 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         if (method.starts_with("eth_getRaw"))
             return hex_data(b.txs[index]);
         return tx_json(b.txs[index], &b.h, index, db.senders(b));
+    }
+    if (method == "ots_getBlockTransactions") {
+        require(params.size() == 3 && params[1].is_number_unsigned() && params[2].is_number_unsigned(),
+                "expected block, page number and page size");
+        const auto number = params[1].get<uint64_t>();
+        const auto size = params[2].get<uint64_t>();
+        auto render = [&](const Block &b, View raw, const bytes &from) {
+            // Count pages from the tail, keeping each page in execution order.
+            const size_t total = b.txs.size();
+            const size_t end = size && number <= total / size ? total - number * size : 0;
+            const OtterscanPage page{size < end ? end - size : 0, end};
+            auto block = db.block_json(b, b.encoded_size(), true, &from, &page);
+            auto receipts = receipt_list(b, raw, from, {}, false, &page);
+            return Json{{"fullblock", std::move(block)}, {"receipts", std::move(receipts)}};
+        };
+        if (params[0] == "pending") {
+            auto sample = pending_block();
+            return render(sample.block, sample.result.encoded_receipts(), sample.result.senders);
+        }
+        const auto id = params[0].is_number_unsigned()
+                            ? canonical_height(db, qty(params[0].get<uint64_t>()))
+                            : numbered_block(db, params[0]);
+        if (!db.body_available(id) || !db.receipts_available(id))
+            throw RpcError(-32001, "Unknown block");
+        auto b = db.block(id);
+        return render(b, db.receipts(id), db.senders(b));
     }
     if (method == "eth_getBlockReceipts") {
         require(params.size() == 1, "expected one block");

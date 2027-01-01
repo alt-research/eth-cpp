@@ -15,6 +15,7 @@ BLOCK = "trace_blockOpcodeGas"
 TX = "trace_transactionOpcodeGas"
 ERROR = "ots_getTransactionError"
 TRACE = "ots_traceTransaction"
+OPS = "ots_getInternalOperations"
 TARGET = "0x" + "00" * 19 + "33"
 NESTED = "0x" + "00" * 19 + "44"
 
@@ -56,7 +57,7 @@ def caller(op="f1", value=0, grant=1000, target="33"):
 
 
 def execute(client, bogota, code, child=None, balance=10, *, nested=None, raw=LOG_CALLS[0][1],
-            expected_error=None, expected_trace=None):
+            expected_error=None, expected_trace=None, operations=None, creation=None):
     chain = genesis() if bogota else extended_genesis()
     chain["alloc"][LOG_CONTRACT].update(balance=hex(balance), code="0x" + code)
     if child is not None:
@@ -75,6 +76,17 @@ def execute(client, bogota, code, child=None, balance=10, *, nested=None, raw=LO
         if expected_trace is not None:
             trace = rpc(TRACE, tx)
             assert trace == expected_trace, trace
+        if operations is not None:
+            assert rpc(OPS, tx) == operations
+        if creation is not None:
+            if creation == 2:
+                material = "0xd694" + LOG_CONTRACT[2:] + "80"
+            else:
+                init = rpc("web3_sha3", "0x600160010100")
+                material = "0xff" + LOG_CONTRACT[2:] + ZERO[2:] + init[2:]
+            dest = "0x" + rpc("web3_sha3", material)[-40:]
+            actual = rpc(OPS, tx)
+            assert actual == [{"type": creation, "from": LOG_CONTRACT, "to": dest, "value": "0x0"}], actual
         logs = rpc("debug_traceTransaction", tx, dict(disableStack=True, disableStorage=True))
         single = rpc(TX, tx)
         assert check_block(rpc, block, "latest")["transactions"] == [single]
@@ -98,14 +110,20 @@ def transaction_error_cases(client, bogota):
     # sibling follows the nested call and starts at the parent's depth + 1.
     first = caller(grant=20000)[:-2] + "50"
     execute(client, bogota, first + caller("fa", target="44"), caller("f4", target="44"),
-            nested=data + "fd", expected_trace=[
+            nested=data + "fd", operations=[], expected_trace=[
                 root, entry("CALL", 1, LOG_CONTRACT, TARGET),
                 entry("DELEGATECALL", 2, TARGET, NESTED, None, "0xdeadbeef"),
                 entry("STATICCALL", 1, LOG_CONTRACT, NESTED, None, "0xdeadbeef")])
     # Reth and Erigon both cover a self-destruct following a child call.
     execute(client, bogota, first + "6044ff", "00", nested="00", expected_trace=[
         root, entry("CALL", 1, LOG_CONTRACT, TARGET),
-        entry("SELFDESTRUCT", 1, LOG_CONTRACT, NESTED, "0xa")])
+        entry("SELFDESTRUCT", 1, LOG_CONTRACT, NESTED, "0xa")],
+        operations=[{"type": 1, "from": LOG_CONTRACT, "to": NESTED, "value": "0xa"}])
+    # The inner transfer reverts. Entry order still includes both attempts.
+    execute(client, bogota, caller(value=3, grant=20000), caller(value=2, target="44"),
+            nested="5f5ffd", operations=[
+                {"type": 0, "from": LOG_CONTRACT, "to": TARGET, "value": "0x3"},
+                {"type": 0, "from": TARGET, "to": NESTED, "value": "0x2"}])
 
     # The first transaction clears a pre-existing slot. Only the second
     # sees zero and reverts. Replaying from either block boundary alone
@@ -120,11 +138,14 @@ def transaction_error_cases(client, bogota):
         for args in ((), (None,), (ZERO, {}), (ZERO[2:],), (ZERO[:-2],), (ZERO[:-1] + "g",)):
             rpc(ERROR, *args, error=-32602)
             rpc(TRACE, *args, error=-32602)
+            rpc(OPS, *args, error=-32602)
         assert rpc(ERROR, ZERO) is None
         assert rpc(TRACE, ZERO) is None
+        assert rpc(OPS, ZERO) == []
         ids = [rpc("eth_sendRawTransaction", raw) for _, raw in LOG_CALLS]
         assert rpc(ERROR, ids[0]) is None
         assert rpc(TRACE, ids[0]) is None
+        assert rpc(OPS, ids[0]) == []
         block = install(rpc, parent, attrs(2, [])) if bogota else cancun(rpc, parent)
         first, second = block["transactions"]
         assert rpc("eth_getTransactionReceipt", first)["status"] == "0x1"
@@ -220,7 +241,7 @@ def state_gas(client):
     for bogota, cost in [(False, 32000), (True, 12000 + 183600)]:
         for salt, op, name, overhead in [("", "f0", "CREATE", 2), ("5f", "f5", "CREATE2", 8)]:
             code = "656001600101005f52" + salt + "6006601a5f" + op + "00"
-            counts, _ = execute(client, bogota, code, raw=raw)
+            counts, _ = execute(client, bogota, code, raw=raw, creation=2 if name == "CREATE" else 3)
             assert counts[name] == (1, cost + overhead)
             assert counts["ADD"] == (1, 3) and counts["STOP"] == (2, 0)
 

@@ -304,6 +304,7 @@ bool archive_method(std::string_view method) {
                                                  "eth_getTransactionBySenderAndNonce",
                                                  "ots_getTransactionBySenderAndNonce",
                                                  "ots_hasCode",
+                                                 "ots_getBlockTransactions",
                                                  "eth_getTransactionReceipt",
                                                  "eth_getBlockReceipts",
                                                  "eth_getUncleCountByBlockHash",
@@ -354,7 +355,8 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
         if (!authenticated_api &&
             !(rpc_trace &&
               (debug_subscription || parity_method(method) || method == "ots_getTransactionError" ||
-               method == "ots_traceTransaction" || method == "debug_traceCall" ||
+               method == "ots_traceTransaction" || method == "ots_getInternalOperations" ||
+               method == "debug_traceCall" ||
                method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
                method == "debug_traceBlockByNumber" || method == "debug_traceBlock")) &&
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&
@@ -367,6 +369,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             !method.starts_with("eth_") && !method.starts_with("net_") &&
             !method.starts_with("web3_") && !method.starts_with("txpool_") &&
             method != "ots_hasCode" && method != "ots_getTransactionBySenderAndNonce" &&
+            method != "ots_getBlockTransactions" &&
             method != "erigon_getLogs" && method != "erigon_getLatestLogs" &&
             method != "erigon_getLogsByHash" && method != "testing_buildBlockV1" &&
             method != "testing_commitBlockV1")

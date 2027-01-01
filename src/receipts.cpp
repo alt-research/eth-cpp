@@ -323,7 +323,8 @@ struct ReceiptPosition {
 };
 void decode_receipts(Json &out, const Block &b, View raw, View senders, std::optional<size_t> selected,
                      const LogFilter *filter, std::vector<ReceiptPosition> *positions = nullptr,
-                     LogPage *page = nullptr, bool relaxed_frames = false) {
+                     LogPage *page = nullptr, bool relaxed_frames = false,
+                     const OtterscanPage *ots = nullptr) {
     auto items = single_list(raw);
     size_t log_index = 0, start = 0;
     uint64_t previous = 0;
@@ -394,7 +395,8 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
         }
         require(gas >= previous, "decreasing cumulative gas");
         require(v.empty(), "bad receipt tail");
-        if ((selected && i < *selected) || (filter && !filter->possible(bloom))) {
+        if ((selected && i < *selected) || (filter && !filter->possible(bloom)) ||
+            (ots && (i < ots->begin || i >= ots->end))) {
             // Keep cumulative gas and the block-global log index exact without
             // constructing JSON or recovering senders for skipped receipts.
             while (!events.empty()) {
@@ -416,6 +418,8 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
             require(rlp::decode_multi(event, entry.addr, entry.topics, entry.data) && event.empty(),
                     "bad event");
             auto position = log_index++;
+            if (ots)
+                continue;
             if (filter && !filter->matches(entry.addr, entry.topics))
                 continue;
             if (page) {
@@ -441,15 +445,19 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
             row["status"] = qty(ok);
         row.update({{"gasUsed", qty(gas - previous)},
                     {"cumulativeGasUsed", qty(gas)},
-                    {"logsBloom", hex_data(bloom)},
                     {"contractAddress", nullptr}});
+        if (ots)
+            row["timestamp"] = b.h.timestamp;
+        else
+            row["logsBloom"] = hex_data(bloom);
         if (framed) {
             auto tx = frame_json(b.txs[i], &b.h, i, relaxed_frames);
             size_t begin = 0;
             for (auto &frame : frames) {
                 auto end = frame.at("end").get<size_t>();
                 frame.erase("end");
-                frame["logs"] = Json(logs.begin() + begin, logs.begin() + end);
+                if (!ots)
+                    frame["logs"] = Json(logs.begin() + begin, logs.begin() + end);
                 begin = end;
             }
             require(frames.size() == tx.at("frames").size(), "wrong frame receipt count");
@@ -487,7 +495,8 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
             }
         }
         previous = gas;
-        row["logs"] = std::move(logs);
+        if (!ots)
+            row["logs"] = std::move(logs);
         if (selected) {
             if (positions && i == positions->size())
                 positions->push_back({items.size(), log_index, gas});
@@ -500,9 +509,9 @@ void decode_receipts(Json &out, const Block &b, View raw, View senders, std::opt
 }
 } // namespace
 Json receipt_list(const Block &b, View raw, View senders, std::optional<size_t> index,
-                  bool relaxed_frames) {
+                  bool relaxed_frames, const OtterscanPage *ots) {
     auto out = Json::array();
-    decode_receipts(out, b, raw, senders, index, nullptr, nullptr, nullptr, relaxed_frames);
+    decode_receipts(out, b, raw, senders, index, nullptr, nullptr, nullptr, relaxed_frames, ots);
     return out;
 }
 // Adjacent transaction queries often read the same block. Keep a single
