@@ -63,6 +63,16 @@ def check_manual(root):
         ids = [rpc("eth_getBlockByNumber", "latest", False)["hash"]]
         grow(rpc, ids, 8)
         head(rpc, ids[-1], ids[5])
+        find = "debug_getAccessibleState"
+        assert rpc(find, "0x0", "latest") == 0
+        assert rpc(find, "0x6", "0x4") == 6
+        for tag in ("earliest", "safe", "finalized", "pending", "latest"):
+            assert rpc(find, tag, "0x0") == 8
+        for bad in (None, 0, -1, "0x00", "0x8000000000000000", ids[1], {"blockNumber": "0x3"}):
+            rpc(find, bad, "latest", error=-32602)
+        rpc(find, "latest", error=-32602)
+        rpc(find, "latest", "pending", error=-32000)
+        assert rpc(find, "0x9", "0x0", error=-32000)["message"] == "missing header 9"
         # Every block withdraws to the same address. A merged witness must
         # include the initial trie root and exclude roots produced in replay.
         witness = rpc("debug_executionWitness", "0x6", "latest")
@@ -74,6 +84,10 @@ def check_manual(root):
         assert rpc("admin_pruneStatus")["mode"] == "manual"
         result = rpc("admin_prune")
         assert result["oldestBlock"] == "0x5" and int(result["removed"], 16) > 0, result
+        assert rpc(find, "0x0", "0x6") == 5
+        assert rpc(find, "0x5", "0x4") == 5
+        for bounds in (("0x0", "0x5"), ("0x4", "0x0")):
+            assert rpc(find, *bounds, error=-32000)["message"] == "no state found"
         assert rpc("admin_prune")["removed"] == "0x0"
         head(rpc, ids[-1], ids[-1])
         assert rpc("admin_prune")["oldestBlock"] == "0x7"
@@ -81,6 +95,8 @@ def check_manual(root):
         assert rpc("eth_getBlockByNumber", "0x1", False)["hash"] == ids[1]
         assert rpc("eth_getBlockReceipts", "0x1") == []
         assert rpc("eth_capabilities")["state"]["oldestBlock"] == "0x7"
+        assert rpc(find, "0x0", "latest") == 7
+        assert rpc(find, "latest", "0x0") == 8
         rpc("debug_executionWitness", "0x7", "0x8", error=4444)
         assert rpc("debug_executionWitness", "0x8", "latest") == rpc("debug_executionWitness", "0x8")
         rpc("eth_getBalance", TO, "0x6", error=-32000)
@@ -255,6 +271,28 @@ def check_handoff(root):
         assert rpc("eth_getBalance", TO, "latest") == hex(7 * 10**9)
 
 
+def check_accessible_state(root):
+    method = "debug_getAccessibleState"
+    with start(root) as rpc:
+        ids = [rpc("eth_getBlockByNumber", "latest", False)["hash"]]
+        grow(rpc, ids, 4)
+        head(rpc, ids[4])
+        key = b"s" + bytes.fromhex(rpc("eth_getBlockByNumber", "0x2", False)["stateRoot"][2:])
+    # A missing root can be skipped. A damaged row must surface an error.
+    with closing(sqlite3.connect(root / "chain.sqlite")) as db:
+        assert db.execute("DELETE FROM kv WHERE k=?", (key,)).rowcount == 1
+        db.commit()
+    with start(root) as rpc:
+        assert rpc(method, "0x2", "0x4") == 3
+        assert rpc(method, "0x2", "0x0") == 1
+        rpc(method, "0x2", "0x3", error=-32000)
+    with closing(sqlite3.connect(root / "chain.sqlite")) as db:
+        db.execute("INSERT INTO kv(k,v) VALUES(?,?)", (key, b"bad root"))
+        db.commit()
+    with start(root) as rpc:
+        rpc(method, "0x2", "0x4", error=-32603)
+
+
 def check_cli(root):
     cmd = [sys.argv[1], "serve", "--data", root, "--genesis", Path(__file__).with_name("genesis.json"),
            "--port", "0"]
@@ -267,7 +305,8 @@ def check_cli(root):
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         parent = Path(tmp)
-        for case in (check_cli, check_layouts, check_automatic, check_rollback, check_handoff):
+        for case in (check_cli, check_layouts, check_accessible_state, check_automatic, check_rollback,
+                     check_handoff):
             data = parent / case.__name__
             data.mkdir()
             case(data)

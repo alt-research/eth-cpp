@@ -12,6 +12,19 @@ state. For Bogota, build with `-DBOGOTA=ON` for pinned Ethrex LEVM or set
 
 ## Otterscan transaction traces and revert data
 
+`ots_getContractCreator` accepts a contract address and returns the
+creation transaction `hash` and immediate `creator`, including a factory
+that used `CREATE2`. Use the authenticated endpoint or enable `--rpc-trace`.
+Following [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc/src/otterscan.rs#L312-L392)
+and [Erigon](https://github.com/erigontech/erigon/blob/017fe428379f516820e72f8b92bd13dee4929737/rpc/jsonrpc/otterscan_contract_creator.go#L35-L72),
+the client searches canonical history and replays one block. It matches
+the current runtime and ignores creations under reverted calls. Addresses
+without code, delegated accounts and genesis allocations with unchanged
+code return `null`. If the code already exists at a nonzero retention
+floor, the method reports unavailable history. Binary search assumes a
+single transition to the current code hash. Destruction and redeployment
+of identical bytecode can make the creator ambiguous.
+
 `ots_traceTransaction` takes a single mined transaction hash and returns
 frames in call entry order, starting at depth zero. Each frame contains
 `type`, `depth`, `from`, `to`, `value`, `input` and `output`, following

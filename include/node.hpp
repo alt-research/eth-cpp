@@ -166,6 +166,7 @@ class Database {
     void use_history_source(Database &source, const Header &anchor);
     void set_history_cache(unsigned mib);
     Store state();
+    bool has_state_root(const Hash &root);
     class RpcReads {
         Database *owner = nullptr;
         Store &store;

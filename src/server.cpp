@@ -318,6 +318,7 @@ bool archive_method(std::string_view method) {
                                                  "erigon_getLatestLogs",
                                                  "erigon_getLogsByHash",
                                                  "debug_getRawHeader",
+                                                 "debug_getAccessibleState",
                                                  "debug_getRawBlock",
                                                  "debug_getRawReceipts",
                                                  "debug_getRawTransaction",
@@ -358,6 +359,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             !(rpc_trace &&
               (debug_subscription || parity_method(method) || method == "ots_getTransactionError" ||
                method == "ots_traceTransaction" || method == "ots_getInternalOperations" ||
+               method == "ots_getContractCreator" ||
                method == "debug_traceCall" ||
                method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
                method == "debug_traceBlockByNumber" || method == "debug_traceBlock")) &&
@@ -366,7 +368,7 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
             method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&
             method != "debug_getRawTransaction" && method != "debug_getRawTransactions" &&
             method != "debug_getRawBlockAccessList" && method != "debug_getRawExecutionRequests" &&
-            method != "debug_getBadBlocks" &&
+            method != "debug_getBadBlocks" && method != "debug_getAccessibleState" &&
             method != "debug_executionWitness" && method != "debug_executionWitnessByBlockHash" &&
             !method.starts_with("eth_") && !method.starts_with("net_") &&
             !method.starts_with("web3_") && !method.starts_with("txpool_") &&

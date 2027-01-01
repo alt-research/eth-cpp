@@ -672,6 +672,8 @@ def archive(client, work):
     with listening(command, signal.SIGINT):
         assert rpc('eth_chainId') == '0x1' and rpc('eth_blockNumber') == '0x82'
         assert rpc('eth_capabilities')['state']['oldestBlock'] == '0x0'
+        assert rpc('debug_getAccessibleState', '0x0', 'latest') == 0
+        assert rpc('debug_getAccessibleState', 'latest', '0x0') == 130
         assert rpc('eth_protocolVersion') == '0x47'
         origin = rpc('eth_getBlockByNumber', 'earliest', False)
         assert origin['hash'] == '0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3'
@@ -727,6 +729,8 @@ def archive(client, work):
     for args in (partial, [*layer, *source], borrowed):
         with listening(args):
             bounds = rpc('eth_capabilities')
+            assert rpc('debug_getAccessibleState', '0x0', 'latest') == 120
+            assert rpc('debug_getAccessibleState', '0x78', '0x77') == 120
             assert bounds['head'] == dict(number='0x82', hash=head['hash'])
             for name, floor in [('blocks', 114), ('state', 120), ('stateproofs', 120),
                                 ('tx', 121), ('logs', 121), ('receipts', 121)]:

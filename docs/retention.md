@@ -19,6 +19,22 @@ build/eth-cpp serve --genesis tests/genesis.json --data data/retained \
 
 Use the same flags on each restart to continue automatic maintenance. The database persists the oldest retained height. It never enables a deletion policy by itself. The independent [Snap history window](peers.md#initial-state-download) controls which block bodies are initially downloaded. State pruning leaves headers, bodies, receipts, transaction indexes and logs untouched.
 
+## Find an available state
+
+`debug_getAccessibleState` takes two block numbers and returns the first
+canonical height with a retained state root as a JSON integer. It searches
+in either direction, including the first height and excluding the second.
+For example, use `["0x0","latest"]` to find the oldest state before the
+head. As in [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/api_debug.go#L422-L484),
+this method resolves all named tags to the head, including `earliest`.
+Use `"0x0"` for genesis.
+
+The search skips heights below the persisted retention floor. Equal
+endpoints, missing headers and an empty result return error `-32000`.
+The client limits each request to 1,024 root probes (`-32005`) and treats
+a corrupt root as a database error. Finding a root does not check every
+account, storage node or code blob beneath it.
+
 ## Which states survive?
 
 For a head at height `H`, a finalized checkpoint at height `F` and a requested window `N`, the candidate oldest height is `min(F, max(0, H + 1 - N))`. The stored boundary never moves backwards. For example, with a head at 1,000, finality at 950 and a 128-height window, the candidate is 873. A stored boundary of 820 and an interval of 64 leave the worker idle until the candidate reaches 884. A manual call can advance the boundary earlier.

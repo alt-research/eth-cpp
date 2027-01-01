@@ -728,6 +728,21 @@ int64_t Database::replay_snapshot_batch(unsigned jobs, std::stop_token stop) {
     }
     return end;
 }
+bool Database::has_state_root(const Hash &root) {
+    if (root == EMPTY_MPT_HASH)
+        return true;
+    if (fixture_base && (fixture_base->known.contains(root) || fixture_base->writes.contains(root))) {
+        state().get(root);
+        return true;
+    }
+    const ExecutionKey k('s', root);
+    if (read_value(k.row(), [&](View raw) {
+            if (digest(raw) != root)
+                throw Missing("corrupt state root");
+        }))
+        return true;
+    return history_source && history_source->has_state_root(root);
+}
 Store Database::state() {
     Store s;
     s.base = fixture_base;

@@ -569,6 +569,7 @@ def code_by_hash(directory):
     key.write_text(DEV_FILE)
     key.chmod(0o400)
     method = "debug_codeByHash"
+    creator = "ots_getContractCreator"
     with start(directory, genesis=extended_genesis(), extra=("--wallet-key", str(key)),
                keep_alive=True) as rpc:
         head = rpc("eth_getBlockByNumber", "latest", False)
@@ -579,6 +580,10 @@ def code_by_hash(directory):
         assert rpc("ots_hasCode", reader) is True
         assert rpc("ots_hasCode", SENDER) is False
         assert rpc("ots_hasCode", TO) is False
+        for address in (SENDER, TO, reader):
+            assert rpc(creator, address) is None
+        for args in ((), (ZERO,), (reader, "latest")):
+            rpc(creator, *args, error=-32602)
         for args in ((), (reader[2:],), (reader, "latest", None), (ZERO,)):
             rpc("ots_hasCode", *args, error=-32602)
         for tag in (None, "earliest", "latest", "pending", head["hash"], {"blockNumber": "0x0"},
@@ -607,6 +612,7 @@ def code_by_hash(directory):
         tx = rpc("eth_sendTransaction", deploy)
         address = "0x" + rpc("web3_sha3", "0xd694" + SENDER[2:] + "80")[-40:]
         assert rpc("ots_hasCode", address, "pending") is True
+        assert rpc(creator, address) is None
         assert rpc("ots_hasCode", address) is False
         assert rpc(method, created, "pending") == runtime
         assert rpc(method, created) is None
@@ -617,6 +623,7 @@ def code_by_hash(directory):
         rpc(method, created, strict, error=-32000)
         rpc("ots_hasCode", address, strict, error=-32000)
         assert rpc("ots_hasCode", address, dict(strict, requireCanonical=False)) is True
+        assert rpc(creator, address) is None
         assert rpc(method, created, dict(strict, requireCanonical=False)) == runtime
         # A stored side block is available by hash before fork choice selects it.
         details = rpc("ots_getBlockDetailsByHash", block)
@@ -627,6 +634,7 @@ def code_by_hash(directory):
         assert details == rpc("ots_getBlockDetails", 1) == rpc("ots_getBlockDetails", "0x1")
         deployed = rpc("eth_getTransactionReceipt", tx)["contractAddress"]
         assert deployed == address and rpc("ots_hasCode", deployed, strict) is True
+        assert rpc(creator, deployed) == dict(hash=tx, creator=SENDER)
         assert rpc("ots_hasCode", deployed, "earliest") is False
         page = rpc("ots_getBlockTransactions", 1, 0, 1)
         assert page == rpc("ots_getBlockTransactions", "0x1", 0, 1)
@@ -635,6 +643,49 @@ def code_by_hash(directory):
         assert page["receipts"][0]["contractAddress"] == deployed
         assert rpc("eth_getTransactionByHash", tx)["input"] == deploy["input"]
         assert rpc(method, created, strict) == rpc("eth_getCode", deployed) == runtime
+
+
+def nested_creator(directory):
+    directory.mkdir()
+    key = directory / "dev.key"
+    key.write_text(DEV_FILE)
+    key.chmod(0o400)
+    factory, wrapper, delegated = ("0x" + byte * 20 for byte in ("21", "22", "23"))
+    chain = extended_genesis()
+    init = "60015f5360015ff3"  # Return one byte of runtime code.
+    # CREATE2 with salt zero, then revert if calldata was empty.
+    factory_code = "0x67" + init + "5f525f600860185ff55036601a575f5ffd5b00"
+    # Catch the factory's revert, so transaction status alone cannot exclude this CREATE2.
+    wrapper_code = "0x5f5f5f5f5f73" + factory[2:] + "5af15000"
+    chain["alloc"].update({
+        factory: dict(balance="0x0", code=factory_code),
+        wrapper: dict(balance="0x0", code=wrapper_code),
+        delegated: dict(balance="0x0", code="0xef0100" + factory[2:]),
+    })
+    method = "ots_getContractCreator"
+    with start(directory, genesis=chain, extra=("--wallet-key", str(key))) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        preimage = "0xff" + factory[2:] + ZERO[2:] + rpc("web3_sha3", "0x" + init)[2:]
+        target = "0x" + rpc("web3_sha3", preimage)[-40:]
+        call = dict(LEGACY, gas="0x40000", value="0x0")
+        reverted = rpc("eth_sendTransaction", dict(call, to=wrapper))
+        valid = rpc("eth_sendTransaction", dict(call, to=factory, input="0x01", nonce="0x1"))
+        block = submit(rpc, proposal(rpc, origin, 1, amount=0))
+        set_head(rpc, block)
+        assert rpc("eth_getTransactionReceipt", reverted)["status"] == "0x1"
+        trace = rpc("trace_transaction", reverted)
+        assert trace[1]["error"] == "Reverted" and trace[2]["result"]["address"] == target
+        assert rpc("eth_getCode", target) == "0x01"
+        assert rpc(method, target) == dict(hash=valid, creator=factory)
+        assert rpc(method, factory) is None
+        assert rpc("ots_hasCode", delegated) and rpc(method, delegated) is None
+        tip = submit(rpc, proposal(rpc, block, 2, amount=0))
+        set_head(rpc, tip)
+        assert rpc(method, target) == dict(hash=valid, creator=factory)
+        set_head(rpc, origin)
+        assert rpc(method, target) is None
+        set_head(rpc, tip)
+        assert rpc(method, target) == dict(hash=valid, creator=factory)
 
 
 def pending_sample(directory):
@@ -2010,6 +2061,7 @@ def websocket_checks(directory):
             assert clients[0]("debug_codeByHash", ZERO)["error"]["code"] == -32601
             assert clients[0]("debug_chainConfig")["error"]["code"] == -32601
             assert clients[0]("ots_getTransactionError", ZERO)["error"]["code"] == -32601
+            assert clients[0]("ots_getContractCreator", SENDER)["error"]["code"] == -32601
             assert clients[0]("ots_traceTransaction", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_getInternalOperations", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_hasCode", SENDER)["result"] is False
@@ -2118,6 +2170,7 @@ def trace_chain(directory):
         config = dict(tracer="callTracer", tracerConfig={"withLog": True})
         with websocket(address) as call, websocket(address) as other:
             assert call("ots_getTransactionError", hashes[0])["result"] == "0x"
+            assert call("ots_getContractCreator", SENDER)["result"] is None
             assert call("ots_getTransactionError", ZERO)["result"] is None
             assert call("ots_traceTransaction", ZERO)["result"] is None
             assert call("ots_getInternalOperations", ZERO)["result"] == []
@@ -2305,6 +2358,7 @@ if __name__ == "__main__":
         fee_retention(Path(folder) / "fee-retention")
         storage_values(Path(folder) / "storage-values")
         code_by_hash(Path(folder) / "code-by-hash")
+        nested_creator(Path(folder) / "nested-creator")
         pending_sample(Path(folder) / "pending-sample")
         log_criteria(Path(folder) / "log-criteria")
         erigon_logs(Path(folder) / "erigon")

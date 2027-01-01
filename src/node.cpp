@@ -15,6 +15,7 @@
 #include "parity.hpp"
 #include "graphql.hpp"
 #include "trace.hpp"
+#include <evmone/delegation.hpp>
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -256,6 +257,34 @@ Json ots_issuance(const Block &b) {
     return {{"blockReward", qty(miner)},
             {"uncleReward", qty(uncles)},
             {"issuance", qty(miner + uncles)}};
+}
+Json ots_creator(const Json &rows, const Address &address, const std::string &runtime) {
+    const auto target = hex_data(address);
+    std::optional<size_t> reverted;
+    Json found = nullptr;
+    for (const auto &row : rows) {
+        // Parity traces are preorder. The next sibling (or transaction root)
+        // ends a reverted subtree, including successful CREATEs inside it.
+        const auto depth = row.at("traceAddress").size();
+        if (reverted && depth > *reverted)
+            continue;
+        reverted.reset();
+        if (row.contains("error")) {
+            reverted = depth;
+            continue;
+        }
+        if (row.at("type") != "create")
+            continue;
+        const auto &result = row.at("result");
+        if (!result.is_object() || !result.contains("address") || result.at("address") != target)
+            continue;
+        if (result.at("code") != runtime)
+            continue;
+        if (!row.at("transactionHash").is_string())
+            throw Missing("creation trace missing transaction hash");
+        found = {{"hash", row.at("transactionHash")}, {"creator", row.at("action").at("from")}};
+    }
+    return found;
 }
 } // namespace
 Hash Node::resolve_tag(const Json &j) {
@@ -1406,6 +1435,41 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         require(params.empty(), "no parameters expected");
         return db.bad_blocks();
     }
+    if (method == "debug_getAccessibleState") {
+        require(params.size() == 2, "expected from and to block numbers");
+        const auto tip = db.header(db.tag("latest")).number;
+        auto height = [&](const Json &tag) -> int64_t {
+            // Geth resolves every negative rpc.BlockNumber to the current
+            // block in this method, including its symbolic earliest tag.
+            if (tag == "latest" || tag == "pending" || tag == "safe" || tag == "finalized" ||
+                tag == "earliest")
+                return tip;
+            const auto n = rpc_index(tag);
+            require(n <= INT64_MAX, "block number larger than int64");
+            return int64_t(n);
+        };
+        const auto from = height(params[0]), to = height(params[1]);
+        if (from == to)
+            throw RpcError(-32000, "from and to needs to be different");
+        // Skip discarded history in constant time. A surviving shared root
+        // below the floor does not make that height available to state RPC.
+        const auto step = from < to ? 1 : -1;
+        auto n = step > 0 ? std::max(from, db.state_floor) : from;
+        unsigned probes = 0;
+        for (; n >= db.state_floor && (step > 0 ? n < to : n > to); n += step) {
+            if (++probes > 1024)
+                throw RpcError(-32005, "state root search limit exceeded");
+            const auto id = db.canonical(n);
+            if (id == Hash{} || !db.has(id))
+                throw RpcError(-32000, "missing header " + std::to_string(n));
+            const auto header = db.header(id);
+            if (header.number != n)
+                throw Missing("wrong canonical header height");
+            if (db.has_state_root(header.state_root))
+                return n;
+        }
+        throw RpcError(-32000, "no state found");
+    }
     if (method == "eth_simulateV1")
         return simulate_blocks(params);
     if (method == "debug_traceCall") {
@@ -1413,6 +1477,42 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
         auto options = params.size() == 3 ? params.at(2) : Json::object();
         return simulate(Json::array({params.at(0), params.size() >= 2 ? params.at(1) : Json("latest")}),
                         false, false, &options);
+    }
+    if (method == "ots_getContractCreator") {
+        require(params.size() == 1, "expected one address");
+        const auto address = state_address(params[0]);
+        auto [head, store] = state_at("latest");
+        const auto account = read_account(store, head.state_root, address);
+        if (!head.number || !account || account->info.code_hash == evmone::state::Account::EMPTY_CODE_HASH)
+            return nullptr;
+        const auto hash = account->info.code_hash;
+        const auto &code = store.get(hash);
+        if (is_code_delegated(code))
+            return nullptr;
+        const auto runtime = hex_data(code);
+        // As in Reth, use logarithmic canonical state probes and replay one
+        // block. Matching the current code hash also distinguishes changed
+        // runtimes, but not separate incarnations with identical bytecode.
+        auto matches = [&](int64_t n) {
+            auto h = db.header(db.canonical(n));
+            auto record = read_account(store, h.state_root, address);
+            return record && record->info.code_hash == hash;
+        };
+        int64_t lo = db.state_floor, hi = head.number;
+        if (matches(lo)) {
+            if (lo != 0)
+                throw RpcError(-32000, "contract creation history unavailable");
+            return nullptr;
+        }
+        while (hi - lo > 1) {
+            const auto mid = lo + (hi - lo) / 2;
+            if (matches(mid))
+                hi = mid;
+            else
+                lo = mid;
+        }
+        const auto block = hex_data(db.canonical(hi));
+        return ots_creator(parity_trace("trace_block", Json::array({block})), address, runtime);
     }
     if (method == "ots_getTransactionError" || method == "ots_traceTransaction" ||
         method == "ots_getInternalOperations" ||
