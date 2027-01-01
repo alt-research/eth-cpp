@@ -1,5 +1,16 @@
 # Execution conformance and cross-client tests
 
+At [4dca630](linux-eest-4dca630.json), the native and LEVM Linux builds
+each passed 24 CTest targets and 925,991 execution-spec cases, including
+568,959 Hegotá cases. The 432,746 strict Engine RPC checks repeated a
+subset of those cases. Neither run skipped a case. Both summaries matched
+[c0a7e65](linux-eest-c0a7e65.json) byte for byte.
+
+Both previous builds returned method not found (`-32601`) on the new
+`erigon_forks` test. Both updated builds passed the [fork schedule and
+block selector tests](../tests/rpc_extra.py) and the [historical RPC
+checks](../tests/history.py) on the first 130 mainnet blocks.
+
 At [c0a7e65](linux-eest-c0a7e65.json), each Linux backend passed
 24 CTest targets, 925,991 execution-spec cases and 432,746 overlapping
 strict Engine RPC checks. Neither fixture run skipped a case. Both

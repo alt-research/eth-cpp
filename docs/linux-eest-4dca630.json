@@ -1,0 +1,42 @@
+{
+  "dateUTC": "2027-01-01",
+  "source": "4dca630e0b62c42872eb36f7c5e5728ef3d2654a",
+  "platform": "Linux x86-64",
+  "build": "Release, NATIVE=ON, sccache",
+  "backends": {
+    "native": {
+      "binarySHA256": "037be5a625c69dcea2f53beda0df64884add33e4dbacf092a1239b61827a6e60",
+      "ctestPassed": 24,
+      "historyRows": 13766,
+      "release": {
+        "passed": 925991,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32"
+      },
+      "strict": {
+        "passed": 432746,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "8135afd697e62c7dac6fd3d6c0e3caf6bc9326fbd698b5ed52076a225a4e5bea"
+      }
+    },
+    "levm": {
+      "binarySHA256": "c2d6e452cf4f2c74205c82999ce588f3b63a7e97423c6327b206a634ae22cdfc",
+      "ctestPassed": 24,
+      "historyRows": 13766,
+      "release": {
+        "passed": 925991,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "c3e2ae6321db21b8757ba71d448e4a0415cf4a81457ed8cf0a89238396505f32"
+      },
+      "strict": {
+        "passed": 432746,
+        "failed": 0,
+        "skipped": 0,
+        "stdoutSHA256": "8135afd697e62c7dac6fd3d6c0e3caf6bc9326fbd698b5ed52076a225a4e5bea"
+      }
+    }
+  }
+}
