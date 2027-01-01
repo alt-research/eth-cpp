@@ -498,6 +498,7 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 18:50 | [22,666](docs/hegota-devnet-1-peer-22666.json) | 2,684,707 | 494 | 1,164 | [22,581](docs/hegota-devnet-1-finality-22581.json) |
 | 18:56 | [22,698](docs/hegota-devnet-1-peer-22698.json) | 2,688,623 | 606 | 1,356 | [22,607](docs/hegota-devnet-1-finality-22607.json) |
 | 18:59 | [22,710](docs/hegota-devnet-1-peer-22710.json) | 2,690,035 | 603 | 1,365 | [22,634](docs/hegota-devnet-1-finality-22634.json) |
+| 19:02 | [22,728](docs/hegota-devnet-1-peer-22728.json) | 2,692,148 | 589 | 1,312 | [22,666](docs/hegota-devnet-1-finality-22666.json) |
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -540,6 +541,12 @@ Through [block 217](docs/orb-devnet-2-peer-217.json), the native and
 LEVM peer databases each matched all 3,424 receipts and 8,992 logs
 by hash and height. The [beacon API](docs/orb-devnet-2-finality-217.json)
 confirmed that block at slot 219.
+
+The [complete receipt audit through block 763](docs/orb-devnet-2-receipts-763.json)
+reused the verified first 217 blocks and checked blocks 218–763
+against public RPC by hash and height. Both execution databases
+matched all 93,981 receipts and 390,470 logs across the full prefix.
+Later peer runs check recent receipts and the finalized block.
 
 The [native in-memory replay](docs/orb-devnet-2-memory-221.json)
 matched finalized Orbit 2 block 221, including 159 receipts and 769
@@ -673,8 +680,9 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 18:50 | [1,143](docs/orb-devnet-2-peer-1143.json) | 160,022 | 1,211 | 4,931 | [1,058](docs/orb-devnet-2-finality-1058.json) |
 | 18:56 | [1,175](docs/orb-devnet-2-peer-1175.json) | 165,885 | 1,474 | 6,285 | [1,085](docs/orb-devnet-2-finality-1085.json) |
 | 18:58 | [1,187](docs/orb-devnet-2-peer-1187.json) | 168,001 | 1,155 | 4,837 | [1,111](docs/orb-devnet-2-finality-1111.json) |
+| 19:02 | [1,206](docs/orb-devnet-2-peer-1206.json) | 170,625 | 1,585 | 6,782 | [1,143](docs/orb-devnet-2-finality-1143.json) |
 
-The last run fetched 12 blocks over ETH/72 from a public peer.
+The 18:58 run fetched 12 blocks over ETH/72 from a public peer.
 Native execution and LEVM agreed on 2,116 new transactions and
 574,720,510 gas. Both matched the RPC head by hash. The beacon API
 confirmed block 1,117 as finalized at slot 1,119.
