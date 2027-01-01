@@ -738,8 +738,10 @@ following runs. Receipt counts cover the last eight blocks of each run.
 
 At 22:06 UTC, build `8cce2e2` advanced both databases from 2,055 to
 2,119 over peer sync and replay. The two execution paths agreed on
-12,172 new transactions. The Beacon API later confirmed
-[block 2,055 at slot 2,061](docs/orb-devnet-2-finality-2055.json).
+12,172 new transactions. At 22:22 UTC the Beacon API confirmed
+[block 2,119 at slot 2,125](docs/orb-devnet-2-finality-2119.json)
+as finalized. The public RPC returned the saved hash and state root
+when queried by both height and hash.
 
 The [intermediate root comparison](docs/orb-devnet-2-roots-2119.json)
 reopened both databases and called `debug_intermediateRoots` at blocks

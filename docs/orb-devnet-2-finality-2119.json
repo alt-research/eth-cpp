@@ -1,0 +1,40 @@
+{
+  "previousSHA256": "4a0a9effbebeb2a7f813f3170d142ce12a2672c9cd2f23b9ca0993c7c0f67441",
+  "head": {
+    "hash": "0x67a559e668b6ad5eb27a496efb00110c117ad4e416dbe13d9c68f524354238e0",
+    "number": "0x847",
+    "slotNumber": "0x84d",
+    "stateRoot": "0xf57420fde75c96f3694e329662d66dba8d2ee799d012fd205f674603566163fb"
+  },
+  "slot": 2125,
+  "rpcMatchedByHashAndHeight": true,
+  "rpcSnapshot": {
+    "observed": "2027-01-01T22:22:52.965853+00:00",
+    "genesis": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+    "finalized": {
+      "number": "0x859",
+      "hash": "0x0945e5fb5b7b5b0b4d9c96830c3baa2cab10b0fd94340e5a76186fc323e7f04e",
+      "stateRoot": "0x1bced0aba1a79d0489952f52f414eae093df2e0489e0e82ae6f28014a9e84c08",
+      "slotNumber": "0x85f"
+    },
+    "safe": {
+      "number": "0x879",
+      "hash": "0x9e1b5051c4036753539f33b60a09b0bfa90f406f2c84eca67928c32df7cb9962",
+      "stateRoot": "0x39d4b44a2dda6353b307f60d030dc6e5a8bad0363856f00d1d4f9450f41fdd75",
+      "slotNumber": "0x87f"
+    },
+    "latest": {
+      "number": "0x89b",
+      "hash": "0x9c7ca18684a94a41f742bb159b49d5e68c237227ac749e86f9a41899fe283989",
+      "stateRoot": "0xd4da4ab05fe3a5d71565df5c417e3dece0b76b904599e164a84cd804f633958c",
+      "slotNumber": "0x8a1"
+    },
+    "network": "orb-devnet-2",
+    "chainId": 708091751
+  },
+  "network": "orb-devnet-2",
+  "chainId": 708091751,
+  "beaconFinalized": true,
+  "executionOptimistic": false,
+  "checked": "2027-01-01T22:22:53.893851+00:00"
+}
