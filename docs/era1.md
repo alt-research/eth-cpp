@@ -837,6 +837,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 498 | [4,087,807](mainnet-overlay-4087807.json) | 402,954 | 609 | 8,801 |
 | 499 | [4,095,999](mainnet-overlay-4095999.json) | 350,526 | 519 | 8,711 |
 | 500 | [4,104,191](mainnet-overlay-4104191.json) | 441,708 | 609 | 8,801 |
+| 501 | [4,112,383](mainnet-overlay-4112383.json) | 474,371 | 535 | 8,727 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
