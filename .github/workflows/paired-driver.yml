@@ -1,0 +1,48 @@
+name: History sync with pinned sources
+on:
+  push:
+    branches: [ci/combined-merge]
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y g++-14 ninja-build sccache libsqlite3-dev libssl-dev zlib1g-dev
+          CC=gcc-14 CXX=g++-14 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNATIVE=OFF -DETHCPP_SCCACHE=ON
+          cmake --build build --parallel 3 --target eth-cpp core-tests
+          sccache --show-stats
+          sha256sum build/eth-cpp
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: history-client
+          path: build/eth-cpp
+          retention-days: 1
+      - run: ctest --test-dir build -R '^(core|engine|pruning|ancestor-sync|body-range-sync|rpc-extra|tracing|raw-trace|graphql)$' --no-tests=error --output-on-failure
+      - run: |
+          for name in ethereum/go-ethereum NethermindEth/nethermind status-im/nimbus-eth1; do
+            dest=.cache/refs/${name#*/}
+            pin=$(awk -v n="$name" '$1==n {print $2}' references.lock)
+            git init -q "$dest"
+            if [[ $name == NethermindEth/nethermind ]]; then
+              git -C "$dest" sparse-checkout set src/Nethermind/Nethermind.Era1.Test/testdata/mainnet
+            elif [[ $name == status-im/nimbus-eth1 ]]; then
+              git -C "$dest" sparse-checkout set verified_proxy/tests/data tests/replay
+            fi
+            git -C "$dest" remote add origin "https://github.com/$name.git"
+            git -C "$dest" fetch --depth 1 --filter=blob:none origin "$pin"
+            git -C "$dest" checkout -q --detach "$pin"
+          done
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: .cache/refs/go-ethereum/go.mod
+          cache: false
+      - run: python3 -Bu tests/history.py build/eth-cpp
+
+      - run: python3 -Bu tests/history_sync.py build/eth-cpp

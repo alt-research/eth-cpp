@@ -718,6 +718,41 @@ void forkchoice_path_tests() {
         require(rejected && db.tag("latest") == extension.hash && journal->next == 1030,
                 "accepted reorg past finality");
     }
+
+    // The Engine lookup may have authenticated this header before attachment.
+    // A changed stored header or malformed body must still abort the choice.
+    const auto id = save(1027, extension.hash, 4);
+    const auto selected = db.find_header(id);
+    require(selected.has_value(), "missing forkchoice candidate");
+    Block replacement{};
+    replacement.h = *selected;
+    replacement.h.extra_data = {5};
+    db.save(replacement, {}, {});
+    rejected = false;
+    try {
+        db.choose(*selected, id, id, true);
+    } catch (const Missing &) {
+        rejected = true;
+    }
+    require(rejected && db.tag("latest") == extension.hash && db.tag("n1027") == Hash{} &&
+                journal->next == 1030,
+            "attachment ignored a replaced header");
+    replacement.h = *selected;
+    replacement.uncles.push_back(extension);
+    db.save(replacement, {}, {});
+    rejected = false;
+    try {
+        db.choose(*selected, id, id, true);
+    } catch (const Invalid &) {
+        rejected = true;
+    }
+    require(rejected && db.tag("latest") == extension.hash && db.tag("n1027") == Hash{} &&
+                journal->next == 1030,
+            "attachment ignored a malformed body");
+    replacement.uncles.clear();
+    db.save(replacement, {}, {});
+    db.choose(*selected, id, id, true);
+    require(db.canonical(1027) == id && journal->next == 1031, "failed repaired attachment");
 }
 
 void rpc_read_tests() {

@@ -74,6 +74,11 @@ struct Block {
     // ETH BlockBodies excludes the header but keeps the nested lists.
     bytes encode_body() const;
     size_t encoded_size() const;
+
+  private:
+    friend class Database;
+    // Only Database can pair a decoded header with its authenticated wire bytes.
+    static Block decode_attachment(View raw, const Chain &, const Header &, View wire);
 };
 struct History : BlockHashes {
     mutable std::unordered_map<int64_t, Hash> hashes;

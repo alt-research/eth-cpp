@@ -406,9 +406,18 @@ Hash withdrawal_root(const std::vector<Withdrawal> &rows) {
     return ordered_root(encoded);
 }
 template <bool copy_transactions>
-static View decode_block(View raw, const Chain &c, Block &b) {
+static View decode_block(View raw, const Chain &c, Block &b, const Header *verified = nullptr,
+                         View wire = {}) {
     auto body = single_list(raw);
-    b.h = Header::decode(take(body).raw, c);
+    const auto header = take(body).raw;
+    // An exact byte match reuses the successful decode and hash check.
+    // Keep all body checks below, including the size bound and ommer digest.
+    if (verified && header == wire && verified->chain_id == c.id &&
+        verified->rev == c.revision(verified->timestamp, verified->number) &&
+        (!verified->pre_slot_header || c.test_pre_slot_headers))
+        b.h = *verified;
+    else
+        b.h = Header::decode(header, c);
     const auto fields = body;
     if (b.h.rev >= R::OSAKA)
         require(raw.size() <= 8388608, "block too large");
@@ -448,6 +457,11 @@ static View decode_block(View raw, const Chain &c, Block &b) {
 Block Block::decode(View raw, const Chain &c) {
     Block b;
     decode_block<true>(raw, c, b);
+    return b;
+}
+Block Block::decode_attachment(View raw, const Chain &c, const Header &verified, View wire) {
+    Block b;
+    decode_block<true>(raw, c, b, &verified, wire);
     return b;
 }
 View Block::checked_body_fields(View raw, const Chain &c, const Hash &id) {

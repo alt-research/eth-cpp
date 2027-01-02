@@ -242,16 +242,31 @@ def sync(args, *, slices=None, stderr=None):
         if shutil.disk_usage(args.data).free < args.min_free_gib * GIB:
             raise OSError(f"less than {args.min_free_gib} GiB free on history volume")
 
+    # Reuse only the operator's explicit pins and paths for every cold open.
+    base = ["--checkpoint-id", args.checkpoint_id] if args.checkpoint_id else []
+    if args.state_source:
+        base.extend(["--state-source", args.state_source])
+    if args.state_parent:
+        base.extend(["--state-parent", args.state_parent, "--state-parent-id", args.state_parent_id])
+
     def run(*options):
-        base = ["--checkpoint-id", args.checkpoint_id] if args.checkpoint_id else []
-        if args.state_source:
-            base.extend(["--state-source", args.state_source])
         # If the driver dies during import, the client can still be committing.
         # Keep its locks until the last copy closes. Only history clients need
         # these descriptors, not the converter or download processes.
         return json.loads(subprocess.check_output(
             [client, "history", "--genesis", genesis, "--data", args.data, *base, *options],
             timeout=remaining(), stderr=stderr, pass_fds=lock_fds))
+
+    def read_status():
+        status = run("--status")
+        if status.get("checkpointId") != args.checkpoint_id:
+            raise ValueError("stored history checkpoint differs from --checkpoint-id")
+        if status.get("requiresStateSource", False) is not bool(args.state_source):
+            raise ValueError("stored history overlay differs from --state-source")
+        if (status.get("requiresStateParent", False) is not bool(args.state_parent)
+                or status.get("stateParentId") != args.state_parent_id):
+            raise ValueError("stored history overlay parent differs from --state-parent or --state-parent-id")
+        return status
 
     if args.checkpoint_id and not (args.data / "chain.sqlite").is_file():
         raise ValueError("mainnet checkpoint database missing")
@@ -260,10 +275,12 @@ def sync(args, *, slices=None, stderr=None):
         lock = stack.enter_context((args.data / "history.lock").open("a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         lock_fds = (lock.fileno(),)
-        if args.state_source:
-            # Share an existing driver's lock without creating files in a
-            # read-only source. The client rechecks the pin on every open.
-            source_lock = args.state_source / "history.lock"
+        # Share each existing driver's lock without creating files in a
+        # read-only source. The client rechecks both pins on every open.
+        for directory in (args.state_source, args.state_parent):
+            if directory is None:
+                continue
+            source_lock = directory / "history.lock"
             if source_lock.exists():
                 shared = stack.enter_context(source_lock.open("rb"))
                 fcntl.flock(shared, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -287,9 +304,7 @@ def sync(args, *, slices=None, stderr=None):
         status = None
         head = 0
         if (args.data / "chain.sqlite").exists():
-            status = run("--status")
-            if args.checkpoint_id and status.get("checkpointId") != args.checkpoint_id:
-                raise ValueError("stored history checkpoint differs from --checkpoint-id")
+            status = read_status()
             head = status["number"]
             entry = checkpoints.get(head // SPAN)
             if entry and head == entry.last and status["hash"] != entry.block_hash:
@@ -378,7 +393,7 @@ def sync(args, *, slices=None, stderr=None):
                 if (result["number"] != end or result["imported"] != end - head
                         or result["alreadyPresent"] != 0):
                     raise ValueError(f"unexpected import result {result}")
-                status = run("--status")
+                status = read_status()
                 if any(status[k] != result[k] for k in ("number", "hash", "stateRoot", "totalDifficulty")):
                     raise ValueError(f"reopened archive disagrees at {end}")
                 if args.audit_from is not None:
@@ -397,7 +412,11 @@ def parse_args(argv=None):
     p.add_argument("client", type=Path)
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--checkpoint-id", help="trusted ID from history --export-checkpoint or --export-overlay")
-    p.add_argument("--state-source", type=Path, help="read-only full archive or portable checkpoint at the overlay base")
+    p.add_argument("--state-source", type=Path,
+                   help="read-only full archive, portable checkpoint or pinned overlay at the base")
+    p.add_argument("--state-parent", type=Path,
+                   help="read-only full archive or portable checkpoint backing the source overlay")
+    p.add_argument("--state-parent-id", help="trusted original checkpoint ID of the source overlay")
     source = p.add_mutually_exclusive_group()
     source.add_argument("--refs", type=Path, default=era1.ROOT / ".cache/refs")
     source.add_argument("--helper-dir", type=Path, help="directory from era1.py --build-helper")
@@ -432,6 +451,16 @@ def parse_args(argv=None):
         p.error("invalid --checkpoint-id")
     if args.state_source and not args.checkpoint_id:
         p.error("--state-source requires --checkpoint-id")
+    if args.state_parent_id is not None and not re.fullmatch(r"0x[0-9a-f]{64}", args.state_parent_id):
+        p.error("invalid --state-parent-id")
+    if args.state_parent and not args.state_parent_id:
+        p.error("--state-parent requires --state-parent-id")
+    if args.state_parent_id and not args.state_parent:
+        p.error("--state-parent-id requires --state-parent")
+    if args.state_parent and not args.state_source:
+        p.error("--state-parent requires --state-source")
+    if args.state_parent and args.state_parent_id == args.checkpoint_id:
+        p.error("--state-parent-id must differ from --checkpoint-id")
     if args.through < 1 or (args.through > TERMINAL and not args.ere_manifest):
         p.error(f"--through must be positive and needs --ere-manifest above {TERMINAL}")
     if args.audit_import and args.audit_from is None:
