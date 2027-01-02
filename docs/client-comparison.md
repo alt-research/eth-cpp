@@ -985,6 +985,52 @@ See the [preceding test](peer-rows.md) for the earlier build.
 
 ## HTTP JSON-RPC
 
+On a [four-CPU Linux runner](https://github.com/alt-research/eth-cpp/actions/runs/53242643852),
+C++ at `0b37cae` had lower latency in all 20 paired rounds of each
+of 22 workloads against Geth `3c308e7`. The [C++ first](geth-serial-0b37cae-1.json)
+and [Geth first](geth-serial-0b37cae-2.json) runs used fresh databases,
+600 blocks and 612 transactions. Both clients agreed on all 28,160
+timed responses per client with zero reconnects. The separate contract
+gas quote still differed and was excluded after checking both allowances.
+
+The table shows median round means in microseconds, with 64 alternating
+pairs per round. Speed is the median of paired Geth/C++ ratios.
+
+| Method or input | C++ µs | Geth µs | Paired speed |
+| --- | ---: | ---: | ---: |
+| `eth_chainId` | 70.98 | 104.76 | 1.51× |
+| `eth_blockNumber` | 75.77 | 105.12 | 1.43× |
+| `eth_getBalance` | 85.14 | 128.09 | 1.60× |
+| `eth_getTransactionCount` | 81.88 | 126.79 | 1.64× |
+| `eth_getCode` | 79.89 | 127.96 | 1.58× |
+| `eth_getStorageAt` | 81.82 | 130.11 | 1.62× |
+| `eth_getProof` | 139.65 | 240.43 | 1.71× |
+| `eth_getBlockByNumber` | 126.17 | 155.90 | 1.33× |
+| `eth_getBlockByNumber` (full) | 105.90 | 161.56 | 1.58× |
+| `eth_getTransactionByHash` | 79.60 | 123.62 | 1.56× |
+| `eth_getTransactionReceipt` | 94.15 | 153.33 | 1.73× |
+| `eth_getBlockReceipts` | 99.60 | 158.43 | 1.62× |
+| `eth_getLogs` (range) | 589.91 | 1,412.31 | 2.39× |
+| `eth_getLogs` (selective) | 96.17 | 176.02 | 1.78× |
+| `eth_getLogs` (512 alternatives, wildcard first) | 311.28 | 452.62 | 1.45× |
+| `eth_getLogs` (512 alternatives, wildcard last) | 314.17 | 473.77 | 1.51× |
+| `eth_getLogs` (512 alternatives, match last) | 446.05 | 1,677.02 | 3.73× |
+| `eth_feeHistory` | 125.93 | 183.72 | 1.55× |
+| `eth_call` | 103.69 | 164.52 | 1.53× |
+| `eth_call` (callme) | 108.89 | 159.70 | 1.52× |
+| `eth_estimateGas` (transfer) | 102.36 | 157.04 | 1.55× |
+| `eth_createAccessList` | 119.55 | 165.43 | 1.41× |
+
+The broad log query's round means had standard deviations of 47.17 µs
+for C++ and 45.29 µs for Geth. Lifetime server CPU including chain
+loading was 1.91–1.98 s for C++ and 8.27–8.33 s for Geth. Peak RSS was
+49–120 MB and 191–201 MB respectively. These are warm serial requests
+on loopback. The [earlier Linux run](performance.md#serial-rpc-on-linux-at-e283df6)
+used a different runner. A separate [same-host experiment](performance.md#sending-large-http-responses)
+isolates the effect of changing the socket settings.
+
+### Earlier 19-workload comparison
+
 C++ at `fa2f34a` had lower median latency in each of 19 workloads.
 Six starts covered 357 input variants and 131,328 timed calls per client
 without reconnects. Each round used 96 calls per workload, through warm

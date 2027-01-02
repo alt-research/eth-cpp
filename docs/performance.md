@@ -4,7 +4,7 @@
 
 The [comparison tables](client-comparison.md) cover execution, the Engine API,
 block building, CPU, memory, import, archive size, peer serving and all
-19 measured public RPC workloads. They also list remaining coverage gaps.
+22 measured public RPC workloads. They also list remaining coverage gaps.
 
 * [Mainnet witness replay](client-comparison.md#stateless-execution) finished
   sooner in eth-c++ in 24 of 24 timed pairs against Ethrex, eth-rattle and Geth
@@ -18,9 +18,10 @@ block building, CPU, memory, import, archive size, peer serving and all
   chain. C++ took 307 ms by default and 293 ms with WAL batching.
   Geth took 428 ms. C++ generated 4.1× the filesystem output. Two
   earlier hosts split 6–6 and favored Geth 12–0 at default settings.
-* [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
-  latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
-  favored C++ on 17. Full blocks and block receipts both improved.
+* [Warm HTTP RPC](client-comparison.md#http-json-rpc) at `0b37cae` had
+  lower median latency in C++ on 22 workloads against Geth. The
+  [previous Linux run](#serial-rpc-on-linux-at-e283df6) favored Geth for
+  the broad log query.
 * [Engine requests](geth-engine.md) took less time in C++ in 12/12 pairs
   for both two-call block imports and proposals with an empty pool.
 * [ETH/72 and Snap/2 serving](client-comparison.md#native-linux-peer-serving-at-6b38b8c)
@@ -32,6 +33,44 @@ The latest disk comparison ran on Linux. The historical HTTP and Engine
 runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tests.
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
+
+## Sending large HTTP responses
+
+On Linux, allowing the TCP stack to buffer a short final write left
+some log queries waiting about 40 ms after the HTTP headers arrived.
+`0b37cae` enables `TCP_NODELAY` on both RPC listeners. A separate
+harness fix closes the idle public connection while the Engine API
+imports blocks. A [previous CI attempt](https://github.com/alt-research/eth-cpp/actions/runs/53241992107)
+hit an expired connection during that untimed setup step.
+
+The [same-host comparison](rpc-response-0b37cae.json) used the same
+server CPU and the same cloned database for both builds. Each series
+warmed a persistent connection twice and checked ten timed responses.
+Ten rounds alternated build order. The table shows native public RPC medians.
+
+| Response | Bytes | Previous | TCP_NODELAY |
+| --- | ---: | ---: | ---: |
+| Logs, 32 events | 13,427 | 0.654 ms | 0.645 ms |
+| Receipts, 32 events | 15,402 | 0.680 ms | 0.669 ms |
+| Logs, 88 events | 36,891 | 41.606 ms | 1.103 ms |
+| Receipts, 88 events | 38,866 | 41.587 ms | 1.190 ms |
+
+For the larger log response, round means had standard deviations of
+0.030 and 0.039 ms. Average server CPU fell from 1.247 to 0.899 ms per
+request. Across native and LEVM, public and authenticated ports, and
+both large responses, body reads taking at least 20 ms dropped from
+800 of 800 to zero. Smaller responses showed mixed changes. No delayed
+ACK setting was forced. Network conditions outside loopback can differ.
+
+Run the [driver](../tools/rpc_response_bench.py) on Linux with two
+available CPUs on separate physical cores. Repeat for each backend.
+
+```sh
+for n in 16 44; do
+  python3 tools/rpc_response_bench.py "$previous" "$candidate" \
+    --server-cpu 2 --driver-cpu 3 --events "$n" --rounds 10 --repeat 10
+done
+```
 
 ## Serial RPC on Linux at e283df6
 
