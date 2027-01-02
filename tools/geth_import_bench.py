@@ -17,6 +17,9 @@ calls. The separate --sync-geth experiment adds two timed Pebble WAL barriers
 per block. This does not change Geth's handling of safe and finalized labels.
 Use --cpp-wal-sync normal to time periodic synchronization in the C++ helper.
 This changes its power-loss guarantees and leaves the baseline unchanged.
+Use --policy-matrix --resources --pairs 12 for a balanced four-way run.
+All modes use the same two executables. The extra Geth barriers do not
+establish equivalent crash recovery guarantees across storage engines.
 This synthetic corpus includes a very large receipt and cannot rank clients
 for general workloads. HTTP, startup and post-run checks are outside timing.
 """
@@ -66,6 +69,21 @@ def sample(cmd, resources):
     return result
 
 
+def run_order(commands, index):
+    names = list(commands)
+    if len(names) == 2:
+        return names if index % 2 == 0 else names[::-1]
+    # Williams design. Across four rounds each mode occupies every position
+    # once and every ordered pair of adjacent modes occurs exactly once.
+    return [names[(index + shift) % 4] for shift in (0, 1, 3, 2)]
+
+
+def paired_speed(samples, client, reference):
+    ratios = [row[reference]["total"]["wall"] / row[client]["total"]["wall"] for row in samples]
+    return dict(reference=reference, median=median(ratios), low=min(ratios),
+                high=max(ratios), cppWins=sum(r > 1 for r in ratios))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -75,6 +93,8 @@ def main():
     reference.add_argument("--baseline", type=Path, help="compare with a second C++ helper")
     reference.add_argument("--sync-geth", action="store_true",
                            help="time a Geth SyncKeyValue after each payload and fork choice")
+    reference.add_argument("--policy-matrix", action="store_true",
+                           help="compare both default and alternate write policies in each round")
     parser.add_argument("--work-dir", type=Path, default=Path.cwd())
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--pairs", type=int, default=5)
@@ -86,6 +106,8 @@ def main():
         parser.error("expected 1..64 workers and at least one pair")
     if args.resources and (sys.platform != "linux" or args.pairs < 2):
         parser.error("--resources requires Linux and at least two pairs")
+    if args.policy_matrix and (not args.resources or args.pairs % 4 or args.cpp_wal_sync != "full"):
+        parser.error("--policy-matrix requires --resources, a multiple of four pairs and default flags")
     pin = reference_pins()["ethereum/go-ethereum"]
     with tempfile.TemporaryDirectory(dir=args.work_dir.resolve()) as work:
         root = Path(work)
@@ -110,21 +132,31 @@ def main():
             extra["sha256"] = {name: hashlib.sha256(path.read_bytes()).hexdigest()
                                for name, path in files.items()}
             extra["cpus"] = sorted(os.sched_getaffinity(0))
+        if args.policy_matrix:
+            commands.update(cppPeriodic=commands["cpp"], gethBarriers=commands["geth"])
         for i in range(-1, args.pairs):
             pair = {}
-            for name in list(commands)[::1 if i % 2 == 0 else -1]:
+            for name in run_order(commands, i):
                 with tempfile.TemporaryDirectory(dir=root) as trial:
-                    cmd = [commands[name], genesis, payloads, Path(trial) / "db", str(args.jobs)]
-                    if name == "geth" and args.sync_geth:
+                    db = Path(trial) / "db"
+                    cmd = [commands[name], genesis, payloads, db, str(args.jobs)]
+                    barriers = name == "gethBarriers" or (name == "geth" and args.sync_geth)
+                    periodic = name == "cppPeriodic" or (name == "cpp" and args.cpp_wal_sync == "normal")
+                    if barriers:
                         cmd.append("--sync-writes")
-                    if name == "cpp" and args.cpp_wal_sync == "normal":
+                    if periodic:
                         cmd.append("normal")
                     result = sample(cmd, args.resources)
-                if name == "cpp":
-                    check("C++ WAL synchronization", result.pop("walSync", "full"), args.cpp_wal_sync)
-                if name == "geth":
+                    if args.resources:
+                        files = [p.stat() for p in db.rglob("*") if p.is_file()]
+                        result["process"]["dbAllocatedBytes"] = sum(s.st_blocks * 512 for s in files)
+                        result["process"]["dbFileBytes"] = sum(s.st_size for s in files)
+                if name in ("cpp", "cppPeriodic"):
+                    check("C++ WAL synchronization", result.pop("walSync", "full"),
+                          "normal" if periodic else "full")
+                if name in ("geth", "gethBarriers"):
                     check("Geth WAL barriers", result.pop("walBarriers"),
-                          2 * expected["blocks"] if args.sync_geth else 0)
+                          2 * expected["blocks"] if barriers else 0)
                 for key, value in expected.items():
                     check(f"{name} {key}", result.pop(key), value)
                 pair[name] = result
@@ -138,9 +170,11 @@ def main():
     mode["cppWalSync"] = args.cpp_wal_sync
     if args.resources:
         ref = "baseline" if args.baseline else "geth"
-        ratios = [row[ref]["total"]["wall"] / row["cpp"]["total"]["wall"] for row in samples]
-        extra["pairedSpeed"] = dict(reference=ref, median=median(ratios), low=min(ratios),
-                                    high=max(ratios), cppWins=sum(r > 1 for r in ratios))
+        extra["pairedSpeed"] = paired_speed(samples, "cpp", ref)
+        if args.policy_matrix:
+            extra["alternatePolicies"] = dict(
+                cppPeriodic=dict(walSync="normal", **paired_speed(samples, "cppPeriodic", "geth")),
+                gethBarriers=dict(walBarriersPerBlock=2, **paired_speed(samples, "cpp", "gethBarriers")))
         extra["wallStdDevSeconds"] = {
             name: stdev(row[name]["total"]["wall"] for row in samples) for name in commands}
         extra["medianProcess"] = {
