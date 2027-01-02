@@ -1,0 +1,462 @@
+{
+  "source": "29de3bcf9361c1c4621581f0dd2d5a91b1cd4f59",
+  "previous": "cf43d3b76e6e6043fd84a77357ad355cec75c070",
+  "referenceRevision": "ee5e89af87af2d35f2e61c16bd077180de972c59",
+  "dateUTC": "2027-01-02",
+  "platform": "Shared Linux x86-64 GCP VM, native Release, BOGOTA off, sccache",
+  "runnerSHA256": "590351dbb1eb1ad25930d3dadb2e6b808a77177f9209b8850436a3143e038ca2",
+  "order": "One warm-up pair followed by four alternating pairs. C++ first on odd rounds.",
+  "environment": {
+    "GOMAXPROCS": 1,
+    "RAYON_NUM_THREADS": 1,
+    "TOKIO_WORKER_THREADS": 1
+  },
+  "placement": "One-CPU pairs on CPUs 22 and 25 ran concurrently with consecutive four-CPU pairs on CPUs 17 to 20. All inputs warm after warm-up.",
+  "metrics": "Sum of user and system time across workers, peak RSS of largest individual worker. Sample SD of elapsed seconds.",
+  "measurements": [
+    {
+      "first": "26687151",
+      "last": "26687265",
+      "count": 115,
+      "gas": 3345712583,
+      "jobs": 1,
+      "batch": false,
+      "cpus": "22",
+      "rounds": 4,
+      "seconds": {
+        "eth-cpp": [
+          17.091541325993603,
+          16.885431440008688,
+          16.850735359999817,
+          16.874395197999547
+        ],
+        "previous": [
+          16.870582112998818,
+          16.885307087999536,
+          16.73615049799264,
+          19.249114214995643
+        ]
+      },
+      "sharded_reference": false,
+      "sharded_client": false,
+      "reference_assignment": "client",
+      "outputs_sha256": "6e1862dfe694d53850296850259e5018e639c5b93abffb5cdeaa770839e7b29c",
+      "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+      "binary_sha256": {
+        "eth-cpp": "48993b454b9e2ad66a6e01943fbee9eee36f923ccdb8372639c4e6f7cd0eb394",
+        "previous": "4367a9db7abef1b2d466cafb241976d3e3d12c4b00d179f4cdd9e04d73a412bf"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 198.20673955909808,
+        "previous": 198.22985927451427
+      },
+      "throughput_ratio": 0.9998833691579018,
+      "reference": "previous",
+      "cpu_seconds": {
+        "eth-cpp": [
+          17.088665000000002,
+          16.881454,
+          16.84615,
+          16.869691
+        ],
+        "previous": [
+          16.866206000000002,
+          16.881503,
+          16.731219000000003,
+          19.243301
+        ]
+      },
+      "max_process_rss_kib": {
+        "eth-cpp": [
+          107792,
+          107644,
+          107752,
+          107996
+        ],
+        "previous": [
+          91372,
+          91680,
+          91444,
+          91600
+        ]
+      },
+      "summary": {
+        "eth-cpp": {
+          "seconds": {
+            "median": 16.879913319004118,
+            "low": 16.850735359999817,
+            "high": 17.091541325993603,
+            "sampleSD": 0.1116193844431326
+          },
+          "cpu_seconds": {
+            "median": 16.8755725,
+            "low": 16.84615,
+            "high": 17.088665000000002
+          },
+          "max_process_rss_kib": {
+            "median": 107772.0,
+            "low": 107644,
+            "high": 107996
+          }
+        },
+        "previous": {
+          "seconds": {
+            "median": 16.877944600499177,
+            "low": 16.73615049799264,
+            "high": 19.249114214995643,
+            "sampleSD": 1.2110781047337191
+          },
+          "cpu_seconds": {
+            "median": 16.8738545,
+            "low": 16.731219000000003,
+            "high": 19.243301
+          },
+          "max_process_rss_kib": {
+            "median": 91522.0,
+            "low": 91372,
+            "high": 91680
+          }
+        }
+      },
+      "cpp_faster_pairs": 1,
+      "median_paired_throughput_ratio": 0.9965963218800858,
+      "paired_throughput_ratio_range": [
+        0.9870720136481348,
+        1.1407291336448975
+      ]
+    },
+    {
+      "first": "26687151",
+      "last": "26687265",
+      "count": 115,
+      "gas": 3345712583,
+      "jobs": 1,
+      "batch": false,
+      "cpus": "25",
+      "rounds": 4,
+      "seconds": {
+        "eth-cpp": [
+          16.980238674004795,
+          16.799269023002125,
+          16.859165116999066,
+          16.82227538600273
+        ],
+        "eth-rattle": [
+          23.806682780996198,
+          23.8751159030071,
+          26.088058077992173,
+          23.893368370001554
+        ]
+      },
+      "sharded_reference": false,
+      "sharded_client": false,
+      "reference_assignment": "ordered",
+      "outputs_sha256": "6e1862dfe694d53850296850259e5018e639c5b93abffb5cdeaa770839e7b29c",
+      "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+      "binary_sha256": {
+        "eth-cpp": "48993b454b9e2ad66a6e01943fbee9eee36f923ccdb8372639c4e6f7cd0eb394",
+        "eth-rattle": "e51bb9ba9d26caef69ff286eeb3c63f7a2ed3a78b5b406a0675be15f1c3c7de5"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 198.6680220937593,
+        "eth-rattle": 140.08033262593926
+      },
+      "throughput_ratio": 1.4182435062048897,
+      "reference": "eth-rattle",
+      "cpu_seconds": {
+        "eth-cpp": [
+          16.977057,
+          16.795492,
+          16.85532,
+          16.816635
+        ],
+        "eth-rattle": [
+          23.801553,
+          23.870151,
+          26.082062,
+          23.885458
+        ]
+      },
+      "max_process_rss_kib": {
+        "eth-cpp": [
+          107940,
+          107812,
+          107996,
+          107644
+        ],
+        "eth-rattle": [
+          105624,
+          93420,
+          96696,
+          97832
+        ]
+      },
+      "summary": {
+        "eth-cpp": {
+          "seconds": {
+            "median": 16.840720251500898,
+            "low": 16.799269023002125,
+            "high": 16.980238674004795,
+            "sampleSD": 0.08053928038233842
+          },
+          "cpu_seconds": {
+            "median": 16.8359775,
+            "low": 16.795492,
+            "high": 16.977057
+          },
+          "max_process_rss_kib": {
+            "median": 107876.0,
+            "low": 107644,
+            "high": 107996
+          }
+        },
+        "eth-rattle": {
+          "seconds": {
+            "median": 23.884242136504326,
+            "low": 23.806682780996198,
+            "high": 26.088058077992173,
+            "sampleSD": 1.1154587944732217
+          },
+          "cpu_seconds": {
+            "median": 23.8778045,
+            "low": 23.801553,
+            "high": 26.082062
+          },
+          "max_process_rss_kib": {
+            "median": 97264.0,
+            "low": 93420,
+            "high": 105624
+          }
+        }
+      },
+      "cpp_faster_pairs": 4,
+      "median_paired_throughput_ratio": 1.420770371786718,
+      "paired_throughput_ratio_range": [
+        1.4020228595162252,
+        1.547411031148134
+      ]
+    },
+    {
+      "first": "26687151",
+      "last": "26687265",
+      "count": 115,
+      "gas": 3345712583,
+      "jobs": 4,
+      "batch": true,
+      "cpus": "17,18,19,20",
+      "rounds": 4,
+      "seconds": {
+        "eth-cpp": [
+          4.367759254004341,
+          4.368835995992413,
+          4.403590855014045,
+          4.441564648994245
+        ],
+        "previous": [
+          4.367395295994356,
+          4.3314897079981165,
+          4.384281617007218,
+          4.3561259140115
+        ]
+      },
+      "sharded_reference": true,
+      "sharded_client": true,
+      "reference_assignment": "size",
+      "outputs_sha256": "6e1862dfe694d53850296850259e5018e639c5b93abffb5cdeaa770839e7b29c",
+      "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+      "binary_sha256": {
+        "eth-cpp": "48993b454b9e2ad66a6e01943fbee9eee36f923ccdb8372639c4e6f7cd0eb394",
+        "previous": "4367a9db7abef1b2d466cafb241976d3e3d12c4b00d179f4cdd9e04d73a412bf"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 762.7792490777275,
+        "previous": 767.055527798219
+      },
+      "throughput_ratio": 0.9944250728069632,
+      "reference": "previous",
+      "cpu_seconds": {
+        "eth-cpp": [
+          17.03542,
+          17.098323,
+          17.148984,
+          17.435893
+        ],
+        "previous": [
+          17.076014999999998,
+          16.975073,
+          17.052142,
+          17.005098
+        ]
+      },
+      "max_process_rss_kib": {
+        "eth-cpp": [
+          79352,
+          78988,
+          79312,
+          79380
+        ],
+        "previous": [
+          90188,
+          89768,
+          89884,
+          90140
+        ]
+      },
+      "summary": {
+        "eth-cpp": {
+          "seconds": {
+            "median": 4.386213425503229,
+            "low": 4.367759254004341,
+            "high": 4.441564648994245,
+            "sampleSD": 0.03496625224909525
+          },
+          "cpu_seconds": {
+            "median": 17.1236535,
+            "low": 17.03542,
+            "high": 17.435893
+          },
+          "max_process_rss_kib": {
+            "median": 79332.0,
+            "low": 78988,
+            "high": 79380
+          }
+        },
+        "previous": {
+          "seconds": {
+            "median": 4.361760605002928,
+            "low": 4.3314897079981165,
+            "high": 4.384281617007218,
+            "sampleSD": 0.022151053345388437
+          },
+          "cpu_seconds": {
+            "median": 17.02862,
+            "low": 16.975073,
+            "high": 17.076014999999998
+          },
+          "max_process_rss_kib": {
+            "median": 90012.0,
+            "low": 89768,
+            "high": 90188
+          }
+        }
+      },
+      "cpp_faster_pairs": 0,
+      "median_paired_throughput_ratio": 0.9935333885267575,
+      "paired_throughput_ratio_range": [
+        0.9807638204698671,
+        0.9999166716870554
+      ]
+    },
+    {
+      "first": "26687151",
+      "last": "26687265",
+      "count": 115,
+      "gas": 3345712583,
+      "jobs": 4,
+      "batch": true,
+      "cpus": "17,18,19,20",
+      "rounds": 4,
+      "seconds": {
+        "eth-cpp": [
+          4.344921327996417,
+          4.352497548999963,
+          4.452157944004284,
+          4.342244777013548
+        ],
+        "eth-rattle": [
+          6.084815400012303,
+          6.116635197002324,
+          6.108309215007466,
+          6.150535939013935
+        ]
+      },
+      "sharded_reference": true,
+      "sharded_client": true,
+      "reference_assignment": "size",
+      "outputs_sha256": "6e1862dfe694d53850296850259e5018e639c5b93abffb5cdeaa770839e7b29c",
+      "inputs_sha256": "73b94791338eac2436c42aea590e3a821a2920223d16b60d5b94b50037f90a10",
+      "binary_sha256": {
+        "eth-cpp": "48993b454b9e2ad66a6e01943fbee9eee36f923ccdb8372639c4e6f7cd0eb394",
+        "eth-rattle": "e51bb9ba9d26caef69ff286eeb3c63f7a2ed3a78b5b406a0675be15f1c3c7de5"
+      },
+      "median_mgas_s": {
+        "eth-cpp": 769.3575830523707,
+        "eth-rattle": 547.3583306788979
+      },
+      "throughput_ratio": 1.405583033874945,
+      "reference": "eth-rattle",
+      "cpu_seconds": {
+        "eth-cpp": [
+          17.008086,
+          17.018345,
+          17.16894,
+          17.018276
+        ],
+        "eth-rattle": [
+          24.047876,
+          24.022953,
+          24.036348,
+          24.070049
+        ]
+      },
+      "max_process_rss_kib": {
+        "eth-cpp": [
+          79408,
+          79368,
+          79368,
+          79080
+        ],
+        "eth-rattle": [
+          79720,
+          79736,
+          79848,
+          79644
+        ]
+      },
+      "summary": {
+        "eth-cpp": {
+          "seconds": {
+            "median": 4.34870943849819,
+            "low": 4.342244777013548,
+            "high": 4.452157944004284,
+            "sampleSD": 0.05297992765066272
+          },
+          "cpu_seconds": {
+            "median": 17.0183105,
+            "low": 17.008086,
+            "high": 17.16894
+          },
+          "max_process_rss_kib": {
+            "median": 79368.0,
+            "low": 79080,
+            "high": 79408
+          }
+        },
+        "eth-rattle": {
+          "seconds": {
+            "median": 6.112472206004895,
+            "low": 6.084815400012303,
+            "high": 6.150535939013935,
+            "sampleSD": 0.027211098494935554
+          },
+          "cpu_seconds": {
+            "median": 24.042112,
+            "low": 24.022953,
+            "high": 24.070049
+          },
+          "max_process_rss_kib": {
+            "median": 79728.0,
+            "low": 79644,
+            "high": 79848
+          }
+        }
+      },
+      "cpp_faster_pairs": 4,
+      "median_paired_throughput_ratio": 1.4028796715558014,
+      "paired_throughput_ratio_range": [
+        1.3719884361320827,
+        1.416441553818638
+      ]
+    }
+  ]
+}

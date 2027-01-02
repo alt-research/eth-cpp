@@ -33,6 +33,38 @@ on full import times.
 
 ## Stateless execution
 
+### Direct witness decoding at 29de3bc
+
+The [January 2 rerun](replay-memory-29de3bc.json) found a memory
+tradeoff. Compared with `cf43d3b`, median peak worker RSS **fell 11.9%
+with four workers and rose 17.8% with one**. The new reader finished
+sooner in only one of eight pairs against the previous C++ build.
+It finished sooner in all eight pairs against eth-rattle. The four-worker
+RSS difference from eth-rattle was under 0.5%.
+
+| Reference | CPUs | C++ / reference Mgas/s | Paired speed (range) | CPU seconds | Peak worker RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C++ `cf43d3b` | 1 | 198.21 / 198.23 | 0.997× (0.987–1.141) | 16.88 / 16.87 | 107,772 / 91,522 |
+| C++ `cf43d3b` | 4 | 762.78 / 767.06 | 0.994× (0.981–1.000) | 17.12 / 17.03 | 79,332 / 90,012 |
+| eth-rattle | 1 | 198.67 / 140.08 | 1.421× (1.402–1.547) | 16.84 / 23.88 | 107,876 / 97,264 |
+| eth-rattle | 4 | 769.36 / 547.36 | 1.403× (1.372–1.416) | 17.02 / 24.04 | 79,368 / 79,728 |
+
+The reader follows [eth-rattle's treatment of plain JSON strings](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/json/src/lib.rs#L223-L244).
+For large uncompressed witnesses a single reader can decode simple hex
+arrays from the source while simdjson parses the surrounding object.
+Escapes, ambiguous fields and unsupported layouts fall back to parsing
+the complete file. Gzip and parallel decoding within one file are unchanged.
+
+All 115 mainnet witnesses produced identical heights, block hashes and
+gas totals. Single workers processed files in order. Four workers used
+the same size-balanced shards for each client. The two single-CPU runs
+shared the VM with the four-CPU runs on separate logical CPUs. Each row
+used one warm-up and four alternating pairs. The linked report includes
+individual samples and elapsed-time standard deviations. No database or
+network work is included in these rates.
+
+### Earlier native Linux run at 62b5ab1
+
 The [January 2 native Linux run at 62b5ab1](replay-native-62b5ab1.json)
 checked 115 mainnet witnesses from blocks 26,687,151–26,687,265.
 All four clients returned identical heights, hashes and gas totals
