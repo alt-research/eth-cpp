@@ -33,6 +33,31 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Wildcard log filters
+
+Following [Ethrex's wildcard handling](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/logs.rs#L4888-L4901),
+`6e4a542` validates each alternative in a wildcard topic group and skips
+building the bloom predicates that the wildcard would discard.
+The [paired measurements](log-wildcards-6e4a542.json) compare this change
+with `cd4a930` on the same eight-block chain. Each cell shows the median
+round mean in milliseconds for the previous and updated C++ servers.
+
+| Backend | Alternatives | Null first | Null last | Concrete miss |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 128 | 0.782 → 0.723 | 0.772 → 0.707 | 0.700 → 0.700 |
+| Native | 1,024 | 2.851 → 2.387 | 2.830 → 2.364 | 2.758 → 2.784 |
+| LEVM | 128 | 0.803 → 0.727 | 0.794 → 0.717 | 0.734 → 0.717 |
+| LEVM | 1,024 | 2.889 → 2.348 | 2.845 → 2.300 | 2.788 → 2.759 |
+
+The [driver](../tools/log_range_bench.py) checked every response over
+persistent loopback HTTP and alternated request order across ten rounds
+of 40 calls per case. The driver and both servers shared two Linux CPUs.
+The updated server won all 80 wildcard pairs. The native 1,024-way
+concrete miss slowed by 1.2% on the median paired ratio and lost all ten
+rounds. Its round standard deviation was 0.020 ms on each version.
+The report includes all samples and combined process costs. This test
+measures tip queries with two logs, including Python serialization.
+
 ## Batching SQLite writes
 
 [eth-rattle buffers adjacent pieces](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/disk/src/lib.rs#L879-L910)
