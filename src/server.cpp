@@ -821,6 +821,9 @@ int serve(int argc, char **argv) {
     };
     httplib::Server server;
     server.set_socket_options(listener_options);
+    // A response can span multiple writes. Send the tail immediately
+    // even when the peer has a delayed ACK pending on the first part.
+    server.set_tcp_nodelay(true);
     // Keep-alive connections occupy a worker while idle. Allow concurrent
     // consensus clients to fetch bodies without waiting for the socket timeout.
     server.new_task_queue = [] { return new RpcQueue(8); };
@@ -966,6 +969,7 @@ int serve(int argc, char **argv) {
     std::atomic_uint sockets = 0;
     httplib::Server rpc;
     rpc.set_socket_options(listener_options);
+    rpc.set_tcp_nodelay(true);
     int assigned_rpc = 0;
     if (public_port != -1) {
         // Reserve two workers for ordinary HTTP calls even when every

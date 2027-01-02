@@ -163,6 +163,9 @@ def launch(executable, name, root, genesis, pin, geth_cache, *, usage=None):
 
 def load_chain(engine, api, payloads, fcu, head):
     check("original height", api.call("eth_blockNumber"), "0x0")
+    # Only the Engine connection is active during payload loading. Close
+    # the idle public connection before the server's keep-alive expires.
+    api.conn.close()
     for index, msg in enumerate(payloads[1:], 1):
         out = engine.call(msg["method"], *msg["params"])
         check(msg["id"], out["status"], "VALID")
@@ -367,6 +370,7 @@ def run(args, root, measurement=measure):
                 raise ValueError("expected nonempty log fixtures")
             report["topic_width"] = width
         for api in nodes.values():
+            api.conn.close()
             check("final height", api.call("eth_blockNumber"), head["number"])
         return dict(clients=clients, head=head["hash"], state_root=head["stateRoot"], geth=pin,
                     geth_cache_mb=args.geth_cache, blocks=len(payloads) - 1,
