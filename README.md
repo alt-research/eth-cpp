@@ -47,6 +47,12 @@ combine [adjacent WAL writes](docs/performance.md#batching-sqlite-writes).
 It requires SQLite's Unix VFS, exclusive locking and 2 KiB pages. It is
 off by default. The option keeps SQLite's commit and sync boundaries.
 
+With `-DETHCPP_HEADER_REUSE=ON`, direct fork choice can reuse a decoded
+header when its authenticated bytes match the stored block exactly.
+This experiment defaults to off. In [24 paired disk import trials](https://github.com/alt-research/eth-cpp/actions/runs/53250963347)
+with WAL batching, the candidate won 7 trials. Median import time was
+615 ms versus 554 ms for the previous build. Results varied widely.
+
 For replayable workloads, `serve --wal-sync normal` synchronizes the
 SQLite write-ahead log at checkpoints. **A system crash or power loss
 can discard recent blocks, fork choice updates and pending transactions.**

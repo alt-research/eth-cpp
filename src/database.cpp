@@ -12,6 +12,12 @@
 
 namespace eth {
 namespace {
+#ifdef ETHCPP_HEADER_REUSE
+constexpr bool reuse_choice_headers = true;
+#else
+constexpr bool reuse_choice_headers = false;
+#endif
+
 // A static binding borrows its input for this call only. Release it
 // before the caller can destroy a temporary key or encoded value.
 struct ResetBindings {
@@ -939,7 +945,7 @@ const Header &Database::require_header(const Hash &id, bool peer) {
     return *h;
 }
 std::optional<Header> Database::find_header(const Hash &id) {
-    if (auto h = lookup_header(id, !historical_archive))
+    if (auto h = lookup_header(id, reuse_choice_headers && !historical_archive))
         return *h;
     return {};
 }
@@ -960,7 +966,7 @@ Block Database::block(const Hash &id) {
 Block Database::load_block(const Hash &id, const HeaderEntry *hint) {
     Block b;
     if (!read_value(key('b', id), [&](View row) {
-            if (hint && hint->authenticated_wire && hint->decoded.hash == id)
+            if (reuse_choice_headers && hint && hint->authenticated_wire && hint->decoded.hash == id)
                 b = Block::decode_attachment(row, chain, hint->decoded, hint->wire);
             else
                 b = Block::decode(row, chain);
@@ -1515,8 +1521,9 @@ Database::Choice Database::apply_choice(const Header &head, const Hash &safe, co
                 continue;
             // As in Geth's writeHeadBlock, reuse the selected head. Still
             // reread the persisted block and require identical header bytes.
-            const auto *hint = direct && !historical_archive ? headers[n % header_slots].get()
-                                                             : nullptr;
+            const auto *hint = reuse_choice_headers && direct && !historical_archive
+                                   ? headers[n % header_slots].get()
+                                   : nullptr;
             auto attached = load_block(id, hint);
             if (importing) {
                 // block() authenticates the header and ommers. Compare the

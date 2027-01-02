@@ -1,7 +1,8 @@
 name: History sync with pinned sources
 on:
+  workflow_dispatch:
   push:
-    branches: [ci/combined-merge]
+    branches: [ci/history-sync-pair]
 permissions:
   contents: read
 jobs:
@@ -44,5 +45,4 @@ jobs:
           go-version-file: .cache/refs/go-ethereum/go.mod
           cache: false
       - run: python3 -Bu tests/history.py build/eth-cpp
-
       - run: python3 -Bu tests/history_sync.py build/eth-cpp

@@ -1477,8 +1477,23 @@ Reads try the writable layer, then the frozen overlay and finally the
 original database. Only a missing object permits fallback. The block
 audit covers imports after the second anchor. To retire either source
 or start another layer, first export and verify a standalone checkpoint.
-The paired format is limited to the history CLI. The sync wrapper and
-archive RPC cannot open it.
+
+To resume with the sync wrapper, set `first` to the block immediately
+after the second anchor and `target` to the last block to verify. This
+example checks the stored part of that range again on restart.
+
+```sh
+python3 tools/history_sync.py build/eth-cpp --data "$next" \
+    --checkpoint-id "$next_id" --state-source "$layer" \
+    --state-parent "$source_dir" --state-parent-id "$id" \
+    --through "$target" --audit-from "$first" --audit-import \
+    --jobs 4 --commit-interval 128 --min-free-gib 20
+```
+
+The wrapper checks both checkpoint IDs at startup and after each
+import. It shares existing locks on the two source directories while
+holding the writer lock on the destination. Archive RPC cannot open
+a paired overlay.
 
 On Linux, [an overlay at 2,422,527](portable-overlay-2422655.json)
 started with a 2,940,928-byte database. The 788,049,920-byte portable
