@@ -861,6 +861,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 522 | [4,284,415](mainnet-overlay-4284415.json) | 857,121 | 733 | 8,925 |
 | 523 | [4,292,607](mainnet-overlay-4292607.json) | 764,868 | 726 | 8,918 |
 | 524 | [4,300,799](mainnet-overlay-4300799.json) | 736,266 | 648 | 8,840 |
+| 525 | [4,308,991](mainnet-overlay-4308991.json) | 739,108 | 483 | 8,675 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -1027,7 +1028,7 @@ reproduced the state root. The overlay and its state source remain on
 temporary storage.
 
 For epoch 524, the client resumed from a verified copy of that overlay.
-It executed 8,192 blocks in 64 commits through **4,300,799** and checked
+It executed 8,192 blocks in 64 commits through 4,300,799 and checked
 the archive receipts. The cumulative audit reached 60,416,188 transactions
 and 335,789 ommers. After reopening, the client walked 7,841,841 accounts
 and 15,510,612 storage slots and reproduced the state root. The overlay
@@ -1041,6 +1042,14 @@ repeated the state traversal through both sources and matched every
 counter and the state root from the first audit. The source file hashes
 were unchanged. This saved a copy of the first overlay. It did not advance
 the chain or change the durable recovery point.
+
+Epoch 525 used the two pinned state sources to execute blocks 4,300,800
+through **4,308,991**. The client checked the Era1 receipts, committed
+64 groups, reopened the database and matched the SHA-256 digest of the
+canonical block stream. The cumulative audit covers 61,155,296 transactions
+and 336,272 ommers. The independent state walk counted 7,939,722 accounts
+and 15,790,732 storage slots. The new overlay grew to 4,468,867,072 bytes
+on temporary storage. The durable recovery point remains at 4,210,687.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
