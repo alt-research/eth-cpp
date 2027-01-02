@@ -1,6 +1,6 @@
 # Execution client performance by workload
 
-**At `62b5ab1`, C++ won all 24 stateless replay pairs against Ethrex,
+**At `de0cde6`, C++ won all 24 stateless replay pairs against Ethrex,
 eth-rattle and Geth. Geth won all 12 persistent imports at `7e74355`
 with the clients' default write policies.** The optional periodic WAL mode
 beat default Geth in 12/12 imports with different durability guarantees.
@@ -32,6 +32,32 @@ on tmpfs, so the faster encoding alone has no demonstrated impact
 on full import times.
 
 ## Stateless execution
+
+### Native Linux replay against three clients at de0cde6
+
+The [January 2 measurements](replay-native-de0cde6.json) cover 115 mainnet
+witnesses from blocks 26,687,151–26,687,265. All four clients agreed on the
+ordered heights, block hashes and gas used (3,345,712,583 gas). C++ finished
+sooner in every timed pair. It also used less median CPU time and less
+median peak memory per worker in all six comparisons. At four workers the
+closest memory result was against eth-rattle, at 70,464 versus 79,740 KiB.
+
+| Reference | CPUs | C++ / reference Mgas/s | Paired speed (range) | CPU seconds | Peak worker RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethrex | 1 | 201.87 / 149.22 | 1.354× (1.353–1.355) | 16.57 / 22.42 | 71,084 / 393,498 |
+| Ethrex | 4 | 782.22 / 587.47 | 1.331× (1.258–1.343) | 16.59 / 22.52 | 70,532 / 293,644 |
+| eth-rattle | 1 | 201.39 / 140.45 | 1.436× (1.429–1.440) | 16.61 / 23.82 | 71,046 / 96,222 |
+| eth-rattle | 4 | 776.81 / 547.16 | 1.416× (1.416–1.432) | 16.79 / 23.98 | 70,464 / 79,740 |
+| Geth | 1 | 201.66 / 72.63 | 2.781× (2.767–2.803) | 16.59 / 46.05 | 71,082 / 202,506 |
+| Geth | 4 | 777.22 / 237.38 | 3.263× (3.196–3.287) | 16.78 / 55.42 | 70,584 / 179,886 |
+
+Each row used one warm-up per client and four timed pairs with alternating
+order. The three single-CPU comparisons ran concurrently on separate CPUs
+of a shared GCP VM. The four-CPU comparisons then ran one at a time with
+identical size-balanced shards. CPU time sums all workers and RSS records
+the largest individual process peak. The report includes elapsed times,
+binary hashes and input and output digests. This workload excludes peer
+traffic and database writes.
 
 ### Reusing witness buffers at de0cde6
 
