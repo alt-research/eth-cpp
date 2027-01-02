@@ -955,6 +955,26 @@ python3 tests/frame_compat.py build-native/eth-cpp build/eth-cpp
 
 `eth_call` and `eth_estimateGas` accept `[transaction, block, stateOverrides, blockOverrides]`. For `eth_createAccessList` the last supported argument is `stateOverrides`. These optional positional arguments follow the [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L881) and [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs#L259) extensions. Pass `null` for an omitted argument before another override. The default block is `latest`.
 
+For `eth_call`, `eth_estimateGas`, `debug_traceCall`, `trace_call` and
+`trace_callMany`, the block override object accepts the following
+[Ethrex field names](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/types/block_override.rs#L50-L101).
+Use one spelling per row. Combining aliases returns `-32602`, even for equal values.
+
+| Field | Other accepted spellings |
+| --- | --- |
+| `number` | `Number`, `blockNumber`, `BlockNumber` |
+| `time` | `Time`, `timestamp`, `Timestamp` |
+| `gasLimit` | `GasLimit` |
+| `feeRecipient` | `FeeRecipient`, `coinbase`, `Coinbase` |
+| `prevRandao` | `PrevRandao`, `random`, `Random` |
+| `baseFeePerGas` | `BaseFeePerGas`, `baseFee`, `BaseFee` |
+| `blobBaseFee` | `BlobBaseFee`, `blobBaseFeePerGas` |
+| `difficulty` (before the Merge) | `Difficulty` |
+
+The aliases use the same fork and value checks. Overriding the height to
+the next block makes the selected block's hash available to `BLOCKHASH`.
+The exact blob fee applies to every call in a trace sequence.
+
 `eth_estimateGas` treats a `gas` value below the base cost of any ordinary
 transaction as omitted. The threshold is [21,000 before Amsterdam](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasestimator/gasestimator.go#L58-L71)
 and [12,000 from Amsterdam](https://github.com/ethereum/EIPs/blob/0c6b1c1a5e0bace5f6fdb9ce7c03a2fb6fea5df1/EIPS/eip-2780.md#L38-L41).

@@ -117,32 +117,10 @@ void check_simulation_limits(const Json &options, const Json &blocks) {
 // Ethrex's BlockOverrideSet recognizes Geth and Alloy spellings. Resolve
 // aliases before computing number gaps and choosing the child's fork.
 Json simulation_overrides(const Json &item) {
-    auto overrides = Json::object();
     const auto source = item.find("blockOverrides");
     if (source == item.end() || source->is_null())
-        return overrides;
-    static constexpr std::pair<std::string_view, const char *> aliases[] = {
-        {"Number", "number"}, {"blockNumber", "number"}, {"BlockNumber", "number"},
-        {"Time", "time"}, {"timestamp", "time"}, {"Timestamp", "time"},
-        {"GasLimit", "gasLimit"}, {"coinbase", "feeRecipient"}, {"Coinbase", "feeRecipient"},
-        {"FeeRecipient", "feeRecipient"}, {"random", "prevRandao"}, {"Random", "prevRandao"},
-        {"PrevRandao", "prevRandao"}, {"baseFee", "baseFeePerGas"}, {"BaseFee", "baseFeePerGas"},
-        {"BaseFeePerGas", "baseFeePerGas"}, {"BlobBaseFee", "blobBaseFee"},
-        {"blobBaseFeePerGas", "blobBaseFee"}, {"Difficulty", "difficulty"},
-        {"BeaconRoot", "beaconRoot"}, {"parentBeaconBlockRoot", "beaconRoot"},
-        {"ParentBeaconBlockRoot", "beaconRoot"}, {"Withdrawals", "withdrawals"}};
-    for (const auto &[key, value] : source->items()) {
-        require(key.size() <= 64, "unsupported block override");
-        auto name = key;
-        for (auto [alias, field] : aliases)
-            if (alias == key) {
-                name = field;
-                break;
-            }
-        require(!overrides.contains(name), "duplicate block override");
-        overrides.emplace(name, value);
-    }
-    return overrides;
+        return Json::object();
+    return call_block_fields(*source, true);
 }
 
 bool frame_fields(const Json &call) {

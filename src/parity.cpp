@@ -522,7 +522,7 @@ Json Node::parity_trace(std::string_view method, const Json &args) {
         // Choose the sequence's execution rules before installing any
         // precompile moves. The selected post-state stays the same.
         if (overrides.block) {
-            const auto &opts = *overrides.block;
+            const auto opts = call_block_fields(*overrides.block);
             rules = override_call_block(db, header, history, rules, opts, tag == "pending",
                                         CallOverride::Direct);
             if (header.rev < Revision::PARIS)

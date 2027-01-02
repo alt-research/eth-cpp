@@ -80,6 +80,7 @@ struct SimulationHashes;
 void override_accounts(World &, Revision, Json, SimulationHashes &, Json *dispatch);
 void override_block(Header &, const Json &);
 enum class CallOverride { Direct, Debug };
+Json call_block_fields(const Json &, bool simulation = false);
 [[nodiscard]] Rules override_call_block(Database &, Header &, History &, const Rules &, const Json &,
                                         bool pending, CallOverride);
 inline constexpr size_t max_revert_message = 4096;

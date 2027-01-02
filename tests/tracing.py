@@ -183,6 +183,35 @@ def check_parity_overrides(rpc, *, opcodes=True):
     result = rpc("trace_call", previous, [], None, None, {"number": hex(height + 1)})
     assert result["output"] == head["hash"]
 
+    # Ethrex BlockOverrideSet accepts Geth's Go struct and Alloy/Erigon
+    # spellings. Read all seven values in one execution, including a fee
+    # wider than 64 bits, on both the ordinary and Bogota fixtures.
+    stamp = int(head["timestamp"], 16)
+    fee = 2**100 + 42
+    opcodes_env = ("43", "42", "45", "41", "44", "48", "4a")
+    code = "".join(f"{op}60{i * 32:02x}52" for i, op in enumerate(opcodes_env))
+    state = {counter: {"code": "0x" + code + "60e06000f3"}}
+    tx = {"from": SENDER, "to": counter, "gasPrice": "0xc", "gas": "0x20000"}
+    values = (height + 1, stamp, 8000000, int(DEST, 16), 123, 11, fee)
+    expected = "0x" + "".join(f"{value:064x}" for value in values)
+    for names in (("Number", "Time", "GasLimit", "FeeRecipient", "PrevRandao", "BaseFeePerGas", "BlobBaseFee"),
+                  ("blockNumber", "timestamp", "gasLimit", "coinbase", "random", "baseFee", "blobBaseFeePerGas"),
+                  ("BlockNumber", "Timestamp", "GasLimit", "Coinbase", "Random", "BaseFee", "BlobBaseFee")):
+        env = dict(zip(names, (hex(height + 1), hex(stamp), hex(8000000), DEST, word(123), "0xb", hex(fee))))
+        opts = dict(stateOverrides=state, blockOverrides=env)
+        assert rpc("eth_call", tx, "latest", state, env) == expected
+        assert rpc("debug_traceCall", tx, "latest", dict(opts, tracer="callTracer"))["output"] == expected
+        assert rpc("trace_call", tx, [], "latest", opts)["output"] == expected
+        pair = rpc("trace_callMany", [[tx, []], [previous, []]], "latest", state, env)
+        assert [row["output"] for row in pair] == [expected, head["hash"]]
+    for invalid in (dict(Number="0x1", number="0x1"), dict(time="0x0", timestamp="0x1"),
+                    dict(baseFee="0x1", BaseFeePerGas="0x2"), dict(Difficulty="0x0"),
+                    dict(random="0x12"), dict(BlobBaseFee=hex(1 << 256)),
+                    dict(BeaconRoot=ZERO), dict(Withdrawals=[])):
+        rpc("eth_call", tx, "latest", state, invalid, error=-32602)
+        rpc("trace_callMany", numbers, "latest", reader, invalid, error=-32602)
+    assert rpc("eth_getBlockByNumber", "latest", False) == head
+
     call = {"to": counter}
     flags = ["trace", "stateDiff"] + (["vmTrace"] if opcodes else [])
     code = "0x6000546001018060005560005260206000f3"

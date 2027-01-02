@@ -587,6 +587,40 @@ Transaction parse_call(const Json &call, Header &h, World &state, bool access_li
         throw RpcError(-32000, "priority fee exceeds max fee");
     return tx;
 }
+// Ethrex BlockOverrideSet accepts Geth, Alloy and Erigon field names.
+// Normalize before deriving BLOCKHASH history, filling simulation gaps
+// or forwarding a blob fee to LEVM.
+Json call_block_fields(const Json &input, bool simulation) {
+    require(input.is_object(), "expected block overrides");
+    static constexpr std::pair<std::string_view, const char *> aliases[] = {
+        {"Number", "number"}, {"blockNumber", "number"}, {"BlockNumber", "number"},
+        {"Time", "time"}, {"timestamp", "time"}, {"Timestamp", "time"},
+        {"GasLimit", "gasLimit"}, {"coinbase", "feeRecipient"}, {"Coinbase", "feeRecipient"},
+        {"FeeRecipient", "feeRecipient"}, {"random", "prevRandao"}, {"Random", "prevRandao"},
+        {"PrevRandao", "prevRandao"}, {"baseFee", "baseFeePerGas"}, {"BaseFee", "baseFeePerGas"},
+        {"BaseFeePerGas", "baseFeePerGas"}, {"BlobBaseFee", "blobBaseFee"},
+        {"blobBaseFeePerGas", "blobBaseFee"}, {"Difficulty", "difficulty"}};
+    auto fields = Json::object();
+    for (const auto &[key, value] : input.items()) {
+        require(key.size() <= 64, "unsupported block override");
+        auto name = key;
+        for (auto [alias, field] : aliases)
+            if (alias == key) {
+                name = field;
+                break;
+            }
+        if (simulation) {
+            if (key == "BeaconRoot" || key == "parentBeaconBlockRoot" || key == "ParentBeaconBlockRoot")
+                name = "beaconRoot";
+            else if (key == "Withdrawals")
+                name = "withdrawals";
+        }
+        require(!fields.contains(name), "duplicate block override");
+        fields.emplace(name, value);
+    }
+    return fields;
+}
+
 Rules override_call_block(Database &db, Header &h, History &history, const Rules &rules,
                           const Json &overrides, bool pending, CallOverride mode) {
     if (overrides.contains("number") && u64(overrides.at("number")) == uint64_t(h.number) + 1) {
@@ -695,9 +729,10 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     }
     // Prefix replay uses the selected block. Only the new call sees
     // the overridden environment, including its frame and precompile rules.
-    const auto *block_overrides = option(3, "blockOverrides");
-    if (block_overrides) {
-        rules = override_call_block(db, h, history, rules, *block_overrides, candidate != nullptr,
+    Json block_overrides;
+    if (const auto *input = option(3, "blockOverrides")) {
+        block_overrides = call_block_fields(*input);
+        rules = override_call_block(db, h, history, rules, block_overrides, candidate != nullptr,
                                     trace ? CallOverride::Debug : CallOverride::Direct);
         if (trace && rules.bogota)
             request->bogota();
@@ -710,7 +745,7 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     Json *moves = nullptr;
 #ifdef ETHCPP_BOGOTA
     Json dispatch;
-    const bool blob_override = block_overrides && block_overrides->contains("blobBaseFee");
+    const bool blob_override = block_overrides.contains("blobBaseFee");
     if (rules.bogota)
         moves = &dispatch;
     auto bogota_input = [&](uint64_t gas) {
