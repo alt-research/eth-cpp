@@ -1,9 +1,10 @@
 # Execution client performance by workload
 
 **At `de0cde6`, C++ won all 24 stateless replay pairs against Ethrex,
-eth-rattle and Geth. With default write policies, C++ and Geth each
-won six of 12 disk imports on Intel at `c094aad`.** Geth won all 12 on
-the previous AMD runner. C++ used less CPU time and memory on both.
+eth-rattle and Geth. At `7ad506b`, C++ won all 12 disk imports against
+Geth on a Xeon 6975P-C with default write policies.** The previous two
+runners split 6–6 and favored Geth 12–0. C++ used less CPU and memory
+on all three.
 There is no measured winner for sustained mainnet sync.
 
 Read each row separately. A speed ratio above 1 means C++ was faster.
@@ -23,11 +24,13 @@ per configuration. The C++ revisions and hosts differ between rows.
 | [RAM-backed tmpfs, receipt change](performance.md#encoding-ordinary-receipts) | 594 ms | 917 ms | 596 / 1,625 ms | 72,796 / 165,258 | 12/12 |
 | [Persistent disk, header change](#persistent-import-cpu-and-disk) | 1,565 ms | 855 ms | 716 / 1,441 ms | 73,448 / 162,626 | 0/12 |
 | [Persistent disk, AMD runner](#default-settings-at-4a53d2c) | 473 ms | 384 ms | 288 / 612 ms | 67,456 / 170,448 | 0/12 |
-| [Persistent disk, Intel runner](#persistent-import-cpu-and-disk) | 586 ms | 588 ms | 317 / 949 ms | 67,708 / 159,528 | 6/12 |
+| [Persistent disk, Xeon 8573C](#four-write-policies-at-c094aad) | 586 ms | 588 ms | 317 / 949 ms | 67,708 / 159,528 | 6/12 |
+| [Persistent disk, Xeon 6975P-C](#persistent-import-cpu-and-disk) | 307 ms | 428 ms | 256 / 749 ms | 67,728 / 162,990 | 12/12 |
 
-C++ used less CPU and memory in all four runs. On disk, C++ took 710 ms
+C++ used less CPU and memory in all five runs. On disk, C++ took 710 ms
 longer on the first host and 89 ms longer on the second. On the third
-host the difference in medians was under 2 ms. The gap is sensitive
+host the difference in medians was under 2 ms. C++ finished 121 ms
+sooner on the fourth host. The gap is sensitive
 to write barriers. A comparison with matched crash recovery guarantees
 is still open. The [new receipt encoder](receipt-encoder-c91fd02.json)
 split wins evenly with the previous C++ build in 24 repeat imports
@@ -339,6 +342,36 @@ Median peak RSS was 76.05 MiB for C++ and 229.62 MiB for Geth with a
 This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
+
+### WAL batching at 7ad506b
+
+In the [January 2 disk trial](https://github.com/alt-research/eth-cpp/actions/runs/53236512047),
+the [eth-rattle-inspired WAL batching option](performance.md#batching-sqlite-writes)
+beat the default C++ build in all 12 pairs. The median paired speedup
+was 1.049× (range 1.029–1.062×). Both builds kept SQLite FULL synchronization.
+Batching saved 12 ms in median payload submission and 1 ms in fork choice.
+It left database size unchanged and slightly increased filesystem output.
+
+| Client and policy | Wall time | Sample SD | Import CPU | Peak RSS (KiB) | Process output (bytes) | Allocated database (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| C++ default | 307 ms | 3 ms | 256 ms | 67,728 | 93,925,376 | 16,666,624 |
+| C++ with WAL batching | 293 ms | 4 ms | 243 ms | 67,728 | 94,056,448 | 16,666,624 |
+| Geth default | 428 ms | 14 ms | 749 ms | 162,990 | 22,982,656 | 4,100,096 |
+| Geth with two extra barriers per block | 587 ms | 9 ms | 840 ms | 155,890 | 35,102,720 | 4,100,096 |
+
+Against default Geth, default C++ ran at 1.392× (1.329–1.510×) and
+batched C++ at 1.439× (1.392–1.585×), both winning 12/12. Fork choice
+still took 45 ms with batching versus 32 ms in Geth. The two engines
+have different crash recovery guarantees, including in the extra-barrier
+comparison. The unbatched build already led on this runner, so batching
+explains only the within-run improvement over default C++.
+
+The [samples and hashes](geth-persistent-import-7ad506b.json) cover a
+Xeon 6975P-C running ext4 on `/dev/mapper/cow-root`. The workflow checked
+both builds and ran the WAL tests. It used the same balanced four-way
+design described below, replacing periodic C++ with the batched build
+via `--batch-helper`. The storage device and CPU differ from the previous
+two runners. Results describe this 600-block workload with a warm OS cache.
 
 ### Four write policies at c094aad
 

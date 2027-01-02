@@ -14,10 +14,10 @@ block building, CPU, memory, import, archive size, peer serving and all
   reduced peak memory by 34% with one worker and 11% per worker with
   four processes compared with the previous C++ build.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
-  at `c094aad` split 6–6 at default settings on a synthetic 600-block
-  chain. Median elapsed time was 586 ms for C++ and 588 ms for Geth.
-  C++ used 317 ms of CPU time to Geth's 949 ms but generated 4.1× the
-  filesystem output. Geth won all 12 on the earlier host at `4a53d2c`.
+  at `7ad506b` favored C++ on all 12 rounds of a synthetic 600-block
+  chain. C++ took 307 ms by default and 293 ms with WAL batching.
+  Geth took 428 ms. C++ generated 4.1× the filesystem output. Two
+  earlier hosts split 6–6 and favored Geth 12–0 at default settings.
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
   latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
   favored C++ on 17. Full blocks and block receipts both improved.
@@ -64,7 +64,12 @@ workers on CPUs 11–14. After a warm-up we alternated order, using fresh
 SQLite databases with FULL synchronization and 2 KiB pages. Integrity
 checks, all 16,961 key-value rows and the final head matched. Geth
 supplied the fixture. This comparison measures two C++ write paths on
-RAM-backed storage. The persistent-disk comparison remains open.
+RAM-backed storage.
+
+In the [disk retest at 7ad506b](client-comparison.md#wal-batching-at-7ad506b),
+batching beat the default C++ build in 12/12 pairs at 1.049× with
+unchanged peak RSS. Both used FULL synchronization. The option remains
+experimental pending further recovery testing on other filesystems.
 
 ## Serving stored block bodies
 
