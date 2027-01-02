@@ -2094,7 +2094,21 @@ def check(directory):
             result = subprocess.run(cmd[:-1] + ["1", str(candidate)], capture_output=True,
                                     text=True, timeout=15)
             assert result.returncode == 0 and first in result.stdout, result
+        # Grow the reader buffer, then reuse it for the shorter prefix.
+        # A stale trailing byte must neither spoil the prefix nor survive
+        # a compressed input or a failed open. Cover prefetch and batch too.
+        prefix = Path(directory) / "prefix.json"
+        prefix.write_text(compact.ljust(1 << 20))
+        candidate.write_bytes(prefix.read_bytes() + b"x")
+        absent = Path(directory) / "absent.json"
         for flags in (["--jobs", "1"], ["--jobs", "2"], ["--batch", "--jobs", "2"]):
+            paths = [good, prefix, candidate, prefix, repeated, absent, prefix]
+            result = subprocess.run(cmd[:-2] + flags + list(map(str, paths)),
+                                    capture_output=True, text=True, timeout=15)
+            assert result.returncode == 1 and result.stdout.count(first) == 5, result
+            assert "5 passed, 0 invalid, 2 unchecked" in result.stderr, result
+            for path in (candidate, absent):
+                assert f"{path} unchecked:" in result.stderr, result
             files = [str(path) for path in (good, repeated, bad, good)]
             result = subprocess.run(cmd[:-2] + flags + files, capture_output=True, text=True, timeout=15)
             assert result.returncode == 1 and result.stdout.count(first) == 3, result

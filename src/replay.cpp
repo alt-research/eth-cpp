@@ -2,9 +2,59 @@
 #include <simdjson.h>
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <climits>
+#include <cstdio>
+#include <cstring>
+#include <memory>
 
 namespace eth {
 namespace {
+// Mirror padded_string::load, but keep a medium-sized allocation per
+// reader for sequential decoding. The view expires at the next read on
+// this thread or when the caller releases its one-off buffer.
+std::string_view read_plain(const std::string &path, unsigned jobs, simdjson::padded_string &owned) {
+#ifdef __linux__
+    if (jobs <= 1) {
+        struct CloseFile {
+            void operator()(std::FILE *stream) const noexcept { std::fclose(stream); }
+        };
+        std::unique_ptr<std::FILE, CloseFile> file(std::fopen(path.c_str(), "rb"));
+        if (!file || std::fseek(file.get(), 0, SEEK_END) != 0)
+            throw simdjson::simdjson_error(simdjson::IO_ERROR);
+        const auto end = std::ftell(file.get());
+        if (end < 0 || end == LONG_MAX || std::fseek(file.get(), 0, SEEK_SET) != 0)
+            throw simdjson::simdjson_error(simdjson::IO_ERROR);
+        const auto length = size_t(end);
+        thread_local simdjson::padded_string scratch;
+        constexpr size_t max_keep = 32u << 20;
+        auto *input = &owned;
+        if (length >= (1u << 20) && length <= max_keep) {
+            if (scratch.size() < length || !scratch.data())
+                scratch = simdjson::padded_string(std::bit_ceil(length));
+            if (scratch.data())
+                input = &scratch;
+        } else if (length > max_keep)
+            scratch = simdjson::padded_string{};
+        if (input == &owned)
+            owned = simdjson::padded_string(length);
+        if (!input->data())
+            throw simdjson::simdjson_error(simdjson::MEMALLOC);
+        const auto n = std::fread(input->data(), 1, length, file.get());
+        if (std::fclose(file.release()) != 0 || n != length)
+            throw simdjson::simdjson_error(simdjson::IO_ERROR);
+        // Shorter inputs must have their own clean padding. No stale
+        // bytes from a previous witness may be visible to the parser.
+        std::memset(input->data() + length, 0, simdjson::SIMDJSON_PADDING);
+        return {input->data(), length};
+    }
+#else
+    (void)jobs;
+#endif
+    owned = simdjson::padded_string::load(path).value();
+    return {owned.data(), owned.size()};
+}
+
 // Borrow flat hex arrays only when both keys are unambiguous. Keep their
 // brackets in the DOM so the normal parser checks the surrounding grammar.
 using Groups = std::array<std::string_view, 2>;
@@ -67,10 +117,14 @@ ReplayInput decode_witness(simdjson::dom::element doc, const Chain &chain, unsig
     store.witness_only = true;
     if (plain) {
         require(count == 0, "not compact witness arrays");
-        size_t entries = 0;
-        for (auto group : *plain)
-            if (!group.empty())
-                entries += 1 + std::count(group.begin(), group.end(), ',');
+        // Both slices fit in one input of at most 512 MiB. Narrow lanes
+        // suffice for the count even if every input byte is a comma.
+        uint32_t entries = 0;
+        for (auto group : *plain) {
+            entries += !group.empty();
+            for (char c : group)
+                entries += c == ',';
+        }
         require(entries <= 262144, "not compact witness arrays");
         store.known.reserve(entries);
         // The only accepted interiors are empty or comma-separated quoted
@@ -136,10 +190,11 @@ ReplayInput read_witness(const std::string &path, const Chain &chain, unsigned j
         auto input = read_file(path);
         doc = parser.parse(input).value();
     } else {
-        auto input = simdjson::padded_string::load(path).value();
+        simdjson::padded_string owned;
+        const auto input = read_plain(path, jobs, owned);
         if (jobs <= 1 && input.size() >= (1u << 20) && input.size() <= (512u << 20)) {
             std::string meta;
-            if (auto groups = split_witness({input.data(), input.size()}, meta)) {
+            if (auto groups = split_witness(input, meta)) {
                 try {
                     return decode_witness(parser.parse(meta).value(), chain, jobs, &*groups);
                 } catch (const std::bad_alloc &) {
@@ -150,7 +205,7 @@ ReplayInput read_witness(const std::string &path, const Chain &chain, unsigned j
                 }
             }
         }
-        doc = parser.parse(input).value();
+        doc = parser.parse(input.data(), input.size(), false).value();
     }
     return decode_witness(doc, chain, jobs);
 }

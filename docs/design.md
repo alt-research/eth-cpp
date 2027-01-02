@@ -30,6 +30,16 @@ Persistent execution starts with the parent and follows parent hashes only when 
 
 The client reuses simdjson parsers, decodes hex with SSSE3 or ARM NEON when compiled for those targets, and has a scalar fallback. Ordered replay uses a one-item queue between witness preparation and execution. Parallel sender recovery and disjoint storage trie updates stay within a block. With at least 48 transactions and three execution jobs, ordered imports can recover signatures while the caller computes commitments and executes earlier transactions. Each group of eight has one writer and a promise that publishes the decoded transactions or the failure. Workers join on every exit. Builders and Engine inputs with a supplied blob hash list retain the full recovery barrier. Independent batch workers claim larger files first. The result buffer retains the caller's file order. These paths never share mutable account state between blocks.
 
+On Linux, each [replay reader](../src/replay.cpp) decoding a file on one
+thread can reuse up to 32 MiB of input space plus simdjson padding.
+Uncompressed witnesses from 1 to 32 MiB grow this buffer to the next
+power of two as needed. Smaller files use a separate allocation. A
+larger plain file releases the reusable buffer before allocating its own.
+Each read checks the byte count and clears the padding at the new end.
+Decoded blocks and trie entries own their bytes, so the reader can
+prepare the next witness while execution proceeds. Batch workers have
+separate buffers. Gzip inputs use the existing decompression path.
+
 ## RPC scope
 
 The Engine port accepts authenticated JSON-RPC POST requests at `/`, with a 32 MiB request limit and batches of up to 32 calls. Both HTTP listeners bind to IPv4 loopback. Optional `--rpc-port PORT` serves `eth_`, `net_`, `web3_`, `txpool_`, `admin_nodeInfo` and selected raw export calls without a JWT. It enforces an 8 MiB body limit, checks Host and Content-Type and rejects requests with Origin. The `testing_` methods can change fork choice. They require either the fixture driver or the explicit `--testing` flag on a disposable node. Any local application with access to a testing listener can call them.
