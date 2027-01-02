@@ -553,6 +553,7 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 00:31 | [24,371](docs/hegota-devnet-1-peer-24371.json) | 2,885,869 | 615 | 1,370 | [24,274](docs/hegota-devnet-1-finality-24274.json) |
 | 00:50 | [24,466](docs/hegota-devnet-1-peer-24466.json) | 2,897,068 | 606 | 1,346 | [24,371](docs/hegota-devnet-1-finality-24371.json) |
 | 01:09 | [24,563](docs/hegota-devnet-1-peer-24563.json) | 2,908,463 | 598 | 1,353 | [24,466](docs/hegota-devnet-1-finality-24466.json) |
+| 01:28 | [24,658](docs/hegota-devnet-1-peer-24658.json) | 2,919,675 | 585 | 1,353 | [24,563](docs/hegota-devnet-1-finality-24563.json) |
 
 The 22:11 UTC snapshot came from a fresh native replay starting at
 genesis. All 2,803,179 transaction hashes matched public RPC in order.
@@ -613,6 +614,12 @@ executing 97 more blocks and 11,395 transactions. Public RPC matched
 every block and transaction hash in order. Receipts matched for the
 last five blocks and all 126 at finalized block 24,495. The Beacon API
 confirmed [block 24,466 at slot 24,546](docs/hegota-devnet-1-finality-24466.json).
+
+At 01:28 UTC the native client at `29de3bc` reached 24,658. The
+95 new blocks carried 11,212 transactions. Public RPC matched every
+block and transaction hash in order, all receipts for the last five
+blocks and all 137 receipts at finalized block 24,591. The Beacon API
+confirmed [block 24,563 at slot 24,643](docs/hegota-devnet-1-finality-24563.json).
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
