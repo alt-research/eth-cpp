@@ -580,6 +580,76 @@ def test(client, work, legacy=False):
         assert hashlib.sha256((immutable / 'chain.sqlite').read_bytes()).digest() == before
         history(borrowed, '--status', *flags[:2], '--state-source', child,
                 error='requires --state-source')
+
+        # Split the same ten blocks across two writers. Both source paths
+        # and pins must be supplied again on every independent reopen.
+        middle, leaf = work / 'middle125', work / 'leaf125'
+        history(immutable, '--export-overlay', middle, *flags[:2])
+        extend = ('--export-overlay', leaf, '--extend-overlay')
+        history(middle, *borrowed_pin, *extend, error='requires an extended history overlay')
+        assert not leaf.exists()
+        first_half = run(b''.join(rows[120:125]), data=middle, extra=borrowed_pin)
+        assert first_half['imported'] == 5 and first_half['hash'] == '0x' + table[b'n125'].hex()
+        middle_digest = hashlib.sha256((middle / 'chain.sqlite').read_bytes()).digest()
+        history(middle, *borrowed_pin, '--export-overlay', leaf, error='requires a full')
+        history(middle, *borrowed_pin, *extend, *limit, error=space_error)
+        assert not leaf.exists()
+        meta = history(middle, *borrowed_pin, *extend)
+        assert meta['requiresStateSource'] and meta['requiresStateParent']
+        assert meta['stateParentId'] == flags[1] and meta['checkpointId'] != flags[1]
+        assert all(meta[k] == first_half[k] for k in summary)
+        assert not list(leaf.glob('building*'))
+        current = ('--checkpoint-id', meta['checkpointId'])
+        prior = ('--state-source', middle)
+        parent = ('--state-parent', immutable, '--state-parent-id', flags[1])
+        pair = (*current, *prior, *parent)
+        snapshot = work / 'snapshot125'
+        assert history(middle, '--export-checkpoint', snapshot, *borrowed_pin)['checkpointId'] == current[1]
+        # Neither a matching standalone checkpoint nor a different overlay
+        # anchored at 120 and advanced through 130 substitutes for the pair.
+        history(leaf, '--status', *current, '--state-source', snapshot, error='requires --state-parent')
+        history(leaf, '--status', *current, '--state-source', borrowed, *parent,
+                error='wrong history overlay source')
+        history(leaf, '--status', *current, *prior, error='requires --state-source')
+        history(leaf, '--status', *current, *prior, *parent[:2], error='requires --state-parent-id')
+        history(leaf, '--status', *current, *prior, *parent[2:], error='requires --state-parent')
+        history(leaf, '--status', *current, *parent, error='requires --state-source')
+        history(leaf, '--status', *flags[:2], *prior, *parent, error='wrong mainnet checkpoint')
+        wrong_parent = (*current, *prior, *parent[:-1], current[1])
+        run(rows[125], 'wrong mainnet checkpoint', data=leaf, extra=wrong_parent)
+        for alias in (middle, leaf):
+            history(leaf, '--status', *current, *prior, '--state-parent', alias, *parent[2:],
+                    error='own source')
+        status125 = history(leaf, '--status', *pair)
+        assert status125['number'] == status125['checkpointNumber'] == 125
+        assert status125['checkpointId'] == current[1] and status125['stateParentId'] == flags[1]
+        assert status125['requiresStateSource'] and status125['requiresStateParent']
+        assert history(leaf, '--audit-state', 'latest', *pair) == audit_state('125')
+        # An invalid last seal rolls the entire new group back. Reopen for
+        # import and again for verification, including independent readers.
+        run(b''.join(rows[125:-1]) + corrupt_nonce(rows[-1]), 'Ethash seal', data=leaf, extra=pair)
+        assert history(leaf, '--status', *pair) == status125
+        suffix = run(b''.join(rows[125:]), data=leaf, extra=(*pair, '--audit-import'))
+        assert suffix['imported'] == 5 and all(suffix[k] == v for k, v in summary.items())
+        assert suffix['audit'] == history(leaf, '--audit', *pair) == audit('--from', '126')
+        history(leaf, '--audit', '--from', '125', *pair, error='predates retained')
+        assert history(leaf, '--audit-state', 'latest', '--jobs', '4', *pair) == audit_state('latest')
+        # The full archive at exactly the original pin also works. Relocating
+        # this source cannot depend on a path recorded in either overlay.
+        full_parent = (*current, *prior, '--state-parent', frozen, *parent[2:])
+        assert history(leaf, '--audit-state', 'latest', *full_parent) == audit_state('latest')
+        rejected = work / 'third-layer'
+        history(leaf, *pair, '--export-overlay', rejected, '--extend-overlay',
+                error='cannot extend a paired history overlay')
+        assert not rejected.exists()
+        standalone = work / 'collapsed'
+        assert history(leaf, *pair, '--export-checkpoint', standalone)['checkpointId'] == pin[1]
+        assert history(standalone, '--audit-state', 'latest', *pin) == audit_state('latest')
+        with closing(sqlite3.connect(standalone / 'chain.sqlite')) as saved:
+            assert saved.execute('SELECT k,v FROM kv ORDER BY k').fetchall() == checkpoint_rows
+        assert hashlib.sha256((immutable / 'chain.sqlite').read_bytes()).digest() == before
+        assert hashlib.sha256((middle / 'chain.sqlite').read_bytes()).digest() == middle_digest
+
         assert run(b''.join(rows[120:]), data=extension, extra=flags[:2]) == sub
         history(borrowed, '--status', *flags[:2], '--state-source', extension,
                 error='wrong history overlay source')

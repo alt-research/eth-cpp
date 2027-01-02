@@ -507,7 +507,9 @@ Header Database::start(const Json &spec, bool orbit_test, bool historical, Hash 
     auto fingerprint = keccak256({reinterpret_cast<const uint8_t *>(text.data()), text.size()});
     if (auto old = get("config")) {
         require(fixed<Hash>(*old) == fingerprint, "genesis or configuration mismatch");
-        require(historical || !get("history-overlay"), "history overlay requires --state-source");
+        require(historical || (!get("history-overlay") && !get("history-pair") &&
+                               !get("history-parent")),
+                "history overlay requires --state-source");
         if (auto meta = get("snapshot")) {
             auto fields = single_list(*meta);
             uint64_t pivot, oldest;
@@ -573,7 +575,7 @@ void Database::save_snapshot_objects(std::span<const Data::value_type *const> ro
     });
 }
 void Database::install_history_base(Database &source, const Header &head, const Hash &checkpoint,
-                                    bool overlay) {
+                                    bool overlay, const Hash &parent_id) {
     require(head.number > 0 && header(tag("latest")).number == 0, "expected fresh history checkpoint");
     // BLOCKHASH needs the preceding 256 headers. Ommer validation needs
     // recent bodies as well, including an ommer previously seen on this path.
@@ -608,7 +610,16 @@ void Database::install_history_base(Database &source, const Header &head, const 
         put("snapshot", rlp::encode_tuple(uint64_t(head.number), uint64_t(oldest)));
         // A portable base and an overlay are different on-disk formats.
         // Readers unaware of overlays must reject even a matching pin.
-        mark(overlay ? "history-overlay" : "history-base", checkpoint);
+        if (parent_id != Hash{}) {
+            require(overlay && source.history_source && !source.history_source->history_source &&
+                        source.tag("history-overlay") == parent_id && head.number > source.state_floor,
+                    "invalid history overlay parent");
+            // A reader supporting just one source must reject this format
+            // even if offered a portable file at the newer checkpoint.
+            mark("history-pair", checkpoint);
+            mark("history-parent", parent_id);
+        } else
+            mark(overlay ? "history-overlay" : "history-base", checkpoint);
         mark("latest", head.hash);
     });
     // Publish a self-contained SQLite file. A read-only WAL connection
@@ -787,7 +798,13 @@ Store Database::state() {
         // must fail the caller's digest check even if the source is intact.
         if (auto raw = get(k.row()))
             return std::move(*raw);
-        return history_source->object(k.row());
+        auto *source = history_source;
+        if (source->history_source) {
+            if (auto raw = source->get(k.row()))
+                return std::move(*raw);
+            source = source->history_source;
+        }
+        return source->object(k.row());
     };
     return s;
 }

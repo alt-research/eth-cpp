@@ -1400,7 +1400,7 @@ Add `--checkpoint-id "$id"` to the export command above. The overlay
 must return the same ID. Only the small recent history window and genesis
 are copied. Keep the checkpoint read-only while using the overlay.
 An extended checkpoint needs a fresh portable export at its new tip.
-Neither an overlay nor a database with a different pin can supply the state.
+The ordinary export rejects an overlay as its source. A different pin always fails.
 
 Each command below requires both the ID and the source directory. Choose a target above
 the current tip for `--through`.
@@ -1425,9 +1425,43 @@ copy. The block audit covers the extension. The state audit traverses
 both databases at the selected height. To make a standalone checkpoint
 before moving or extending the original archive, replace
 `--audit-state latest` with `--export-checkpoint NEW_DIRECTORY`. Verify
-and save the new checkpoint ID. Overlays cannot be nested or served as
-full archives. You can query the retained range by supplying both the
-ID and the source directory. The overlay grows as blocks are imported.
+and save the new checkpoint ID. You can query the retained range of a
+single overlay by supplying both the ID and the source directory.
+Overlays cannot serve as full archives.
+
+#### Continuing without copying a large overlay
+
+Once the first overlay has advanced, stop its writer and audit its tip.
+The `history` command can freeze that overlay and put subsequent writes
+in a second one. This avoids copying the growing database. Both previous
+databases must remain available, unchanged and read-only.
+
+```sh
+next=.cache/history/next
+build/eth-cpp history --genesis "$genesis" --data "$layer" \
+    --checkpoint-id "$id" --state-source "$source_dir" \
+    --export-overlay "$next" --extend-overlay --min-free-gib 20
+```
+
+Verify the export against the audited tip. Save its new `checkpointId`
+as `next_id` and check that `stateParentId` matches the original `id`.
+Reopen the new database with both pins and both directories.
+
+```sh
+build/eth-cpp history --genesis "$genesis" --data "$next" \
+    --checkpoint-id "$next_id" --state-source "$layer" \
+    --state-parent "$source_dir" --state-parent-id "$id" \
+    --audit-state latest
+```
+
+Use the same arguments with `--status`, `--chain FILE --audit-import`,
+`--audit` or `--export-checkpoint DIR` in place of `--audit-state latest`.
+Reads try the writable layer, then the frozen overlay and finally the
+original database. Only a missing object permits fallback. The block
+audit covers imports after the second anchor. To retire either source
+or start another layer, first export and verify a standalone checkpoint.
+The paired format is limited to the history CLI. The sync wrapper and
+archive RPC cannot open it.
 
 On Linux, [an overlay at 2,422,527](portable-overlay-2422655.json)
 started with a 2,940,928-byte database. The 788,049,920-byte portable
