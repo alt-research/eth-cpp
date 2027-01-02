@@ -18,7 +18,8 @@ per block. This does not change Geth's handling of safe and finalized labels.
 Use --cpp-wal-sync normal to time periodic synchronization in the C++ helper.
 This changes its power-loss guarantees and leaves the baseline unchanged.
 Use --policy-matrix --resources --pairs 12 for a balanced four-way run.
-All modes use the same two executables. The extra Geth barriers do not
+Pass --batch-helper PATH to that run to replace periodic sync with a
+separate ETHCPP_WAL_BATCH build at FULL sync. The extra Geth barriers do not
 establish equivalent crash recovery guarantees across storage engines.
 This synthetic corpus includes a very large receipt and cannot rank clients
 for general workloads. HTTP, startup and post-run checks are outside timing.
@@ -95,6 +96,8 @@ def main():
                            help="time a Geth SyncKeyValue after each payload and fork choice")
     reference.add_argument("--policy-matrix", action="store_true",
                            help="compare both default and alternate write policies in each round")
+    parser.add_argument("--batch-helper", type=Path,
+                        help="use a WAL batching build in the periodic slot of --policy-matrix")
     parser.add_argument("--work-dir", type=Path, default=Path.cwd())
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--pairs", type=int, default=5)
@@ -108,6 +111,8 @@ def main():
         parser.error("--resources requires Linux and at least two pairs")
     if args.policy_matrix and (not args.resources or args.pairs % 4 or args.cpp_wal_sync != "full"):
         parser.error("--policy-matrix requires --resources, a multiple of four pairs and default flags")
+    if args.batch_helper and not args.policy_matrix:
+        parser.error("--batch-helper requires --policy-matrix")
     pin = reference_pins()["ethereum/go-ethereum"]
     with tempfile.TemporaryDirectory(dir=args.work_dir.resolve()) as work:
         root = Path(work)
@@ -133,7 +138,16 @@ def main():
                                for name, path in files.items()}
             extra["cpus"] = sorted(os.sched_getaffinity(0))
         if args.policy_matrix:
-            commands.update(cppPeriodic=commands["cpp"], gethBarriers=commands["geth"])
+            if args.batch_helper:
+                batch = args.batch_helper.resolve()
+                digest = hashlib.sha256(batch.read_bytes()).hexdigest()
+                if digest == extra["sha256"]["cpp"]:
+                    parser.error("--batch-helper and the default build must be distinct")
+                commands["cppBatched"] = batch
+                extra["sha256"]["cppBatched"] = digest
+            else:
+                commands["cppPeriodic"] = commands["cpp"]
+            commands["gethBarriers"] = commands["geth"]
         for i in range(-1, args.pairs):
             pair = {}
             for name in run_order(commands, i):
@@ -151,7 +165,7 @@ def main():
                         files = [p.stat() for p in db.rglob("*") if p.is_file()]
                         result["process"]["dbAllocatedBytes"] = sum(s.st_blocks * 512 for s in files)
                         result["process"]["dbFileBytes"] = sum(s.st_size for s in files)
-                if name in ("cpp", "cppPeriodic"):
+                if name in ("cpp", "cppPeriodic", "cppBatched"):
                     check("C++ WAL synchronization", result.pop("walSync", "full"),
                           "normal" if periodic else "full")
                 if name in ("geth", "gethBarriers"):
@@ -172,9 +186,14 @@ def main():
         ref = "baseline" if args.baseline else "geth"
         extra["pairedSpeed"] = paired_speed(samples, "cpp", ref)
         if args.policy_matrix:
-            extra["alternatePolicies"] = dict(
-                cppPeriodic=dict(walSync="normal", **paired_speed(samples, "cppPeriodic", "geth")),
-                gethBarriers=dict(walBarriersPerBlock=2, **paired_speed(samples, "cpp", "gethBarriers")))
+            policies = dict(gethBarriers=dict(walBarriersPerBlock=2,
+                                              **paired_speed(samples, "cpp", "gethBarriers")))
+            if args.batch_helper:
+                policies["cppBatched"] = dict(walSync="full", **paired_speed(samples, "cppBatched", "geth"))
+                extra["batchSpeed"] = paired_speed(samples, "cppBatched", "cpp")
+            else:
+                policies["cppPeriodic"] = dict(walSync="normal", **paired_speed(samples, "cppPeriodic", "geth"))
+            extra["alternatePolicies"] = policies
         extra["wallStdDevSeconds"] = {
             name: stdev(row[name]["total"]["wall"] for row in samples) for name in commands}
         extra["medianProcess"] = {
