@@ -401,6 +401,10 @@ configurations can be empty objects or `null` to use defaults.
   `-32602` in both modes. The block still has its own blob limit.
 * Before Amsterdam, `traceTransfers: true` interleaves synthetic ETH transfer
   events at `0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee` with contract logs.
+  A successful `CALLCODE` with nonzero value names the
+  [original target](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/simulate.rs#L2307-L2343)
+  even when it delegates under EIP-7702. The value stays with the caller.
+  `DELEGATECALL` produces no synthetic event of its own.
   Reverted frames lose both kinds of events. Synthetic events leave receipt
   roots and the block bloom unchanged. From Amsterdam the receipts already
   contain native EIP-7708 events.

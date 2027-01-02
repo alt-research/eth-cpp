@@ -641,6 +641,28 @@ def check_transfers(rpc):
     assert int(plain["transactions"][1]["gas"], 16) == 600000 - int(first["gasUsed"], 16)
     assert plain == simulate() and rpc("eth_getCode", CONTRACT, "latest") == "0x"
 
+    # Ethrex callcode_trace_log_names_the_callee, with and without EIP-7702.
+    # A reverted CALLCODE loses its event and its LOG0. A DELEGATECALL
+    # inherits the outer value but must not produce another transfer.
+    delegate = "5f5f5f5f73" + EMPTY[2:] + "611234f450"
+    code = "0x" + subcall(REVERT, 2, "f2") + subcall(DEST, 1, "f2") + delegate
+    for delegated in (False, True):
+        overrides = {CONTRACT: {"code": code}, EMPTY: {"code": "0x00"}}
+        if delegated:
+            overrides[DEST] = {"code": "0xef0100" + EMPTY[2:]}
+        block = dict(stateOverrides=overrides, calls=[
+            {"from": SENDER, "to": CONTRACT, "value": "0x3"},
+        ])
+        plain = simulate()
+        traced = simulate(traceTransfers=True)
+        assert plain["hash"] == traced["hash"] and not plain["calls"][0]["logs"]
+        row = traced["calls"][0]
+        assert row["status"] == "0x1"
+        outer, inner = row["logs"]
+        assert outer["address"] == inner["address"] == ETH
+        assert inner["logIndex"] == "0x1" and int(inner["data"], 16) == 1
+        assert inner["topics"][1:] == ["0x" + "00" * 12 + a[2:] for a in (CONTRACT, DEST)]
+
 
 def check_simulation_validation(rpc, *, bogota=False):
     head = rpc("eth_getBlockByNumber", "latest", False)

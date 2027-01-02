@@ -245,6 +245,7 @@ class Transfers {
     VM &vm;
     decltype(VM::execute) previous;
     evmc_host_interface original{};
+    evmc_address code_account{};
     static inline thread_local Transfers *active = nullptr;
 
     void add(Address from, Address to, uint256 value) noexcept {
@@ -256,12 +257,25 @@ class Transfers {
             error = std::current_exception();
         }
     }
+    static size_t copy_code(evmc_host_context *ctx, const evmc_address *addr, size_t offset,
+                            uint8_t *buffer, size_t size) noexcept {
+        // evmone resolves EIP-7702 by reading the target's code immediately
+        // before dispatch. Preserve that address without another state read.
+        active->code_account = *addr;
+        return active->original.copy_code(ctx, addr, offset, buffer, size);
+    }
     static evmc_result call(evmc_host_context *ctx, const evmc_message *m) noexcept {
         auto &t = *active;
         const auto start = t.events.size(), logs = t.ordinary;
-        if (m->kind != EVMC_CALLCODE && m->kind != EVMC_DELEGATECALL)
-            t.add(to_address(m->sender), to_address(m->recipient),
+        if (m->kind != EVMC_DELEGATECALL) {
+            // CALLCODE keeps the caller as recipient. Its synthetic event
+            // names the opcode target, even if that account delegates.
+            auto target = m->recipient;
+            if (m->kind == EVMC_CALLCODE)
+                target = (m->flags & EVMC_DELEGATED) ? t.code_account : m->code_address;
+            t.add(to_address(m->sender), to_address(target),
                   intx::be::unsafe::load<uint256>(m->value.bytes));
+        }
         auto r = t.original.call(ctx, m);
         if (r.status_code != EVMC_SUCCESS) {
             t.events.resize(start);
@@ -287,6 +301,7 @@ class Transfers {
                            const uint8_t *code, size_t size) noexcept {
         auto proxy = *host;
         active->original = *host;
+        proxy.copy_code = copy_code;
         proxy.call = call;
         proxy.emit_log = emit;
         proxy.selfdestruct = destruct;
