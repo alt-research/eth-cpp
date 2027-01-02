@@ -14,11 +14,10 @@ block building, CPU, memory, import, archive size, peer serving and all
   reduced peak memory by 34% with one worker and 11% per worker with
   four processes compared with the previous C++ build.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
-  at `4a53d2c` finished sooner in Geth in all 12 rounds with default write
-  policies on a synthetic 600-block chain. Median elapsed time was 384 ms
-  for Geth and 473 ms for C++. At `7e74355`, optional periodic WAL
-  synchronization took 724 ms in C++ versus 820 ms in default Geth.
-  This changes power-loss recovery.
+  at `c094aad` split 6–6 at default settings on a synthetic 600-block
+  chain. Median elapsed time was 586 ms for C++ and 588 ms for Geth.
+  C++ used 317 ms of CPU time to Geth's 949 ms but generated 4.1× the
+  filesystem output. Geth won all 12 on the earlier host at `4a53d2c`.
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
   latency in C++ on all 19 workloads. The [previous run](#combined-retest-at-7d7d41c)
   favored C++ on 17. Full blocks and block receipts both improved.

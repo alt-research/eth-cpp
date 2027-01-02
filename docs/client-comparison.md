@@ -1,9 +1,9 @@
 # Execution client performance by workload
 
 **At `de0cde6`, C++ won all 24 stateless replay pairs against Ethrex,
-eth-rattle and Geth. Geth won all 12 persistent imports at `4a53d2c`
-with the clients' default write policies.** At `7e74355`, periodic WAL mode
-beat default Geth in 12/12 imports with different durability guarantees.
+eth-rattle and Geth. With default write policies, C++ and Geth each
+won six of 12 disk imports on Intel at `c094aad`.** Geth won all 12 on
+the previous AMD runner. C++ used less CPU time and memory on both.
 There is no measured winner for sustained mainnet sync.
 
 Read each row separately. A speed ratio above 1 means C++ was faster.
@@ -22,10 +22,12 @@ per configuration. The C++ revisions and hosts differ between rows.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [RAM-backed tmpfs, receipt change](performance.md#encoding-ordinary-receipts) | 594 ms | 917 ms | 596 / 1,625 ms | 72,796 / 165,258 | 12/12 |
 | [Persistent disk, header change](#persistent-import-cpu-and-disk) | 1,565 ms | 855 ms | 716 / 1,441 ms | 73,448 / 162,626 | 0/12 |
-| [Persistent disk, GitHub Actions](#persistent-import-cpu-and-disk) | 473 ms | 384 ms | 288 / 612 ms | 67,456 / 170,448 | 0/12 |
+| [Persistent disk, AMD runner](#default-settings-at-4a53d2c) | 473 ms | 384 ms | 288 / 612 ms | 67,456 / 170,448 | 0/12 |
+| [Persistent disk, Intel runner](#persistent-import-cpu-and-disk) | 586 ms | 588 ms | 317 / 949 ms | 67,708 / 159,528 | 6/12 |
 
-C++ used less CPU and memory in all three runs. On disk, C++ took 710 ms
-longer on the first host and 89 ms longer on the second. The gap is sensitive
+C++ used less CPU and memory in all four runs. On disk, C++ took 710 ms
+longer on the first host and 89 ms longer on the second. On the third
+host the difference in medians was under 2 ms. The gap is sensitive
 to write barriers. A comparison with matched crash recovery guarantees
 is still open. The [new receipt encoder](receipt-encoder-c91fd02.json)
 split wins evenly with the previous C++ build in 24 repeat imports
@@ -337,6 +339,38 @@ Median peak RSS was 76.05 MiB for C++ and 229.62 MiB for Geth with a
 This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
+
+### Four write policies at c094aad
+
+The [January 2 CI comparison](https://github.com/alt-research/eth-cpp/actions/runs/53235548520)
+split the default imports evenly. Across [12 paired measurements](geth-persistent-import-c094aad.json)
+the median Geth-to-C++ time ratio was 0.9997× (range 0.926–1.018×).
+Submitting payloads took 463 ms in C++ and 543 ms in Geth. Fork choice
+used most of that advantage, taking 112 ms in C++ and 40 ms in Geth.
+
+| Client and policy | Wall time | Sample SD | Import CPU | Peak RSS (KiB) | Process output (bytes) | Allocated database (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| C++ default (FULL) | 586 ms | 22 ms | 317 ms | 67,708 | 93,925,376 | 16,666,624 |
+| Geth default | 588 ms | 8 ms | 949 ms | 159,528 | 22,982,656 | 4,100,096 |
+| C++ periodic (NORMAL) | 602 ms | 61 ms | 294 ms | 67,708 | 89,047,040 | 16,666,624 |
+| Geth with two extra barriers per block | 968 ms | 14 ms | 1,081 ms | 165,350 | 35,102,720 | 4,100,096 |
+
+Periodic C++ won one of 12 pairs against default Geth (0.967×,
+range 0.731–1.012×). It can lose recent commits during power loss.
+Default C++ won all 12 against Geth with an extra `SyncKeyValue` after
+each payload and fork choice (1.648×, range 1.504–1.707×). Adding these
+barriers measures their cost. It does not establish equivalent crash recovery.
+
+The [harness](../tools/geth_import_bench.py) used `--policy-matrix --resources`
+on four logical CPUs of one Xeon Platinum 8573C runner with ext4.
+After one warm-up round, each group of four rounds balanced both run
+position and which policy ran immediately before each other policy.
+Each run imported the same 600 blocks into a fresh database with three
+workers and a warm OS cache. Times include close. Peak RSS and filesystem
+output also cover startup and the checks after reopening the database.
+Allocated space counts file blocks after verification. Neither storage
+metric predicts the size of a mainnet database. The host changed between
+this run and the earlier comparison.
 
 ### Default settings at 4a53d2c
 
