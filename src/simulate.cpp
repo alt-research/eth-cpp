@@ -28,11 +28,43 @@ uint64_t rpc_gas_budget() {
     }();
     return limit;
 }
+// Ethrex's AccountOverrideVisitor follows Geth's ASCII case-insensitive
+// field matching. Only fold account fields, never addresses or slot keys.
+void normalize_account_overrides(Json &items) {
+    require(items.is_object(), "expected account overrides");
+    for (auto &account : items) {
+        require(account.is_object(), "expected account override");
+        auto &fields = account.get_ref<Json::object_t &>();
+        for (auto it = fields.begin(); it != fields.end();) {
+            const auto &key = it->first;
+            if (key == "balance" || key == "nonce" || key == "code" || key == "state" ||
+                key == "stateDiff" || key == "movePrecompileToAddress") {
+                ++it;
+                continue;
+            }
+            require(key.size() <= 64, "unknown state override");
+            auto name = key;
+            for (auto &ch : name)
+                if (ch >= 'A' && ch <= 'Z')
+                    ch = char(ch + 'a' - 'A');
+            if (name == "statediff")
+                name = "stateDiff";
+            else if (name == "moveprecompiletoaddress")
+                name = "movePrecompileToAddress";
+            else if (name != "balance" && name != "nonce" && name != "code" && name != "state")
+                throw Invalid("unknown field " + Json(key).dump() + " in state override");
+            auto field = fields.extract(it++);
+            field.key() = std::move(name);
+            require(fields.insert(std::move(field)).inserted, "duplicate state override field");
+        }
+    }
+}
+
 // Apply state changes separately from precompile dispatch. A move alone
 // changes the VM's address table without creating an account in the trie.
-void override_accounts(World &state, Revision rev, Json items, SimulationHashes &hashes,
-                       Json *dispatch) {
-    require(items.is_object(), "expected account overrides");
+static void apply_account_overrides(World &state, Revision rev, Json &items,
+                                    SimulationHashes &hashes, Json *dispatch) {
+    normalize_account_overrides(items);
     std::map<Address, std::optional<Address>> overrides;
     for (auto it = items.begin(); it != items.end();) {
         const auto source = fixed<Address>(unhex(it.key()));
@@ -68,6 +100,11 @@ void override_accounts(World &state, Revision rev, Json items, SimulationHashes 
             hashes.overrides[*destination] = source;
     }
     state.overrides(items);
+}
+
+void override_accounts(World &state, Revision rev, Json items, SimulationHashes &hashes,
+                       Json *dispatch) {
+    apply_account_overrides(state, rev, items, hashes, dispatch);
 }
 
 namespace {
@@ -548,16 +585,20 @@ Json Node::simulate_blocks(const Json &args) {
             moves = &dispatch;
 #endif
         const bool has_state = row.contains("stateOverrides") && !row.at("stateOverrides").is_null();
-        if (has_state)
-            override_accounts(scratch, h.rev, row.at("stateOverrides"), hashes, moves);
+        Json logged_overrides;
+        if (has_state) {
+            auto items = row.at("stateOverrides");
+            apply_account_overrides(scratch, h.rev, items, hashes, moves);
+            if (trie_log)
+                logged_overrides = std::move(items);
+        }
         auto root = scratch.commit();
         World state(store, root), initial(store, root);
         AccessRecorder reads(state);
         StateView &execution = trie_log ? static_cast<StateView &>(reads) : state;
         if (trie_log && has_state) {
-            for (auto &[address, opts] : row.at("stateOverrides").items()) {
-                if (opts.size() == size_t(opts.contains("movePrecompileToAddress")))
-                    continue;
+            // Use the normalized fields, excluding dispatch-only changes.
+            for (auto &[address, opts] : logged_overrides.items()) {
                 auto &slots = reads.touched[fixed<Address>(unhex(address))];
                 for (auto name : {"state", "stateDiff"})
                     if (opts.contains(name))

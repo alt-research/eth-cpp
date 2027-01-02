@@ -44,6 +44,9 @@ def check(rpc):
     plan = dict(request, txs=[HASH_CALL, second], revertingTxHashes=[first_hash],
                 stateOverrides=overrides, gasLimit=110000)
     combined = rpc(method, plan)
+    assert rpc(method, dict(plan, stateOverrides={
+        HASH_CONTRACT: {"CoDe": overrides[HASH_CONTRACT]["code"]}})) == combined
+    rpc(method, dict(plan, stateOverrides={HASH_CONTRACT: dict(code="0x", Code="0x")}), error=-32602)
     assert combined == rpc(method, dict(plan, revertingTxHashes=[]))
     assert combined["bundleHash"] == rpc("web3_sha3", first_hash + second_hash[2:])
     failed, success = combined["results"]

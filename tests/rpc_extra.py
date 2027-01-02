@@ -1556,6 +1556,21 @@ def overrides(directory):
         assert rpc("eth_call", target, None, account) == word(12)
         access = rpc("eth_createAccessList", target, tag, account)
         assert access["accessList"] == [dict(address=TO, storageKeys=[ZERO])], access
+        # Ethrex field_names_are_case_insensitive. Keep wire data and
+        # storage keys intact while matching the per-account options.
+        mixed = {TO: dict(Code=account[TO]["code"], Balance="0x4", NONCE="0x2",
+                          StateDiff={ZERO: word(8)})}
+        assert rpc("eth_call", target, tag, mixed) == word(12)
+        assert rpc("eth_createAccessList", target, tag, mixed) == access
+        assert rpc("eth_estimateGas", target, tag, mixed) == rpc("eth_estimateGas", target, tag, account)
+        assert rpc("debug_traceCall", target, tag, dict(stateOverrides=mixed))["returnValue"] == word(12)
+        assert rpc("trace_call", target, [], tag, mixed)["output"] == word(12)
+        assert rpc("eth_call", call, tag, {reader: {"sTaTe": {}}}) == ZERO
+        for invalid in (dict(Balance="0x1", balance="0x2"), dict(StateDiff={}, STATE={}),
+                        dict(NONCE=hex(1 << 64)), dict(stAtEDiFF={ZERO: "0x1"})):
+            rpc("eth_call", target, tag, {TO: invalid}, error=-32602)
+        err = rpc("eth_call", target, tag, {TO: dict(BalanceOf="0x1")}, error=-32602)
+        assert "BalanceOf" in err["message"], err
         # BASEFEE and BLOBBASEFEE are independent of the stored header.
         fees = {TO: {"code": "0x485f524a60205260405ff3"}}
         prices = dict(baseFeePerGas="0xb", blobBaseFee="0x7")
@@ -1582,6 +1597,11 @@ def overrides(directory):
         moved = {identity: dict(movePrecompileToAddress=reader, code="0x5f545f5260205ff3",
                                 state={ZERO: word(7)})}
         source = dict(call, to=identity, input="0x1234")
+        mixed_move = {identity: dict(MovePrecompileToAddress=reader, CoDe=moved[identity]["code"],
+                                     STATE={ZERO: word(7)})}
+        assert rpc("eth_call", dict(source, to=reader), tag, mixed_move) == "0x1234"
+        assert rpc("eth_call", source, tag, mixed_move) == word(7)
+        rpc("eth_call", source, tag, {**mixed_move, reader: {}}, error=-32000)
         for name in ("eth_call", "eth_estimateGas", "eth_createAccessList"):
             rpc(name, source, tag, {inactive: dict(movePrecompileToAddress=reader)}, error=-32000)
         assert rpc("eth_call", dict(source, to=reader), tag, moved) == "0x1234"

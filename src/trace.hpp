@@ -77,6 +77,7 @@ Transaction parse_call(const Json &, Header &, World &, bool,
 Json bogota_authorizations(Json &, bool simulation);
 #endif
 struct SimulationHashes;
+void normalize_account_overrides(Json &);
 void override_accounts(World &, Revision, Json, SimulationHashes &, Json *dispatch);
 void override_block(Header &, const Json &);
 enum class CallOverride { Direct, Debug };

@@ -205,8 +205,11 @@ Json Node::call_bundle(const Json &params) {
         replay_prefix(world, header, history, replay_rules.blob, std::span{block.txs}.first(*index));
         TraceBudget::check();
     }
-    if (request.contains("stateOverrides") && !request.at("stateOverrides").is_null())
-        world.overrides(request.at("stateOverrides"));
+    if (request.contains("stateOverrides") && !request.at("stateOverrides").is_null()) {
+        auto items = request.at("stateOverrides");
+        normalize_account_overrides(items);
+        world.overrides(items);
+    }
     if (!index && h.rev >= Revision::CANCUN) {
         // Non-indexed bundles start a new L1 block on the overridden world.
         // EIP-2935 takes the selected state's hash even for a synthetic height.

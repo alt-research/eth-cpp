@@ -955,6 +955,13 @@ python3 tests/frame_compat.py build-native/eth-cpp build/eth-cpp
 
 `eth_call` and `eth_estimateGas` accept `[transaction, block, stateOverrides, blockOverrides]`. For `eth_createAccessList` the last supported argument is `stateOverrides`. These optional positional arguments follow the [Geth](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L881) and [Reth](https://github.com/paradigmxyz/reth/blob/61f7b26731cd32b1722ae73df94015195921e0b3/crates/rpc/rpc-eth-api/src/core.rs#L259) extensions. Pass `null` for an omitted argument before another override. The default block is `latest`.
 
+Account override field names accept any ASCII letter case, following
+[Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/types/state_override.rs#L125-L178).
+For example, `StateDiff` and `stateDiff` refer to the same field.
+The client rejects two spellings of the same field in one account with
+`-32602`. Storage keys and values still require 32 bytes. This also
+applies to the account fields supported by bundle simulation.
+
 For `eth_call`, `eth_estimateGas`, `debug_traceCall`, `trace_call` and
 `trace_callMany`, the block override object accepts the following
 [Ethrex field names](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/types/block_override.rs#L50-L101).

@@ -19,6 +19,15 @@ def check_simulation_options(rpc):
     empty = rpc(method, dict(blockStateCalls=[{}], returnTrieLog=True), "earliest")
     row = dict(blockOverrides=None, stateOverrides=None)
     assert rpc(method, dict(blockStateCalls=[row], returnTrieLog=True), "earliest") == empty
+    # Compare trie logs as well as roots. No transaction touches the slot,
+    # so the logger must also recognize the mixed-case storage override.
+    slot, value = "0x" + "ab" * 32, "0x" + "12" * 32
+    def patch(name):
+        row = dict(stateOverrides={LOG_CONTRACT: {name: {slot: value}}})
+        return rpc(method, dict(blockStateCalls=[row], returnTrieLog=True), "earliest")
+    changed = patch("stateDiff")
+    assert changed[0]["stateRoot"] != empty[0]["stateRoot"]
+    assert patch("StAtEdIfF") == changed
 
     # Ethrex BlockOverrideSet aliases must take effect before gap insertion
     # and fork selection. Read BLOBBASEFEE in the VM as well as the header.
