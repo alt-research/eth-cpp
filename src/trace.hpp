@@ -3,6 +3,12 @@
 #include <chrono>
 #include <set>
 #include <span>
+
+namespace evmone::state {
+// Generated alongside the pinned validator in cmake/Dependencies.cmake.
+decltype(validate_transaction) validate_relaxed_call;
+} // namespace evmone::state
+
 namespace eth {
 // One monotonic deadline for prefix replay, every mux child and response
 // construction. The synchronous VM callbacks see only this request's budget.

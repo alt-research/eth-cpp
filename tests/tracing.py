@@ -794,6 +794,24 @@ def check_delegation(rpc):
     assert rpc("eth_getCode", EMPTY, "latest") == "0x"
 
 
+def check_call_execution_gas(rpc, amsterdam):
+    # Ethrex eth_call_spends_its_whole_gas_limit_on_execution_after_amsterdam.
+    # Return GAS at entry, or revert if less than 20M is available.
+    state = {CONTRACT: {"code": "0x5a6301312d0081106011575f5260205ff35b5f5ffd"}}
+    tx = dict(to=CONTRACT, gas=hex(25_000_000))
+    args = (tx, "latest", state)
+    if amsterdam:
+        output = rpc("eth_call", *args)
+        assert 20_000_000 <= int(output, 16) < 25_000_000
+        # The RPC cap and the overridden block limit still apply.
+        assert rpc("eth_call", dict(tx, gas=hex(30_000_000)), "latest", state) == output
+        rpc("eth_call", *args, dict(gasLimit=hex(19_000_000)), error=3)
+    else:
+        rpc("eth_call", *args, error=3)
+    rpc("eth_estimateGas", *args, error=3)
+    assert rpc("eth_createAccessList", *args)["error"] == "execution reverted"
+
+
 def check_authorization_refund(rpc, *, amsterdam=False):
     # The offline Geth tuple authorizes the funded second genesis account.
     from wallet import AUTH
@@ -1037,7 +1055,9 @@ if __name__ == "__main__":
         spec = amsterdam_genesis()
         if not amsterdam:
             del spec["config"]["amsterdamTime"]
-        with tempfile.TemporaryDirectory() as folder, start(Path(folder), genesis=spec, keep_alive=True) as rpc:
+        with patch.dict(os.environ, ETHCPP_RPC_GAS_CAP="25000000"), tempfile.TemporaryDirectory() as folder, \
+                start(Path(folder), genesis=spec, keep_alive=True) as rpc:
+            check_call_execution_gas(rpc, amsterdam)
             check_authorization_refund(rpc, amsterdam=amsterdam)
     with tempfile.TemporaryDirectory() as folder:
         check_parity_calls(Path(folder))

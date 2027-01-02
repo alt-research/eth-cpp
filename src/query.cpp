@@ -979,6 +979,12 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     bool needs_deployment = false;
     uint64_t measured = 0;
     int64_t minimum = 0;
+    // An Amsterdam eth_call can spend its full allowance on execution.
+    // Estimates and access lists must still fit a real transaction. Bogota
+    // handles the execution allowance in its own transition.
+    const bool relaxed = !estimate && !rules.bogota && h.rev >= Revision::AMSTERDAM &&
+                         limit > MAX_TX_GAS_LIMIT;
+    const auto validate = relaxed ? validate_relaxed_call : validate_transaction;
     auto trial = [&](int64_t gas, bool mandatory) -> std::optional<bytes> {
 #ifdef ETHCPP_BOGOTA
         if (rules.bogota)
@@ -986,8 +992,8 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
                                    estimate ? &measured : nullptr, mandatory);
 #endif
         tx.gas_limit = gas;
-        auto check = validate_transaction(validation, h, tx, h.rev, h.gas_limit, h.gas_limit,
-                                          max_blob_gas_per_block(rules.blob));
+        auto check = validate(validation, h, tx, h.rev, h.gas_limit, h.gas_limit,
+                              max_blob_gas_per_block(rules.blob));
         state.check();
         if (auto e = std::get_if<std::error_code>(&check)) {
             if (mandatory)

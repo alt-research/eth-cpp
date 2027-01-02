@@ -11,11 +11,6 @@
 #include <evmone/create_address.hpp>
 #include <cstdlib>
 
-namespace evmone::state {
-// Generated alongside the pinned validator in cmake/Dependencies.cmake.
-decltype(validate_transaction) validate_relaxed_call;
-} // namespace evmone::state
-
 namespace eth {
 uint64_t rpc_gas_budget() {
     static const auto limit = []() -> uint64_t {

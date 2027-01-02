@@ -350,8 +350,8 @@ function(adapt_state unit before after)
         patch_evmone("const auto authority_addr = recover_authority(auth);"
             "const auto authority_addr = eth::simulation_authority(auth);"
             adapted "${adapted}")
-        # Only relaxed eth_simulateV1 calls can use the whole RPC allowance
-        # for execution. Generate a sibling without editing the block validator.
+        # Relaxed eth_simulateV1 and Amsterdam eth_call can use the whole RPC
+        # allowance for execution. Keep the block validator independent.
         # Pin the exact function after the Prague delegation adjustment.
         string(FIND "${adapted}" "std::variant<TransactionProperties, std::error_code> validate_transaction(" begin)
         string(FIND "${adapted}" "StateDiff finalize(" end)
