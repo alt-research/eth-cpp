@@ -147,10 +147,14 @@ Header checked_archive(Database &db, const Json &spec, const std::optional<Hash>
     const auto head = open_history(db, spec);
     auto marker = db.tag("history-base");
     const auto overlay = db.tag("history-overlay");
-    if (overlay != Hash{}) {
-        require(marker == Hash{}, "conflicting history bases");
+    const auto pair = db.tag("history-pair");
+    const auto parent_id = db.tag("history-parent");
+    require((pair == Hash{}) == (parent_id == Hash{}), "incomplete paired history overlay");
+    if (overlay != Hash{} || pair != Hash{}) {
+        require(marker == Hash{} && (overlay == Hash{} || pair == Hash{}),
+                "conflicting history bases");
         require(source, "history overlay requires --state-source");
-        marker = overlay;
+        marker = pair != Hash{} ? pair : overlay;
     } else
         require(!source, "--state-source requires a history overlay");
     if (base) {
@@ -162,7 +166,7 @@ Header checked_archive(Database &db, const Json &spec, const std::optional<Hash>
         require(anchor.number == db.state_floor && checkpoint_id(db, anchor) == *base,
                 "damaged mainnet checkpoint");
         if (source)
-            db.use_history_source(*source, anchor);
+            db.use_history_source(*source, anchor, parent_id);
         db.state().get(anchor.state_root);
     } else {
         require(marker == Hash{}, "partial mainnet history requires --checkpoint-id");
@@ -185,12 +189,23 @@ Header checked_archive(Database &db, const Json &spec, const std::optional<Hash>
 }
 } // namespace
 
-void Database::use_history_source(Database &source, const Header &anchor) {
-    // Both databases have independently passed their genesis checks. Keep
-    // the source at exactly the head that was pinned when the overlay was made.
-    require(!source.write && !source.history_source &&
-                (!source.state_floor || source.state_floor == anchor.number) &&
-                source.tag("latest") == anchor.hash && source.canonical(anchor.number) == anchor.hash &&
+void Database::use_history_source(Database &source, const Header &anchor, const Hash &parent_id) {
+    // Every archive has passed its own genesis and anchor checks. Only
+    // the explicitly paired format may attach a previously checked overlay.
+    require(this != &source && !history_source && !source.write && !sqlite3_get_autocommit(source.db),
+            "wrong history overlay source");
+    if (parent_id != Hash{}) {
+        require(source.history_source, "paired history overlay requires --state-parent");
+        require(source.history_source != this && !source.history_source->history_source &&
+                    source.tag("history-overlay") == parent_id && source.state_floor > 0 &&
+                    source.state_floor < anchor.number,
+                "wrong history overlay parent");
+    } else {
+        require(!source.history_source, "unexpected history overlay parent");
+        require(!source.state_floor || source.state_floor == anchor.number,
+                "wrong history overlay source");
+    }
+    require(source.tag("latest") == anchor.hash && source.canonical(anchor.number) == anchor.hash &&
                 source.historical_difficulty(anchor) == historical_difficulty(anchor),
             "wrong history overlay source");
     history_source = &source;
@@ -232,7 +247,8 @@ Header open_mainnet_sync(Database &db, const Json &spec, const std::optional<Has
     validate_config(spec.at("config"));
     // A damaged archive missing its configuration must never be reinitialized.
     if (base || source || db.tag("latest") != Hash{} || db.tag("config") != Hash{} ||
-        db.tag("history-base") != Hash{} || db.tag("history-overlay") != Hash{})
+        db.tag("history-base") != Hash{} || db.tag("history-overlay") != Hash{} ||
+        db.tag("history-pair") != Hash{} || db.tag("history-parent") != Hash{})
         return checked_archive(db, spec, base, source);
     return open_history(db, spec);
 }
@@ -370,9 +386,44 @@ struct StateAudit : StateCounts {
     }
 };
 
+// Only the history CLI accepts two pinned sources. Keep each connection
+// open in its own read transaction until its consumer has closed.
+struct HistoryInputs {
+    std::string source_dir, parent_dir;
+    std::optional<Hash> parent_id;
+
+    struct Readers {
+        std::unique_ptr<Database> parent, source;
+    };
+
+    Readers open(const std::string &destination, const Json &spec,
+                 const std::optional<Hash> &base) const {
+        if (!parent_id)
+            return {nullptr, open_history_source(source_dir, destination, spec, base)};
+        namespace fs = std::filesystem;
+        const auto file = source_dir + "/chain.sqlite";
+        const auto parent_file = parent_dir + "/chain.sqlite";
+        require(fs::is_regular_file(destination), "mainnet checkpoint database missing");
+        require(fs::is_regular_file(file) && fs::is_regular_file(parent_file),
+                "history overlay source missing");
+        require(!fs::equivalent(file, destination) && !fs::equivalent(parent_file, destination),
+                "overlay cannot be its own source");
+        // The ordinary source opener also rejects aliases between the two
+        // inputs and requires a standalone archive or a portable checkpoint.
+        auto parent = open_history_source(parent_dir, file, spec, parent_id);
+        auto source = std::make_unique<Database>(file, true);
+        const auto tip = checked_archive(*source, spec, parent_id, parent.get());
+        require(base && source->tag("history-overlay") == *parent_id &&
+                    tip.number > source->state_floor && checkpoint_id(*source, tip) == *base,
+                "wrong history overlay source");
+        return {std::move(parent), std::move(source)};
+    }
+};
+
 struct AuditReaders {
     unsigned jobs;
-    std::string path, source_dir;
+    std::string path;
+    HistoryInputs inputs;
     const Json &spec;
     std::optional<Hash> base;
 
@@ -394,11 +445,10 @@ struct AuditReaders {
             };
             if (i == 0)
                 return children(visit);
-            // Each reader pins its own read transaction and validates both
-            // sides of an overlay. Never share SQLite statements across threads.
-            auto source = open_history_source(source_dir, path, spec, base);
+            // Pin and authenticate every layer independently on each thread.
+            auto readers = inputs.open(path, spec, base);
             Database db(path, true);
-            const auto head = checked_archive(db, spec, base, source.get());
+            const auto head = checked_archive(db, spec, base, readers.source.get());
             require(head.hash == tip.hash && h.number >= db.state_floor &&
                         db.canonical(h.number) == h.hash,
                     "state audit archive changed");
@@ -441,12 +491,18 @@ Json audit_state(Database &db, const Header &tip, int64_t number, CheckpointWrit
 }
 
 Json export_checkpoint(Database &source, const Header &head, const Json &spec,
-                       const std::string &target, uint64_t minimum, bool overlay, unsigned jobs) {
+                       const std::string &target, uint64_t minimum, bool overlay, unsigned jobs,
+                       const std::optional<Hash> &parent_id) {
     namespace fs = std::filesystem;
     require(head.number > 0, "checkpoint requires a mainnet descendant");
-    require(!overlay || !source.state_floor ||
-                (head.number == source.state_floor && source.tag("history-base") != Hash{}),
-            "overlay requires a full mainnet archive or an unextended portable checkpoint");
+    if (parent_id)
+        require(overlay && source.tag("history-overlay") == *parent_id &&
+                    head.number > source.state_floor,
+                "--extend-overlay requires an extended history overlay");
+    else
+        require(!overlay || !source.state_floor ||
+                    (head.number == source.state_floor && source.tag("history-base") != Hash{}),
+                "overlay requires a full mainnet archive or an unextended portable checkpoint");
     const auto id = checkpoint_id(source, head);
     const auto stage = fs::path(target) / "building.sqlite";
     const HistorySpace space{stage.string(), minimum};
@@ -478,7 +534,7 @@ Json export_checkpoint(Database &source, const Header &head, const Json &spec,
             writer.finish();
         }
         space.check();
-        out.install_history_base(source, head, id, overlay);
+        out.install_history_base(source, head, id, overlay, parent_id.value_or(Hash{}));
     }
     const auto wal = fs::path(stage.string() + "-wal");
     require(!fs::exists(wal) || fs::file_size(wal) == 0, "checkpoint WAL still active");
@@ -493,6 +549,10 @@ Json export_checkpoint(Database &source, const Header &head, const Json &spec,
                 "checkpoint state differs after reopening");
     }
     result["checkpointId"] = hex_data(id);
+    if (parent_id) {
+        result["requiresStateParent"] = true;
+        result["stateParentId"] = hex_data(*parent_id);
+    }
     result["totalDifficulty"] = qty(source.historical_difficulty(head));
     result["databaseBytes"] = fs::file_size(stage);
     fs::create_hard_link(stage, fs::path(target) / "chain.sqlite");
@@ -635,13 +695,14 @@ void Database::set_history_cache(unsigned mib) {
 }
 
 int import_history(int argc, char **argv) {
-    std::string genesis, dir, path, source_dir;
+    std::string genesis, dir, path;
+    HistoryInputs inputs;
     std::optional<std::string> checkpoint;
     std::optional<Hash> base;
     unsigned jobs = 1;
     std::optional<unsigned> commit_interval, cache_mib;
     std::optional<uint64_t> min_free_gib;
-    bool audit_import = false;
+    bool audit_import = false, extend_overlay = false;
     bool status = false, audit = false, progress = false, state_audit = false, overlay = false;
     std::optional<int64_t> first, last, state_height;
     for (int i = 2; i < argc; ++i) {
@@ -654,6 +715,11 @@ int import_history(int argc, char **argv) {
         if (opt == "--audit-import") {
             require(!audit_import, "duplicate --audit-import");
             audit_import = true;
+            continue;
+        }
+        if (opt == "--extend-overlay") {
+            require(!extend_overlay, "duplicate --extend-overlay");
+            extend_overlay = true;
             continue;
         }
         if (opt == "--audit") {
@@ -674,8 +740,14 @@ int import_history(int argc, char **argv) {
         else if (opt == "--chain")
             path = argv[i];
         else if (opt == "--state-source") {
-            require(source_dir.empty() && *argv[i], "expected one --state-source directory");
-            source_dir = argv[i];
+            require(inputs.source_dir.empty() && *argv[i], "expected one --state-source directory");
+            inputs.source_dir = argv[i];
+        } else if (opt == "--state-parent") {
+            require(inputs.parent_dir.empty() && *argv[i], "expected one --state-parent directory");
+            inputs.parent_dir = argv[i];
+        } else if (opt == "--state-parent-id") {
+            require(!inputs.parent_id, "duplicate --state-parent-id");
+            inputs.parent_id = parse_checkpoint_id(argv[i]);
         } else if (opt == "--export-checkpoint" || opt == "--export-overlay") {
             require(!checkpoint && *argv[i], "expected one checkpoint destination");
             checkpoint = argv[i];
@@ -738,32 +810,45 @@ int import_history(int argc, char **argv) {
     require(!path.empty() || !audit_import, "--audit-import requires --chain");
     require(!path.empty() || !progress, "--progress requires --chain");
     require(audit || (!first && !last), "audit bounds require --audit");
-    require(source_dir.empty() || base, "--state-source requires --checkpoint-id");
+    require(inputs.source_dir.empty() || base, "--state-source requires --checkpoint-id");
+    require(inputs.parent_dir.empty() || inputs.parent_id,
+            "--state-parent requires --state-parent-id");
+    require(!inputs.parent_id || !inputs.parent_dir.empty(),
+            "--state-parent-id requires --state-parent");
+    require(!inputs.parent_id || !inputs.source_dir.empty(),
+            "--state-parent requires --state-source");
+    // The intermediate overlay must have advanced past its original anchor.
+    require(!inputs.parent_id || inputs.parent_id != base, "wrong mainnet checkpoint");
+    require(!extend_overlay || (overlay && !inputs.source_dir.empty()),
+            "--extend-overlay requires --export-overlay and --state-source");
+    require(!overlay || !inputs.parent_id, "cannot extend a paired history overlay");
     require(
         !genesis.empty() && !dir.empty() &&
             int(status) + int(audit) + int(state_audit) + int(!path.empty()) + int(bool(checkpoint)) ==
                 1,
-        "usage: eth-cpp history --genesis FILE --data DIR [--checkpoint-id HASH [--state-source DIR]] "
+        "usage: eth-cpp history --genesis FILE --data DIR [--checkpoint-id HASH [--state-source DIR "
+        "[--state-parent DIR --state-parent-id HASH]]] "
         "(--status | --audit-state N|latest [--jobs N] | "
         "--audit [--from N] [--through N] [--jobs N] | "
         "--export-checkpoint DIR [--jobs N] [--min-free-gib N] | "
-        "--export-overlay DIR [--min-free-gib N] | "
+        "--export-overlay DIR [--extend-overlay] [--min-free-gib N] | "
         "--chain FILE [--jobs N] [--commit-interval N] [--cache-mib N] [--min-free-gib N] "
         "[--progress] [--audit-import])");
     auto spec = Json::parse(read_file(genesis));
     validate_config(spec.at("config"));
-    auto source = open_history_source(source_dir, dir + "/chain.sqlite", spec, base);
+    auto sources = inputs.open(dir + "/chain.sqlite", spec, base);
     if (status || audit || state_audit || checkpoint) {
         Database db(dir + "/chain.sqlite", true);
-        const auto head = checked_archive(db, spec, base, source.get());
+        const auto head = checked_archive(db, spec, base, sources.source.get());
         if (checkpoint) {
-            const auto result = export_checkpoint(db, head, spec, *checkpoint,
-                                                  min_free_gib.value_or(0), overlay, jobs);
+            const auto result =
+                export_checkpoint(db, head, spec, *checkpoint, min_free_gib.value_or(0), overlay,
+                                  jobs, extend_overlay ? base : std::nullopt);
             std::cout << result.dump() << '\n';
             return 0;
         }
         if (state_audit) {
-            const AuditReaders readers{jobs, dir + "/chain.sqlite", source_dir, spec, base};
+            const AuditReaders readers{jobs, dir + "/chain.sqlite", inputs, spec, base};
             const auto result =
                 audit_state(db, head, state_height.value_or(head.number), nullptr, &readers);
             std::cout << result.dump() << '\n';
@@ -783,8 +868,12 @@ int import_history(int argc, char **argv) {
             result["checkpointId"] = hex_data(*base);
             result["checkpointNumber"] = db.state_floor;
         }
-        if (source)
+        if (sources.source)
             result["requiresStateSource"] = true;
+        if (inputs.parent_id) {
+            result["requiresStateParent"] = true;
+            result["stateParentId"] = hex_data(*inputs.parent_id);
+        }
         std::cout << result.dump() << '\n';
         return 0;
     }
@@ -799,7 +888,7 @@ int import_history(int argc, char **argv) {
     int64_t previous;
     {
         Database db(space.database, false, Database::Layout::History);
-        auto head = open_mainnet_sync(db, spec, base, source.get());
+        auto head = open_mainnet_sync(db, spec, base, sources.source.get());
         previous = head.number;
         if (cache_mib)
             db.set_history_cache(*cache_mib);
@@ -809,13 +898,14 @@ int import_history(int argc, char **argv) {
             commit_interval.value_or(128), overlap, progress, space);
     }
     if (audit_import) {
-        // Reopen both stores without the writer's caches. Only the immutable
+        // Reopen all stores without the writer's caches. Only the immutable
         // Ethash contexts survive for the independent seal checks.
         require(result.at("imported") != 0, "no new blocks to audit");
-        source.reset();
-        source = open_history_source(source_dir, space.database, spec, base);
+        sources.source.reset();
+        sources.parent.reset();
+        sources = inputs.open(space.database, spec, base);
         Database reader(space.database, true);
-        const auto tip = checked_archive(reader, spec, base, source.get());
+        const auto tip = checked_archive(reader, spec, base, sources.source.get());
         require(tip.number == result.at("number") && hex_data(tip.hash) == str(result.at("hash")),
                 "reopened history tip changed");
         auto checked = audit_history(reader, tip, previous + 1, tip.number, jobs);
