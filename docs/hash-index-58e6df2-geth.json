@@ -1,0 +1,1130 @@
+{
+  "geth": "3c308e7c515e72f6494fba4326a60fa1e440f7c5",
+  "jobs": 3,
+  "pairs": 20,
+  "blocks": 600,
+  "head": "0x9d78f73579811aa17b112188ce020cda4362b0d57a4a339a0c3911c4ace7220c",
+  "transactions": 612,
+  "gethWalBarriersPerBlock": 0,
+  "cppWalSync": "full",
+  "medianSeconds": {
+    "cpp": {
+      "submit": {
+        "cpu": 0.2348964999999998,
+        "wall": 0.36686197899999984
+      },
+      "choose": {
+        "cpu": 0.02478349999999996,
+        "wall": 0.08650270649999998
+      },
+      "close": {
+        "cpu": 0.0027359999999999997,
+        "wall": 0.0035255060000000003
+      },
+      "total": {
+        "cpu": 0.264766,
+        "wall": 0.458905438
+      }
+    },
+    "geth": {
+      "submit": {
+        "cpu": 0.5708959999999997,
+        "wall": 0.35443066150000013
+      },
+      "choose": {
+        "cpu": 0.03827000000000021,
+        "wall": 0.026092699499999997
+      },
+      "close": {
+        "cpu": 0.0009200000000000319,
+        "wall": 0.0012945695
+      },
+      "total": {
+        "cpu": 0.6120570000000001,
+        "wall": 0.3817053075
+      }
+    }
+  },
+  "samplesSeconds": [
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.02529799999999997,
+          "wall": 0.08720033700000004
+        },
+        "close": {
+          "cpu": 0.0029,
+          "wall": 0.025969747
+        },
+        "submit": {
+          "cpu": 0.23861400000000005,
+          "wall": 0.3722804210000001
+        },
+        "total": {
+          "cpu": 0.269144,
+          "wall": 0.486936917
+        },
+        "process": {
+          "peakRSSKiB": 87932,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.358458,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.028457295000000014,
+          "cpu": 0.039542000000000056
+        },
+        "close": {
+          "wall": 0.001445727,
+          "cpu": 0.0009020000000000694
+        },
+        "submit": {
+          "wall": 0.4036061749999998,
+          "cpu": 0.6457609999999998
+        },
+        "total": {
+          "wall": 0.433661806,
+          "cpu": 0.688304
+        },
+        "process": {
+          "peakRSSKiB": 158992,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.842136,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.025960887000000026,
+          "cpu": 0.038255000000001614
+        },
+        "close": {
+          "wall": 0.001456694,
+          "cpu": 0.0010630000000000361
+        },
+        "submit": {
+          "wall": 0.36759915699999957,
+          "cpu": 0.57831
+        },
+        "total": {
+          "wall": 0.39516539,
+          "cpu": 0.619661
+        },
+        "process": {
+          "peakRSSKiB": 174612,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.776625,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.024475999999999973,
+          "wall": 0.08131913199999999
+        },
+        "close": {
+          "cpu": 0.002725,
+          "wall": 0.003149526
+        },
+        "submit": {
+          "cpu": 0.2340189999999998,
+          "wall": 0.3969473780000001
+        },
+        "total": {
+          "cpu": 0.263465,
+          "wall": 0.48283861
+        },
+        "process": {
+          "peakRSSKiB": 87984,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.352511,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    },
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.02335599999999996,
+          "wall": 0.08776733200000003
+        },
+        "close": {
+          "cpu": 0.002359,
+          "wall": 0.002833508
+        },
+        "submit": {
+          "cpu": 0.2250390000000001,
+          "wall": 0.36074632899999975
+        },
+        "total": {
+          "cpu": 0.25288,
+          "wall": 0.452671347
+        },
+        "process": {
+          "peakRSSKiB": 88060,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.33954,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.029154051999999982,
+          "cpu": 0.04209599999999975
+        },
+        "close": {
+          "wall": 0.001244599,
+          "cpu": 0.0008690000000000087
+        },
+        "submit": {
+          "wall": 0.34425125500000014,
+          "cpu": 0.5441859999999994
+        },
+        "total": {
+          "wall": 0.374786933,
+          "cpu": 0.58912
+        },
+        "process": {
+          "peakRSSKiB": 163208,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.750345,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.026022313000000026,
+          "cpu": 0.03500899999999931
+        },
+        "close": {
+          "wall": 0.001209256,
+          "cpu": 0.0007819999999999494
+        },
+        "submit": {
+          "wall": 0.35441617499999983,
+          "cpu": 0.5609439999999997
+        },
+        "total": {
+          "wall": 0.381785253,
+          "cpu": 0.598765
+        },
+        "process": {
+          "peakRSSKiB": 178392,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.7534959999999999,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.023870999999999965,
+          "wall": 0.0858778480000001
+        },
+        "close": {
+          "cpu": 0.002383,
+          "wall": 0.003776615
+        },
+        "submit": {
+          "cpu": 0.2256810000000004,
+          "wall": 0.36987518000000014
+        },
+        "total": {
+          "cpu": 0.25421,
+          "wall": 0.460951447
+        },
+        "process": {
+          "peakRSSKiB": 88064,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.34224299999999996,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    },
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.025455999999999986,
+          "wall": 0.09125037900000008
+        },
+        "close": {
+          "cpu": 0.002851,
+          "wall": 0.003296418
+        },
+        "submit": {
+          "cpu": 0.23577399999999982,
+          "wall": 0.36875295799999985
+        },
+        "total": {
+          "cpu": 0.266367,
+          "wall": 0.46475745
+        },
+        "process": {
+          "peakRSSKiB": 88072,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.354035,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.024821099999999995,
+          "cpu": 0.04038399999999919
+        },
+        "close": {
+          "wall": 0.001509755,
+          "cpu": 0.0029120000000000257
+        },
+        "submit": {
+          "wall": 0.39689852000000053,
+          "cpu": 0.6327629999999999
+        },
+        "total": {
+          "wall": 0.423388005,
+          "cpu": 0.677936
+        },
+        "process": {
+          "peakRSSKiB": 173392,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.835391,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.025659855000000002,
+          "cpu": 0.0361110000000002
+        },
+        "close": {
+          "wall": 0.001664733,
+          "cpu": 0.0009250000000000647
+        },
+        "submit": {
+          "wall": 0.35444514800000043,
+          "cpu": 0.5643819999999993
+        },
+        "total": {
+          "wall": 0.38191952,
+          "cpu": 0.6055410000000001
+        },
+        "process": {
+          "peakRSSKiB": 150928,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.753991,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.02456099999999998,
+          "wall": 0.08267127499999992
+        },
+        "close": {
+          "cpu": 0.002544,
+          "wall": 0.003173663
+        },
+        "submit": {
+          "cpu": 0.23052199999999973,
+          "wall": 0.40419622500000024
+        },
+        "total": {
+          "cpu": 0.259846,
+          "wall": 0.491441142
+        },
+        "process": {
+          "peakRSSKiB": 88072,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.34701899999999997,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    },
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.024636999999999958,
+          "wall": 0.08638798399999999
+        },
+        "close": {
+          "cpu": 0.002918,
+          "wall": 0.003557024
+        },
+        "submit": {
+          "cpu": 0.23704999999999998,
+          "wall": 0.3753996069999998
+        },
+        "total": {
+          "cpu": 0.26687,
+          "wall": 0.46680841
+        },
+        "process": {
+          "peakRSSKiB": 88072,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.35683,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.02801129699999998,
+          "cpu": 0.04033199999999936
+        },
+        "close": {
+          "wall": 0.001283453,
+          "cpu": 0.0009360000000000479
+        },
+        "submit": {
+          "wall": 0.37065642900000006,
+          "cpu": 0.6034949999999992
+        },
+        "total": {
+          "wall": 0.400101164,
+          "cpu": 0.646688
+        },
+        "process": {
+          "peakRSSKiB": 163760,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.805651,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.026882163999999986,
+          "cpu": 0.03544500000000087
+        },
+        "close": {
+          "wall": 0.001256501,
+          "cpu": 0.0008669999999999511
+        },
+        "submit": {
+          "wall": 0.37100490399999975,
+          "cpu": 0.6096090000000005
+        },
+        "total": {
+          "wall": 0.399305005,
+          "cpu": 0.6479640000000001
+        },
+        "process": {
+          "peakRSSKiB": 153040,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.807447,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.024779999999999955,
+          "wall": 0.08052496599999996
+        },
+        "close": {
+          "cpu": 0.005266,
+          "wall": 0.009452836
+        },
+        "submit": {
+          "cpu": 0.23603199999999988,
+          "wall": 0.36995174599999947
+        },
+        "total": {
+          "cpu": 0.268355,
+          "wall": 0.461377571
+        },
+        "process": {
+          "peakRSSKiB": 88072,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.368973,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    },
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.02529099999999996,
+          "wall": 0.08742959199999997
+        },
+        "close": {
+          "cpu": 0.002747,
+          "wall": 0.003296459
+        },
+        "submit": {
+          "cpu": 0.23619499999999954,
+          "wall": 0.37117591599999983
+        },
+        "total": {
+          "cpu": 0.266439,
+          "wall": 0.463271723
+        },
+        "process": {
+          "peakRSSKiB": 88072,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.356981,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.026143459000000004,
+          "cpu": 0.03759499999999913
+        },
+        "close": {
+          "wall": 0.001778246,
+          "cpu": 0.004271000000000025
+        },
+        "submit": {
+          "wall": 0.3903954140000006,
+          "cpu": 0.6218389999999998
+        },
+        "total": {
+          "wall": 0.418470124,
+          "cpu": 0.665699
+        },
+        "process": {
+          "peakRSSKiB": 187172,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.8282349999999999,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.020296623000000003,
+          "cpu": 0.02551800000000045
+        },
+        "close": {
+          "wall": 0.001236982,
+          "cpu": 0.0008420000000000094
+        },
+        "submit": {
+          "wall": 0.3410572009999997,
+          "cpu": 0.5545919999999999
+        },
+        "total": {
+          "wall": 0.362746497,
+          "cpu": 0.5830380000000001
+        },
+        "process": {
+          "peakRSSKiB": 140440,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.739394,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.024887999999999938,
+          "wall": 0.09108286600000003
+        },
+        "close": {
+          "cpu": 0.00255,
+          "wall": 0.003256158
+        },
+        "submit": {
+          "cpu": 0.23185600000000003,
+          "wall": 0.35817890100000016
+        },
+        "total": {
+          "cpu": 0.261535,
+          "wall": 0.453934482
+        },
+        "process": {
+          "peakRSSKiB": 88072,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.34925799999999996,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    },
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.02357899999999997,
+          "wall": 0.08914025399999997
+        },
+        "close": {
+          "cpu": 0.002399,
+          "wall": 0.006929988
+        },
+        "submit": {
+          "cpu": 0.22657000000000005,
+          "wall": 0.3490555449999996
+        },
+        "total": {
+          "cpu": 0.254757,
+          "wall": 0.44651365
+        },
+        "process": {
+          "peakRSSKiB": 88072,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.342333,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.021020495,
+          "cpu": 0.03157799999999987
+        },
+        "close": {
+          "wall": 0.001305686,
+          "cpu": 0.0009130000000000527
+        },
+        "submit": {
+          "wall": 0.34686821100000015,
+          "cpu": 0.5595670000000009
+        },
+        "total": {
+          "wall": 0.369328913,
+          "cpu": 0.594876
+        },
+        "process": {
+          "peakRSSKiB": 139168,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.750589,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.02621387499999999,
+          "cpu": 0.03950400000000013
+        },
+        "close": {
+          "wall": 0.001328425,
+          "cpu": 0.0009219999999999784
+        },
+        "submit": {
+          "wall": 0.351283802,
+          "cpu": 0.5607640000000002
+        },
+        "total": {
+          "wall": 0.378972909,
+          "cpu": 0.603226
+        },
+        "process": {
+          "peakRSSKiB": 155352,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.764041,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.02495999999999996,
+          "wall": 0.08858567699999996
+        },
+        "close": {
+          "cpu": 0.002842,
+          "wall": 0.003493988
+        },
+        "submit": {
+          "cpu": 0.23594699999999993,
+          "wall": 0.3588558050000006
+        },
+        "total": {
+          "cpu": 0.266067,
+          "wall": 0.452392447
+        },
+        "process": {
+          "peakRSSKiB": 88076,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.35406899999999997,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    },
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.023811999999999976,
+          "wall": 0.0836506619999999
+        },
+        "close": {
+          "cpu": 0.002604,
+          "wall": 0.006033231
+        },
+        "submit": {
+          "cpu": 0.22617600000000015,
+          "wall": 0.35313455399999943
+        },
+        "total": {
+          "cpu": 0.254777,
+          "wall": 0.444218246
+        },
+        "process": {
+          "peakRSSKiB": 88080,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.34158599999999995,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.026827132999999986,
+          "cpu": 0.03655600000000003
+        },
+        "close": {
+          "wall": 0.001450576,
+          "cpu": 0.0023900000000000032
+        },
+        "submit": {
+          "wall": 0.3454821850000004,
+          "cpu": 0.5639089999999999
+        },
+        "total": {
+          "wall": 0.37389636,
+          "cpu": 0.605141
+        },
+        "process": {
+          "peakRSSKiB": 164356,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.7720319999999999,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.026341757,
+          "cpu": 0.0382849999999988
+        },
+        "close": {
+          "wall": 0.001243622,
+          "cpu": 0.0009030000000000982
+        },
+        "submit": {
+          "wall": 0.35389908300000017,
+          "cpu": 0.5774100000000002
+        },
+        "total": {
+          "wall": 0.381625362,
+          "cpu": 0.6185729999999999
+        },
+        "process": {
+          "peakRSSKiB": 166444,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.7772789999999999,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.025528999999999965,
+          "wall": 0.08573324099999996
+        },
+        "close": {
+          "cpu": 0.002615,
+          "wall": 0.007292104
+        },
+        "submit": {
+          "cpu": 0.23765499999999992,
+          "wall": 0.370114624
+        },
+        "total": {
+          "cpu": 0.268195,
+          "wall": 0.464670589
+        },
+        "process": {
+          "peakRSSKiB": 88080,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.35753,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    },
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.02520499999999997,
+          "wall": 0.087275029
+        },
+        "close": {
+          "cpu": 0.002808,
+          "wall": 0.003644244
+        },
+        "submit": {
+          "cpu": 0.2377189999999997,
+          "wall": 0.377362593
+        },
+        "total": {
+          "cpu": 0.268006,
+          "wall": 0.469701246
+        },
+        "process": {
+          "peakRSSKiB": 88088,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.358472,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.023846194000000015,
+          "cpu": 0.038387000000000296
+        },
+        "close": {
+          "wall": 0.001272896,
+          "cpu": 0.0009180000000000854
+        },
+        "submit": {
+          "wall": 0.34580681100000005,
+          "cpu": 0.5508189999999998
+        },
+        "total": {
+          "wall": 0.371064105,
+          "cpu": 0.592057
+        },
+        "process": {
+          "peakRSSKiB": 160640,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.750529,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.026724256999999987,
+          "cpu": 0.045713000000000364
+        },
+        "close": {
+          "wall": 0.001277814,
+          "cpu": 0.0009439999999999449
+        },
+        "submit": {
+          "wall": 0.3770637939999998,
+          "cpu": 0.615998
+        },
+        "total": {
+          "wall": 0.405211617,
+          "cpu": 0.665448
+        },
+        "process": {
+          "peakRSSKiB": 158396,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.8248219999999999,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.02501399999999996,
+          "wall": 0.08298498799999997
+        },
+        "close": {
+          "cpu": 0.002882,
+          "wall": 0.007899643
+        },
+        "submit": {
+          "cpu": 0.24031799999999973,
+          "wall": 0.3567796739999999
+        },
+        "total": {
+          "cpu": 0.27055,
+          "wall": 0.44916788
+        },
+        "process": {
+          "peakRSSKiB": 88100,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.359749,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    },
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.025284999999999953,
+          "wall": 0.08655426599999991
+        },
+        "close": {
+          "cpu": 0.003152,
+          "wall": 0.003848003
+        },
+        "submit": {
+          "cpu": 0.2403909999999997,
+          "wall": 0.3649709999999998
+        },
+        "total": {
+          "cpu": 0.271143,
+          "wall": 0.456859429
+        },
+        "process": {
+          "peakRSSKiB": 88100,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.363695,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.02604193999999999,
+          "cpu": 0.04327899999999893
+        },
+        "close": {
+          "wall": 0.001319777,
+          "cpu": 0.0009830000000000672
+        },
+        "submit": {
+          "wall": 0.368605713,
+          "cpu": 0.5971339999999996
+        },
+        "total": {
+          "wall": 0.396117269,
+          "cpu": 0.643474
+        },
+        "process": {
+          "peakRSSKiB": 193368,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.811097,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.021784238999999983,
+          "cpu": 0.03220799999999892
+        },
+        "close": {
+          "wall": 0.001223361,
+          "cpu": 0.0008479999999999599
+        },
+        "submit": {
+          "wall": 0.3545343779999997,
+          "cpu": 0.5853649999999996
+        },
+        "total": {
+          "wall": 0.3777026,
+          "cpu": 0.620399
+        },
+        "process": {
+          "peakRSSKiB": 141724,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.7788539999999999,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.024463999999999958,
+          "wall": 0.08666041000000003
+        },
+        "close": {
+          "cpu": 0.002521,
+          "wall": 0.003288466
+        },
+        "submit": {
+          "cpu": 0.23354699999999995,
+          "wall": 0.35936892800000025
+        },
+        "total": {
+          "cpu": 0.262782,
+          "wall": 0.45070124
+        },
+        "process": {
+          "peakRSSKiB": 88104,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.35296,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    },
+    {
+      "cpp": {
+        "choose": {
+          "cpu": 0.02478699999999996,
+          "wall": 0.08645114700000006
+        },
+        "close": {
+          "cpu": 0.002507,
+          "wall": 0.003001802
+        },
+        "submit": {
+          "cpu": 0.23221299999999995,
+          "wall": 0.35256032700000023
+        },
+        "total": {
+          "cpu": 0.26171,
+          "wall": 0.443369101
+        },
+        "process": {
+          "peakRSSKiB": 88104,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.351558,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      },
+      "geth": {
+        "choose": {
+          "wall": 0.026935406999999967,
+          "cpu": 0.03607599999999896
+        },
+        "close": {
+          "wall": 0.001128078,
+          "cpu": 0.0008240000000000469
+        },
+        "submit": {
+          "wall": 0.35185162999999997,
+          "cpu": 0.5595600000000001
+        },
+        "total": {
+          "wall": 0.380051359,
+          "cpu": 0.6010449999999999
+        },
+        "process": {
+          "peakRSSKiB": 175148,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.761635,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      }
+    },
+    {
+      "geth": {
+        "choose": {
+          "wall": 0.024610978000000026,
+          "cpu": 0.040201000000001805
+        },
+        "close": {
+          "wall": 0.001434741,
+          "cpu": 0.002598999999999907
+        },
+        "submit": {
+          "wall": 0.33917483099999973,
+          "cpu": 0.5518079999999999
+        },
+        "total": {
+          "wall": 0.365357486,
+          "cpu": 0.596601
+        },
+        "process": {
+          "peakRSSKiB": 149844,
+          "fsOutputBytes": 22982656,
+          "cpuSeconds": 0.752648,
+          "dbAllocatedBytes": 4100096,
+          "dbFileBytes": 4083191
+        }
+      },
+      "cpp": {
+        "choose": {
+          "cpu": 0.024404999999999944,
+          "wall": 0.08631973300000004
+        },
+        "close": {
+          "cpu": 0.002842,
+          "wall": 0.003347375
+        },
+        "submit": {
+          "cpu": 0.23386099999999993,
+          "wall": 0.35728346800000005
+        },
+        "total": {
+          "cpu": 0.26344,
+          "wall": 0.44844772
+        },
+        "process": {
+          "peakRSSKiB": 88116,
+          "fsOutputBytes": 88870912,
+          "cpuSeconds": 0.35385999999999995,
+          "dbAllocatedBytes": 16707584,
+          "dbFileBytes": 16705536
+        }
+      }
+    }
+  ],
+  "sha256": {
+    "cpp": "78d64d48fc3e07fd22b66cc3d35acf5055a3a6574514f5e8056e73787ad2d6e4",
+    "geth": "5be73e9d00bc3fc9524755864e93a4b8e69180c2efafd0342f4455b39dd53e33",
+    "genesis": "3791e3ccd92c76b6ee273cc3243a69d93bd609a8d0a7695f9cbdc6a63dcb1d7f",
+    "payloads": "87f1ec9e77cdedf205837f11fcc7f7d9cc6a7f23b506869e927743a2aacbe105"
+  },
+  "cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "orderedRows": "136d351ce51f022f6b36685b314ab97186ed956ae7ef6c0d09dfb1478fd1f44a",
+  "pairedSpeed": {
+    "reference": "geth",
+    "median": 0.837870748762813,
+    "low": 0.7771419349338888,
+    "high": 0.9109870212946559,
+    "cppWins": 0
+  },
+  "wallStdDevSeconds": {
+    "cpp": 0.013824295122615118,
+    "geth": 0.01983360550456007
+  },
+  "medianProcess": {
+    "cpp": {
+      "peakRSSKiB": 88072.0,
+      "fsOutputBytes": 88870912.0,
+      "cpuSeconds": 0.35394749999999997,
+      "dbAllocatedBytes": 16707584.0,
+      "dbFileBytes": 16705536.0
+    },
+    "geth": {
+      "peakRSSKiB": 161924.0,
+      "fsOutputBytes": 22982656.0,
+      "cpuSeconds": 0.7743285,
+      "dbAllocatedBytes": 4100096.0,
+      "dbFileBytes": 4083191.0
+    }
+  }
+}

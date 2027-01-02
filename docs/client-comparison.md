@@ -38,6 +38,35 @@ split wins evenly with the previous C++ build in 24 repeat imports
 on tmpfs, so the faster encoding alone has no demonstrated impact
 on full import times.
 
+### Grouping index entries by hash on AMD EPYC 9V45
+
+The [experimental helper at 58e6df2](https://github.com/alt-research/eth-cpp/commit/58e6df2bc155d9483a50b8ff4281e5b43b504d35)
+sorted 33-byte keys by hash and then by record type in a SQLite unique
+index. This puts a block's header, body and receipts close together.
+The logical keys stayed unchanged. Only the helper's fresh databases
+used the experimental format.
+
+The [Linux run](https://github.com/alt-research/eth-cpp/actions/runs/53245426362)
+used four CPUs, three workers and disk-backed storage. Each series
+alternated order for 20 measured pairs after a warmup. Every C++ run
+reopened the database, checked SQLite integrity and matched the same
+digest of 16,961 ordered rows. Both C++ builds used 2 KiB pages, WAL
+batching and FULL synchronization. Geth used its default write policy,
+which has different durability guarantees.
+
+| Comparison | Build | Median wall ± sample SD | Median timed CPU | Median peak RSS (KiB) | Median output bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [C++ pair](hash-index-58e6df2-baseline.json) | Previous | 462.20 ± 58.13 ms | 263.11 ms | 88,520 | 94,056,448 |
+| C++ pair | Grouped | 456.59 ± 41.72 ms | 261.06 ms | 88,518 | 88,870,912 |
+| [Geth pair](hash-index-58e6df2-geth.json) | Grouped | 458.91 ± 13.82 ms | 264.77 ms | 88,072 | 88,870,912 |
+| Geth pair | Geth | 381.71 ± 19.83 ms | 612.06 ms | 161,924 | 22,982,656 |
+
+Grouping reduced median output by 5.5%. It won 12 of 20 pairs against
+the previous build with a median paired speedup of 1.008× and a range
+of 0.740–1.600×. Geth won all 20 comparisons. Median fork choice time
+was 86.50 ms for C++ and 26.09 ms for Geth. The small, variable time
+savings do not justify changing the production database format.
+
 ### Fork choice experiment on AMD EPYC 9V45
 
 The [candidate](https://github.com/alt-research/eth-cpp/commit/e80f355e8676ad62f8e256b7f6124f01cb205858)
