@@ -808,8 +808,16 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 23:19 | [2,485](docs/orb-devnet-2-peer-2485.json) | 385,472 | 1,436 | 6,336 | [2,119](docs/orb-devnet-2-finality-2119.json) |
 | 23:43 | [2,607](docs/orb-devnet-2-peer-2607.json) | 405,471 | 1,789 | 7,551 | [2,485](docs/orb-devnet-2-finality-2485.json) |
 | 00:09 | [2,738](docs/orb-devnet-2-peer-2738.json) | 425,701 | 1,555 | 6,769 | [2,607](docs/orb-devnet-2-finality-2607.json) |
+| 00:24 | [2,811](docs/orb-devnet-2-peer-2811.json) | 438,237 | 906 | 4,033 | [2,738](docs/orb-devnet-2-finality-2738.json) |
 
-On January 2 at 00:09 UTC, native execution and LEVM reached block
+On January 2 the Beacon API confirmed [block 2,738 at slot
+2,744](docs/orb-devnet-2-finality-2738.json). At 00:24 UTC, native
+execution and LEVM at `62b5ab1` reached 2,811 after executing 73 more
+blocks, 12,536 transactions and 3,561,969,328 gas. Public RPC matched
+the full ordered transaction history. Both databases matched RPC
+receipts for the last eight blocks and all 139 at finalized block 2,745.
+
+At 00:09 UTC, native execution and LEVM reached block
 2,738. Both agreed on 131 new blocks, 20,230 transactions and
 5,732,362,118 gas. Public RPC matched all 425,701 transaction hashes in
 order. Both databases matched receipts by height and hash for the last
