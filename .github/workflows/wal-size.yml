@@ -1,0 +1,76 @@
+name: FULL WAL allocation and sync times
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/wal-size]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SCCACHE_CACHE_SIZE: 512M
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Fetch pinned Geth and select the disk
+        run: |
+          set -euo pipefail
+          pin=$(awk '$1=="ethereum/go-ethereum" {print $2}' references.lock)
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          git init -q .cache/refs/go-ethereum
+          git -C .cache/refs/go-ethereum fetch -q --depth 1 https://github.com/ethereum/go-ethereum.git "$pin"
+          git -C .cache/refs/go-ethereum checkout -q --detach FETCH_HEAD
+          findmnt -T "$RUNNER_TEMP" -o SOURCE,FSTYPE,TARGET
+          case "$(findmnt -n -T "$RUNNER_TEMP" -o FSTYPE)" in
+            ext4|xfs|btrfs) ;;
+            *) echo "Expected disk-backed runner storage" >&2; exit 1 ;;
+          esac
+          df -h "$RUNNER_TEMP"
+          lscpu
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: .cache/refs/go-ethereum/go.mod
+          cache: false
+      - name: Prepare compilers and Geth modules
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends g++-14 ninja-build sccache libsqlite3-dev libssl-dev zlib1g-dev
+          g++-14 --version
+          go version
+          cd .cache/refs/go-ethereum
+          go build -mod=readonly -o "$RUNNER_TEMP/geth-preflight" "$GITHUB_WORKSPACE/tools/geth/import_bench/main.go"
+      - name: Build previous and candidate with identical FULL WAL batching
+        run: |
+          set -euo pipefail
+          sed -i 's/constexpr bool experiment = true;/constexpr bool experiment = false;/' src/wal_vfs.cpp
+          CC=gcc-14 CXX=g++-14 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNATIVE=ON -DETHCPP_SCCACHE=ON -DETHCPP_WAL_BATCH=ON
+          cmake --build build --parallel 3 --target geth-import-bench core-tests wal-tests
+          ctest --test-dir build -R '^(core|wal-vfs)$' --no-tests=error --output-on-failure
+          cp build/geth-import-bench "$RUNNER_TEMP/previous"
+          git restore --source=HEAD -- src/wal_vfs.cpp
+          cmake --build build --parallel 3 --target geth-import-bench core-tests wal-tests eth-cpp
+          sccache --show-stats
+          ctest --test-dir build -R '^(core|wal-vfs|engine|inclusion|pruning)$' --no-tests=error --output-on-failure
+          sha256sum "$RUNNER_TEMP/previous" build/geth-import-bench
+      - name: Compare fresh disk imports on the same four CPUs
+        run: |
+          set -euo pipefail
+          cpus=$(python3 -c 'import os; ids=sorted(os.sched_getaffinity(0))[:4]; assert len(ids)==4; print(",".join(map(str,ids)))')
+          test "$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1)" -gt 4294967296
+          export ETHCPP_WAL_STUDY=1
+          for other in previous geth; do
+            set --
+            if [ "$other" = previous ]; then set -- --baseline "$RUNNER_TEMP/previous"; fi
+            taskset -c "$cpus" python3 tools/geth_import_bench.py build/geth-import-bench "$@" \
+              --resources --jobs 3 --pairs 20 --work-dir "$RUNNER_TEMP" > "$RUNNER_TEMP/$other.json"
+            cat "$RUNNER_TEMP/$other.json"
+            sha256sum "$RUNNER_TEMP/$other.json"
+          done

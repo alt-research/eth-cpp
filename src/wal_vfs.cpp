@@ -1,5 +1,8 @@
 #include "wal_vfs.hpp"
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <cstdio>
 #include <bit>
 #include <cstdint>
 #include <cstring>
@@ -58,6 +61,29 @@ struct Wal {
     Byte salts[8]{};
     bool enabled{};
     Offset begin{};
+    using Clock = std::chrono::steady_clock;
+    static constexpr bool experiment = true;
+    bool measure = std::getenv("ETHCPP_WAL_STUDY") != nullptr;
+    bool attempted{};
+    int hinted = -1, syncs{};
+    long long syncNs{}, sizeNs{};
+    int maybe_preallocate() {
+        if (!experiment || !measure || attempted || !inner->pMethods->xFileControl)
+            return SQLITE_OK;
+        attempted = true;
+        // Disposable, fresh disk databases only. Keep all FULL sync barriers.
+        const auto start = Clock::now();
+        int chunk = 4096;
+        Offset size = 8 * 1024 * 1024;
+        auto control = inner->pMethods->xFileControl;
+        if (int rc = control(inner, SQLITE_FCNTL_CHUNK_SIZE, &chunk); rc != SQLITE_OK)
+            return rc;
+        hinted = control(inner, SQLITE_FCNTL_SIZE_HINT, &size);
+        chunk = 0;
+        int reset = control(inner, SQLITE_FCNTL_CHUNK_SIZE, &chunk);
+        sizeNs = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        return hinted != SQLITE_OK ? hinted : reset;
+    }
     int used{};
     int error{};
 
@@ -117,7 +143,13 @@ struct Wal {
         auto &w = get(file);
         if (w.error || w.drain())
             return w.error;
-        return w.inner->pMethods->xSync(w.inner, flags);
+        if (!w.measure)
+            return w.inner->pMethods->xSync(w.inner, flags);
+        auto start = Clock::now();
+        int rc = w.inner->pMethods->xSync(w.inner, flags);
+        w.syncNs += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        ++w.syncs;
+        return rc;
     }
     static int truncate(File *file, Offset size) {
         auto &w = get(file);
@@ -136,6 +168,9 @@ struct Wal {
             w.active->error = w.error;
             w.active->file = nullptr;
         }
+        if (w.measure && w.syncs)
+            std::fprintf(stderr, "wal-study candidate=%d hint=%d size_ns=%lld syncs=%d sync_ns=%lld\n",
+                         int(experiment), w.hinted, w.sizeNs, w.syncs, w.syncNs);
         sqlite3_free(w.data);
         sqlite3_free(w.inner);
         file->pMethods = nullptr;
@@ -285,6 +320,8 @@ int step_locked(sqlite3 *db, sqlite3_stmt *commit) {
     // Never retain a spill across SQL calls, even if a failed COMMIT leaves
     // the transaction open for retry. xClose can invalidate the journal
     // during sqlite3_step and clears scope.file before the handle goes away.
+    if (int rc = w.maybe_preallocate(); rc != SQLITE_OK)
+        return rc;
     Commit scope{&w};
     w.active = &scope;
     const int rc = sqlite3_step(commit);
