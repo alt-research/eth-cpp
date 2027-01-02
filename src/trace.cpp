@@ -113,6 +113,12 @@ Json opcode_options(const Json &options) {
 
 TraceBudget::TraceBudget(const Json &options) : previous(deadline), started(Clock::now()) {
     require(options.is_object(), "expected trace options");
+    // We trace from retained state, so no ancestor re-execution is needed.
+    // Validate the caller's budget at admission as Ethrex does.
+    if (const auto it = options.find("reexec"); it != options.end() && !it->is_null()) {
+        require(it->is_number_unsigned(), "expected a nonnegative integer reexec");
+        require(it->get<uint64_t>() <= 1024, "reexec exceeds maximum allowed value (1024)");
+    }
     const auto tracer = options.value("tracer", "");
     if (tracer.empty() || tracer == "opcodeTracer")
         opcode_options(options);

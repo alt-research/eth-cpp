@@ -499,6 +499,12 @@ def check_budgets(rpc, *, bogota):
     methods = [("debug_traceCall", tx, "latest"), ("debug_traceTransaction", target),
                ("debug_traceBlockByHash", block["hash"]), ("debug_traceBlockByNumber", "latest")]
     for method, *params in methods:
+        # Ethrex trace_config_clamps_timeout_and_rejects_oversized_reexec.
+        for count in (1025, 2**32 - 1):
+            err = rpc(method, *params, {"reexec": count}, error=-32602)
+            assert "reexec exceeds maximum allowed value (1024)" in err["message"], err
+        for count in (-1, 1.5, True, "0x1"):
+            rpc(method, *params, {"reexec": count}, error=-32602)
         for opts in [dict(timeout=""), dict(timeout="forever"), dict(timeout="5"),
                      dict(timeout="1e3s"), dict(timeout="9223372036854775808ns"),
                      dict(timeout=3), dict(limit=-1), dict(limit=1.25), dict(limit="1"),
@@ -513,6 +519,8 @@ def check_budgets(rpc, *, bogota):
             msg = rpc(method, *params, {"timeout": expired}, error=-32000)
             assert msg["message"] == "execution timeout", msg
         noop = rpc(method, *params, dict(timeout="+0h1m.25s100µs", tracer="noopTracer"))
+        for count in (None, 0, 1024):
+            assert rpc(method, *params, dict(tracer="noopTracer", reexec=count)) == noop
         if method.startswith("debug_traceBlock"):
             assert noop == [dict(txHash=h, result={}) for h in block["transactions"]]
         else:

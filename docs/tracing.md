@@ -222,6 +222,13 @@ as in [pinned Ethrex](https://github.com/lambdaclass/ethrex/blob/4ee3793b10c305a
 Invalid durations return `-32602`. Non-positive durations and expired requests
 return `-32000` with `execution timeout`.
 
+The optional top-level `reexec` budget accepts JSON integers from 0 through
+1024, matching [Ethrex](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/tracing.rs#L117-L128).
+`null` is equivalent to omitting it. Invalid values return `-32602`.
+The client requires retained state and does not rebuild pruned ancestors.
+Even with `reexec` set to zero, a trace can replay earlier transactions in
+the selected block.
+
 The native tracer checks time every 256 instructions, even after collecting
 a requested prefix. LEVM polls its cancellation callback on jumps. Untraced
 prefix transactions, system calls, protocol verifiers and precompiles
