@@ -850,6 +850,13 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 01:03 | [3,004](docs/orb-devnet-2-peer-3004.json) | 468,873 | 1,326 | 5,523 | [2,909](docs/orb-devnet-2-finality-2909.json) |
 | 01:22 | [3,100](docs/orb-devnet-2-peer-3100.json) | 485,972 | 1,720 | 7,416 | [3,004](docs/orb-devnet-2-finality-3004.json) |
 | 01:41 | [3,196](docs/orb-devnet-2-peer-3196.json) | 502,117 | 1,414 | 5,971 | [3,100](docs/orb-devnet-2-finality-3100.json) |
+| 02:05 | [3,316](docs/orb-devnet-2-peer-3316.json) | 523,627 | 1,425 | 6,048 | [3,196](docs/orb-devnet-2-finality-3196.json) |
+
+At 02:05 UTC on January 2, native execution and LEVM at `47fe83e`
+reached the observed Orbit head at 3,316. Both executed 120 more
+blocks with 21,510 transactions. Public RPC matched all transaction
+hashes in order and the receipts and logs for the last eight blocks.
+Finalized block 3,225 had no receipts on either backend or public RPC.
 
 At 01:41 UTC on January 2, native execution and LEVM at `29de3bc`
 reached the observed head at 3,196. Both executed 96 more blocks and
