@@ -1,5 +1,12 @@
 # Execution conformance and cross-client tests
 
+At [a9a942a](linux-eest-a9a942a.json), the native and Ethrex LEVM
+builds each passed all 25 CTest targets and 925,991 execution-spec
+cases without failures or skips. Strict Engine RPC repeated 432,746
+cases per build. The CTest runs cover Amsterdam call gas and delegated
+CALLCODE transfer logs. The native build was fresh and the LEVM build
+was incremental.
+
 At [a20a9f6](linux-eest-a20a9f6.json), both native and Ethrex LEVM
 passed all 25 CTest targets, including mixed-case state override
 regressions. Each backend passed 925,991 execution-spec cases. Strict

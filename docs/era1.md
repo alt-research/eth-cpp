@@ -1009,8 +1009,13 @@ The replay reproduced the previous head and extended the audit by
 8,192 blocks through **4,284,415**. The cumulative counts reached
 58,915,054 transactions and 334,415 ommers. The client reopened the
 overlay and verified 7,585,817 accounts and 14,743,440 storage slots
-against the state root. The latest durable recovery point remained at
-4,210,687.
+against the state root.
+
+The [standalone checkpoint at 4,284,415](mainnet-portable-4284415.json)
+occupied 4,898,209,792 bytes. It passed SQLite's quick check and
+reproduced the state audit after reopening without the source database.
+This checkpoint lives on tmpfs. The latest durable recovery point
+remained at 4,210,687.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
