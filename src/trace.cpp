@@ -1212,8 +1212,11 @@ static Json trace_tx_impl(World &world, const Header &h, History &history, const
     TransactionProperties props{};
     if (execution.frame.empty()) {
         const StateView &view = execution.call_validation ? *execution.call_validation : world;
-        auto valid = validate_transaction(view, h, tx, h.rev, h.gas_limit, h.gas_limit,
-                                          max_blob_gas_per_block(blobs));
+        // Signed replay also uses this path, so only lift the EIP-8037
+        // execution cap when the call simulator explicitly requests it.
+        const auto validate = execution.relaxed_call ? validate_relaxed_call : validate_transaction;
+        auto valid = validate(view, h, tx, h.rev, h.gas_limit, h.gas_limit,
+                              max_blob_gas_per_block(blobs));
         world.check();
         if (auto err = std::get_if<std::error_code>(&valid)) {
             // Geth returns the completed prefix for an unexecutable

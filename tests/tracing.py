@@ -800,14 +800,25 @@ def check_call_execution_gas(rpc, amsterdam):
     state = {CONTRACT: {"code": "0x5a6301312d0081106011575f5260205ff35b5f5ffd"}}
     tx = dict(to=CONTRACT, gas=hex(25_000_000))
     args = (tx, "latest", state)
+    # Geth TestTraceCallExecutionGasCapAmsterdam uses the same GAS probe.
+    def trace(call, **options):
+        return rpc("debug_traceCall", call, "latest", dict(stateOverrides=state, **options))
+
+    result = trace(tx)
     if amsterdam:
         output = rpc("eth_call", *args)
         assert 20_000_000 <= int(output, 16) < 25_000_000
+        assert not result["failed"] and result["returnValue"] == output
+        assert trace(tx, tracer="callTracer")["output"] == output
         # The RPC cap and the overridden block limit still apply.
         assert rpc("eth_call", dict(tx, gas=hex(30_000_000)), "latest", state) == output
+        assert trace(dict(tx, gas=hex(30_000_000)))["returnValue"] == output
         rpc("eth_call", *args, dict(gasLimit=hex(19_000_000)), error=3)
+        assert trace(tx, blockOverrides=dict(gasLimit=hex(19_000_000)))["failed"]
+        assert trace(dict(tx, gas=hex(19_000_000)))["failed"]
     else:
         rpc("eth_call", *args, error=3)
+        assert result["failed"]
     rpc("eth_estimateGas", *args, error=3)
     assert rpc("eth_createAccessList", *args)["error"] == "execution reverted"
 

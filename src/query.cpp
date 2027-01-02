@@ -880,12 +880,19 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
         if (affordable < limit)
             limit = uint64_t(affordable);
     }
+    // Amsterdam read-only calls and their traces can spend the entire
+    // allowance on execution. Keep the transaction limits for estimates
+    // and access lists. Bogota handles this in its own transition.
+    const bool relaxed = !estimate && !access_list && !rules.bogota &&
+                         h.rev >= Revision::AMSTERDAM && limit > MAX_TX_GAS_LIMIT;
     auto &[vm, context] = interpreter();
     if (trace) {
         tx.gas_limit = limit;
         auto result =
             trace_tx(state, h, history, tx, rules.blob, *trace, false, nullptr, {}, 0,
-                     {.bogota = rules.bogota, .call_validation = rules.bogota ? &validation : nullptr});
+                     {.bogota = rules.bogota,
+                      .relaxed_call = relaxed,
+                      .call_validation = rules.bogota ? &validation : nullptr});
         if (trace->value("tracer", "") == "flatCallTracer")
             result = flat_trace(h, {}, 0, result, trace->value("tracerConfig", Json::object()));
         return TraceBudget::finish(std::move(result));
@@ -985,11 +992,6 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     bool needs_deployment = false;
     uint64_t measured = 0;
     int64_t minimum = 0;
-    // An Amsterdam eth_call can spend its full allowance on execution.
-    // Estimates and access lists must still fit a real transaction. Bogota
-    // handles the execution allowance in its own transition.
-    const bool relaxed = !estimate && !rules.bogota && h.rev >= Revision::AMSTERDAM &&
-                         limit > MAX_TX_GAS_LIMIT;
     const auto validate = relaxed ? validate_relaxed_call : validate_transaction;
     auto trial = [&](int64_t gas, bool mandatory) -> std::optional<bytes> {
 #ifdef ETHCPP_BOGOTA

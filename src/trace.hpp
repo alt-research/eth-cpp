@@ -135,6 +135,7 @@ std::pair<Json, StateDiff> trace_bogota_item(Store &, History &, const Hash &, c
 #endif
 struct TraceExecution {
     bool bogota = false;
+    bool relaxed_call = false;
     View frame{};
     const StateView *call_validation = nullptr;
     const ParityOptions *parity = nullptr;
