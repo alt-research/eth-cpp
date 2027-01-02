@@ -688,6 +688,7 @@ At 04:22 UTC on January 2, the native client at `2cadb09` executed
 and 9,971 transaction hashes in order, 597 receipts across the last
 five blocks and 118 receipts at finalized block 25,455. The Beacon
 API confirmed [block 25,443 at slot 25,523](docs/hegota-devnet-1-finality-25443.json).
+At 04:40 UTC we also confirmed [finality for 25,527 at slot 25,607](docs/hegota-devnet-1-finality-25527.json).
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -925,6 +926,7 @@ with 21,183 transactions. The block and transaction hashes matched
 public RPC in order. Receipt checks covered 1,251 receipts across
 the last eight blocks and 268 at finalized block 3,924. The Beacon
 API confirmed [block 3,876 at slot 3,886](docs/orb-devnet-2-finality-3876.json).
+At 04:40 UTC we also confirmed [finality for 3,996 at slot 4,007](docs/orb-devnet-2-finality-3996.json).
 
 At 03:58 UTC on January 2, native execution and LEVM at `0b37cae`
 reached the observed head at 3,876. Both executed 108 new blocks with
