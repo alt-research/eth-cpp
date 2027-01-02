@@ -12,6 +12,7 @@
 #include <openssl/evp.h>
 #include <span>
 #include <sstream>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <unordered_map>
@@ -226,25 +227,39 @@ struct Download {
     fs::path file(const Hash &id) const { return cache / (hex_data(id) + ".rlp"); }
     // Raw downloads and committed archive repairs take precedence. Keep
     // the chosen path for disposal so a sibling is never removed by mistake.
-    fs::path cached_file(const Hash &id) const {
-        auto path = file(id);
-        if (fs::exists(path))
-            return path;
-        path += ".gz";
-        if (fs::exists(path))
-            return path;
-        return {};
+    struct CachedFile {
+        fs::path path;
+        uintmax_t size;
+        bool gzip;
+        explicit operator bool() const { return !path.empty(); }
+    };
+    CachedFile cached_file(const Hash &id) const {
+        // Use the size probe as the existence check. Never carry the
+        // metadata across a network request or a later import pass.
+        CachedFile entry{file(id), 0, false};
+        std::error_code error;
+        entry.size = fs::file_size(entry.path, error);
+        if (error == std::errc::no_such_file_or_directory) {
+            entry.path += ".gz";
+            entry.gzip = true;
+            entry.size = fs::file_size(entry.path, error);
+            if (error == std::errc::no_such_file_or_directory)
+                return {};
+        }
+        if (error)
+            throw fs::filesystem_error("cannot size cached block", entry.path, error);
+        return entry;
     }
-    static bytes read_block(const fs::path &path) {
-        if (path.empty())
+    static bytes read_block(const CachedFile &entry) {
+        if (!entry)
             throw Missing("missing cached block");
-        auto size = fs::file_size(path);
+        const auto size = entry.size;
         require(size <= max_cached_block, "oversized cached block");
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in(entry.path, std::ios::binary);
         bytes data(size, 0);
         if (!in.read(reinterpret_cast<char *>(data.data()), data.size()))
             throw Missing("short cached block");
-        if (path.extension() != ".gz")
+        if (!entry.gzip)
             return data;
         if (in.peek() != std::char_traits<char>::eof() || in.bad())
             throw Missing("changed cached gzip block");
@@ -359,18 +374,18 @@ struct Download {
     }
     // Only the node's disposable cache permits discarding invalid files.
     // A mainnet archive must retain them until a replacement is committed.
-    void discard(const Hash &id, const fs::path &path, const Invalid &err) const {
+    void discard(const Hash &id, const CachedFile &entry, const Invalid &err) const {
         std::cerr << "discarding damaged cached block " << hex_data(id) << " (" << err.what() << ")\n";
-        fs::remove(path);
+        fs::remove(entry.path);
     }
     std::optional<Block> recover(const Hash &id) const {
         // A bad raw entry may hide a valid compressed copy. Check both
         // before requesting a replacement from the network.
-        for (auto path = cached_file(id); !path.empty(); path = cached_file(id)) {
+        for (auto entry = cached_file(id); entry; entry = cached_file(id)) {
             try {
-                return checked_block(id, read_block(path));
+                return checked_block(id, read_block(entry));
             } catch (const Invalid &err) {
-                discard(id, path, err);
+                discard(id, entry, err);
             }
         }
         return {};
@@ -418,7 +433,7 @@ struct Download {
                  (!windows && path.front().number - ancestor->number > max_extension)))
                 return {};
             require(height != 0, "chain does not connect to local genesis");
-            if (auto entry = cached_file(id); !entry.empty()) {
+            if (auto entry = cached_file(id)) {
                 std::optional<Header> cached;
                 try {
                     auto data = read_block(entry);
@@ -560,7 +575,7 @@ struct Download {
         const bool verify_cache = snap_bootstrap || (db_lock && reserved && current);
         size_t i = 0;
         while (i < path.size()) {
-            if (verify_cache ? recover(path[i].hash).has_value() : !cached_file(path[i].hash).empty()) {
+            if (verify_cache ? recover(path[i].hash).has_value() : bool(cached_file(path[i].hash))) {
                 ++i;
                 continue;
             }
@@ -572,12 +587,16 @@ struct Download {
                     return false;
             }
             bool empty = false;
+            // The first missing hash was probed above. A retry after a
+            // partial response may start farther along the same range.
+            const auto missing = i;
             auto receive = [&](auto &peer) {
                 empty = false;
                 bytes hashes;
                 const auto begin = i;
                 auto end = i;
-                while (end < path.size() && end - i < limit && cached_file(path[end].hash).empty())
+                while (end < path.size() && end - i < limit &&
+                       (end == missing || !cached_file(path[end].hash)))
                     hashes += rlp::encode(path[end++].hash);
                 auto data = peer.query(5, list(hashes), stop);
                 if (repair && data.empty()) {
@@ -657,7 +676,7 @@ struct Download {
                 throw Missing("sync stopped");
             // MainnetCache rechecks old entries on read and never unlinks
             // a damaged file before its replacement commits.
-            return archive ? !cached_file(h.hash).empty() : recover(h.hash).has_value();
+            return archive ? bool(cached_file(h.hash)) : recover(h.hash).has_value();
         };
         // Trim available edges, leaving interior gaps for later providers.
         auto trim = [&] {
@@ -975,7 +994,7 @@ class MainnetCache {
         reused.clear();
         if (online())
             for (const auto &h : path)
-                reused.push_back(!dl.cached_file(h.hash).empty());
+                reused.push_back(bool(dl.cached_file(h.hash)));
         if (online() && std::find(reused.begin(), reused.end(), false) == reused.end())
             return;
         // Keep a live provider for late repairs or another body window.
