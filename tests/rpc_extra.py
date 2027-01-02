@@ -1104,6 +1104,15 @@ def log_criteria(directory):
         assert rpc(get, dict(topics=[nulls, [ZERO, None]])) == []
         for group in ([None, "0x12"], ["0x12", None]):
             rpc(get, dict(topics=[group]), error=-32602)
+        # Check both halves of every topic byte, including embedded NUL
+        # and non-ASCII text with the right encoded byte count.
+        mixed = "0123456789abcdef" * 4
+        assert rpc(get, dict(topics=[["0x" + mixed]])) == []
+        for i in range(64):
+            bad = "0x" + mixed[:i] + ("A" if i % 2 else "g") + mixed[i + 1:]
+            rpc(get, dict(topics=[[bad]]), error=-32602)
+        for bad in ("0X" + mixed, "0x\x00" + mixed[1:], "0xé" + mixed[2:]):
+            rpc(get, dict(topics=[[bad, None]]), error=-32602)
         assert rpc(get, dict(blockHash=blocks[1], topics=[[]])) == events[:2]
         assert rpc(get, dict(blockhash=blocks[1], topics=[[]])) == events[:2]
         exact = rpc("eth_newFilter", dict(blockHash=blocks[1]))
