@@ -1,0 +1,66 @@
+name: Peer cache interoperability
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/peer-cache]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SCCACHE_CACHE_SIZE: 512M
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch pinned Geth source and Nethermind mainnet fixtures
+        run: |
+          set -euo pipefail
+          for repo in ethereum/go-ethereum NethermindEth/nethermind; do
+            pin=$(awk -v repo="$repo" '$1==repo {print $2}' references.lock)
+            [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+            dest=.cache/refs/${repo##*/}
+            git init -q "$dest"
+            git -C "$dest" remote add origin "https://github.com/$repo.git"
+            if [[ $repo == NethermindEth/nethermind ]]; then
+              git -C "$dest" config remote.origin.promisor true
+              git -C "$dest" config remote.origin.partialclonefilter blob:none
+              git -C "$dest" sparse-checkout set src/Nethermind/Nethermind.Era1.Test/testdata/mainnet
+            fi
+            git -C "$dest" fetch -q --depth 1 origin "$pin"
+            git -C "$dest" checkout -q --detach FETCH_HEAD
+            git -C "$dest" rev-parse HEAD
+          done
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: .cache/refs/go-ethereum/go.mod
+          cache: false
+      - name: Build Geth helpers and warm the Go cache before offline tests
+        run: |
+          set -euo pipefail
+          python3 tools/era1.py --build-helper "$RUNNER_TEMP/era1-tools"
+          cd .cache/refs/go-ethereum
+          for helper in mainnet_peer rlpx; do
+            sources=()
+            for f in "$GITHUB_WORKSPACE/tools/geth/$helper/"*.go; do
+              if [[ $f != *_test.go ]]; then sources+=("$f"); fi
+            done
+            go build -mod=readonly -o "$RUNNER_TEMP/$helper" "${sources[@]}"
+          done
+      - name: Build native client and exercise peer recovery
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends g++-14 ninja-build sccache libsqlite3-dev libssl-dev zlib1g-dev
+          CC=gcc-14 CXX=g++-14 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNATIVE=ON -DETHCPP_SCCACHE=ON
+          cmake --build build --parallel 3 --target eth-cpp core-tests
+          sccache --show-stats
+          ctest --test-dir build -R '^(core|ancestor-sync|body-range-sync|peers)$' --no-tests=error --output-on-failure
+      - name: Import mainnet over Geth loopback peers in every header order
+        run: python3 -u tests/mainnet_peer.py build/eth-cpp --all-header-orders

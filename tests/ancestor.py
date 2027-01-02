@@ -1,4 +1,5 @@
 """Paris ancestor recovery through Engine V1, the local ETH/69 relay, and the block cache."""
+import gzip
 from pathlib import Path
 import shlex
 import sys
@@ -75,6 +76,36 @@ def reply(peer, code, expected, item):
     request, _, query = take(fields)
     assert query == expected, (code, query.hex(), expected.hex())
     send(peer, code + 1, group(request, group(item)))
+
+
+def compressed_cache(root, client, spec, blocks):
+    (one, header1), (two, header2), (tip, _) = blocks
+    folder = root / 'gzip'
+    with node(folder, client, 69, genesis=spec, keep_alive=True) as (rpc, peer):
+        send(peer, 0, receive(peer, 0))
+        await_value(lambda: rpc('net_peerCount'), '0x1')
+        cache = folder / 'blocks'
+        cache.mkdir(exist_ok=True)
+        first = cache / (one['blockHash'] + '.rlp')
+        second = cache / (two['blockHash'] + '.rlp')
+        # Each discarded entry must leave its sibling alone. Only block
+        # two requires a peer, and its replacement must be ordinary RLP.
+        first.write_bytes(b'bad')
+        original = gzip.compress(group(header1, group(), group()))
+        first.with_suffix('.rlp.gz').write_bytes(original)
+        raw = group(header2, group(), group())
+        corrupt = bytearray(gzip.compress(raw))
+        corrupt[-8] ^= 1
+        second.with_suffix('.rlp.gz').write_bytes(corrupt)
+        assert rpc(NEW, tip)['status'] == 'SYNCING'
+        assert rpc(FCU, fc(tip['blockHash']), None)['payloadStatus']['status'] == 'SYNCING'
+        key = encode(data(two['blockHash']))
+        reply(peer, 3, group(key, integer(1), integer(0), integer(1)), header2)
+        reply(peer, 5, group(key), group(group(), group()))
+        await_value(lambda: rpc('eth_getBlockByNumber', 'latest', False)['hash'], tip['blockHash'])
+        assert not first.exists() and first.with_suffix('.rlp.gz').read_bytes() == original
+        assert not second.with_suffix('.rlp.gz').exists() and second.read_bytes() == raw
+        assert rpc('debug_getBadBlocks') == []
 
 
 def buffered(root, client, spec, blocks, case):
@@ -173,6 +204,7 @@ if __name__ == '__main__':
         with start(root, client, genesis) as source:
             blocks = build(source)
         skeleton(root, client, genesis)
+        compressed_cache(root, client, genesis, blocks)
         for case in ('buffered', 'switch', 'invalid'):
             buffered(root, client, genesis, blocks, case)
         for case in ('state', 'header', 'body'):

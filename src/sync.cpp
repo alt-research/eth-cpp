@@ -16,6 +16,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <zlib.h>
 namespace eth {
 namespace wire {
 // ETH supplies each body as a raw RLP list. Replace its outer prefix
@@ -223,16 +224,56 @@ struct Download {
         throw NoPeers{};
     }
     fs::path file(const Hash &id) const { return cache / (hex_data(id) + ".rlp"); }
-    bytes read_block(const Hash &id) const {
+    // Raw downloads and committed archive repairs take precedence. Keep
+    // the chosen path for disposal so a sibling is never removed by mistake.
+    fs::path cached_file(const Hash &id) const {
         auto path = file(id);
+        if (fs::exists(path))
+            return path;
+        path += ".gz";
+        if (fs::exists(path))
+            return path;
+        return {};
+    }
+    static bytes read_block(const fs::path &path) {
+        if (path.empty())
+            throw Missing("missing cached block");
         auto size = fs::file_size(path);
         require(size <= max_cached_block, "oversized cached block");
         std::ifstream in(path, std::ios::binary);
         bytes data(size, 0);
         if (!in.read(reinterpret_cast<char *>(data.data()), data.size()))
             throw Missing("short cached block");
-        return data;
+        if (path.extension() != ".gz")
+            return data;
+        if (in.peek() != std::char_traits<char>::eof() || in.bad())
+            throw Missing("changed cached gzip block");
+
+        // ISIZE is only an allocation bound. Require gzip framing, CRC,
+        // exact decoded length and complete consumption of a single member.
+        require(size >= 18, "invalid cached gzip block");
+        const auto *tail = data.data() + size - 4;
+        const auto length = uint32_t(tail[0]) | (uint32_t(tail[1]) << 8) |
+                            (uint32_t(tail[2]) << 16) | (uint32_t(tail[3]) << 24);
+        require(length <= max_cached_block, "oversized cached gzip block");
+        require(length != 0, "invalid cached gzip block");
+        bytes raw(length, 0);
+        z_stream stream{};
+        stream.next_in = data.data();
+        stream.avail_in = static_cast<uInt>(data.size());
+        stream.next_out = raw.data();
+        stream.avail_out = static_cast<uInt>(raw.size());
+        if (inflateInit2(&stream, MAX_WBITS + 16) != Z_OK)
+            throw Missing("cannot initialize cached gzip reader");
+        const int status = inflate(&stream, Z_FINISH);
+        const int closed = inflateEnd(&stream);
+        if (closed != Z_OK || status == Z_MEM_ERROR || status == Z_STREAM_ERROR)
+            throw Missing("cached gzip reader failed");
+        require(status == Z_STREAM_END && stream.avail_in == 0 && stream.avail_out == 0,
+                "invalid cached gzip block");
+        return raw;
     }
+    bytes read_block(const Hash &id) const { return read_block(cached_file(id)); }
     Block checked_block(const Hash &id, View raw) const {
         auto b = Block::decode(raw, db.chain);
         require(b.h.hash == id && ordered_root(b.txs) == b.h.tx_root &&
@@ -318,17 +359,21 @@ struct Download {
     }
     // Only the node's disposable cache permits discarding invalid files.
     // A mainnet archive must retain them until a replacement is committed.
-    void discard(const Hash &id, const Invalid &err) const {
+    void discard(const Hash &id, const fs::path &path, const Invalid &err) const {
         std::cerr << "discarding damaged cached block " << hex_data(id) << " (" << err.what() << ")\n";
-        fs::remove(file(id));
+        fs::remove(path);
     }
     std::optional<Block> recover(const Hash &id) const {
-        try {
-            return checked_block(id, read_block(id));
-        } catch (const Invalid &err) {
-            discard(id, err);
-            return {};
+        // A bad raw entry may hide a valid compressed copy. Check both
+        // before requesting a replacement from the network.
+        for (auto path = cached_file(id); !path.empty(); path = cached_file(id)) {
+            try {
+                return checked_block(id, read_block(path));
+            } catch (const Invalid &err) {
+                discard(id, path, err);
+            }
         }
+        return {};
     }
     void save(const Hash &id, View data) const {
         auto path = file(id);
@@ -373,17 +418,17 @@ struct Download {
                  (!windows && path.front().number - ancestor->number > max_extension)))
                 return {};
             require(height != 0, "chain does not connect to local genesis");
-            if (fs::exists(file(id))) {
+            if (auto entry = cached_file(id); !entry.empty()) {
                 std::optional<Header> cached;
                 try {
-                    auto data = read_block(id);
+                    auto data = read_block(entry);
                     auto fields = single_list(data);
                     auto h = Header::decode(take(fields).raw, db.chain);
                     require(h.hash == id, "wrong cached header");
                     cached = std::move(h);
                 } catch (const Invalid &err) {
                     if (db_lock) {
-                        discard(id, err);
+                        discard(id, entry, err);
                         continue;
                     }
                     if (!archive)
@@ -515,7 +560,7 @@ struct Download {
         const bool verify_cache = snap_bootstrap || (db_lock && reserved && current);
         size_t i = 0;
         while (i < path.size()) {
-            if (fs::exists(file(path[i].hash)) && (!verify_cache || recover(path[i].hash))) {
+            if (verify_cache ? recover(path[i].hash).has_value() : !cached_file(path[i].hash).empty()) {
                 ++i;
                 continue;
             }
@@ -532,7 +577,7 @@ struct Download {
                 bytes hashes;
                 const auto begin = i;
                 auto end = i;
-                while (end < path.size() && end - i < limit && !fs::exists(file(path[end].hash)))
+                while (end < path.size() && end - i < limit && cached_file(path[end].hash).empty())
                     hashes += rlp::encode(path[end++].hash);
                 auto data = peer.query(5, list(hashes), stop);
                 if (repair && data.empty()) {
@@ -612,7 +657,7 @@ struct Download {
                 throw Missing("sync stopped");
             // MainnetCache rechecks old entries on read and never unlinks
             // a damaged file before its replacement commits.
-            return fs::exists(file(h.hash)) && (archive || recover(h.hash).has_value());
+            return archive ? !cached_file(h.hash).empty() : recover(h.hash).has_value();
         };
         // Trim available edges, leaving interior gaps for later providers.
         auto trim = [&] {
@@ -930,7 +975,7 @@ class MainnetCache {
         reused.clear();
         if (online())
             for (const auto &h : path)
-                reused.push_back(fs::exists(dl.file(h.hash)));
+                reused.push_back(!dl.cached_file(h.hash).empty());
         if (online() && std::find(reused.begin(), reused.end(), false) == reused.end())
             return;
         // Keep a live provider for late repairs or another body window.
@@ -1105,8 +1150,6 @@ void Node::recover_snapshot_prefix(const std::string &cache) {
     while (!path.empty()) {
         auto id = fixed<Hash>(path.substr(0, 32));
         path.remove_prefix(32);
-        if (!fs::exists(dl.file(id)))
-            break;
         auto b = dl.recover(id);
         if (!b)
             break;
@@ -1413,11 +1456,12 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
         if (stop.stop_requested())
             return;
         Block b;
+        const auto entry = dl.cached_file(h.hash);
         try {
-            b = Block::decode(dl.read_block(h.hash), db.chain);
+            b = Block::decode(dl.read_block(entry), db.chain);
             require(b.h.hash == h.hash, "cached block hash");
         } catch (const Invalid &err) {
-            dl.discard(h.hash, err);
+            dl.discard(h.hash, entry, err);
             throw;
         }
         std::lock_guard write(lock);
@@ -1429,7 +1473,7 @@ void Node::sync_network(const std::string &cache, const std::string &peers, cons
             // A corrupted cache entry must never poison a legitimate hash.
             // Verify the body independently of the execution failure.
             if (!committed_body(b)) {
-                dl.discard(h.hash, err);
+                dl.discard(h.hash, entry, err);
                 throw;
             }
             db.record_bad(b, err.what());

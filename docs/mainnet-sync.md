@@ -172,8 +172,16 @@ the same option. The on-disk peer files in `--cache DIR` are separate.
 `--commit-interval` selects 1–256 blocks per durable group, default 32.
 Large groups also stop after reaching 32 MiB of encoded input. A failed
 group rolls back. Earlier verified groups remain committed. Rerun with
-the same anchor to resume. The cache contains `0x<block-hash>.rlp` files
-and has an 8 MiB per-file read limit. Omit both `--transport` and `--peers`
+the same anchor to resume. The client writes `0x<block-hash>.rlp` files.
+When a raw file is absent, the reader also accepts a sibling named
+`0x<block-hash>.rlp.gz`. Each compressed file must contain exactly one
+gzip member with a valid checksum and no trailing bytes. Both the stored
+file and the decoded block must fit in 8 MiB. Compress only closed cache
+files while the importer is stopped. Verify each decompressed block against
+its original before retiring the raw copy. The client still checks the
+block against the anchored header and executes it as usual.
+
+Omit both `--transport` and `--peers`
 to replay entirely from that cache. A damaged entry stops offline replay
 and leaves the file intact.
 
@@ -191,6 +199,9 @@ An existing file is replaced only after its group passes execution,
 consensus checks and the database commit. Missing peers, failed validation
 and rolled-back groups leave the corresponding originals intact. Repairs
 use an exclusive `.rlp.repair` file and an atomic rename per block.
+For a damaged gzip entry, a successful repair publishes the raw `.rlp`
+file and leaves the original compressed file in place. The raw file
+takes precedence on later reads, even if it too becomes damaged.
 If a replacement cannot be published, the error identifies the already
 committed height. Check `history --status` and resume from that tip. The
 command skips older cache entries, so the unrepaired file may still need
