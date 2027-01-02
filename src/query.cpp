@@ -787,6 +787,12 @@ Json Node::simulate(const Json &args, bool estimate, bool access_list, const Jso
     if (frame) {
         if (const auto blobs = call.find("blobVersionedHashes"); blobs != call.end())
             require(blobs->size() <= MAX_TX_BLOB_COUNT, "too many frame blobs");
+    } else if (!trace && call.contains("maxFeePerBlobGas")) {
+        // Ordinary calls reject a lone blob fee cap even before Cancun.
+        // Check before access-list pricing can supply defaults.
+        const auto blobs = call.find("blobVersionedHashes");
+        if (blobs == call.end() || blobs->empty())
+            throw RpcError(-32000, "maxFeePerBlobGas specified without blobVersionedHashes");
     }
     // A hint below the fork's base cost cannot fund any ordinary
     // transaction. Estimate from the normal allowance in that case.

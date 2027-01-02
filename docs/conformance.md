@@ -1,5 +1,15 @@
 # Execution conformance and cross-client tests
 
+On January 2, the native and Ethrex LEVM builds matched all seven
+[execution-apis blob fee error cases](https://github.com/ethereum/execution-apis/tree/074c220c6a19b89f5c75642c23a44e036c35a60c/tests)
+on the upstream chain, including the exact JSON error messages.
+Previously both builds returned the expected code but matched none
+of the seven messages. The focused check covered `eth_call`,
+`eth_estimateGas` and `eth_createAccessList` before and after Cancun.
+The [regression test](../tests/rpc_extra.py) also checks zero fee caps,
+empty hash lists and malformed hashes. The broader fixture runner
+compares error codes and ignores differences in message text.
+
 At [a9a942a](linux-eest-a9a942a.json), the native and Ethrex LEVM
 builds each passed all 25 CTest targets and 925,991 execution-spec
 cases without failures or skips. Strict Engine RPC repeated 432,746

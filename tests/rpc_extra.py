@@ -175,6 +175,26 @@ def call_fields(directory):
     print("Public call transaction encodings, type hints, nested lists and validation order passed")
 
 
+def blob_fee_without_hashes(directory):
+    # execution-apis checks the same diagnostic on both sides of Cancun.
+    directory.mkdir()
+    for fork in ("shanghai", "cancun"):
+        genesis = extended_genesis()
+        if fork == "shanghai":
+            del genesis["config"]["cancunTime"]
+        data = directory / fork
+        data.mkdir()
+        with start(data, genesis=genesis, keep_alive=True) as rpc:
+            tx = {"from": SENDER, "to": TO, "maxFeePerBlobGas": "0x1"}
+            for method in ("eth_call", "eth_estimateGas", "eth_createAccessList"):
+                for extra in ({}, dict(blobVersionedHashes=[]), dict(maxFeePerBlobGas="0x0"),
+                              dict(gasPrice="0x1")):
+                    error = rpc(method, dict(tx, **extra), "latest", error=-32000)
+                    assert error["message"] == "maxFeePerBlobGas specified without blobVersionedHashes", error
+                rpc(method, dict(tx, blobVersionedHashes=["0x01"]), "latest", error=-32602)
+    print("Blob fee cap without hashes rejected before and after Cancun")
+
+
 def blob_fill_limits(directory):
     # Explicit gas skips estimation but cannot make an oversized transaction
     # valid. Prague allows nine before Osaka caps each transaction at six.
@@ -2698,6 +2718,7 @@ if __name__ == "__main__":
         check(Path(folder))
         fill_fields(Path(folder) / "fill-fields")
         call_fields(Path(folder) / "call-fields")
+        blob_fee_without_hashes(Path(folder) / "blob-fee-without-hashes")
         blob_fill_limits(Path(folder) / "blob-fill")
         call_chain_id(Path(folder) / "call-chain-id")
         protocol_version(Path(folder) / "protocol-version")

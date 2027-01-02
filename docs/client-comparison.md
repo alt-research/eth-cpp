@@ -1093,6 +1093,13 @@ because outputs differed. C++ returned 15,125 gas and Geth 15,285.
 Both executed at 15,125 and both rejected 15,124. Only the matching
 transfer estimate appears above.
 
+Geth sets a [1.5% search tolerance](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/internal/ethapi/api.go#L53-L55).
+Its [estimator](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/gasestimator/gasestimator.go#L149-L190)
+can stop when the remaining interval divided by the successful upper
+bound falls below that tolerance. For this contract, the interval from
+15,124 to 15,285 is about 1.05% of the upper bound. The two quotes
+therefore agree on call success despite the 160 gas difference.
+
 ### Mixed batches
 
 The [batch test](rpc-batches.md) at `72489d6` sent the same mix of 19
