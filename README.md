@@ -549,6 +549,7 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 23:14 | [23,986](docs/hegota-devnet-1-peer-23986.json) | 2,840,476 | 565 | 1,254 | [23,891](docs/hegota-devnet-1-finality-23891.json) |
 | 23:33 | [24,083](docs/hegota-devnet-1-peer-24083.json) | 2,851,950 | 596 | 1,362 | [23,986](docs/hegota-devnet-1-finality-23986.json) |
 | 23:53 | [24,182](docs/hegota-devnet-1-peer-24182.json) | 2,863,594 | 589 | 1,335 | [24,083](docs/hegota-devnet-1-finality-24083.json) |
+| 00:11 | [24,274](docs/hegota-devnet-1-peer-24274.json) | 2,874,343 | 489 | 1,136 | [24,182](docs/hegota-devnet-1-finality-24182.json) |
 
 The 22:11 UTC snapshot came from a fresh native replay starting at
 genesis. All 2,803,179 transaction hashes matched public RPC in order.
@@ -583,6 +584,13 @@ then imported 99 blocks and [reached 24,182](docs/hegota-devnet-1-peer-24182.jso
 at 23:53 UTC. All 2,863,594 transaction hashes matched public RPC in
 order. Receipt lookups by hash and height agreed for the last five blocks
 and all 133 receipts at finalized block 24,111.
+
+On January 2 the Beacon API confirmed [block 24,182 at slot
+24,262](docs/hegota-devnet-1-finality-24182.json). At 00:11 UTC the
+native client reached 24,274 after executing 92 more blocks with 10,749
+transactions. Public RPC matched the full ordered transaction history.
+Receipt lookups by height and hash agreed for the last five blocks and
+all 121 receipts at finalized block 24,207.
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -799,6 +807,13 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 22:06 | [2,119](docs/orb-devnet-2-peer-2119.json) | 328,254 | 1,416 | 6,032 | [2,055](docs/orb-devnet-2-finality-2055.json) |
 | 23:19 | [2,485](docs/orb-devnet-2-peer-2485.json) | 385,472 | 1,436 | 6,336 | [2,119](docs/orb-devnet-2-finality-2119.json) |
 | 23:43 | [2,607](docs/orb-devnet-2-peer-2607.json) | 405,471 | 1,789 | 7,551 | [2,485](docs/orb-devnet-2-finality-2485.json) |
+| 00:09 | [2,738](docs/orb-devnet-2-peer-2738.json) | 425,701 | 1,555 | 6,769 | [2,607](docs/orb-devnet-2-finality-2607.json) |
+
+On January 2 at 00:09 UTC, native execution and LEVM reached block
+2,738. Both agreed on 131 new blocks, 20,230 transactions and
+5,732,362,118 gas. Public RPC matched all 425,701 transaction hashes in
+order. Both databases matched receipts by height and hash for the last
+eight blocks and all 312 receipts at finalized block 2,649.
 
 At 23:43 UTC, native execution and LEVM at `6b38b8c` agreed on another
 122 blocks, 19,999 transactions and 5,772,365,417 gas. Both reached
