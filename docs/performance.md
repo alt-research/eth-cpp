@@ -33,6 +33,72 @@ runs used an Apple M3 Pro and the same Geth devp2p fixture as the Linux peer tes
 Linux replay used real mainnet witnesses. These different workloads
 cannot establish an overall live sync ranking.
 
+## Serial RPC on Linux at e283df6
+
+In [this four-CPU CI run](https://github.com/alt-research/eth-cpp/actions/runs/53240980530),
+C++ had lower latency than Geth on 21 of 22 matched workloads. **The
+broad log query took 41.84 ms in C++ and 2.62 ms in Geth.** That gap
+dominated the elapsed time for this request mix. The earlier 19-workload
+result above used a different host and build.
+
+The [C++ first](geth-serial-e283df6-1.json) and
+[Geth first](geth-serial-e283df6-2.json) runs each loaded 600 blocks
+and 612 transactions into both clients through the Engine API.
+The harness checked 28,160 timed responses per client over persistent
+loopback HTTP. No connection reopened during timing. The contract gas
+estimates differed (15,125 and 15,285), so the harness checked both
+allowances on both clients and excluded that case from timing.
+
+| Selected workload | C++ µs | Geth µs | C++ faster rounds |
+| --- | ---: | ---: | ---: |
+| Broad log range | 41,839.6 | 2,615.9 | 0/20 |
+| Selective logs | 207.4 | 344.6 | 20/20 |
+| 512 alternatives, wildcard first | 663.7 | 735.2 | 20/20 |
+| 512 alternatives, wildcard last | 670.1 | 840.2 | 20/20 |
+| 512 alternatives, concrete hit last | 880.4 | 2,671.1 | 20/20 |
+| Account proof | 283.2 | 425.0 | 20/20 |
+| Block receipts | 202.7 | 307.6 | 20/20 |
+
+The table gives medians of 20 round means, each covering 64 requests.
+The standard deviations of the broad log round means were 47.3 µs
+for C++ and 72.9 µs for Geth. Across the two starts, lifetime server CPU
+was 3.72–3.77 s for C++ and 13.65–13.66 s for Geth. Peak RSS was
+49–119 MB and 203–222 MB respectively. These include payload loading,
+warm-up and shutdown. The benchmark measures serial latency on a small
+synthetic chain.
+
+## Wildcard log filters
+
+Following [Ethrex's wildcard handling](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/logs.rs#L4888-L4901),
+`6e4a542` validates each alternative in a wildcard topic group and skips
+building the bloom predicates that the wildcard would discard.
+The [paired measurements](log-wildcards-6e4a542.json) compare this change
+with `cd4a930` on the same eight-block chain. Each cell shows the median
+round mean in milliseconds for the previous and updated C++ servers.
+
+| Backend | Alternatives | Null first | Null last | Concrete miss |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 128 | 0.782 → 0.723 | 0.772 → 0.707 | 0.700 → 0.700 |
+| Native | 1,024 | 2.851 → 2.387 | 2.830 → 2.364 | 2.758 → 2.784 |
+| LEVM | 128 | 0.803 → 0.727 | 0.794 → 0.717 | 0.734 → 0.717 |
+| LEVM | 1,024 | 2.889 → 2.348 | 2.845 → 2.300 | 2.788 → 2.759 |
+
+The [driver](../tools/log_range_bench.py) checked every response over
+persistent loopback HTTP and alternated request order across ten rounds
+of 40 calls per case. The driver and both servers shared two Linux CPUs.
+The updated server won all 80 wildcard pairs. The native 1,024-way
+concrete miss slowed by 1.2% on the median paired ratio and lost all ten
+rounds. Its round standard deviation was 0.020 ms on each version.
+The report includes all samples and combined process costs. This test
+measures tip queries with two logs, including Python serialization.
+
+The [follow-up at aaf16b6](log-hash-aaf16b6.json) decoded lowercase RPC
+hashes directly into their fixed-width destination. Against `6e4a542`
+on the same workload it won all 120 pairs with 128 or 1,024 topic
+alternatives, including concrete misses. The native 1,024-way miss fell
+from 2.735 to 2.438 ms (standard deviations 0.026 and 0.011 ms).
+The address-only control was 0.2–0.9% slower by median paired ratio.
+
 ## Batching SQLite writes
 
 [eth-rattle buffers adjacent pieces](https://github.com/alt-research/eth-rattle/blob/ee5e89af87af2d35f2e61c16bd077180de972c59/crates/disk/src/lib.rs#L879-L910)

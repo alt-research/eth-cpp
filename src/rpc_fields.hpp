@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include <array>
 
 namespace eth {
 // Validate RPC fields before passing them to the more permissive
@@ -17,8 +18,33 @@ inline const std::string &rpc_hex(const Json &value) {
     return hex;
 }
 inline Hash rpc_hash(const Json &value) {
-    require(rpc_hex(value).size() == 66, "expected 32-byte hash");
-    return field<Hash>(value);
+    require(value.is_string(), "expected hex string");
+    const auto &hex = str(value);
+    if (hex.size() != 66) {
+        // Preserve the character error before the width error.
+        (void)rpc_hex(value);
+        throw Invalid("expected 32-byte hash");
+    }
+    require(hex.starts_with("0x"), "expected lowercase hex string");
+    // The general byte decoder accepts uppercase. Decode the stricter RPC
+    // form directly into the hash, including for long topic lists.
+    static constexpr auto digits = [] {
+        std::array<uint8_t, 256> table{};
+        table.fill(255);
+        for (unsigned i = 0; i < 16; ++i)
+            table[static_cast<unsigned char>("0123456789abcdef"[i])] = static_cast<uint8_t>(i);
+        return table;
+    }();
+    Hash out{};
+    unsigned seen = 0;
+    for (size_t i = 0; i < sizeof(out.bytes); ++i) {
+        auto hi = digits[static_cast<unsigned char>(hex[2 + 2 * i])];
+        auto lo = digits[static_cast<unsigned char>(hex[3 + 2 * i])];
+        seen |= hi | lo;
+        out.bytes[i] = static_cast<uint8_t>((hi << 4) | lo);
+    }
+    require(seen <= 15, "expected lowercase hex string");
+    return out;
 }
 inline const std::string &rpc_quantity(const Json &value) {
     const auto &hex = rpc_hex(value);
