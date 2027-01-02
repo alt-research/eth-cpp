@@ -53,11 +53,11 @@ jobs:
           cmake --build build --parallel 3 --target geth-import-bench core-tests
           sccache --show-stats
           ctest --test-dir build -R '^core$' --no-tests=error --output-on-failure
-      - name: Compare default write policies on the same four CPUs
+      - name: Compare default and alternate write policies on the same four CPUs
         run: |
           set -euo pipefail
           cpus=$(python3 -c 'import os; ids=sorted(os.sched_getaffinity(0))[:4]; assert len(ids)==4; print(",".join(map(str,ids)))')
           taskset -c "$cpus" python3 tools/geth_import_bench.py build/geth-import-bench \
-            --resources --jobs 3 --pairs 12 --work-dir "$RUNNER_TEMP" > "$RUNNER_TEMP/result.json"
+            --policy-matrix --resources --jobs 3 --pairs 12 --work-dir "$RUNNER_TEMP" > "$RUNNER_TEMP/result.json"
           cat "$RUNNER_TEMP/result.json"
           sha256sum "$RUNNER_TEMP/result.json"
