@@ -857,6 +857,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 518 | [4,251,647](mainnet-overlay-4251647.json) | 1,081,112 | 800 | 8,992 |
 | 519 | [4,259,839](mainnet-overlay-4259839.json) | 880,444 | 706 | 8,898 |
 | 520 | [4,268,031](mainnet-overlay-4268031.json) | 864,372 | 712 | 8,904 |
+| 521 | [4,276,223](mainnet-overlay-4276223.json) | 867,684 | 751 | 8,943 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -996,6 +997,12 @@ occupied 4,677,656,576 bytes. It reopened without the original state
 source, passed SQLite's quick check and reproduced the overlay's state
 walk. This copy lived on tmpfs. The last durable recovery point remained
 4,210,687.
+
+Starting from that portable database, a fresh overlay imported 8,192 blocks
+in 64 commits through **4,276,223**. The cumulative audit reached
+58,057,933 transactions and 333,682 ommers. After reopening the overlay,
+the state walk verified 7,466,798 accounts and 14,393,291 storage slots.
+The overlay still depends on the temporary database at 4,268,031.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
