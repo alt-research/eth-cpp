@@ -169,14 +169,14 @@ def check_download(client, tmp, listing, tip):
     assert all(fresh[key] == tip[key] for key in ("number", "hash", "totalDifficulty", "stateRoot"))
 
 
-def check_client_locks(client, layer, source, flags):
+def check_client_locks(client, layer, flags, through):
     # Use the real converter and --status. Interrupt only the driver's wait
     # for --chain, retaining ownership of the child so the test can reap it.
     class InterruptedDriver(Exception):
         pass
 
     client = Path(client).resolve()
-    args = history_sync.parse_args(list(map(str, [client, "--data", layer, "--through", 131,
+    args = history_sync.parse_args(list(map(str, [client, "--data", layer, "--through", through,
         "--offline", SAMPLES, "--min-free-gib", 0, *flags])))
     check_output = subprocess.check_output
     child = None
@@ -193,7 +193,7 @@ def check_client_locks(client, layer, source, flags):
         raise InterruptedDriver
 
     destination = layer / "history.lock"
-    base = source / "history.lock"
+    sources = [path / "history.lock" for path in (args.state_source, args.state_parent) if path]
     with ExitStack() as children:
         with patch.object(subprocess, "check_output", interrupt), redirect_stdout(io.StringIO()):
             try:
@@ -204,7 +204,8 @@ def check_client_locks(client, layer, source, flags):
         # non-inherited descriptors before probing the two lock modes.
         assert child and select.select([child.stdout], [], [], 10)[0]
         assert child.stdout.readline() == b"ready\n"
-        for path, mode in ((destination, fcntl.LOCK_SH), (base, fcntl.LOCK_EX)):
+        for path in (destination, *sources):
+            mode = fcntl.LOCK_SH if path == destination else fcntl.LOCK_EX
             with path.open("rb") as probe:
                 try:
                     fcntl.flock(probe, mode | fcntl.LOCK_NB)
@@ -212,13 +213,44 @@ def check_client_locks(client, layer, source, flags):
                     pass
                 else:
                     raise AssertionError(f"lost history lock on {path} during import")
-        with base.open("rb") as reader:
-            fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        for path in sources:
+            with path.open("rb") as reader:
+                fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
         child.stdin.close()
         assert child.wait(timeout=10) == 0
-    for path in (destination, base):
+    for path in (destination, *sources):
         with path.open("rb") as probe:
             fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def check_parent_reopen(client, layer, flags):
+    # Change only the parent's ID reported by the cold reader after import.
+    # Matching execution fields alone must not publish a successful batch.
+    args = history_sync.parse_args(list(map(str, [client, "--data", layer, "--through", 136,
+        "--offline", SAMPLES, "--min-free-gib", 0, *flags])))
+    check_output = subprocess.check_output
+    seen = []
+
+    def change_pin(command, **kwargs):
+        raw = check_output(command, **kwargs)
+        if "--status" not in command:
+            return raw
+        status = json.loads(raw)
+        seen.append(status["number"])
+        assert status["stateParentId"] == args.state_parent_id
+        if len(seen) == 2:
+            status["stateParentId"] = args.checkpoint_id
+            return json.dumps(status).encode()
+        return raw
+
+    with patch.object(subprocess, "check_output", change_pin), redirect_stdout(io.StringIO()) as out:
+        try:
+            history_sync.sync(args)
+        except ValueError as exc:
+            assert "--state-parent-id" in str(exc), exc
+        else:
+            raise AssertionError("accepted a changed parent ID after import")
+    assert seen == [135, 136] and json.loads(out.getvalue())["resumed"]
 
 
 def check(client, tmp):
@@ -495,7 +527,7 @@ def check(client, tmp):
     assert info["requiresStateSource"] and info["checkpointId"] == pin[1]
     db = layer
     attached = [*pin, "--state-source", source]
-    check_client_locks(client, layer, source, [*attached, *options])
+    check_client_locks(client, layer, [*attached, *options], 131)
     sync(133, "--state-source", source, error="requires --checkpoint-id")
     sync(133, *pin, error="requires --state-source")
     with (source / "history.lock").open("rb") as lock:
@@ -516,6 +548,54 @@ def check(client, tmp):
     assert hashlib.sha256((source / "chain.sqlite").read_bytes()).digest() == original
     db = portable
     assert history("--audit-state", "latest", "--checkpoint-id", packed["checkpointId"]) == layer_state
+
+    # Compare an ordinary standalone restart to a paired overlay at the
+    # same tip. The latter must reopen all three databases for every slice.
+    restart = ["--checkpoint-id", packed["checkpointId"]]
+    _, reference = sync(135, *restart, *options, "--audit-from", "134")
+    db = layer
+    paired = tmp / "paired"
+    exported = history(*attached, "--export-overlay", paired, "--extend-overlay")
+    assert exported["checkpointId"] == restart[1] and exported["stateParentId"] == pin[1]
+    saved = history_sync.file_sha256(layer / "chain.sqlite")
+    db = paired
+    prior = [*restart, "--state-source", layer]
+    parent = ["--state-parent", source, "--state-parent-id", pin[1]]
+    pair = [*prior, *parent]
+    sync(134, *prior, *parent[:2], error="requires --state-parent-id")
+    sync(134, *prior, *parent[2:], error="requires --state-parent")
+    sync(134, *restart, *parent, error="requires --state-source")
+    sync(134, *pair[:-1], "0x01", error="invalid --state-parent-id")
+    sync(134, *pair[:-1], restart[1], error="must differ from --checkpoint-id")
+    sync(134, *prior, *options, error="requires --state-source")
+    sync(134, *pair[:-1], "0x" + "ab" * 32, *options, error="wrong mainnet checkpoint")
+    sync(134, *pair, *options, "--audit-from", "133", error="must follow the checkpoint")
+    for directory in (layer, source):
+        with (directory / "history.lock").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            sync(134, *pair, *options, error="history sync failed")
+    check_client_locks(client, paired, [*pair, *options], 134)
+    initial, left, right = sync(135, *pair, *options, "--audit-from", "134",
+                                "--window-blocks", "1", "--audit-import")
+    assert initial["number"] == initial["checkpointNumber"] == 133
+    assert initial["requiresStateSource"] and initial["requiresStateParent"]
+    assert initial["checkpointId"] == restart[1] and initial["stateParentId"] == pin[1]
+    assert left["audit"]["parentHash"] == initial["hash"] and left["number"] == 134
+    assert right["audit"]["parentHash"] == left["hash"] and right["number"] == 135
+    assert all(right[k] == reference[k] for k in ("hash", "stateRoot", "totalDifficulty"))
+    # A portable copy at the original pin needs no writable lock file.
+    relocated = [*prior, "--state-parent", first_base, *parent[2:]]
+    assert not (first_base / "history.lock").exists()
+    resumed, verified = sync(135, *relocated, *options, *flags, "--audit-from", "134", source=tmp)
+    assert resumed["hash"] == reference["hash"] and resumed["stateParentId"] == pin[1]
+    assert verified == dict(imported=0, audit=reference["audit"])
+    assert not (first_base / "history.lock").exists()
+    check_parent_reopen(client, paired, [*pair, *options])
+    recovered, last = sync(136, *pair, *options, "--audit-from", "136")
+    assert recovered["number"] == 136 and last["imported"] == 0
+    assert last["audit"]["parentHash"] == reference["hash"]
+    assert history_sync.file_sha256(layer / "chain.sqlite") == saved
+    assert hashlib.sha256((source / "chain.sqlite").read_bytes()).digest() == original
 
     db = first_base
     # Resume in an overlay pinned to the portable base. The input is
