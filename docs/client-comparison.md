@@ -38,6 +38,32 @@ split wins evenly with the previous C++ build in 24 repeat imports
 on tmpfs, so the faster encoding alone has no demonstrated impact
 on full import times.
 
+### Reserving 8 MiB for SQLite WAL on Intel Xeon 6975P-C
+
+[Run 53248059657](https://github.com/alt-research/eth-cpp/actions/runs/53248059657)
+tested a [one-time WAL allocation hint](https://github.com/alt-research/eth-cpp/commit/d1950116db3b3ac9f7ec2c169187f9b7e03f8a2d)
+on fresh disk databases. Each series alternated 20 pairs on the same four
+logical CPUs with three jobs, 600 blocks and 612 transactions. Both C++
+builds batched writes and used FULL synchronization. The Geth comparison
+used its default write policy, so it measures different durability guarantees.
+
+| Comparison | Build | Median wall ± sample SD | Median timed CPU | Median peak RSS (KiB) | Median output bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [C++ pair](wal-size-d195011-baseline.json) | Previous | 343.11 ± 29.46 ms | 242.25 ms | 51,276 | 94,056,448 |
+| C++ pair | Hint | 372.99 ± 43.86 ms | 238.50 ms | 50,964 | 102,268,928 |
+| [Geth pair](wal-size-d195011-geth.json) | Hint | 288.17 ± 5.25 ms | 241.89 ms | 66,776 | 102,268,928 |
+| Geth pair | Geth | 426.84 ± 12.01 ms | 754.45 ms | 166,172 | 22,982,656 |
+
+The hint won 7 of 20 C++ pairs with a median paired speedup of 0.922×.
+It increased writes and left all 1,221 WAL sync calls in place, so we
+kept it out of the client. The [sync counters](wal-size-d195011-result.json)
+include one warmup per build. Median time in those calls for the same
+candidate fell from 109.97 ms in the first series to 64.96 ms in the
+second. The candidate beat Geth in 20 of 20 pairs in the second series
+(median 1.483×, range 1.419–1.586×). Fork choice still took 43.29 ms
+against Geth's 31.67 ms. The change in sync time between series makes
+a direct comparison of the first baseline with Geth unreliable.
+
 ### Grouping index entries by hash on AMD EPYC 9V45
 
 The [experimental helper at 58e6df2](https://github.com/alt-research/eth-cpp/commit/58e6df2bc155d9483a50b8ff4281e5b43b504d35)
