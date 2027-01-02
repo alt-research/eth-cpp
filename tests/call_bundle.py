@@ -140,6 +140,74 @@ def check_transaction_index(rpc):
     rpc(method, dict(request, transactionIndex=1), error=-32602)
 
 
+def check_system_calls(root, key):
+    # Runtime bytecode from EIP-4788 and EIP-2935, without the deployment prefix.
+    beacon = "0x000f3df6d732807ef1319fb7b8bb8522d0beac02"
+    history = "0x0000f90827f1c53a10cb7a02335b175320002935"
+    sender = "0x3373" + "ff" * 19 + "fe14"
+    spec = extended_genesis()
+    spec["alloc"][beacon] = dict(balance="0x0", code=sender +
+        "604d57602036146024575f5ffd5b5f35801560495762001fff810690815414603c575f5ffd5b"
+        "62001fff01545f5260205ff35b5f5ffd5b62001fff42064281555f359062001fff015500")
+    spec["alloc"][history] = dict(balance="0x0", code=sender +
+        "604657602036036042575f35600143038111604257611fff81430311604257611fff9006545f5260205ff35b"
+        "5f5ffd5b5f35611fff60014303065500")
+    spec["config"]["pragueTime"] = 24
+    inherited = spec["parentBeaconBlockRoot"] = "0x" + "22" * 32
+    override = "0x" + "11" * 32
+    method = "eth_callBundle"
+    root.mkdir()
+    with start(root, genesis=spec, extra=("--wallet-key", str(key))) as rpc:
+        def signed(to, nonce, word):
+            call = dict(DYNAMIC, nonce=hex(nonce), to=to, gas=hex(100000), value="0x0",
+                        input=f"0x{word:064x}")
+            return rpc("eth_signTransaction", call)["raw"]
+
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        request = dict(txs=[signed(history, 0, 0), signed(beacon, 1, 24)], blockNumber=1,
+                       stateBlockNumber="0x0", timestamp=24)
+        for name in ("beaconRoot", "BeaconRoot", "parentBeaconBlockRoot", "ParentBeaconBlockRoot"):
+            result = rpc(method, dict(request, blockOverrides={name: override}))
+            assert [row["value"] for row in result["results"]] == [origin, override]
+            assert result["totalGasUsed"] == sum(row["gasUsed"] for row in result["results"])
+        assert rpc(method, request)["results"][1]["value"] == inherited
+        # EIP-2935 receives the actual parent's hash at a synthetic height.
+        future = dict(request, blockNumber=30, txs=[signed(history, 0, 29)])
+        assert rpc(method, future)["results"][0]["value"] == origin
+        assert rpc("eth_getStorageAt", history, "0x0", "latest") == ZERO
+        assert rpc("eth_getStorageAt", beacon, "0x18", "latest") == ZERO
+        for fields in (dict(beaconRoot="0x01"), dict(beaconRoot=override, BeaconRoot=override)):
+            rpc(method, dict(request, blockOverrides=fields), error=-32602)
+
+        # The canonical child is Cancun at time 12. A synthetic Prague
+        # header at time 24 must not trigger a second pair of system calls.
+        head(rpc, submit(rpc, proposal(rpc, origin, 1, amount=0)))
+        indexed = dict(request, transactionIndex=0, txs=[signed(history, 0, 0), signed(beacon, 1, 12)])
+        assert [row["value"] for row in rpc(method, indexed)["results"]] == [ZERO, ZERO]
+        rpc(method, dict(indexed, blockOverrides=dict(beaconRoot=ZERO)), error=-32602)
+        # For a non-indexed bundle the system writes follow state overrides.
+        # Indexed replay applies overrides to the result of the mined prefix.
+        slot = f"0x{8191 + 12:064x}"
+        env = dict(indexed, timestamp=12, stateOverrides={beacon: dict(stateDiff={slot: override})})
+        assert rpc(method, env)["results"][1]["value"] == override
+        assert rpc(method, dict(env, transactionIndex=-1))["results"][1]["value"] == inherited
+
+    # The chosen state predates Cancun. Without an explicit beacon root
+    # EIP-4788 must leave the overridden slot intact. EIP-2935 still runs.
+    del spec["parentBeaconBlockRoot"]
+    spec["config"]["cancunTime"] = 12
+    before = root / "before"
+    before.mkdir()
+    with start(before, genesis=spec, extra=("--wallet-key", str(key))) as rpc:
+        origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+        slot = f"0x{8191 + 24:064x}"
+        stamp = f"0x{24:064x}"
+        probe = dict(request, stateOverrides={beacon: dict(stateDiff={stamp: stamp, slot: override})})
+        assert [row["value"] for row in rpc(method, probe)["results"]] == [origin, override]
+        explicit = dict(probe, blockOverrides=dict(beaconRoot=inherited))
+        assert rpc(method, explicit)["results"][1]["value"] == inherited
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -149,3 +217,4 @@ if __name__ == "__main__":
         with start(root, genesis=extended_genesis(), extra=("--wallet-key", str(key))) as rpc:
             check(rpc)
             check_transaction_index(rpc)
+        check_system_calls(root / "system", key)

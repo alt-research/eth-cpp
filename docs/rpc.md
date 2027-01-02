@@ -385,7 +385,18 @@ the canonical header before applying bundle overrides. Only bundle
 transactions contribute to the returned fees, hashes and gas use.
 The index accepts JSON integers and decimal or hexadecimal strings.
 Omitting it or passing `null`, an empty string or a negative integer
-skips replay and the block-start calls.
+skips replay. In that case the simulation applies state overrides, then
+runs [Ethrex's block-start calls](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/call_bundle.rs#L2294-L2330)
+before the first signed transaction. From Cancun, EIP-4788 uses the
+selected state's parent beacon block root when present. Supply a 32-byte
+`blockOverrides.beaconRoot` to replace it. The aliases `BeaconRoot`,
+`parentBeaconBlockRoot` and `ParentBeaconBlockRoot` are also accepted.
+From Prague, EIP-2935 stores the selected state block's hash. These calls
+affect only the temporary state and add no gas to bundle totals.
+
+An indexed bundle runs the mined child's block-start calls once, before
+replay and state overrides. A beacon root override conflicts with any
+nonnegative index, including zero.
 
 Both replay and bundle execution cover pre-Amsterdam transactions.
 Sidecar wrappers, withdrawals and block hash overrides are unsupported.

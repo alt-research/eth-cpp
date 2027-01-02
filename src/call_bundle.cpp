@@ -1,4 +1,6 @@
 #include "trace.hpp"
+#include "interpreter.hpp"
+#include <test/state/system_contracts.hpp>
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -64,7 +66,16 @@ Json bundle_fields(const Json &request) {
     if (request.contains("blockOverrides") && !request.at("blockOverrides").is_null()) {
         const auto &block = request.at("blockOverrides");
         require(block.is_object(), "expected block overrides");
+        bool seen_root = false;
         for (const auto &[name, v] : block.items()) {
+            if (name == "beaconRoot" || name == "BeaconRoot" ||
+                name == "parentBeaconBlockRoot" || name == "ParentBeaconBlockRoot") {
+                require(!seen_root, "duplicate bundle beaconRoot");
+                seen_root = true;
+                if (!v.is_null())
+                    fields["beaconRoot"] = v;
+                continue;
+            }
             if (v.is_null())
                 continue;
             auto k = name;
@@ -103,6 +114,8 @@ Json Node::call_bundle(const Json &params) {
     TraceBudget timer(options);
     const auto fields = bundle_fields(request);
     const auto index = bundle_index(request);
+    const bool override_root = fields.contains("beaconRoot");
+    require(!index || !override_root, "beaconRoot cannot be combined with transactionIndex");
     if (request.contains("revertingTxHashes") && !request.at("revertingTxHashes").is_null()) {
         const auto &reverts = request.at("revertingTxHashes");
         require(reverts.is_array(), "expected reverting transaction hashes");
@@ -128,6 +141,8 @@ Json Node::call_bundle(const Json &params) {
     h.chain_id = db.chain.id;
     h.parent_hash = parent.hash;
     h.parent_timestamp = parent.timestamp;
+    h.parent_beacon_block_root = override_root ? field<Hash>(fields.at("beaconRoot"))
+                                                : parent.parent_beacon_block_root;
     const auto number = u64(fields.at("blockNumber"));
     require(number <= INT64_MAX, "bundle block number too large");
     h.number = int64_t(number);
@@ -192,6 +207,25 @@ Json Node::call_bundle(const Json &params) {
     }
     if (request.contains("stateOverrides") && !request.at("stateOverrides").is_null())
         world.overrides(request.at("stateOverrides"));
+    if (!index && h.rev >= Revision::CANCUN) {
+        // Non-indexed bundles start a new L1 block on the overridden world.
+        // EIP-2935 takes the selected state's hash even for a synthetic height.
+        // Keep this input separate from BLOCKHASH in the signed transactions.
+        TraceBudget::check();
+        auto start_history = history;
+        start_history.hashes[h.number - 1] = h.parent_hash;
+        auto &[vm, context] = interpreter();
+        // Crossing Cancun from a pre-Cancun state can leave the synthetic
+        // header without a beacon root. Hide only the EIP-4788 entry point
+        // for this call, while still running EIP-2935 if Prague is active.
+        const CallValidation no_beacon(world, BEACON_ROOTS_ADDRESS);
+        const StateView &view = override_root || parent.rev >= Revision::CANCUN
+                                    ? static_cast<const StateView &>(world)
+                                    : static_cast<const StateView &>(no_beacon);
+        world.apply(system_call_block_start(view, h, start_history, h.rev, vm, context));
+        start_history.check();
+        TraceBudget::check();
+    }
     auto balance = [&]() {
         auto value = world.get_account(h.coinbase);
         world.check();
