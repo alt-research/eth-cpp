@@ -562,6 +562,7 @@ the observed head. Receipt counts cover the last five blocks of each run.
 | 03:24 | [25,236](docs/hegota-devnet-1-peer-25236.json) | 2,987,826 | 577 | 1,387 | [25,138](docs/hegota-devnet-1-finality-25138.json) |
 | 03:43 | [25,332](docs/hegota-devnet-1-peer-25332.json) | 2,999,185 | 584 | 1,349 | [25,236](docs/hegota-devnet-1-finality-25236.json) |
 | 04:05 | [25,443](docs/hegota-devnet-1-peer-25443.json) | 3,012,180 | 485 | 1,083 | [25,332](docs/hegota-devnet-1-finality-25332.json) |
+| 04:22 | [25,527](docs/hegota-devnet-1-peer-25527.json) | 3,022,151 | 597 | 1,333 | [25,443](docs/hegota-devnet-1-finality-25443.json) |
 
 The 22:11 UTC snapshot came from a fresh native replay starting at
 genesis. All 2,803,179 transaction hashes matched public RPC in order.
@@ -681,6 +682,12 @@ at 25,443. The audit resumed after a storage pause and matched the
 in order. It checked 485 receipts in the last five blocks and all 120
 receipts at finalized block 25,359. The Beacon API confirmed
 [block 25,332 at slot 25,412](docs/hegota-devnet-1-finality-25332.json).
+
+At 04:22 UTC on January 2, the native client at `2cadb09` executed
+84 more blocks through 25,527. Public RPC matched the block hashes
+and 9,971 transaction hashes in order, 597 receipts across the last
+five blocks and 118 receipts at finalized block 25,455. The Beacon
+API confirmed [block 25,443 at slot 25,523](docs/hegota-devnet-1-finality-25443.json).
 
 A separate [native in-memory replay](docs/hegota-devnet-1-memory-21270.json)
 executed the captured Hegotá prefix from genesis through block 21,270.
@@ -910,6 +917,14 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 03:17 | [3,675](docs/orb-devnet-2-peer-3675.json) | 581,876 | 1,264 | 5,347 | [3,578](docs/orb-devnet-2-finality-3578.json) |
 | 03:36 | [3,768](docs/orb-devnet-2-peer-3768.json) | 597,383 | 1,102 | 4,580 | [3,675](docs/orb-devnet-2-finality-3675.json) |
 | 03:58 | [3,876](docs/orb-devnet-2-peer-3876.json) | 615,610 | 794 | 3,158 | [3,768](docs/orb-devnet-2-finality-3768.json) |
+| 04:22 | [3,996](docs/orb-devnet-2-peer-3996.json) | 636,793 | 1,251 | 5,377 | [3,876](docs/orb-devnet-2-finality-3876.json) |
+
+At 04:22 UTC on January 2, native execution and LEVM at `2cadb09`
+reached the observed head at 3,996. Both executed 120 more blocks
+with 21,183 transactions. The block and transaction hashes matched
+public RPC in order. Receipt checks covered 1,251 receipts across
+the last eight blocks and 268 at finalized block 3,924. The Beacon
+API confirmed [block 3,876 at slot 3,886](docs/orb-devnet-2-finality-3876.json).
 
 At 03:58 UTC on January 2, native execution and LEVM at `0b37cae`
 reached the observed head at 3,876. Both executed 108 new blocks with
