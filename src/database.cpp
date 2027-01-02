@@ -1380,9 +1380,11 @@ Database::Choice Database::apply_choice(const Header &head, const Hash &safe, co
         Hash hash;
         explicit Point(const Header &h) : number(h.number), hash(h.hash) {}
     };
-    const Point previous{header(tag("latest"))};
+    // Snapshot only the number and hash before another header lookup can
+    // evict the cached value. Fork-choice labels still come from SQLite.
+    const Point previous{require_header(tag("latest"))};
     const auto final_id = tag("finalized");
-    const auto old_final = final_id == previous.hash ? previous : Point{header(final_id)};
+    const auto old_final = final_id == previous.hash ? previous : Point{require_header(final_id)};
     // Use the same durable labels for the Engine stale-head check, branch
     // validation and the caller's reorg accounting. Never cache them across requests.
     if (ignore_finalized_ancestor && head.number < old_final.number && head.number <= previous.number &&
@@ -1390,7 +1392,7 @@ Database::Choice Database::apply_choice(const Header &head, const Hash &safe, co
         return {previous.hash, {}, true};
     // Store only hashes from head down to (but excluding) the common
     // ancestor. Check every height before using its distance from the head.
-    std::vector<Hash> path;
+    std::vector<Hash> branch;
     // As in Ethrex fork choice, a direct child needs just one attachment.
     // Check the durable height mapping as well as the tip label. A mismatch
     // takes the normal branch walk, which may have to repair that mapping.
@@ -1398,31 +1400,35 @@ Database::Choice Database::apply_choice(const Header &head, const Hash &safe, co
     const bool direct = head.number > 0 && head.number - 1 == previous.number &&
                         head.parent_hash == previous.hash &&
                         tag(height(previous.number)) == previous.hash;
-    if (direct) {
-        path.push_back(head.hash);
-    } else {
+    if (!direct) {
         common = Point{head};
         auto parent = head.parent_hash;
         while (common.number > previous.number || tag(height(common.number)) != common.hash) {
             require(common.number > 0, "fork has no common genesis");
-            path.push_back(common.hash);
-            const auto h = header(parent);
+            branch.push_back(common.hash);
+            const auto &h = require_header(parent);
             if (h.number != common.number - 1)
                 throw Missing("nonconsecutive forkchoice headers");
             common = Point{h};
             parent = h.parent_hash;
         }
     }
+    // A direct extension already has its entire path in the caller's head.
+    // Both sources remain alive and unchanged through event publication.
+    const std::span<const Hash> path = direct ? std::span<const Hash>{&head.hash, 1}
+                                              : std::span<const Hash>{branch};
     auto ancestor = [&](const Hash &id) {
         if (direct && id == previous.hash)
             return previous;
-        auto h = find_header(id);
-        require(h.has_value(), "unknown forkchoice checkpoint");
-        require(h->number <= head.number, "checkpoint ahead of head");
-        auto candidate =
-            h->number <= common.number ? tag(height(h->number)) : path.at(head.number - h->number);
+        const auto *h = lookup_header(id);
+        require(h != nullptr, "unknown forkchoice checkpoint");
+        const Point checkpoint{*h};
+        require(checkpoint.number <= head.number, "checkpoint ahead of head");
+        const auto candidate = checkpoint.number <= common.number
+                                   ? tag(height(checkpoint.number))
+                                   : direct ? head.hash : branch.at(head.number - checkpoint.number);
         require(id == candidate, "checkpoint off branch");
-        return Point{*h};
+        return checkpoint;
     };
     auto f = finalized == Hash{} ? old_final : ancestor(finalized);
     auto a = safe == Hash{} || safe == finalized ? f : ancestor(safe);
