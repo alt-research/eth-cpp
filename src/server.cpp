@@ -371,7 +371,8 @@ Json dispatch(Node &node, const Json &req, RpcInput::Duplicate repeated = RpcInp
                method == "debug_accountAt" || method == "debug_accountInfoAt" ||
                method == "debug_intermediateRoots" || method == "reth_getBalanceChangesInBlock" ||
                method == "debug_traceTransaction" || method == "debug_traceBlockByHash" ||
-               method == "debug_traceBlockByNumber" || method == "debug_traceBlock")) &&
+               method == "debug_traceBlockByNumber" || method == "debug_traceBlock" ||
+               method == "debug_traceBadBlock")) &&
             !(loopback_admin && (method == "admin_addPeer" || method == "admin_peers")) &&
             method != "admin_nodeInfo" && method != "debug_getRawHeader" &&
             method != "debug_getRawBlock" && method != "debug_getRawReceipts" &&

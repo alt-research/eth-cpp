@@ -1544,6 +1544,7 @@ static Json otterscan_trace(Json &root, bool operations) {
 Json Node::trace_past(std::string_view method, const Json &params) {
     std::optional<StoragePage> page;
     const bool roots = method == "debug_intermediateRoots";
+    const bool bad = method == "debug_traceBadBlock";
     const bool account_info = method == "debug_accountInfoAt";
     const bool account = account_info || method == "debug_accountAt";
     Address address{};
@@ -1564,7 +1565,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     else
         require(!params.empty() && params.size() <= 2, "expected block or transaction and options");
     const bool supplied = method == "debug_traceBlock";
-    auto opts = params.size() == 2 && !((supplied || roots) && params.at(1).is_null())
+    auto opts = params.size() == 2 && !((supplied || roots || bad) && params.at(1).is_null())
                     ? params.at(1)
                     : Json::object();
     if (otterscan)
@@ -1572,7 +1573,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     TraceBudget request(opts);
     if (roots)
         opts = {{"tracer", "noopTracer"}};
-    if (supplied)
+    if (supplied || bad)
         request.raw_block();
     const bool one = otterscan || method == "debug_traceTransaction" ||
                      method == "trace_transactionOpcodeGas";
@@ -1585,19 +1586,19 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     if (one) {
         wanted_tx = otterscan ? rpc_hash(params.at(0)) : field<Hash>(params.at(0));
         id = db.transaction_block(wanted_tx);
-    } else if (roots) {
+    } else if (roots || bad) {
         id = rpc_hash(params.at(0));
-        if (!db.has(id)) {
+        if (bad || !db.has(id)) {
             rejected = db.bad_block(id);
             if (!rejected)
-                throw RpcError(-32000, "block " + hex_data(id) + " not found");
+                throw RpcError(-32000, (bad ? "bad block " : "block ") + hex_data(id) + " not found");
         } else if (!db.body_available(id))
             throw RpcError(-32000, "block body unavailable");
     } else if (method == "debug_traceBlockByHash")
         id = field<Hash>(params.at(0));
     else if (!pending && !supplied)
         id = resolve_tag(params.at(0));
-    if (!pending && !supplied && !roots && !db.has(id)) {
+    if (!pending && !supplied && !roots && !bad && !db.has(id)) {
         if (operations)
             return Json::array();
         if (otterscan || (summary && one))
@@ -1654,10 +1655,10 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     auto rules = db.chain.at(h.timestamp);
     if (rules.bogota)
         request.bogota();
-    if ((supplied || roots) && !db.has(h.parent_hash))
+    if ((supplied || roots || bad) && !db.has(h.parent_hash))
         throw RpcError(-32000, "parent block not found");
     auto parent = db.header(h.parent_hash);
-    if (otterscan || state_query || roots)
+    if (otterscan || state_query || roots || bad)
         require_retained_state(parent);
     if (supplied || rejected)
         check_raw_trace(db, parent, block);
@@ -1669,7 +1670,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
     auto store = db.state();
     World world(store, parent.state_root);
     auto history = db.history(parent);
-    if (roots && db.chain.dao_block && uint64_t(h.number) == *db.chain.dao_block)
+    if ((roots || bad) && db.chain.dao_block && uint64_t(h.number) == *db.chain.dao_block)
         apply_dao(world);
     // Reth's account methods include the indexed transaction, whereas
     // storageRangeAt stops just before it. Neither applies block rewards.
@@ -1774,7 +1775,7 @@ Json Node::trace_past(std::string_view method, const Json &params) {
             execution.reference = &reference;
 #endif
         auto item = trace_tx_impl(world, h, history, tx, rules.blob, opts, !one, &prior_logs, hash,
-                                  i, execution, keep_create_target, rejected.has_value());
+                                  i, execution, keep_create_target, roots && rejected.has_value());
         if (roots) {
             if (item.is_null())
                 break;

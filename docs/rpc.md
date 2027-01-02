@@ -443,6 +443,21 @@ number. Every response matched the saved balance digest.
 These timings cover the five calls together, including JSON decoding.
 They measure the change within eth-cpp. Reth did not participate in this run.
 
+## Trace a rejected block
+
+[Geth's `debug_traceBadBlock(blockHash, options)`](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L470-L479)
+looks up a hash only in the retained bad-block index. Use `debug_getBadBlocks`
+to find candidates. An unknown hash or a hash found only in normal block
+storage returns `-32000`. Use the authenticated endpoint or enable `--rpc-trace`.
+
+Replay requires the parent state and applies the same body checks and
+30-second timeout ceiling as `debug_traceBlock`. Omit the options or pass
+`null` for opcode logs, or pass a configuration such as `{"tracer":"callTracer"}`.
+[Each transaction](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L562-L615)
+produces a `txHash` and a `result` in block order. A bad post-state root can
+still yield complete traces. An invalid transaction such as a duplicate
+sender nonce fails the request. Replay leaves the canonical state unchanged.
+
 ## State roots after each transaction
 
 [Geth's `debug_intermediateRoots(blockHash, options)`](https://github.com/ethereum/go-ethereum/blob/3c308e7c515e72f6494fba4326a60fa1e440f7c5/eth/tracers/api.go#L494-L550)

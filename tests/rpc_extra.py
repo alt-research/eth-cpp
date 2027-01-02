@@ -2260,6 +2260,7 @@ def websocket_checks(directory):
             assert clients[0]("debug_codeByHash", ZERO)["error"]["code"] == -32601
             assert clients[0]("debug_chainConfig")["error"]["code"] == -32601
             assert clients[0]("debug_intermediateRoots", ZERO)["error"]["code"] == -32601
+            assert clients[0]("debug_traceBadBlock", ZERO)["error"]["code"] == -32601
             assert clients[0]("reth_getBalanceChangesInBlock", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_getTransactionError", ZERO)["error"]["code"] == -32601
             assert clients[0]("ots_getContractCreator", SENDER)["error"]["code"] == -32601
@@ -2400,15 +2401,38 @@ def intermediate_roots(directory):
         branch[8] = data(hashed([b"\x30", raw]))
         branch[0] = data(hashed([b"\x31", raw]))
         header = data(rpc("debug_getRawHeader", two["blockHash"]))
+        trace = "debug_traceBadBlock"
+        for digest in (ZERO, two["blockHash"], paid["blockHash"]):
+            assert rpc(trace, digest, error=-32000)["message"] == f"bad block {digest} not found"
+        for args in ((), ("latest",), (origin[2:],), (origin, []), (origin, None, None)):
+            rpc(trace, *args, error=-32602)
+
+        # Corrupt only the state commitment. Both signed storage increments
+        # should replay from the parent in order even though import failed.
+        wrong, _ = change(rpc, (two, header), 3, "stateRoot", "0x" + "ab" * 32)
+        assert rpc("engine_newPayloadV3", wrong, [], ZERO)["status"] == "INVALID"
+        rejected = wrong["blockHash"]
+        logs = rpc("debug_traceBlockByHash", two["blockHash"])
+        assert len(logs) == 2 and all(row["result"]["structLogs"] for row in logs)
+        assert rpc(trace, rejected) == rpc(trace, rejected, None) == logs
+        opts = dict(tracer="callTracer")
+        calls = rpc("debug_traceBlockByHash", two["blockHash"], opts)
+        assert rpc(trace, rejected, opts) == calls
+        rpc(trace, rejected, dict(timeout="0s"), error=-32000)
+        assert rpc("eth_getBlockByHash", rejected, False) is None
+
         bad, _ = change(rpc, (two, header), 4, "transactionsRoot", hashed(branch))
         del bad["transactionsRoot"]
         bad["transactions"] = one["transactions"] * 2
         reply = rpc("engine_newPayloadV3", bad, [], ZERO)
         assert reply["status"] == "INVALID" and "tx 1" in reply["validationError"], reply
         assert rpc(method, bad["blockHash"]) == expected[:1]
+        # Only intermediateRoots may return a partial result for invalid nonce.
+        rpc(trace, bad["blockHash"], opts, error=-32000)
         assert rpc("eth_getBlockByNumber", "latest", False)["stateRoot"] == paid["stateRoot"]
     with start(directory, genesis=spec) as rpc:
         assert rpc(method, bad["blockHash"]) == expected[:1]
+        assert rpc(trace, rejected, opts) == calls
 
 
 def trace_chain(directory):
@@ -2444,6 +2468,7 @@ def trace_chain(directory):
         with websocket(address) as call, websocket(address) as other:
             assert call("ots_getTransactionError", hashes[0])["result"] == "0x"
             assert len(call("debug_intermediateRoots", ids[1])["result"]) == 1
+            assert call("debug_traceBadBlock", ids[1])["error"]["code"] == -32000
             assert call("reth_getBalanceChangesInBlock", ids[2])["result"] == {
                 TO: rpc("eth_getBalance", TO, "0x2")}
             assert call("ots_getContractCreator", SENDER)["result"] is None
