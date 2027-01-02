@@ -1,8 +1,8 @@
 # Execution client performance by workload
 
 **At `de0cde6`, C++ won all 24 stateless replay pairs against Ethrex,
-eth-rattle and Geth. Geth won all 12 persistent imports at `7e74355`
-with the clients' default write policies.** The optional periodic WAL mode
+eth-rattle and Geth. Geth won all 12 persistent imports at `4a53d2c`
+with the clients' default write policies.** At `7e74355`, periodic WAL mode
 beat default Geth in 12/12 imports with different durability guarantees.
 There is no measured winner for sustained mainnet sync.
 
@@ -15,16 +15,17 @@ See the [pinned sources](../references.lock) and [feature coverage](coverage.md)
 ## Import results by storage medium
 
 The same synthetic chain of 600 blocks and 612 transactions produced
-different winners across two Linux runs. Times are medians of 12 rounds
+different winners across Linux runs. Times are medians of 12 rounds
 per configuration. The C++ revisions and hosts differ between rows.
 
 | Storage | C++ elapsed | Geth default elapsed | C++ CPU / Geth CPU | C++ peak RSS / Geth peak RSS (KiB) | C++ wins |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [RAM-backed tmpfs, receipt change](performance.md#encoding-ordinary-receipts) | 594 ms | 917 ms | 596 / 1,625 ms | 72,796 / 165,258 | 12/12 |
 | [Persistent disk, header change](#persistent-import-cpu-and-disk) | 1,565 ms | 855 ms | 716 / 1,441 ms | 73,448 / 162,626 | 0/12 |
+| [Persistent disk, GitHub Actions](#persistent-import-cpu-and-disk) | 473 ms | 384 ms | 288 / 612 ms | 67,456 / 170,448 | 0/12 |
 
-C++ used less CPU and memory in both runs. On disk, C++ took 710 ms
-longer with the clients' default write policies. The gap is sensitive
+C++ used less CPU and memory in all three runs. On disk, C++ took 710 ms
+longer on the first host and 89 ms longer on the second. The gap is sensitive
 to write barriers. A comparison with matched crash recovery guarantees
 is still open. The [new receipt encoder](receipt-encoder-c91fd02.json)
 split wins evenly with the previous C++ build in 24 repeat imports
@@ -336,6 +337,31 @@ Median peak RSS was 76.05 MiB for C++ and 229.62 MiB for Geth with a
 This short run leaves sustained CPU and memory efficiency open.
 
 ## Persistent import, CPU and disk
+
+### Default settings at 4a53d2c
+
+In the [January 2 CI run](https://github.com/alt-research/eth-cpp/actions/runs/53234510880),
+Geth finished first in all 12 timed pairs. The [samples and file hashes](geth-persistent-import-4a53d2c.json)
+show a median paired C++ speed of 0.812× (range 0.708–0.859×).
+Fork choice showed the largest elapsed-time gap, at 84.4 ms for C++
+and 25.4 ms for Geth. C++ spent less CPU time importing blocks but
+recorded about four times as much filesystem output.
+
+| Client | Wall time | Sample SD | Import CPU | Peak RSS (KiB) | Process output (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C++ | 473 ms | 14 ms | 288 ms | 67,456 | 93,925,376 |
+| Geth | 384 ms | 13 ms | 612 ms | 170,448 | 22,982,656 |
+
+The [workflow](../.github/workflows/persistent-import.yml) ran both clients
+on the same four logical CPUs of an AMD EPYC 9V45 runner using ext4.
+Each import used a fresh database, with one warm-up pair followed by
+alternating order. Both helpers reopened and checked all 600 blocks.
+Import timers include shutdown. Linux peak RSS and output counters
+also cover startup and verification. The kernel page cache stayed warm
+between rounds. C++ used SQLite FULL synchronization and Geth used its
+default Pebble policy. These defaults provide different power-loss
+guarantees. The host differs from the earlier tests, so changes in
+absolute time cannot be attributed to a code change alone.
 
 ### Configurable synchronization at 7e74355
 

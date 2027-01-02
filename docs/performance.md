@@ -14,8 +14,9 @@ block building, CPU, memory, import, archive size, peer serving and all
   reduced peak memory by 34% with one worker and 11% per worker with
   four processes compared with the previous C++ build.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
-  at `7e74355` finished sooner in Geth in all 12 rounds with default write
-  policies on a synthetic 600-block chain. Optional periodic WAL
+  at `4a53d2c` finished sooner in Geth in all 12 rounds with default write
+  policies on a synthetic 600-block chain. Median elapsed time was 384 ms
+  for Geth and 473 ms for C++. At `7e74355`, optional periodic WAL
   synchronization took 724 ms in C++ versus 820 ms in default Geth.
   This changes power-loss recovery.
 * [Warm HTTP RPC](#combined-retest-at-fa2f34a) had lower median paired
