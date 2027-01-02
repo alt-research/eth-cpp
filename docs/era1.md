@@ -858,6 +858,7 @@ range against a fresh Era1 export, then walked the reopened state.
 | 519 | [4,259,839](mainnet-overlay-4259839.json) | 880,444 | 706 | 8,898 |
 | 520 | [4,268,031](mainnet-overlay-4268031.json) | 864,372 | 712 | 8,904 |
 | 521 | [4,276,223](mainnet-overlay-4276223.json) | 867,684 | 751 | 8,943 |
+| 522 | [4,284,415](mainnet-overlay-4284415.json) | 857,121 | 733 | 8,925 |
 
 After the temporary overlay became unavailable, a replay on persistent
 storage reproduced the earlier audits through 2,572,287 and matched the
@@ -1003,6 +1004,13 @@ in 64 commits through **4,276,223**. The cumulative audit reached
 58,057,933 transactions and 333,682 ommers. After reopening the overlay,
 the state walk verified 7,466,798 accounts and 14,393,291 storage slots.
 The overlay still depends on the temporary database at 4,268,031.
+
+The replay reproduced the previous head and extended the audit by
+8,192 blocks through **4,284,415**. The cumulative counts reached
+58,915,054 transactions and 334,415 ommers. The client reopened the
+overlay and verified 7,585,817 accounts and 14,743,440 storage slots
+against the state root. The latest durable recovery point remained at
+4,210,687.
 
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
