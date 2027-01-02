@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 
 from engine import HASH_CALL, HASH_CONTRACT, RAW, SENDER, TO, ZERO, extended_genesis, start
+from prune import head, proposal, submit
 from wallet import DEV_FILE, DYNAMIC, LEGACY
 
 
@@ -91,6 +92,54 @@ def check(rpc):
     assert rpc("eth_getTransactionByHash", tx_hash) is None
 
 
+def check_transaction_index(rpc):
+    method = "eth_callBundle"
+    origin = rpc("eth_getBlockByNumber", "latest", False)["hash"]
+    empty = submit(rpc, proposal(rpc, origin, 1, amount=0))
+    signed = [RAW] + [rpc("eth_signTransaction", dict(LEGACY, nonce=hex(i)))["raw"] for i in (1, 2)]
+    for raw in signed[:2]:
+        rpc("eth_sendRawTransaction", raw)
+    block = proposal(rpc, origin, 2)
+    assert block["transactions"] == signed[:2]
+    tip = submit(rpc, block)
+    request = dict(txs=[RAW], stateBlockNumber="0x0", blockNumber="0x1", gasLimit=21000, coinbase=TO)
+    baseline = rpc(method, request)
+    # Imported children are not canonical until forkchoice selects them.
+    rpc(method, dict(request, transactionIndex=0), error=-32602)
+    for no_index in (None, "", -1):
+        assert rpc(method, dict(request, transactionIndex=no_index)) == baseline
+    head(rpc, tip)
+    for index, nonce in ((0, 0), (1, 1), ("0x2", 2), ("0X02", 2), ("2", 2), (-1, 0)):
+        result = rpc(method, dict(request, transactionIndex=index, txs=[signed[nonce]]))
+        # No gas, fees or hashes from the canonical prefix enter the response.
+        tx_hash = rpc("web3_sha3", signed[nonce])
+        expected = dict(baseline, bundleHash=rpc("web3_sha3", tx_hash),
+                        results=[dict(baseline["results"][0], txHash=tx_hash)])
+        assert result == expected, (index, result)
+    for index, nonce in ((0, 1), (2, 1)):
+        rpc(method, dict(request, transactionIndex=index, txs=[signed[nonce]]), error=-32000)
+    for invalid in (3, "x", "0x", "-1", "0x10000000000000000", 1.5, True, {}):
+        rpc(method, dict(request, transactionIndex=invalid), error=-32602)
+    rpc(method, dict(request, transactionIndex=0, stateBlockNumber="latest"), error=-32602)
+    rpc(method, dict(request, transactionIndex=0, blockNumber=2), error=-32602)
+
+    # Only the new transaction sees overrides. The canonical prefix pays
+    # its original beneficiary, excludes withdrawals and precedes overrides.
+    assert rpc(method, dict(request, transactionIndex=2,
+                            stateOverrides={SENDER: dict(nonce="0x0")})) == baseline
+    observe = rpc("eth_signTransaction", dict(DYNAMIC, nonce="0x2", to=HASH_CONTRACT, value="0x0"))["raw"]
+    code = "0x73" + TO[2:] + "3160005260206000f3"  # BALANCE of the original fee recipient
+    changed = dict(request, transactionIndex=2, txs=[observe], gasLimit=50000, coinbase="0x" + "55" * 20,
+                   baseFee=1, stateOverrides={HASH_CONTRACT: dict(code=code)})
+    expected = 2 * int(baseline["coinbaseDiff"])
+    assert int(rpc(method, changed)["results"][0]["value"], 16) == expected
+    assert int(rpc("eth_getBalance", TO, "latest"), 16) == expected + 10**9
+    assert rpc("eth_getTransactionCount", SENDER, "latest") == "0x2"
+    head(rpc, empty)
+    assert rpc(method, dict(request, transactionIndex=0)) == baseline
+    rpc(method, dict(request, transactionIndex=1), error=-32602)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -99,3 +148,4 @@ if __name__ == "__main__":
         key.chmod(0o600)
         with start(root, genesis=extended_genesis(), extra=("--wallet-key", str(key))) as rpc:
             check(rpc)
+            check_transaction_index(rpc)

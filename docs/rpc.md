@@ -375,10 +375,21 @@ after the state block. Base fee and excess blob gas advance one step.
   is the effective tip. `bundleGasPrice` divides the recipient's net
   balance increase by total gas used, rounding down.
 
-This implementation covers pre-Amsterdam transactions. It rejects
-nonnegative `transactionIndex`, sidecar wrappers, withdrawals and
-block hash overrides. It runs transactions alone, without block-level
-system calls. RPC error codes can differ from Ethrex.
+To simulate a bundle partway through a mined block, set
+[`transactionIndex`](https://github.com/lambdaclass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/call_bundle.rs#L2486-L2590)
+to the number of canonical transactions to replay. The block at
+`blockNumber` must be a child of the selected state block. Zero runs only
+the child's block-start calls. The transaction count replays every
+transaction, excluding withdrawals and block finalization. Replay uses
+the canonical header before applying bundle overrides. Only bundle
+transactions contribute to the returned fees, hashes and gas use.
+The index accepts JSON integers and decimal or hexadecimal strings.
+Omitting it or passing `null`, an empty string or a negative integer
+skips replay and the block-start calls.
+
+Both replay and bundle execution cover pre-Amsterdam transactions.
+Sidecar wrappers, withdrawals and block hash overrides are unsupported.
+RPC error codes can differ from Ethrex.
 
 ## Balance changes in a block
 

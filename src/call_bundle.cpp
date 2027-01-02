@@ -1,6 +1,7 @@
 #include "trace.hpp"
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 
 namespace eth {
 namespace {
@@ -21,14 +22,36 @@ Json state_tag(const Json &value) {
     return qty(u64(value));
 }
 
+// Ethrex accepts decimal and hexadecimal strings as well as JSON integers.
+// The empty string and negative integers mean no replay, unlike index zero.
+std::optional<uint64_t> bundle_index(const Json &request) {
+    const auto it = request.find("transactionIndex");
+    if (it == request.end() || it->is_null())
+        return {};
+    if (it->is_number_unsigned())
+        return it->get<uint64_t>();
+    if (it->is_number_integer() && it->get<int64_t>() < 0)
+        return {};
+    require(it->is_string(), "invalid bundle transactionIndex");
+    std::string_view text = str(*it);
+    if (text.empty())
+        return {};
+    const bool hex = text.starts_with("0x") || text.starts_with("0X");
+    if (hex)
+        text.remove_prefix(2);
+    uint64_t index = 0;
+    const auto end = text.data() + text.size();
+    const auto parsed = std::from_chars(text.data(), end, index, hex ? 16 : 10);
+    require(parsed.ec == std::errc{} && parsed.ptr == end, "invalid bundle transactionIndex");
+    return index;
+}
+
 Json bundle_fields(const Json &request) {
     Json fields = Json::object();
     for (const auto &[key, v] : request.items()) {
         if (key == "txs" || key == "stateBlockNumber" || key == "blockOverrides" ||
-            key == "stateOverrides" || key == "revertingTxHashes" || key == "timeout")
-            continue;
-        if (key == "transactionIndex" &&
-            (v.is_null() || (v.is_number_integer() && !v.is_number_unsigned() && v.get<int64_t>() < 0)))
+            key == "stateOverrides" || key == "revertingTxHashes" || key == "timeout" ||
+            key == "transactionIndex")
             continue;
         require(key == "blockNumber" || key == "coinbase" || key == "timestamp" ||
                     key == "gasLimit" || key == "baseFee" || key == "difficulty",
@@ -79,6 +102,7 @@ Json Node::call_bundle(const Json &params) {
                        {"timeout", std::to_string(ms ? ms : 5000) + "ms"}};
     TraceBudget timer(options);
     const auto fields = bundle_fields(request);
+    const auto index = bundle_index(request);
     if (request.contains("revertingTxHashes") && !request.at("revertingTxHashes").is_null()) {
         const auto &reverts = request.at("revertingTxHashes");
         require(reverts.is_array(), "expected reverting transaction hashes");
@@ -146,6 +170,26 @@ Json Node::call_bundle(const Json &params) {
     // One scratch world for the whole bundle. The signed path validates nonce,
     // sender, fees and balance and applies the state diff even after REVERT.
     World world(store, parent.state_root);
+    if (index) {
+        // Use the mined child's own header for block-start calls and prefix
+        // execution. Only the bundle sees the request's overrides and fees.
+        TraceBudget::check();
+        const auto child = db.canonical(h.number);
+        require(db.body_available(child), "transactionIndex needs a canonical block");
+        auto block = db.block(child);
+        auto &header = block.h;
+        require(header.parent_hash == parent.hash, "transactionIndex needs a child of the state block");
+        require(*index <= block.txs.size(), "transactionIndex past end of block");
+        const auto replay_rules = db.chain.at(header.timestamp);
+        require(header.rev < Revision::AMSTERDAM && !replay_rules.bogota, "unsupported bundle replay fork");
+        header.parent_timestamp = parent.timestamp;
+        if (header.excess_blob_gas)
+            header.blob_base_fee = compute_blob_gas_price(replay_rules.blob, *header.excess_blob_gas);
+        if (header.rev < Revision::PARIS)
+            header.prev_randao = intx::be::store<Bytes32>(uint256{uint64_t(header.difficulty)});
+        replay_prefix(world, header, history, replay_rules.blob, std::span{block.txs}.first(*index));
+        TraceBudget::check();
+    }
     if (request.contains("stateOverrides") && !request.at("stateOverrides").is_null())
         world.overrides(request.at("stateOverrides"));
     auto balance = [&]() {
