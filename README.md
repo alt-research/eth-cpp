@@ -901,6 +901,14 @@ following runs. Receipt counts cover the last eight blocks of each run.
 | 02:58 | [3,578](docs/orb-devnet-2-peer-3578.json) | 566,719 | 1,212 | 5,262 | [3,485](docs/orb-devnet-2-finality-3485.json) |
 | 03:17 | [3,675](docs/orb-devnet-2-peer-3675.json) | 581,876 | 1,264 | 5,347 | [3,578](docs/orb-devnet-2-finality-3578.json) |
 | 03:36 | [3,768](docs/orb-devnet-2-peer-3768.json) | 597,383 | 1,102 | 4,580 | [3,675](docs/orb-devnet-2-finality-3675.json) |
+| 03:58 | [3,876](docs/orb-devnet-2-peer-3876.json) | 615,610 | 794 | 3,158 | [3,768](docs/orb-devnet-2-finality-3768.json) |
+
+At 03:58 UTC on January 2, native execution and LEVM at `0b37cae`
+reached the observed head at 3,876. Both executed 108 new blocks with
+18,227 transactions. Public RPC matched block and transaction hashes
+in order, 794 receipts across the last eight blocks and 239 receipts
+at finalized block 3,798. The Beacon API confirmed [block 3,768 at
+slot 3,777](docs/orb-devnet-2-finality-3768.json).
 
 At 03:36 UTC on January 2, native execution and LEVM at `6e4a542`
 reached the observed head at 3,768. Both executed 93 more blocks with
