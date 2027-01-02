@@ -1034,6 +1034,14 @@ and 15,510,612 storage slots and reproduced the state root. The overlay
 still depends on the temporary checkpoint at 4,284,415. The latest
 durable recovery point remains at 4,210,687.
 
+A [second overlay opened at the same height](mainnet-pair-4300799.json)
+using 3,256,320 bytes. The first overlay stayed frozen at 9,329,995,776
+bytes alongside the 4,898,209,792-byte portable checkpoint. Six workers
+repeated the state traversal through both sources and matched every
+counter and the state root from the first audit. The source file hashes
+were unchanged. This saved a copy of the first overlay. It did not advance
+the chain or change the durable recovery point.
+
 In an [epoch 306 replay with eight workers](history-senders-9e96d36.json),
 recovering senders during proof-of-work checks improved median paired
 throughput by 9.2% over commit `9e96d36` with 128-block commits. With one warm-up pair excluded,
