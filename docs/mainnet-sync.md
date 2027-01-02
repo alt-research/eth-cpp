@@ -210,6 +210,16 @@ archive database rows.
 
 ## Offline regression
 
+At `214b6d1`, [Geth loopback CI](https://github.com/alt-research/eth-cpp/actions/runs/53238926003)
+passed all 24 header orders across 151 sessions and the 2,323-block cache
+repair test. A separate [offline replay](gzip-block-replay-214b6d1.json)
+used only gzip files from previously captured peers. Native and LEVM
+matched the original import and reopened audit rows for 64 Orbit devnet 2
+blocks (654 transactions). Native also matched 24 Hegotá devnet 1 blocks
+(2,442 transactions). Gzip level 2 reduced the block payloads from 414,535
+to 181,694 bytes on Orbit and 1,508,993 to 587,370 bytes on Hegotá.
+These sizes exclude database and filesystem overhead.
+
 With the [pinned Geth and Nethermind checkouts](../references.lock) and
 the Go module cache populated, run from the repository root.
 

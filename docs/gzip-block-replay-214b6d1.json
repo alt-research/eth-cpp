@@ -1,0 +1,41 @@
+[
+  {
+    "network": "orb-devnet-2",
+    "backend": "native",
+    "client": "25d85cd560bb79d06983e828dae766b9538f360080a35f57b9dede7f5e1fb81e",
+    "origin": "775cbe7a81d47a8720254e70ca94bf2286ac3f3c44b22c8540e447b87e3f2744",
+    "rows": "9bd5bfc1addd7118db25d8e31574b9631d9d762a0155fccc5e0744c7af9f710b",
+    "height": 64,
+    "head": "0x2a0c4691f354f21f3406faf2fc484e588e8a4b1584a427b3ea39b50fe143bd63",
+    "genesis": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+    "transactions": 654,
+    "rawBytes": 414535,
+    "gzipBytes": 181694
+  },
+  {
+    "network": "orb-devnet-2",
+    "backend": "levm",
+    "client": "83cac1b0b6f15e45c21695014c3167eab8e53df65dec3ec0f1c01f6b3119430e",
+    "origin": "775cbe7a81d47a8720254e70ca94bf2286ac3f3c44b22c8540e447b87e3f2744",
+    "rows": "9bd5bfc1addd7118db25d8e31574b9631d9d762a0155fccc5e0744c7af9f710b",
+    "height": 64,
+    "head": "0x2a0c4691f354f21f3406faf2fc484e588e8a4b1584a427b3ea39b50fe143bd63",
+    "genesis": "0x74e07e53738298628622b93e4fcda6da1652115b66bd4ac71674ad230e3c21bc",
+    "transactions": 654,
+    "rawBytes": 414535,
+    "gzipBytes": 181694
+  },
+  {
+    "network": "hegota-devnet-1",
+    "backend": "native",
+    "client": "25d85cd560bb79d06983e828dae766b9538f360080a35f57b9dede7f5e1fb81e",
+    "origin": "bceb7e8c67b60ceddf9df762c643c4ecd18bdcc80560ac3eee6fc62ab50521a8",
+    "rows": "6d59ca8cdeb4330e028561197c83c66a7d0dd4c4f47589c4d5e6da2e8cd51391",
+    "height": 24,
+    "head": "0x74b0ced9c0586e7fa532b081e7fb2d5786691cdd3a9362cae3cf3c8ea32b65e5",
+    "genesis": "0x7dac4ac0870055e4944c45803ed0fedfb860324968dba9300bdc84a7cf2c94a4",
+    "transactions": 2442,
+    "rawBytes": 1508993,
+    "gzipBytes": 587370
+  }
+]
