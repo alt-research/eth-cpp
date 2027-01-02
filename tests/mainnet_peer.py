@@ -1,6 +1,7 @@
 """Import a pinned mainnet prefix over Geth RLPx, including failure and restart."""
 import argparse
 from contextlib import ExitStack, closing, contextmanager
+import gzip
 from itertools import permutations
 import json
 import os
@@ -259,10 +260,18 @@ def check(client, refs, work, *, all_header_orders=False):
     for p, raw in zip(damaged, broken):
         p.write_bytes(raw)
     sync(LAST, invalid[-1], interval=32, error="transactions root")
+    # Stage the second bad body as a compressed entry. Failed publication
+    # keeps the only copy, successful repair shadows it with raw bytes.
+    archived = damaged[1].with_suffix(".rlp.gz")
+    preserved = gzip.compress(broken[1])
+    archived.write_bytes(preserved)
+    damaged[1].unlink()
     with peer("seal", 193):
         sync(LAST, invalid[-1], interval=32, online=True, error="test publication failure",
              progress=commits)
-    assert not commits and rows(data) == stored and [p.read_bytes() for p in damaged] == broken
+    assert not commits and rows(data) == stored
+    assert not damaged[1].exists() and archived.read_bytes() == preserved
+    assert [p.read_bytes() for p in damaged[::2]] == broken[::2]
     with closing(sqlite3.connect(database)) as db:
         db.execute("DROP TRIGGER abort_publish")
         db.commit()
@@ -270,6 +279,7 @@ def check(client, refs, work, *, all_header_orders=False):
         sync(LAST, invalid[-1], interval=32, online=True, error="Ethash seal", progress=commits)
     # The third replacement belongs to the rejected seal's group.
     assert [p.read_bytes() for p in damaged] == [*originals[:2], broken[-1]]
+    assert archived.read_bytes() == preserved
     assert not list(cache.glob("*.repair"))
     assert [(r["number"], r["hash"], r["imported"]) for r in commits] == [
         (225, hashes[225], 32), (257, hashes[257], 64)]
@@ -295,11 +305,29 @@ def check(client, refs, work, *, all_header_orders=False):
     data.mkdir()
     cached = cache / (hashes[-1] + ".rlp")
     good = cached.read_bytes()
+    packed = cached.with_suffix(".rlp.gz")
+    member = gzip.compress(good)
+    packed.write_bytes(member)
+    # Raw wins even when a good compressed sibling exists.
     cached.write_bytes((cache / (hashes[193] + ".rlp")).read_bytes())
     sync(LAST, hashes[-1], error="wrong cached header")
     assert rows(data) == origin
-    cached.write_bytes(good)
+    cached.unlink()
+    crc = bytearray(member)
+    crc[-8] ^= 1
+    oversized = gzip.compress(bytes((8 << 20) + 1))
+    for bad in (good, crc, member[:-1], member + b"\x00", member + member, oversized,
+                oversized[:-4] + member[-4:]):
+        packed.write_bytes(bad)
+        sync(LAST, hashes[-1], error="cached gzip block")
+        assert packed.read_bytes() == bad and not cached.exists() and rows(data) == origin
+    with packed.open("wb") as out:
+        out.truncate((8 << 20) + 1)
+    sync(LAST, hashes[-1], error="oversized cached block")
+    assert packed.stat().st_size == (8 << 20) + 1
+    packed.write_bytes(member)
     assert sync(LAST, hashes[-1]) == reference
+    assert packed.read_bytes() == member and not cached.exists()
     assert rows(data) == rows(baseline)
 
     # A bad header at the tip forces an anchored reverse walk. A bad body
