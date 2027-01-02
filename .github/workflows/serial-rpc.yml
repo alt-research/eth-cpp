@@ -1,0 +1,69 @@
+name: Serial RPC comparison
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/serial-rpc]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SCCACHE_CACHE_SIZE: 512M
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch pinned Geth and select the disk
+        run: |
+          set -euo pipefail
+          pin=$(awk '$1=="ethereum/go-ethereum" {print $2}' references.lock)
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          git init -q .cache/refs/go-ethereum
+          git -C .cache/refs/go-ethereum fetch -q --depth 1 https://github.com/ethereum/go-ethereum.git "$pin"
+          git -C .cache/refs/go-ethereum checkout -q --detach FETCH_HEAD
+          findmnt -T "$RUNNER_TEMP" -o SOURCE,FSTYPE,TARGET
+          case "$(findmnt -n -T "$RUNNER_TEMP" -o FSTYPE)" in
+            ext4|xfs|btrfs) ;;
+            *) echo "Expected disk-backed runner storage" >&2; exit 1 ;;
+          esac
+          df -h "$RUNNER_TEMP"
+          lscpu
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: .cache/refs/go-ethereum/go.mod
+          cache: false
+      - name: Prepare compilers and Geth modules
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends g++-14 ninja-build sccache libsqlite3-dev libssl-dev zlib1g-dev
+          g++-14 --version
+          go version
+          cd .cache/refs/go-ethereum
+          go build -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/geth" ./cmd/geth
+          "$RUNNER_TEMP/geth" version
+      - name: Build and test the native RPC server
+        run: |
+          set -euo pipefail
+          CC=gcc-14 CXX=g++-14 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNATIVE=ON -DETHCPP_SCCACHE=ON
+          cmake --build build --parallel 3 --target eth-cpp
+          sccache --show-stats
+          ctest --test-dir build -R '^rpc-extra$' --no-tests=error --output-on-failure
+      - name: Check payloads and compare equal responses in both startup orders
+        run: |
+          set -euo pipefail
+          cpus=$(python3 -c 'import os; ids=sorted(os.sched_getaffinity(0))[:4]; assert len(ids)==4; print(",".join(map(str,ids)))')
+          export TMPDIR="$RUNNER_TEMP"
+          for n in 1 2; do
+            set --
+            if [ "$n" = 2 ]; then set -- --geth-first; fi
+            taskset -c "$cpus" python3 tools/geth_rpc_bench.py build/eth-cpp "$RUNNER_TEMP/geth" \
+              --process-usage --topic-width 512 --rounds 10 --repeat 64 "$@" > "$RUNNER_TEMP/rpc-$n.json"
+            cat "$RUNNER_TEMP/rpc-$n.json"
+            sha256sum "$RUNNER_TEMP/rpc-$n.json"
+          done

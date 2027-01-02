@@ -92,7 +92,7 @@ def stop_with_usage(proc, usage, timeout=15):
                 raise subprocess.CalledProcessError(proc.returncode, proc.args)
             usage.update(exit_code=proc.returncode, user_s=stats.ru_utime,
                          system_s=stats.ru_stime, cpu_s=stats.ru_utime + stats.ru_stime,
-                         peak_rss_bytes=stats.ru_maxrss)
+                         peak_rss_bytes=stats.ru_maxrss * (1024 if platform.system() == "Linux" else 1))
             return
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -336,15 +336,36 @@ def run(args, root, measurement=measure):
     nodes, clients = {}, {}
     with ExitStack() as stack:
         for name in (("geth", "cpp") if args.geth_first else ("cpp", "geth")):
-            handle = launch(getattr(args, name).resolve(), name, root, genesis, pin, args.geth_cache)
+            usage = {} if getattr(args, "process_usage", False) else None
+            handle = launch(getattr(args, name).resolve(), name, root, genesis, pin, args.geth_cache,
+                            usage=usage)
             engine, api, info = stack.enter_context(handle)
             load_chain(engine, api, payloads, fcu, head)
             clients[name] = info
+            if usage is not None:
+                # ExitStack reaps the child and fills this mapping on exit.
+                info["process_usage"] = usage
             nodes[name] = api
         # Allow post-import background work to progress before warming.
         time.sleep(2)
         plans = queries(state, txs)
+        if width := getattr(args, "topic_width", 0):
+            # Hold the block range and width constant. A null in a topic
+            # group must match any first topic, even in the last position.
+            event = txs["tx-emit-eip1559"][0]
+            block = event["block"]
+            misses = [f"0x{i:064x}" for i in range(1, width)]
+            groups = {"wildcardFirst": [None, *misses], "wildcardLast": [*misses, None],
+                      "concreteLast": [*misses, event["logtopic0"]]}
+            for label, group in groups.items():
+                params = dict(fromBlock=block, toBlock=block, topics=[group])
+                plans["eth_getLogs." + label] = [request("eth_getLogs", params)]
         report = measurement(args, nodes, plans)
+        if width:
+            counts = report["log_counts"]
+            if any(counts["eth_getLogs." + label][0] == 0 for label in groups):
+                raise ValueError("expected nonempty log fixtures")
+            report["topic_width"] = width
         for api in nodes.values():
             check("final height", api.call("eth_blockNumber"), head["number"])
         return dict(clients=clients, head=head["hash"], state_root=head["stateRoot"], geth=pin,
@@ -362,14 +383,28 @@ def main():
     p.add_argument("--rounds", type=int, default=12)
     p.add_argument("--repeat", type=int, default=96)
     p.add_argument("--geth-first", action="store_true")
+    p.add_argument("--topic-width", type=int, default=0,
+                   help="include single-block topic filters with 2 to 1000 alternatives")
+    p.add_argument("--process-usage", action="store_true",
+                   help="measure each server's lifetime CPU time and peak RSS with wait4")
     p.add_argument("--geth-cache", type=int, help="set Geth cache in MB instead of its default")
     args = p.parse_args()
+    if args.topic_width and not 2 <= args.topic_width <= 1000:
+        p.error("use 0 or 2 to 1000 topic alternatives")
+    if args.process_usage and (platform.system() not in ("Darwin", "Linux") or not hasattr(os, "wait4")):
+        p.error("--process-usage requires Linux or macOS wait4")
     if args.geth_cache is not None and args.geth_cache < 1:
         p.error("Geth cache must be positive")
     if args.rounds < 1 or not 1 <= args.repeat <= 96:
         p.error("require positive rounds and 1 to 96 requests per group")
     with tempfile.TemporaryDirectory() as tmp:
-        print(json.dumps(run(args, Path(tmp)), indent=2))
+        result = run(args, Path(tmp))
+        if args.process_usage:
+            for info in result["clients"].values():
+                usage = info["process_usage"]
+                if usage["cpu_s"] <= 0 or usage["peak_rss_bytes"] <= 0:
+                    raise RuntimeError("missing process measurements")
+        print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
