@@ -4,7 +4,8 @@
 eth-rattle and Geth. At `7ad506b`, C++ won all 12 disk imports against
 Geth on a Xeon 6975P-C with default write policies.** The previous two
 runners split 6–6 and favored Geth 12–0. C++ used less CPU and memory
-on all three.
+on all three. A [later fork-choice experiment](#fork-choice-experiment-on-amd-epyc-9v45)
+lost all 20 disk imports against Geth and stayed off main.
 There is no measured winner for sustained mainnet sync.
 
 Read each row separately. A speed ratio above 1 means C++ was faster.
@@ -36,6 +37,34 @@ is still open. The [new receipt encoder](receipt-encoder-c91fd02.json)
 split wins evenly with the previous C++ build in 24 repeat imports
 on tmpfs, so the faster encoding alone has no demonstrated impact
 on full import times.
+
+### Fork choice experiment on AMD EPYC 9V45
+
+The [candidate](https://github.com/alt-research/eth-cpp/commit/e80f355e8676ad62f8e256b7f6124f01cb205858)
+borrowed cached headers and avoided a temporary vector when the selected
+block directly extended the tip. It passed core, WAL, Engine, inclusion
+and pruning checks on [the Linux runner](https://github.com/alt-research/eth-cpp/actions/runs/53242892328).
+Against [the previous code](fork-choice-c99e97d-baseline.json), it won
+8 of 20 alternating pairs with a median paired speed ratio of 0.997×.
+Both builds spent 24.49 ms of CPU on fork choice and generated identical
+median filesystem output. Both used FULL SQLite synchronization with
+WAL batching. The experiment did not establish an improvement.
+
+In a separate [20-pair comparison](fork-choice-c99e97d-geth.json) on
+that same runner, Geth won all 20 fresh imports. Each importer used three
+workers on the same four CPUs and the same 600 blocks. A warm-up pair
+was excluded. Geth used its normal write policy. Crash durability may
+differ between the two clients.
+
+| Metric | C++ candidate | Geth |
+| --- | ---: | ---: |
+| Median wall time | 433.07 ms | 374.02 ms |
+| Wall time standard deviation | 14.58 ms | 12.21 ms |
+| Median submission time | 341.87 ms | 348.13 ms |
+| Median fork choice time | 82.31 ms | 23.92 ms |
+| Median timed CPU | 249.28 ms | 576.37 ms |
+| Median peak RSS | 66,724 KiB | 168,938 KiB |
+| Median filesystem output | 94,056,448 bytes | 22,982,656 bytes |
 
 ## Stateless execution
 
