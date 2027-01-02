@@ -5,6 +5,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from upstream_vectors import read_blob, reference_pins
@@ -151,7 +152,32 @@ def check_receipts(call, info):
     return counts
 
 
-def replay(command, engine, payloads, fcu, head, chain, state, info, roots=None):
+def check_rejected(call, payload, method, extra, counts):
+    """Keep the Geth body and parent intact, changing only the state commitment."""
+    from ancestor import change
+
+    valid = payload["blockHash"]
+    header = bytes.fromhex(call("debug_getRawHeader", valid)[2:])
+    root = "0x" + format(int(payload["stateRoot"], 16) ^ 1, "064x")
+    sibling, _ = change(call, (payload, header), 3, "stateRoot", root)
+    rejected = sibling["blockHash"]
+    result = call(method, sibling, *extra)
+    check(rejected, result["status"], "INVALID")
+    # Paris reports the zero hash for the fixture's PoW genesis parent.
+    parent = call("eth_getBlockByHash", payload["parentHash"], False)
+    check("parent hash", parent["hash"], payload["parentHash"])
+    latest = "0x" + "00" * 32 if int(parent["difficulty"], 16) else parent["hash"]
+    check("latest valid hash", result["latestValidHash"], latest)
+    options = {"tracer": "callTracer"}
+    expected = call("debug_traceBlockByHash", valid, options)
+    check("canonical trace length", len(expected), len(payload["transactions"]))
+    check("rejected trace", call("debug_traceBadBlock", rejected, options), expected)
+    check("rejected sibling", call("eth_getBlockByHash", rejected, False), None)
+    counts["rejected_blocks"] += 1
+    counts["rejected_transactions"] += len(expected)
+
+
+def replay(command, engine, payloads, fcu, head, chain, state, info, roots=None, rejected=False):
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
         def call(method, *params):
             return request(proc, dict(jsonrpc="2.0", id=1, method=method, params=params))
@@ -165,6 +191,8 @@ def replay(command, engine, payloads, fcu, head, chain, state, info, roots=None)
                 check(msg["id"], result["status"], "VALID")
                 check(msg["id"], result["latestValidHash"], msg["params"][0]["blockHash"])
                 counts[msg["method"]] += 1
+                if rejected:
+                    check_rejected(call, msg["params"][0], msg["method"], msg["params"][1:], counts)
             result = request(proc, fcu)["payloadStatus"]
             check("forkchoice", result["status"], "VALID")
             check("forkchoice hash", result["latestValidHash"], head["hash"])
@@ -183,7 +211,11 @@ def main():
     parser.add_argument("--geth", type=Path, default=Path(".cache/refs/go-ethereum"))
     parser.add_argument("--intermediate-roots", type=Path,
                         help="compare every post-transaction state root with Geth's tracer export")
+    parser.add_argument("--trace-rejected", action="store_true",
+                        help="submit a bad state root sibling for each Engine payload and compare traces")
     args = parser.parse_args()
+    if args.trace_rejected:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
     pin = reference_pins()["ethereum/go-ethereum"]
 
     def load(file):
@@ -206,7 +238,8 @@ def main():
         for mode in ("rlp", "engine"):
             blocks.write_bytes(chain if mode == "rlp" else b"")
             command = [args.client.resolve(), "rpc-fixtures", genesis, blocks]
-            report[mode] = replay(command, mode == "engine", payloads, fcu, head, chain, state, info, roots)
+            report[mode] = replay(command, mode == "engine", payloads, fcu, head, chain, state, info,
+                                  roots, args.trace_rejected)
     for category, count in report["rlp"].items():
         check(category, report["engine"][category], count)
     print(json.dumps(report, indent=2))

@@ -1,5 +1,13 @@
 # Execution conformance and cross-client tests
 
+At [50ff7ad](linux-eest-50ff7ad.json), a fresh native build and an
+incremental Ethrex LEVM build each passed all 25 CTest targets and
+925,991 execution-spec cases. The strict Engine RPC run repeated 432,746
+of those cases per build. Both runs had zero failures and zero skips.
+The fixture summaries matched [54b0910](linux-eest-54b0910.json) byte
+for byte. The later [rejected payload test](upstream-vectors.md#tracing-rejected-payloads)
+at `522ed22` ran separately.
+
 At [54b0910](linux-eest-54b0910.json), the native and Ethrex LEVM builds
 each passed 24 CTest targets and all 925,991 execution-spec cases.
 Both repeated 432,746 of those cases with strict Engine RPC comparisons.

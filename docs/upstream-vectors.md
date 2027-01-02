@@ -163,6 +163,19 @@ printf '{"Replace":{"%s/eth/tracers/cpp_intermediate_test.go":"%s/tools/geth/int
 python3 tools/geth_chain.py build/eth-cpp --geth "$geth" --intermediate-roots "$ETHCPP_ROOTS"
 ```
 
+### Tracing rejected payloads
+
+Add `--trace-rejected` to the Python command above to repeat each Engine
+submission with one bit flipped in the state root and a recomputed block
+hash. Both [Linux builds at 522ed22](geth-rejected-522ed22.json) rejected
+all 600 siblings across newPayload V2–V5. Each returned the expected
+`latestValidHash`, including the zero hash for the PoW genesis parent.
+No rejected block appeared in ordinary block lookups.
+
+For all 612 transactions, the rejected block's `callTracer` output matched
+the valid sibling's trace in the same client. Geth supplied the chain
+and intermediate roots. The trace comparison was internal to eth-cpp.
+
 ## Besu Engine acceptance
 
 The [adapter](../tools/besu_engine.py) replays the [pinned Besu Engine requests](https://github.com/besu-eth/besu/tree/7c0b30589ebefb88d68cac2e5cb55a3bb1d20ca4/acceptance-tests/tests/src/acceptanceTest/resources/jsonrpc/engine)
