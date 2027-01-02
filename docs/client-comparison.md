@@ -33,6 +33,34 @@ on full import times.
 
 ## Stateless execution
 
+### Reusing witness buffers at de0cde6
+
+The [January 2 Linux replay](replay-memory-de0cde6.json) recovered the
+single-worker memory increase at `29de3bc`. Median peak RSS fell **34.1%**
+with one worker and **10.8%** per worker with four processes. One process
+using four threads used **9.9%** less peak memory. C++ finished sooner in
+all 12 pairs against the previous build and all eight against eth-rattle.
+
+| Reference | Layout | C++ / reference Mgas/s | Paired speed (range) | CPU seconds | Peak process RSS (KiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| C++ `29de3bc` | 1 worker | 199.68 / 197.06 | 1.016× (1.010–1.067) | 16.75 / 16.97 | 71,194 / 107,980 |
+| C++ `29de3bc` | 4 processes | 766.03 / 758.73 | 1.012× (1.003–1.014) | 17.00 / 17.21 | 70,528 / 79,066 |
+| C++ `29de3bc` | 4 threads | 777.41 / 762.61 | 1.019× (1.015–1.237) | 17.14 / 17.43 | 231,406 / 256,804 |
+| eth-rattle | 1 worker | 199.36 / 140.05 | 1.435× (1.420–1.487) | 16.78 / 23.88 | 71,192 / 95,170 |
+| eth-rattle | 4 processes | 769.19 / 545.05 | 1.412× (1.409–1.417) | 16.94 / 24.09 | 70,752 / 79,852 |
+
+The [reader](design.md) reuses a padded allocation of up to 32 MiB per
+thread and counts entries in the bounded hex arrays with 32-bit counters.
+All runs matched the ordered block numbers, hashes and gas for 115
+mainnet witnesses. After a warm-up, each row used four alternating
+pairs on a shared GCP VM. The two single-worker comparisons ran on
+separate CPUs alongside the four-CPU comparisons, which ran in sequence.
+Four processes used identical size-balanced shards. RSS records the
+largest process peak, while CPU time sums across workers. The previous
+four-thread build had a slow round, with a sample standard deviation of
+0.470 seconds against 0.003 seconds for the new build. These short
+replays measure neither persistent imports nor network sync.
+
 ### Direct witness decoding at 29de3bc
 
 The [January 2 rerun](replay-memory-29de3bc.json) found a memory

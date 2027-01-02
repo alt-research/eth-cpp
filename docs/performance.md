@@ -11,7 +11,9 @@ block building, CPU, memory, import, archive size, peer serving and all
   at `62b5ab1`. The [worker measurements](replay-native-62b5ab1.json)
   show lower CPU time for C++ in all six configurations. Compared with
   eth-rattle, C++ used 10% less peak memory with one worker and 12%
-  more per worker with four.
+  more per worker with four. In a [later comparison with eth-rattle](client-comparison.md#reusing-witness-buffers-at-de0cde6)
+  at `de0cde6`, C++ finished sooner in all eight pairs and used
+  25% less peak memory with one worker and 11% less per worker with four.
 * [Persistent import](client-comparison.md#persistent-import-cpu-and-disk)
   at `7e74355` finished sooner in Geth in all 12 rounds with default write
   policies on a synthetic 600-block chain. Optional periodic WAL
