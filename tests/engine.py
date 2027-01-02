@@ -2066,6 +2066,34 @@ def check(directory):
         repeated = Path(directory) / "repeated.json.gz"
         duplicate = dict(witness, state=witness["state"] * 2, codes=witness["codes"] * 2)
         repeated.write_bytes(gzip.compress(json.dumps(dict(block=raw, witness=duplicate)).encode()))
+        # Exercise both sides of the direct hex decoder's size threshold.
+        # A second state field outside witness must not supply missing nodes.
+        compact = json.dumps(dict(block=raw, witness=duplicate), separators=(",", ":"))
+        missing = dict(witness, state=[])
+        decoy = json.dumps(dict(block=raw, state=witness["state"], witness=missing),
+                           separators=(",", ":"))
+        assert '"state":["' in compact
+        for index, (text, valid) in enumerate((
+            (compact, True),
+            (compact.replace('"state":', '"st\\u0061te":', 1), True),
+            (compact.replace('"state":[', '"state":["0\\u007800",', 1), True),
+            (compact.replace('"state":[', '"state":["0x00",,', 1), False),
+            (compact.replace('"state":[', '"state":["0xzz",', 1), False),
+            (compact.replace('"state":[', '"state":[true,', 1), False),
+            (compact + "x", False),
+            (decoy, False),
+        )):
+            candidate = Path(directory) / "large.json"
+            candidate.write_text(text.ljust(1 << 20))
+            result = subprocess.run(cmd[:-1] + ["1", str(candidate), str(good)],
+                                    capture_output=True, text=True, timeout=15)
+            assert result.returncode == (0 if valid else 1), (index, result)
+            assert result.stdout.count(first) == 1 + int(valid), (index, result)
+        for length in ((1 << 20) - 1, (1 << 20) + 1):
+            candidate.write_text(compact.ljust(length))
+            result = subprocess.run(cmd[:-1] + ["1", str(candidate)], capture_output=True,
+                                    text=True, timeout=15)
+            assert result.returncode == 0 and first in result.stdout, result
         for flags in (["--jobs", "1"], ["--jobs", "2"], ["--batch", "--jobs", "2"]):
             files = [str(path) for path in (good, repeated, bad, good)]
             result = subprocess.run(cmd[:-2] + flags + files, capture_output=True, text=True, timeout=15)

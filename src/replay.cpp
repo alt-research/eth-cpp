@@ -1,18 +1,51 @@
 #include "block.hpp"
 #include <simdjson.h>
+#include <algorithm>
+#include <array>
+
 namespace eth {
-ReplayInput read_witness(const std::string &path, const Chain &chain, unsigned jobs) {
-    // Keep the worker's DOM storage, but release the padded source as
-    // soon as the DOM owns its decoded strings.
-    thread_local simdjson::dom::parser parser(512 * 1024 * 1024);
-    simdjson::dom::element doc;
-    if (path.ends_with(".gz")) {
-        auto input = read_file(path);
-        doc = parser.parse(input).value();
-    } else {
-        auto input = simdjson::padded_string::load(path).value();
-        doc = parser.parse(input).value();
+namespace {
+// Borrow flat hex arrays only when both keys are unambiguous. Keep their
+// brackets in the DOM so the normal parser checks the surrounding grammar.
+using Groups = std::array<std::string_view, 2>;
+std::optional<Groups> split_witness(std::string_view text, std::string &meta) {
+    constexpr std::array<std::string_view, 2> keys{R"("state")", R"("codes")"};
+    Groups groups;
+    for (size_t i = 0; i < groups.size(); ++i) {
+        auto pos = text.find(keys[i]);
+        if (pos == text.npos)
+            return {};
+        auto tail = text.substr(pos + keys[i].size());
+        if (!tail.starts_with(":[") && !tail.starts_with(": ["))
+            return {};
+        tail.remove_prefix(tail[1] == '[' ? 2 : 3);
+        const auto end = tail.find(']');
+        if (end == text.npos)
+            return {};
+        groups[i] = tail.substr(0, end);
     }
+    auto [a, b] = groups;
+    if (a.data() > b.data())
+        std::swap(a, b);
+    if (a.data() + a.size() >= b.data())
+        return {};
+    meta.reserve(text.size() - a.size() - b.size());
+    meta.append(text.data(), a.data());
+    meta.append(a.data() + a.size(), b.data());
+    meta.append(b.data() + b.size(), text.data() + text.size());
+    // Escaped keys or a second occurrence could point at another array.
+    if (meta.find('\\') != meta.npos)
+        return {};
+    for (const auto key : keys) {
+        const auto pos = meta.find(key);
+        if (pos == meta.npos || meta.find(key, pos + 1) != meta.npos)
+            return {};
+    }
+    return groups;
+}
+
+ReplayInput decode_witness(simdjson::dom::element doc, const Chain &chain, unsigned jobs,
+                           const Groups *plain = nullptr) {
     auto w = doc["witness"].get_object().value();
     auto b = Block::decode(unhex(doc["block"].get_string().value()), chain);
     History history;
@@ -32,6 +65,38 @@ ReplayInput read_witness(const std::string &path, const Chain &chain, unsigned j
     const auto count = state.size() + codes.size();
     Store store;
     store.witness_only = true;
+    if (plain) {
+        require(count == 0, "not compact witness arrays");
+        size_t entries = 0;
+        for (auto group : *plain)
+            if (!group.empty())
+                entries += 1 + std::count(group.begin(), group.end(), ',');
+        require(entries <= 262144, "not compact witness arrays");
+        store.known.reserve(entries);
+        // The only accepted interiors are empty or comma-separated quoted
+        // strings. unhex checks every byte, so control bytes, escapes and
+        // non-ASCII text cannot bypass the ordinary JSON/hex validation.
+        for (auto group : *plain) {
+            while (!group.empty()) {
+                require(group.front() == '"', "expected hex string");
+                group.remove_prefix(1);
+                const auto end = group.find('"');
+                require(end != group.npos, "unterminated hex string");
+                auto data = unhex(group.substr(0, end));
+                const auto hash = digest(data);
+                store.known.try_emplace(hash, std::move(data));
+                group.remove_prefix(end + 1);
+                if (group.empty())
+                    break;
+                require(group.starts_with(','), "expected comma");
+                group.remove_prefix(1);
+                if (group.starts_with(' '))
+                    group.remove_prefix(1);
+                require(!group.empty(), "trailing comma");
+            }
+        }
+        return {std::move(b), std::move(*parent), std::move(history), std::move(store)};
+    }
     store.known.reserve(count);
     if (jobs <= 1 || count < 2) {
         // A single worker can populate the store directly, without keeping
@@ -59,6 +124,35 @@ ReplayInput read_witness(const std::string &path, const Chain &chain, unsigned j
             store.known.try_emplace(hash, std::move(data));
     }
     return {std::move(b), std::move(*parent), std::move(history), std::move(store)};
+}
+} // namespace
+
+ReplayInput read_witness(const std::string &path, const Chain &chain, unsigned jobs) {
+    // Reuse the parser between files. For large single-worker inputs,
+    // decode plain hex straight from the source while it is still alive.
+    thread_local simdjson::dom::parser parser(512 * 1024 * 1024);
+    simdjson::dom::element doc;
+    if (path.ends_with(".gz")) {
+        auto input = read_file(path);
+        doc = parser.parse(input).value();
+    } else {
+        auto input = simdjson::padded_string::load(path).value();
+        if (jobs <= 1 && input.size() >= (1u << 20) && input.size() <= (512u << 20)) {
+            std::string meta;
+            if (auto groups = split_witness({input.data(), input.size()}, meta)) {
+                try {
+                    return decode_witness(parser.parse(meta).value(), chain, jobs, &*groups);
+                } catch (const std::bad_alloc &) {
+                    throw;
+                } catch (const std::exception &) {
+                    // Noncanonical arrays or malformed files must retain
+                    // the original diagnostic and failure classification.
+                }
+            }
+        }
+        doc = parser.parse(input).value();
+    }
+    return decode_witness(doc, chain, jobs);
 }
 Report ReplayInput::run(const Chain &chain, unsigned jobs) {
     execute(store, history, parent, block, chain, jobs);
