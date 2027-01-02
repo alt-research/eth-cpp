@@ -2,18 +2,19 @@
 #include <simdjson.h>
 namespace eth {
 ReplayInput read_witness(const std::string &path, const Chain &chain, unsigned jobs) {
-    // Reuse the DOM and the padded read buffer across witnesses on this worker.
+    // Keep the worker's DOM storage, but release the padded source as
+    // soon as the DOM owns its decoded strings.
     thread_local simdjson::dom::parser parser(512 * 1024 * 1024);
     simdjson::dom::element doc;
     if (path.ends_with(".gz")) {
         auto input = read_file(path);
         doc = parser.parse(input).value();
     } else {
-        doc = parser.load(path).value();
+        auto input = simdjson::padded_string::load(path).value();
+        doc = parser.parse(input).value();
     }
     auto w = doc["witness"].get_object().value();
-    auto raw = unhex(doc["block"].get_string().value());
-    auto b = Block::decode(raw, chain);
+    auto b = Block::decode(unhex(doc["block"].get_string().value()), chain);
     History history;
     std::optional<Header> parent;
     const auto headers = w["headers"].get_array().value();
@@ -26,23 +27,37 @@ ReplayInput read_witness(const std::string &path, const Chain &chain, unsigned j
     }
     if (!parent || parent->hash != b.h.parent_hash)
         throw Missing("no matching parent");
-    std::vector<std::string_view> encoded;
-    for (auto key : {"state", "codes"}) {
-        const auto objects = w[key].get_array().value();
-        for (auto v : objects)
-            encoded.emplace_back(v.get_string().value());
-    }
-    std::vector<std::pair<Hash, bytes>> rows(encoded.size());
-    parallel_for(rows.size(), jobs, [&](size_t i) {
-        auto &[hash, data] = rows[i];
-        data = unhex(encoded[i]);
-        hash = digest(data);
-    });
+    const auto state = w["state"].get_array().value();
+    const auto codes = w["codes"].get_array().value();
+    const auto count = state.size() + codes.size();
     Store store;
     store.witness_only = true;
-    store.known.reserve(rows.size());
-    for (auto &[hash, data] : rows)
-        store.known.try_emplace(hash, std::move(data));
+    store.known.reserve(count);
+    if (jobs <= 1 || count < 2) {
+        // A single worker can populate the store directly, without keeping
+        // one encoded view and a second (hash, data) row per entry.
+        for (auto objects : {state, codes}) {
+            for (auto item : objects) {
+                auto data = unhex(item.get_string().value());
+                const auto hash = digest(data);
+                store.known.try_emplace(hash, std::move(data));
+            }
+        }
+    } else {
+        std::vector<std::string_view> encoded;
+        encoded.reserve(count);
+        for (auto objects : {state, codes})
+            for (auto item : objects)
+                encoded.emplace_back(item.get_string().value());
+        std::vector<std::pair<Hash, bytes>> rows(encoded.size());
+        parallel_for(rows.size(), jobs, [&](size_t i) {
+            auto &[hash, data] = rows[i];
+            data = unhex(encoded[i]);
+            hash = digest(data);
+        });
+        for (auto &[hash, data] : rows)
+            store.known.try_emplace(hash, std::move(data));
+    }
     return {std::move(b), std::move(*parent), std::move(history), std::move(store)};
 }
 Report ReplayInput::run(const Chain &chain, unsigned jobs) {

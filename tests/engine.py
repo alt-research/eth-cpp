@@ -2,6 +2,7 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import gzip
 import hashlib
 import hmac
 import http.client
@@ -2060,6 +2061,16 @@ def check(directory):
         cmd = [sys.argv[1], "replay", "--genesis", str(Path(__file__).with_name("genesis.json")), "--jobs", "2"]
         replay = subprocess.run(cmd + [str(bad), str(good)], capture_output=True, text=True, timeout=15)
         assert replay.returncode == 1 and first in replay.stdout and "1 passed, 0 invalid, 1 unchecked" in replay.stderr, replay
+        # Reuse the same parser across plain and compressed inputs. Neither
+        # duplicate nodes nor a preceding good file may fill missing state.
+        repeated = Path(directory) / "repeated.json.gz"
+        duplicate = dict(witness, state=witness["state"] * 2, codes=witness["codes"] * 2)
+        repeated.write_bytes(gzip.compress(json.dumps(dict(block=raw, witness=duplicate)).encode()))
+        for flags in (["--jobs", "1"], ["--jobs", "2"], ["--batch", "--jobs", "2"]):
+            files = [str(path) for path in (good, repeated, bad, good)]
+            result = subprocess.run(cmd[:-2] + flags + files, capture_output=True, text=True, timeout=15)
+            assert result.returncode == 1 and result.stdout.count(first) == 3, result
+            assert "3 passed, 0 invalid, 1 unchecked" in result.stderr, result
         receipt = rpc("eth_getTransactionReceipt", tx)
         assert receipt["status"] == "0x1" and receipt["gasUsed"] == "0x5208" and receipt["from"] == SENDER
         assert receipt["transactionHash"] == tx and receipt["blockHash"] == first
