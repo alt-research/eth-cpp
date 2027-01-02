@@ -857,6 +857,9 @@ reached the observed head at 3,196. Both executed 96 more blocks and
 hashes in order. Receipts matched on both backends for the last eight
 blocks and all 169 transactions at finalized block 3,129. The Beacon
 API confirmed [block 3,100 at slot 3,106](docs/orb-devnet-2-finality-3100.json).
+At 02:00 UTC, a [follow-up check](docs/orb-devnet-2-finality-3196.json)
+confirmed finality for block 3,196 at slot 3,202. The hash and state
+root matched the block both backends had executed.
 
 At 01:22 UTC on January 2, native execution and LEVM at `29de3bc`
 reached the observed Orbit head at 3,100. The 96 new blocks carried
