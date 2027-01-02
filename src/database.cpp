@@ -910,7 +910,7 @@ const Header *Database::cached_header(const Hash &id) const {
 bool Database::has(const Hash &id) {
     return cached_header(id) || read_value(key('h', id), [](View) {});
 }
-const Header *Database::lookup_header(const Hash &id, bool peer) {
+const Header *Database::lookup_header(const Hash &id, bool retain_wire) {
     if (auto h = cached_header(id))
         return h;
     const Header *found = nullptr;
@@ -922,8 +922,10 @@ const Header *Database::lookup_header(const Hash &id, bool peer) {
         auto entry = std::make_unique<HeaderEntry>(std::move(h), bytes{});
         // Header::decode consumed the complete canonical RLP and authenticated
         // these exact bytes. Copy before the SQLite statement is reset.
-        if (peer && encoded.size() <= header_wire_limit)
+        if (retain_wire && encoded.size() <= header_wire_limit) {
             entry->wire = encoded;
+            entry->authenticated_wire = true;
+        }
         headers[index] = std::move(entry);
         header_hints[std::hash<Hash>{}(id) % header_hints.size()] = index;
         found = &headers[index]->decoded;
@@ -937,26 +939,33 @@ const Header &Database::require_header(const Hash &id, bool peer) {
     return *h;
 }
 std::optional<Header> Database::find_header(const Hash &id) {
-    if (auto h = lookup_header(id))
+    if (auto h = lookup_header(id, !historical_archive))
         return *h;
     return {};
 }
 Header Database::header(const Hash &id) {
     return require_header(id);
 }
-static Block stored_block(const Hash &id, View raw, const Chain &chain) {
-    auto b = Block::decode(raw, chain);
+static void check_stored_block(const Hash &id, Block &b, const Chain &chain) {
     // A full block carries its own header. Match it to the lookup key
     // before using the body, including the prior ommers of a checkpoint.
     if (b.h.hash != id)
         throw Missing("damaged stored block");
     if (b.h.excess_blob_gas)
         b.h.blob_base_fee = compute_blob_gas_price(chain.at(b.h.timestamp).blob, *b.h.excess_blob_gas);
-    return b;
 }
 Block Database::block(const Hash &id) {
+    return load_block(id, nullptr);
+}
+Block Database::load_block(const Hash &id, const HeaderEntry *hint) {
     Block b;
-    if (!read_value(key('b', id), [&](View row) { b = stored_block(id, row, chain); }))
+    if (!read_value(key('b', id), [&](View row) {
+            if (hint && hint->authenticated_wire && hint->decoded.hash == id)
+                b = Block::decode_attachment(row, chain, hint->decoded, hint->wire);
+            else
+                b = Block::decode(row, chain);
+            check_stored_block(id, b, chain);
+        }))
         throw Missing("object unavailable in database");
     return b;
 }
@@ -1207,7 +1216,8 @@ Json Database::block_reply(const Hash &id, bool list, std::string &encoded) {
             encoded = prior->json;
             return;
         }
-        b = stored_block(id, row, chain);
+        b = Block::decode(row, chain);
+        check_stored_block(id, b, chain);
         if (row.size() + rows.size() + (saved ? saved->size() : 0) < limit)
             raw = bytes{row};
     };
@@ -1503,7 +1513,11 @@ Database::Choice Database::apply_choice(const Header &head, const Hash &safe, co
             mark(height(n), id);
             if (n < block_floor)
                 continue;
-            auto attached = block(id);
+            // As in Geth's writeHeadBlock, reuse the selected head. Still
+            // reread the persisted block and require identical header bytes.
+            const auto *hint = direct && !historical_archive ? headers[n % header_slots].get()
+                                                             : nullptr;
+            auto attached = load_block(id, hint);
             if (importing) {
                 // block() authenticates the header and ommers. Compare the
                 // other two lists with the executed block before indexing.

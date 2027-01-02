@@ -56,11 +56,12 @@ class Database {
     // Keep adjacent heights in separate slots. A colliding hash hint or a
     // competing header at the same height can only turn a hit into a miss.
     static constexpr size_t header_slots = 1024;
-    // Keep at most 1 MiB of wire bytes, populated only by peer queries.
+    // Keep at most 1 MiB of wire bytes for peer queries and fork choice.
     static constexpr size_t header_wire_limit = 1024;
     struct HeaderEntry {
         Header decoded;
         bytes wire;
+        bool authenticated_wire = false;
         // Last exclusive autocommit revision that mapped this height to
         // this exact header. Replacement of the slot clears the proof.
         sqlite3_int64 canonical_at = -1;
@@ -69,8 +70,9 @@ class Database {
     std::array<uint16_t, 4 * header_slots> header_hints{};
     // Borrowed until another header lookup or rollback on this connection.
     const Header *cached_header(const Hash &id) const;
-    const Header *lookup_header(const Hash &id, bool peer = false);
+    const Header *lookup_header(const Hash &id, bool retain_wire = false);
     const Header &require_header(const Hash &id, bool peer = false);
+    Block load_block(const Hash &id, const HeaderEntry *hint);
     struct PeerBody {
         Hash id;
         bytes block, response;
