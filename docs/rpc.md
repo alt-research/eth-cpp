@@ -523,7 +523,11 @@ A known block with retained history and no matching logs returns `[]`.
 Prefix addresses, topics and hashes with `0x`. Addresses can use mixed
 case. Topics and block hashes take 64 lowercase hex digits. A null topic
 matches any value at that position, including a null in a list of
-alternatives. All concrete alternatives must still be valid.
+alternatives. All concrete alternatives must still be valid. The client
+checks them without computing bloom hashes for a wildcard position.
+As in [Ethrex](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/eth/logs.rs#L4888-L4901),
+a wildcard keeps its position. For example, `[null, [null, A]]` requires
+at least two topics even though both positions match any value.
 
 Log watchers installed with `eth_newFilter` or `eth_subscribe` use the same
 criteria syntax. A watcher can specify future heights. `eth_getFilterLogs`

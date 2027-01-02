@@ -3,6 +3,7 @@
 #include "frame_price.hpp"
 #include "rpc_fields.hpp"
 #include <test/state/bloom_filter.hpp>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <type_traits>
@@ -45,17 +46,20 @@ template <class T> struct Group {
     void parse(const Json &j) {
         if (!j.is_array())
             return add(j);
-        // A null topic alternative means wildcard. Still validate the
-        // other alternatives so the order cannot hide a malformed topic.
-        bool wildcard = false;
-        for (const auto &item : j) {
-            if (std::is_same_v<T, Bytes32> && item.is_null())
-                wildcard = true;
-            else
-                add(item);
+        const auto &items = j.get_ref<const Json::array_t &>();
+        if constexpr (std::is_same_v<T, Bytes32>) {
+            // A wildcard still requires a topic at this position. Validate
+            // every concrete alternative without allocating discarded choices
+            // or computing their bloom hashes, even when null comes last.
+            if (std::any_of(items.begin(), items.end(), [](const Json &v) { return v.is_null(); })) {
+                for (const auto &item : items)
+                    if (!item.is_null())
+                        (void)rpc_hash(item);
+                return;
+            }
         }
-        if (wildcard)
-            choices.clear();
+        for (const auto &item : items)
+            add(item);
     }
     bool possible(const BloomFilter &bloom) const {
         if (choices.empty())

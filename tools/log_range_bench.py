@@ -43,6 +43,18 @@ def run(args, root):
     for name in clients:
         (root / name).mkdir()
     tip, queries = populate(root / "previous", clients["previous"], args.blocks)
+    if args.topic_width:
+        # Equal counts of concrete and wildcard alternatives. Keep
+        # the range at the tip so scan time doesn't dominate parsing.
+        misses = [f"0x{i:064x}" for i in range(3, args.topic_width + 2)]
+        expected = queries["single"][1]
+        if any(len(row["topics"]) != 1 or row["topics"][0] in [ZERO, *misses] for row in expected):
+            raise RuntimeError("unexpected log topic")
+        queries.update({
+            "wildcard_first": (dict(topics=[[None, *misses]]), expected),
+            "wildcard_last": (dict(topics=[[*misses, None]]), expected),
+            "concrete_miss": (dict(topics=[[*misses, ZERO]]), []),
+        })
     # The server can leave recently published blocks in the SQLite WAL.
     database = root / "previous/chain.sqlite"
     with closing(sqlite3.connect(database)) as db:
@@ -75,6 +87,7 @@ def run(args, root):
                 for name in clients:
                     samples[name][key].append(elapsed[name] / repeat / 1e6)
     return dict(blocks=args.blocks, head=tip, rounds=args.rounds, repeat=args.repeat,
+                topic_width=args.topic_width,
                 binary_sha256={n: hashlib.sha256(p.read_bytes()).hexdigest() for n, p in clients.items()},
                 mean_ms=samples,
                 median_ms={n: {k: statistics.median(v) for k, v in times.items()}
@@ -88,7 +101,11 @@ if __name__ == "__main__":
     parser.add_argument("--blocks", type=int, default=2048)
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--repeat", type=int, default=8)
+    parser.add_argument("--topic-width", type=int, default=0,
+                        help="include tip filters with 2 to 1024 alternatives per topic")
     args = parser.parse_args()
+    if args.topic_width and not 2 <= args.topic_width <= 1024:
+        parser.error("use 0 or 2 to 1024 topic alternatives")
     if not 2 <= args.blocks <= 2048 or min(args.rounds, args.repeat) < 1:
         parser.error("use 2 to 2048 blocks and positive rounds and repeats")
     with tempfile.TemporaryDirectory() as folder:

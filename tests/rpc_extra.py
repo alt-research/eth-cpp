@@ -1092,6 +1092,18 @@ def log_criteria(directory):
         assert rpc(get, dict(fromBlock="latest", toBlock="safe"), error=-32602)["message"] == reversed_range
         assert rpc(get, dict(toBlock="0x1"), error=-32602)["message"] == reversed_range
         assert rpc(get, dict(address=None, topics=None)) == events[2:]
+        # Ethrex logs_filter_parse_canonicalizes_wildcard_topics_and_enforces_caps.
+        # These events have exactly one topic. A wildcard never removes a position.
+        nulls = [None] * 256
+        for group in ([None] + [ZERO] * 127, [ZERO] * 127 + [None], nulls):
+            query = dict(topics=[group])
+            assert rpc(get, query) == events[2:]
+            identifier = rpc("eth_newFilter", query)
+            assert rpc("eth_getFilterLogs", identifier) == events[2:]
+            assert rpc("eth_uninstallFilter", identifier)
+        assert rpc(get, dict(topics=[nulls, [ZERO, None]])) == []
+        for group in ([None, "0x12"], ["0x12", None]):
+            rpc(get, dict(topics=[group]), error=-32602)
         assert rpc(get, dict(blockHash=blocks[1], topics=[[]])) == events[:2]
         assert rpc(get, dict(blockhash=blocks[1], topics=[[]])) == events[:2]
         exact = rpc("eth_newFilter", dict(blockHash=blocks[1]))
