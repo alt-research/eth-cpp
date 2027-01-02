@@ -40,6 +40,21 @@ int main(int argc, char **argv) try {
     const bool retry = argc == 6 && std::string_view(argv[5]) == "retry";
     const bool revalidate = retry || (argc == 6 && std::string_view(argv[5]) == "witness");
     const bool periodic = argc == 6 && std::string_view(argv[5]) == "normal";
+    // Experiment only in the benchmark's disposable, newly created directory.
+    // Sort hash keys by hash then type, retaining exact logical keys and rowids.
+    {
+        require(argc == 5 && sqlite3_libversion_number() >= 3035000, "expected SQLite 3.35+ and FULL");
+        sqlite3 *raw = nullptr;
+        auto rc = sqlite3_open(file.c_str(), &raw);
+        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+        require(rc == SQLITE_OK, "open experimental database");
+        require(sqlite3_exec(raw,
+            "PRAGMA page_size=2048; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;"
+            "CREATE TABLE kv(k BLOB NOT NULL, v BLOB NOT NULL,"
+            "p BLOB AS (CASE WHEN length(k)=33 THEN CAST(substr(k,2)||substr(k,1,1) AS BLOB)"
+            " ELSE k END) VIRTUAL NOT NULL UNIQUE)", nullptr, nullptr, nullptr) == SQLITE_OK,
+            "create experimental index");
+    }
     if (argc == 6 && !revalidate && !periodic) {
         // Materialize the empty database before the node switches to WAL.
         const std::string page(argv[5]);

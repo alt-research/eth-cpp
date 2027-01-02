@@ -28,6 +28,8 @@ import argparse
 import hashlib
 import json
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from statistics import median, stdev
 import subprocess
@@ -161,6 +163,22 @@ def main():
                     if periodic:
                         cmd.append("normal")
                     result = sample(cmd, args.resources)
+                    if name in ("baseline", "cpp"):
+                        with closing(sqlite3.connect(f"file:{db}/chain.sqlite?mode=ro", uri=True)) as conn:
+                            check("integrity", list(conn.execute("pragma integrity_check")), [("ok",)])
+                            check("page size", conn.execute("pragma page_size").fetchone()[0], 2048)
+                            grouped = any(c[1] == "p" for c in conn.execute("pragma table_xinfo(kv)"))
+                            check("physical key", grouped, name == "cpp")
+                            content = hashlib.sha256()
+                            rows = 0
+                            for k, v in conn.execute("select k,v from kv order by k"):
+                                for field in (k, v):
+                                    content.update(len(field).to_bytes(8, "big"))
+                                    content.update(field)
+                                rows += 1
+                            check("all logical keys", rows, 16961)
+                            digest = content.hexdigest()
+                            check("ordered rows", digest, extra.setdefault("orderedRows", digest))
                     if args.resources:
                         files = [p.stat() for p in db.rglob("*") if p.is_file()]
                         result["process"]["dbAllocatedBytes"] = sum(s.st_blocks * 512 for s in files)

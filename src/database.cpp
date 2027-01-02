@@ -269,7 +269,12 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
                     "CREATE TRIGGER IF NOT EXISTS clear_pending_remote AFTER DELETE ON pending_tx "
                     "BEGIN DELETE FROM pending_remote WHERE seq=OLD.seq; END;");
         }
-        check(sqlite3_prepare_v2(db, "SELECT v FROM kv WHERE k=?", -1, &query, nullptr));
+        const bool grouped = sqlite3_table_column_metadata(db, "main", "kv", "p", nullptr, nullptr,
+                                                          nullptr, nullptr, nullptr) == SQLITE_OK;
+        check(sqlite3_prepare_v2(db, grouped ?
+            "SELECT v FROM kv WHERE p=CASE WHEN length(?1)=33 THEN "
+            "CAST(substr(?1,2)||substr(?1,1,1) AS BLOB) ELSE ?1 END" :
+            "SELECT v FROM kv WHERE k=?", -1, &query, nullptr));
         if (!read_only) {
             check(sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv VALUES(?,?)", -1, &write, nullptr));
             check(sqlite3_prepare_v2(db, "BEGIN IMMEDIATE", -1, &begin_write, nullptr));
@@ -278,13 +283,13 @@ Database::Database(const std::string &path, bool read_only, Layout layout) {
             // pages. Older SQLite builds retain the replacement statement.
             if (sqlite3_libversion_number() >= 3024000 && !sqlite3_compileoption_used("OMIT_UPSERT")) {
                 check(sqlite3_prepare_v2(db,
-                                         "INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE "
+                                         "INSERT INTO kv VALUES(?,?) ON CONFLICT DO UPDATE "
                                          "SET v=excluded.v WHERE v IS NOT excluded.v",
                                          -1, &upsert, nullptr));
                 check(sqlite3_prepare_v2(
                     db,
                     "INSERT INTO kv VALUES(?,?),(?,?),(?,?) "
-                    "ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE v IS NOT excluded.v",
+                    "ON CONFLICT DO UPDATE SET v=excluded.v WHERE v IS NOT excluded.v",
                     -1, &head_labels, nullptr));
             }
         }
@@ -835,7 +840,13 @@ void Database::prefetch_parent(Store &store, const Hash &id, size_t rows) {
         constexpr auto select = "SELECT s.k,s.v FROM kv r CROSS JOIN kv s WHERE r.k=?1 "
                                 "AND s.rowid>=r.rowid-?2 AND s.rowid<r.rowid "
                                 "AND length(s.k)=33 AND length(s.v) BETWEEN 1 AND ?3";
-        check(sqlite3_prepare_v2(db, select, -1, &parent_range, nullptr));
+        const bool grouped = sqlite3_table_column_metadata(db, "main", "kv", "p", nullptr, nullptr,
+                                                          nullptr, nullptr, nullptr) == SQLITE_OK;
+        check(sqlite3_prepare_v2(db, grouped ?
+            "SELECT s.k,s.v FROM kv r CROSS JOIN kv s WHERE "
+            "r.p=CAST(substr(?1,2)||substr(?1,1,1) AS BLOB) "
+            "AND s.rowid>=r.rowid-?2 AND s.rowid<r.rowid "
+            "AND length(s.k)=33 AND length(s.v) BETWEEN 1 AND ?3" : select, -1, &parent_range, nullptr));
     }
     auto *raw = parent_range;
     const auto anchor = key('r', id);
