@@ -1,6 +1,6 @@
 # Execution client performance by workload
 
-**At `4dca630`, C++ won all 24 stateless replay pairs against Ethrex,
+**At `62b5ab1`, C++ won all 24 stateless replay pairs against Ethrex,
 eth-rattle and Geth. Geth won all 12 persistent imports at `7e74355`
 with the clients' default write policies.** The optional periodic WAL mode
 beat default Geth in 12/12 imports with different durability guarantees.
@@ -32,6 +32,32 @@ on tmpfs, so the faster encoding alone has no demonstrated impact
 on full import times.
 
 ## Stateless execution
+
+The [January 2 native Linux run at 62b5ab1](replay-native-62b5ab1.json)
+checked 115 mainnet witnesses from blocks 26,687,151–26,687,265.
+All four clients returned identical heights, hashes and gas totals
+(3,345,712,583 gas). C++ used less CPU time in all six comparisons.
+**Peak worker memory changed rank with concurrency.** Against eth-rattle,
+C++ used 10% less with one worker and 12% more with four workers.
+
+| Reference | CPUs | C++ / reference Mgas/s | Paired speed (range) | CPU seconds | Peak worker RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ethrex | 1 | 196.75 / 142.70 | 1.379× (1.357–1.401) | 17.00 / 23.44 | 91,120 / 395,014 |
+| Ethrex | 4 | 761.83 / 572.15 | 1.330× (1.327–1.349) | 17.07 / 23.16 | 89,650 / 293,468 |
+| eth-rattle | 1 | 196.14 / 136.48 | 1.425× (1.415–1.449) | 17.05 / 24.51 | 91,390 / 101,610 |
+| eth-rattle | 4 | 754.07 / 538.31 | 1.397× (1.369–1.436) | 17.33 / 24.35 | 89,658 / 79,700 |
+| Geth | 1 | 194.91 / 70.55 | 2.761× (2.434–2.803) | 17.16 / 47.41 | 91,272 / 198,782 |
+| Geth | 4 | 764.15 / 235.55 | 3.237× (3.216–3.254) | 17.10 / 55.96 | 89,780 / 179,746 |
+
+Each row compares four alternating pairs after a warm-up on one shared
+Linux VM. One-CPU comparisons ran concurrently on separate CPUs.
+Four-CPU comparisons ran in sequence with identical size-balanced
+shards. One-minute load samples ranged from 0.59 to 8.12. CPU time sums
+worker user and system time. Peak RSS is the median of the largest
+individual worker peak in each round. It excludes the runner. These
+stateless results exclude database writes, networking and sync.
+
+### Earlier native Linux run at 4dca630
 
 The [native Linux run at 4dca630](replay-native-4dca630.json) checked
 115 mainnet witnesses from 26,687,151 through 26,687,265. Each client
