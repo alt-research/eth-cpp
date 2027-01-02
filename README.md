@@ -806,6 +806,9 @@ the observed head at 2,607. Public RPC matched all 405,471 transaction
 hashes in order. The receipt check used a persistent HTTPS connection
 and matched both lookup forms for the last eight blocks and all 228
 receipts at finalized block 2,521.
+At 23:59 UTC the Beacon API confirmed [block 2,607 at slot
+2,613](docs/orb-devnet-2-finality-2607.json) as finalized. Public RPC
+returned the saved hash and state root by both height and hash.
 
 At 23:19 UTC, native execution and LEVM at `a5a3215` agreed on 366 new
 blocks, 57,218 transactions and 16,284,833,950 gas. The public RPC
