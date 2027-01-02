@@ -115,6 +115,24 @@ def check_parity_overrides(rpc, *, opcodes=True):
     returning = {number: {"code": "0x602a60005260206000f3"}}
     read = {"to": number}
     creation = {"input": reader[number]["code"]}
+    # Ethrex TraceCallRequest::parse uses each positional override only
+    # when the matching nested option is absent or null.
+    tracer = dict(tracer="callTracer")
+    for options, state, block, expected in (
+            (tracer, reader, env, 999),
+            (dict(tracer, stateOverrides=returning), reader, env, 42),
+            (dict(tracer, blockOverrides=env), reader, {"number": "0x1"}, 999),
+            (dict(tracer, stateOverrides=None, blockOverrides=None), reader, env, 999),
+            (dict(tracer, blockOverrides={}), reader, env, height),
+            (dict(tracer, stateOverrides=reader, blockOverrides=env), [], [], 999)):
+        result = rpc("debug_traceCall", read, None, options, state, block)
+        assert result["output"] == word(expected)
+    assert rpc("debug_traceCall", read, "latest", tracer, reader)["output"] == word(height)
+    assert rpc("debug_traceCall", read, None, None, reader, env) == rpc(
+        "debug_traceCall", read, "latest", dict(stateOverrides=reader, blockOverrides=env))
+    for extra in (([],), (None, []), (reader, env, None)):
+        rpc("debug_traceCall", read, "latest", tracer, *extra, error=-32602)
+    assert rpc("eth_getCode", number, "latest") == "0x"
     for tx, config, positional, expected in (
             (read, returning, None, 42),
             (read, {number[2:]: returning[number]}, None, 42),

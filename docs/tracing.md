@@ -143,6 +143,14 @@ The original output is available even when the message cannot be decoded.
 
 ## Choosing a transaction boundary
 
+The third argument of `debug_traceCall` accepts `stateOverrides` and
+`blockOverrides`. The [Ethrex extension](https://github.com/lambdaClass/ethrex/blob/bf2962772cfb218d11bd0379dc0b3415a99244d0/crates/networking/rpc/tracing.rs#L1246-L1289)
+also accepts state overrides as argument four and block overrides as
+argument five. Each positional argument applies only when its matching
+field is missing or null. A nested empty object takes precedence.
+Use `null` for the block to select the latest block or for the trace
+options to select the default tracer.
+
 By default, `debug_traceCall` starts at the end of the selected block. Set
 `txIndex` to the zero-based index of a transaction to start immediately before
 it. The client runs the block's initial system calls and replays earlier

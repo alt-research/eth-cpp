@@ -1685,8 +1685,22 @@ Json Node::request(const std::string &method, const Json &params, bool duplicate
     if (method == "eth_callBundle")
         return call_bundle(params);
     if (method == "debug_traceCall") {
-        require(params.size() >= 1 && params.size() <= 3, "expected call, block and options");
-        auto options = params.size() == 3 ? params.at(2) : Json::object();
+        require(!params.empty() && params.size() <= 5,
+                "expected call, optional block, trace options, state and block overrides");
+        auto options = params.size() > 2 && !params.at(2).is_null() ? params.at(2) : Json::object();
+        require(options.is_object(), "expected trace options");
+        // Ethrex accepts positional overrides as a fallback for each
+        // missing or null field. A nested empty object still takes precedence.
+        auto fallback = [&](const char *key, size_t index) {
+            if (supplied(options, key))
+                return;
+            if (params.size() > index && !params.at(index).is_null())
+                options[key] = params.at(index);
+            else
+                options.erase(key);
+        };
+        fallback("stateOverrides", 3);
+        fallback("blockOverrides", 4);
         return simulate(Json::array({params.at(0), params.size() >= 2 ? params.at(1) : Json("latest")}),
                         false, false, &options);
     }
